@@ -2,13 +2,13 @@
 import { useTranslation } from 'react-i18next';
 import { H1, Text } from 'app/design/typography';
 import { Row, View } from 'app/design/view';
-import Html from 'app/ui/atoms/html';
 import { Icon } from 'app/ui/atoms/icon';
 import Image from 'app/ui/atoms/image';
 import Link from 'app/ui/atoms/link';
 import Profile from 'app/ui/molecules/profile/profile';
 import { imageUrl, paths, profileProps, type BlockData } from 'app/lib/una-rs/client';
-import { RsAuthor, RsBadge, RsStats, mediaUrl, useCount } from './common';
+import { FollowBar, ItemActions, JoinButton, SubscribeButton } from './actions';
+import { RsAuthor, RsBadge, RsHtml, mediaUrl, useCount } from './common';
 
 export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
     const { t } = useTranslation();
@@ -29,8 +29,8 @@ export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
                     {post.category && <RsBadge>{post.category.name}</RsBadge>}
                 </Row>
             </Row>
-            {!!post.body_html && <Html data={post.body_html} />}
-            <RsStats comments={post.stats.comments} reactions={post.stats.reactions} />
+            {!!post.body_html && <RsHtml html={post.body_html} />}
+            <ItemActions id={post.id} viewer={post.viewer} stats={post.stats} />
         </View>
     );
 }
@@ -53,7 +53,13 @@ export function DiscussionView({ data: d }: { data: BlockData['discussions.view'
                 </View>
                 <Text className="shrink-0 text-xs text-muted-foreground">{count(d.stats.replies, '{{count}} reply', '{{count}} replies')}</Text>
             </Row>
-            {!!d.body_html && <Html data={d.body_html} />}
+            {!!d.body_html && <RsHtml html={d.body_html} />}
+            <Row className="items-center gap-2">
+                <View className="flex-1 min-w-0">
+                    <ItemActions id={d.id} viewer={d.viewer} stats={{ reactions: d.stats.reactions, comments: d.stats.replies }} />
+                </View>
+                {d.viewer && <SubscribeButton id={d.id} subscribed={d.viewer.subscribed} />}
+            </Row>
         </View>
     );
 }
@@ -73,6 +79,7 @@ export function ProfileView({ data: profile }: { data: BlockData['identity.profi
                     {!!profile.handle && <Text className="text-sm text-muted-foreground">@{profile.handle}</Text>}
                 </View>
             </Row>
+            <FollowBar profileId={profile.id} />
             {!!profile.about && <Text className="text-base text-foreground">{profile.about}</Text>}
         </View>
     );
@@ -94,13 +101,14 @@ export function GroupView({ data: group }: { data: BlockData['groups.view'] }) {
                     </Row>
                 </View>
             </Row>
+            <JoinButton group={group} />
             {!!group.about && <Text className="text-base text-foreground">{group.about}</Text>}
         </View>
     );
 }
 
 export function TextView({ data }: { data: BlockData['layout.text'] }) {
-    return <Html data={data.body_html} />;
+    return <RsHtml html={data.body_html} />;
 }
 
 /** A layout menu block: its links, one per row, with Lucide icons. */

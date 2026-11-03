@@ -74,7 +74,7 @@ The native app resizes images through the optimizer at `config.native_app_images
 
 [una-rs](https://github.com/unacms/una-rs) is the Rust rewrite of UNA's server. With `NEO_BACKEND=una-rs`, the web app renders its pages from una-rs's `/api/v1/layout/resolve`. NEO keeps its own chrome (header, tab bar, columns, the site menus from una-rs's `main` and `account` menus), and each block is drawn by the component for its kind from typed data (`packages/app/components/una-rs`), with lists paged by una-rs's cursors. The data layer is `packages/app/lib/una-rs`. The browser reaches una-rs through `/api/v1/*` on NEO's own origin; `proxy.js` forwards it with the viewer's cookies.
 
-It covers pages, menus, feeds, lists of posts, discussions, groups, comments and notifications, post, discussion, profile and group pages, avatars, and signing in and out. Reacting, commenting, posting and other forms, messaging, uploads, realtime and the native app are next (see M11 in `../docs/rewrite-plan.md`). Other `api.php` calls return nothing in this mode.
+It covers pages, menus, feeds, lists of posts, discussions, groups, comments and notifications, post, discussion, profile and group pages, avatars, signing in and out, and the everyday actions: liking, saving, reposting, commenting and replying, posting to your timeline, following, joining groups and subscribing to discussions. Other forms, editing, uploads, messaging, realtime and the native app are next (see M11 in `../docs/rewrite-plan.md`). Other `api.php` calls return nothing in this mode.
 
 To try it next to a NEO on UNA, give the una-rs server `UNA_HTTP__APP_URL` of this NEO so it accepts its requests, and run:
 

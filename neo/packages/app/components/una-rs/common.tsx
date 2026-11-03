@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'app/design/typography';
 import { Row } from 'app/design/view';
+import Html from 'app/ui/atoms/html';
 import { Icon } from 'app/ui/atoms/icon';
 import ElementTime from 'app/ui/atoms/time';
 import Profile from 'app/ui/molecules/profile/profile';
@@ -74,4 +75,13 @@ export function RsStats({ comments = 0, reactions = 0, reposts = 0 }: { comments
 /** A small label such as "Pinned" or "Locked". */
 export function RsBadge({ children }: { children: React.ReactNode }) {
     return <Text className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{children}</Text>;
+}
+
+/**
+ * Rich text from una-rs (`*_html`, sanitized by the server). NEO's usual
+ * preprocessing decodes entities, which would turn text someone typed as
+ * `<b>` back into markup, so it is skipped; the client still sanitizes.
+ */
+export function RsHtml({ html }: { html: string }) {
+    return <Html data={html} preprocess={false} />;
 }

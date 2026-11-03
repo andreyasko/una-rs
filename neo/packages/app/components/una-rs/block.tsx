@@ -3,9 +3,17 @@
  * component for its kind. Data is typed per kind by the generated client.
  */
 import type { ComponentType } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import { BlockWrapper as JsBlockWrapper } from 'app/components/block-wrapper';
+import { useCurrentUser } from 'app/context/user';
+import { Text } from 'app/design/typography';
+import { View } from 'app/design/view';
+import Link from 'app/ui/atoms/link';
+import { refreshLists } from 'app/lib/una-rs/actions';
 import { layoutForList } from 'app/customization/functions';
 import type { BlockData, BlockKind, Page, TypedBlock } from 'app/lib/una-rs/client';
+import { CommentComposer, FeedComposer } from './actions';
 import { ActivityCard, CommentItem, DiscussionCard, GroupCard, NotificationItem, PostCard } from './cards';
 import { RsListBlock } from './list-block';
 import {
@@ -41,6 +49,54 @@ function list<K extends BlockKind>(Card: ComponentType<{ item: Paged<K>; index?:
     };
 }
 
+/** Comments on an item, with a box to add one (or a way to sign in). */
+function CommentsBlock({ block }: { block: TypedBlock<'social.comments'> }) {
+    const { t } = useTranslation();
+    const qc = useQueryClient();
+    const { currentUser } = useCurrentUser();
+    const Comments = COMMENTS_LIST;
+    const target = block.endpoint?.match(/\/content\/([^/?]+)\/comments/)?.[1];
+    return (
+        <View className="gap-3">
+            {target &&
+                (currentUser ? (
+                    <CommentComposer
+                        targetId={target}
+                        onPosted={() => void refreshLists(qc, (e) => e.includes(`/content/${target}/comments`))}
+                    />
+                ) : (
+                    currentUser === false && (
+                        <Link href="/login">
+                            <Text className="text-sm text-accent-foreground">{t('Sign in to comment')}</Text>
+                        </Link>
+                    )
+                ))}
+            <Comments block={block} />
+        </View>
+    );
+}
+
+const COMMENTS_LIST = list<'social.comments'>(CommentItem, 'w-full', 'No comments yet.');
+
+/**
+ * A feed with the post box above it: on the viewer's own feeds, and on their
+ * own profile's timeline.
+ */
+function feed<K extends 'timeline.home' | 'timeline.for_you' | 'timeline.profile'>(empty?: string) {
+    const Feed = list<K>(ActivityCard as ComponentType<{ item: Paged<K>; index?: number }>, 'w-full', empty);
+    return function FeedKind({ block }: { block: TypedBlock<K> }) {
+        const { currentUser } = useCurrentUser();
+        const profile = block.endpoint?.match(/\/profiles\/([^/?]+)\/timeline/)?.[1];
+        const mine = !!currentUser && (profile === undefined || profile === String(currentUser.id));
+        return (
+            <View className="gap-3">
+                {mine && <FeedComposer />}
+                <Feed block={block} />
+            </View>
+        );
+    };
+}
+
 /** A block that shows one thing, on the block's surface. */
 function view<K extends BlockKind>(View: ComponentType<{ data: NonNullable<BlockData[K]> }>) {
     return function ViewKind({ block }: { block: TypedBlock<K> }) {
@@ -53,12 +109,12 @@ const LISTS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'posts.list': list<'posts.list'>(PostCard, 'bx_posts', 'No posts yet.'),
     'discussions.list': list<'discussions.list'>(DiscussionCard, 'bx_forum', 'No discussions yet.'),
     'groups.list': list<'groups.list'>(GroupCard, 'bx_groups', 'No groups yet.'),
-    'timeline.home': list<'timeline.home'>(ActivityCard, 'w-full', 'Follow people or join groups to fill your feed.'),
+    'timeline.home': feed<'timeline.home'>('Follow people or join groups to fill your feed.'),
     'timeline.public': list<'timeline.public'>(ActivityCard, 'w-full'),
     'timeline.hot': list<'timeline.hot'>(ActivityCard, 'w-full'),
-    'timeline.for_you': list<'timeline.for_you'>(ActivityCard, 'w-full', 'Follow people or join groups to fill your feed.'),
-    'timeline.profile': list<'timeline.profile'>(ActivityCard, 'w-full'),
-    'social.comments': list<'social.comments'>(CommentItem, 'w-full', 'No comments yet.'),
+    'timeline.for_you': feed<'timeline.for_you'>('Follow people or join groups to fill your feed.'),
+    'timeline.profile': feed<'timeline.profile'>(),
+    'social.comments': CommentsBlock,
     'notify.list': list<'notify.list'>(NotificationItem, 'w-full', 'No notifications.'),
 };
 

@@ -1,15 +1,21 @@
 /** Cards for una-rs list items, built on NEO's unit pieces and typed by the API. */
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
+import { NeoButton } from 'app/design/controls';
 import { Text } from 'app/design/typography';
 import { Row, View } from 'app/design/view';
 import { UnitImage, UnitText, UnitTitle, UnitWrapper } from 'app/components/units/helpers';
-import Html from 'app/ui/atoms/html';
+import { Icon } from 'app/ui/atoms/icon';
 import Image from 'app/ui/atoms/image';
 import Link from 'app/ui/atoms/link';
 import ElementTime from 'app/ui/atoms/time';
 import Profile from 'app/ui/molecules/profile/profile';
-import { paths, profileProps, unix, type Schema } from 'app/lib/una-rs/client';
-import { RsAuthor, RsBadge, RsStats, mediaUrl, useCount } from './common';
+import { removeCached, refreshLists } from 'app/lib/una-rs/actions';
+import { paths, profileProps, rs, unix, type Schema } from 'app/lib/una-rs/client';
+import { useRsList } from 'app/lib/una-rs/use-list';
+import { CommentComposer, ItemActions, ReactButton } from './actions';
+import { RsAuthor, RsBadge, RsHtml, mediaUrl, useCount } from './common';
 
 export function PostCard({ item: post, index = 0 }: { item: Schema<'Post'>; index?: number }) {
     return (
@@ -62,65 +68,155 @@ export function DiscussionCard({ item: d }: { item: Schema<'Discussion'> }) {
     );
 }
 
-/** A feed item: who posted or reposted it, and the item as its card says. */
+/**
+ * A feed item: who posted or reposted it, the item as its card says, and what
+ * the viewer can do with it. The text leads to the item's page, when it has one.
+ */
 export function ActivityCard({ item: activity }: { item: Schema<'Activity'> }) {
     const { t } = useTranslation();
+    const qc = useQueryClient();
     const object = activity.object;
+    const [gone, setGone] = useState(false);
+    if (gone) return null;
+    // Feed posts are deleted here; other kinds on their own page.
+    const remove = async () => {
+        const { error } = await rs().DELETE('/api/v1/feed-posts/{id}', { params: { path: { id: object.id } } });
+        if (error) return;
+        setGone(true);
+        removeCached(qc, object.id);
+    };
     const href = paths.item(object.kind, object.id);
     const image = object.media.find((m) => m.kind === 'image');
     const body = object.card.body_html ? (
-        <Html data={object.card.body_html} />
+        <RsHtml html={object.card.body_html} />
     ) : (
         !!object.card.text && <Text className="text-base text-foreground">{object.card.text}</Text>
     );
+    const content = (
+        <View className="gap-3">
+            {!!object.card.title && <UnitTitle title={object.card.title} skeleton={false} />}
+            {body}
+        </View>
+    );
     return (
-        <UnitWrapper data={{ id: activity.id, url: href }} module="bx_timeline" as="list" padding="p-4 gap-3" className="">
+        <UnitWrapper data={{ id: activity.id, url: '' }} module="bx_timeline" as="list" padding="p-4 gap-3" className="">
             <View className="flex-1 min-w-0 gap-3">
                 {activity.verb === 'reposted' && activity.actor && (
                     <Text className="text-xs text-muted-foreground">{t('Reposted by {{name}}', { name: activity.actor.display_name })}</Text>
                 )}
                 <Row className="items-center gap-2">
-                    <RsAuthor profile={object.author ?? (object.anonymous ? null : activity.actor)} at={object.published_at ?? activity.created_at} size="sm" />
+                    <View className="flex-1 min-w-0">
+                        <RsAuthor profile={object.author ?? (object.anonymous ? null : activity.actor)} at={object.published_at ?? activity.created_at} size="sm" />
+                    </View>
                     {activity.pinned && <RsBadge>{t('Pinned')}</RsBadge>}
+                    {object.kind === 'feed_post' && object.viewer?.can_delete && activity.verb === 'posted' && (
+                        <NeoButton
+                            style="borderless"
+                            controlSize="small"
+                            image={<Icon icon="Trash2" size={16} className="text-muted-foreground" />}
+                            accessibilityLabel={t('Delete post')}
+                            onPress={() => void remove()}
+                        />
+                    )}
                 </Row>
-                {!!object.card.title && <UnitTitle title={object.card.title} skeleton={false} />}
-                {body}
+                {href ? <Link href={href}>{content}</Link> : content}
                 {image && (
                     <View className="aspect-video w-full overflow-hidden rounded-xl bg-muted">
                         <Image src={mediaUrl(image)} alt="" view="cover" className="u-cover absolute" sizes="(max-width: 768px) 100vw, 640px" />
                     </View>
                 )}
-                <RsStats comments={object.stats.comments} reactions={object.stats.reactions} reposts={object.stats.reposts} />
+                <ItemActions id={object.id} viewer={object.viewer} stats={object.stats} href={href || undefined} activity={activity} />
             </View>
         </UnitWrapper>
     );
 }
 
+/** A comment with its actions and, on request, its replies. */
 export function CommentItem({ item: comment }: { item: Schema<'Comment'> }) {
+    const { t } = useTranslation();
     const count = useCount();
+    const qc = useQueryClient();
     const author = profileProps(comment.author);
+    const viewer = comment.viewer;
+    const [replying, setReplying] = useState(false);
+    const [showReplies, setShowReplies] = useState(false);
+    const [replies, setReplies] = useState(comment.replies);
+    const [gone, setGone] = useState(false);
+    if (gone) return null;
+    const remove = async () => {
+        const { error } = await rs().DELETE('/api/v1/comments/{id}', { params: { path: { id: comment.id } } });
+        if (error) return;
+        setGone(true);
+        removeCached(qc, comment.id);
+    };
     return (
-        <Row className="gap-3 py-2" style={{ paddingLeft: Math.min(comment.depth, 4) * 24 }}>
-            <Profile {...author} displayType="unit_wo_info" displaySize="sm" />
-            <View className="flex-1 min-w-0 gap-1">
-                <View className="rounded-2xl bg-bubble px-3 py-2 gap-1">
-                    <Row className="items-center gap-2">
-                        {comment.author ? (
-                            <Link href={author.url}>
-                                <Text className="text-sm font-semibold text-foreground">{author.display_name}</Text>
-                            </Link>
-                        ) : (
-                            <Text className="text-sm font-semibold text-muted-foreground">…</Text>
+        <View style={{ paddingLeft: Math.min(comment.depth, 4) * 24 }}>
+            <Row className="gap-3 py-2">
+                <Profile {...author} displayType="unit_wo_info" displaySize="sm" />
+                <View className="flex-1 min-w-0 gap-1">
+                    <View className="rounded-2xl bg-bubble px-3 py-2 gap-1">
+                        <Row className="items-center gap-2">
+                            {comment.author ? (
+                                <Link href={author.url}>
+                                    <Text className="text-sm font-semibold text-foreground">{author.display_name}</Text>
+                                </Link>
+                            ) : (
+                                <Text className="text-sm font-semibold text-muted-foreground">…</Text>
+                            )}
+                            <ElementTime ts={unix(comment.created_at)} addClassName="text-xs text-muted-foreground" />
+                        </Row>
+                        <Text className="text-sm text-foreground">{comment.body}</Text>
+                    </View>
+                    <Row className="items-center gap-1 flex-wrap">
+                        {viewer && <ReactButton id={comment.id} viewer={viewer} />}
+                        {viewer?.can_comment && (
+                            <NeoButton style="borderless" controlSize="small" label={t('Reply')} onPress={() => setReplying(!replying)} />
                         )}
-                        <ElementTime ts={unix(comment.created_at)} addClassName="text-xs text-muted-foreground" />
+                        {replies > 0 && (
+                            <NeoButton
+                                style="borderless"
+                                controlSize="small"
+                                label={showReplies ? t('Hide replies') : count(replies, 'View {{count}} reply', 'View {{count}} replies')}
+                                onPress={() => setShowReplies(!showReplies)}
+                            />
+                        )}
+                        {viewer?.can_delete && (
+                            <NeoButton style="borderless" controlSize="small" role="destructive" label={t('Delete')} onPress={() => void remove()} />
+                        )}
                     </Row>
-                    <Text className="text-sm text-foreground">{comment.body}</Text>
+                    {replying && (
+                        <CommentComposer
+                            targetId={comment.target_id}
+                            parentId={comment.id}
+                            autoFocus
+                            onPosted={() => {
+                                setReplying(false);
+                                setReplies(replies + 1);
+                                setShowReplies(true);
+                                void refreshLists(qc, (e) => e.includes(`/comments/${comment.id}/replies`));
+                            }}
+                        />
+                    )}
                 </View>
-                {comment.replies > 0 && (
-                    <Text className="px-3 text-xs text-muted-foreground">{count(comment.replies, '{{count}} reply', '{{count}} replies')}</Text>
-                )}
-            </View>
-        </Row>
+            </Row>
+            {showReplies && <Replies parentId={comment.id} />}
+        </View>
+    );
+}
+
+/** Replies to one comment, oldest first, a page at a time. */
+function Replies({ parentId }: { parentId: string }) {
+    const { t } = useTranslation();
+    const list = useRsList<Schema<'Comment'>>(`/api/v1/comments/${parentId}/replies?limit=20`, null);
+    return (
+        <View>
+            {list.items.map((reply) => (
+                <CommentItem key={reply.id} item={reply} />
+            ))}
+            {list.hasMore && (
+                <NeoButton style="borderless" controlSize="small" label={t('More replies')} loading={list.loadingMore} onPress={list.loadMore} />
+            )}
+        </View>
     );
 }
 

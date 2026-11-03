@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO group_members (group_id, profile_id, role, status, joined_at, created_at)\n             VALUES ($1, $2, $3::text::group_role, $4::text::membership_status,\n                     CASE WHEN $4 = 'active' THEN COALESCE($5, now()) END, COALESCE($5, now()))\n             ON CONFLICT (group_id, profile_id) DO UPDATE SET\n                 role = CASE WHEN group_members.role = 'owner' THEN group_members.role ELSE EXCLUDED.role END,\n                 status = CASE WHEN group_members.role = 'owner' THEN group_members.status ELSE EXCLUDED.status END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c8ba37bc9444739ed48068b2f00b9f4f5cecd67bda67ed120f58e62a42e1300d"
+}

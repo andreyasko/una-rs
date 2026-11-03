@@ -1,6 +1,7 @@
 //! `una`: the UNA server binary.
 
 mod modules;
+mod seed;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -53,6 +54,36 @@ enum Command {
     /// Operator tasks.
     #[command(subcommand)]
     Admin(AdminCommand),
+    /// Fill the database with synthetic people, follows, groups and posts,
+    /// for load tests. Every password is `password`.
+    Seed {
+        #[arg(long, default_value_t = 10_000)]
+        people: i64,
+        /// Follows per person, skewed towards a few popular profiles.
+        #[arg(long, default_value_t = 30)]
+        follows: i64,
+        /// Feed posts per person.
+        #[arg(long, default_value_t = 5)]
+        posts: i64,
+        #[arg(long, default_value_t = 100)]
+        groups: i64,
+    },
+    /// Import a UNA site's database. Safe to run again: later runs bring
+    /// over what was added or changed since.
+    Import {
+        /// The UNA database, `mysql://user:password@host:port/database`.
+        #[arg(long, env = "UNA_IMPORT_SOURCE")]
+        source: String,
+        /// Read everything, and remove what the source no longer has.
+        #[arg(long)]
+        full: bool,
+        /// Print the report as JSON.
+        #[arg(long)]
+        json: bool,
+        /// Leave fan-out into home feeds to a running `una worker`.
+        #[arg(long)]
+        no_drain: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -96,6 +127,27 @@ async fn main() -> anyhow::Result<()> {
             .await
         }
         Command::Worker => run(cli.config.as_deref(), Roles { worker: true }, false, false).await,
+        Command::Seed {
+            people,
+            follows,
+            posts,
+            groups,
+        } => {
+            let kernel = tool_kernel(cli.config.as_deref(), "una-seed").await?;
+            let options = seed::SeedOptions {
+                people,
+                follows,
+                posts,
+                groups,
+            };
+            seed::seed(kernel.state(), &options).await
+        }
+        Command::Import {
+            source,
+            full,
+            json,
+            no_drain,
+        } => import(cli.config.as_deref(), source, full, json, no_drain).await,
         Command::Admin(command) => {
             let config = init(cli.config.as_deref())?;
             let db = Db::connect(&config.database, "una-admin").await?;
@@ -160,6 +212,40 @@ async fn run(
     stop(tasks).await;
     info!("stopped");
     Ok(())
+}
+
+async fn import(
+    path: Option<&std::path::Path>,
+    source: String,
+    full: bool,
+    json: bool,
+    no_drain: bool,
+) -> anyhow::Result<()> {
+    let kernel = tool_kernel(path, "una-import").await?;
+    let report = una_importer::run(kernel.state(), &una_importer::Options { source, full }).await?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!("{report}");
+    }
+    if !no_drain {
+        info!("filling home feeds");
+        let ran = kernel.run_pending().await?;
+        info!(jobs = ran, "home feeds filled");
+    }
+    Ok(())
+}
+
+/// A kernel for one-off commands: no HTTP, no background tasks.
+async fn tool_kernel(path: Option<&std::path::Path>, name: &str) -> anyhow::Result<Kernel> {
+    let config = init(path)?;
+    let db = Db::connect(&config.database, name).await?;
+    let registry = Registry::build(&modules::all())?;
+    let options = KernelOptions {
+        clock: Some(Arc::new(SystemClock)),
+        metrics: None,
+    };
+    Kernel::new(config, registry, db, options).await
 }
 
 async fn serve_admin(addr: SocketAddr, app: axum::Router, shutdown: CancellationToken) {

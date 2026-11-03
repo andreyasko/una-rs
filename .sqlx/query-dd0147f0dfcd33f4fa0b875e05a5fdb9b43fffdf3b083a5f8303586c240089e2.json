@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id FROM activities a\n                 WHERE a.pull_actor AND a.id < $2 AND a.id >= $3\n                   AND a.actor_id IN (SELECT followee_id FROM follows WHERE follower_id = $1)\n                 ORDER BY a.id DESC LIMIT $4",
+  "query": "INSERT INTO activities (id, verb, actor_id, object_id, owner_id, created_at)\n         VALUES ($1, 'reposted', $2, $3, $2, COALESCE($4, now()))\n         ON CONFLICT (actor_id, object_id) WHERE verb = 'reposted' DO NOTHING RETURNING id",
   "describe": {
     "columns": [
       {
@@ -20,12 +20,12 @@
         "Int8",
         "Int8",
         "Int8",
-        "Int8"
+        "Timestamptz"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "9d5ef938b15ffaa8c2b943061081093d92d9498a7d4fc43556f5a6a9845735b2"
+  "hash": "dd0147f0dfcd33f4fa0b875e05a5fdb9b43fffdf3b083a5f8303586c240089e2"
 }

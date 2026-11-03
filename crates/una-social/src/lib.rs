@@ -25,7 +25,7 @@ use una_kernel::{
 };
 use utoipa_axum::router::OpenApiRouter;
 
-pub use tags::{extract_mentions, extract_tags, index_text};
+pub use tags::{extract_mentions, extract_tags, index_imported_text, index_text};
 
 pub mod permissions {
     pub const COMMENT: &str = "social.comment";

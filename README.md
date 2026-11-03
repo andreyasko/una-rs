@@ -19,8 +19,9 @@ A Rust rewrite of the [UNA](https://github.com/unacms/UNA) community platform se
 | M5 Discussions | Done: categories in a tree, each optionally limited to some roles; pinning, locking, resolving with an answer; last reply kept in step with replies; subscriptions that notify; read positions and unread counts; discussions in groups |
 | M6 Timeline | Done: activities from posts, discussions and feed posts; reposts; home inboxes written on post, with large accounts and groups read on demand; public, hot, For You and profile or group feeds; pinned, sticky and promoted activities; mutes and blocks applied; live hints over WebSocket |
 | M7 Layout and admin | Done: pages, blocks and menus with role and platform filters; block types and forms declared by modules; `/layout/resolve` returns each block's first page of data in one round trip; form schemas from the request types; page and menu editing for Studio, checked and audited; one moderation queue for every kind of content |
-| M8 Migration and scale | Next |
-| M9–M10 | Planned; M10 is the Studio app |
+| M8 Migration and scale | Done: `una import` brings over a UNA site's accounts (with their passwords), profiles, roles, follows, friends, groups and members, categories, posts, discussions, comments, reactions and timeline activity, re-runnably and with a report that accounts for every row; `una seed` generates skewed synthetic data; k6 scenarios and an ab check; measurements in `load/results.md` |
+| M9 NEO adapter | Next |
+| M10 | Planned: the Studio app |
 
 ## Quick start
 
@@ -59,6 +60,8 @@ Then open:
 | `una openapi [--out openapi.json]` | Writes the OpenAPI document. No database needed. |
 | `una admin grant-role <email> <role> [--verify-email]` | Gives an account a role, for example the first `admin` |
 | `una admin revoke-role <email> <role>` | Takes a role away |
+| `una import --source mysql://… [--full] [--json]` | Imports a UNA site's database; safe to run again, and later runs bring over only what changed. See [parity/](parity/README.md). |
+| `una seed [--people N --follows N --posts N --groups N]` | Fills an empty database with synthetic data for load tests ([load/](load/README.md)) |
 
 Configuration is layered: compiled defaults, then `una.toml` (see [una.example.toml](una.example.toml)), then environment variables such as `UNA_DATABASE__URL` or `UNA_HTTP__BIND`.
 

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT mark FROM import_marks WHERE entity = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mark",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "import_marks",
+            "name": "mark"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "127353c7223ae3e3775718fbb01909b77ead18637f384c19b622a4d9ade0ed52"
+}

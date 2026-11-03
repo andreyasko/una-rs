@@ -14,7 +14,7 @@ use figment::Figment;
 use figment::providers::{Env, Format, Serialized, Toml};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use una_core::id::MAX_NODE;
+use una_core::id::IMPORT_NODES;
 use una_db::DbConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -110,8 +110,11 @@ impl Config {
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
-        if self.node_id > MAX_NODE {
-            bail!("node_id must be at most {MAX_NODE}, got {}", self.node_id);
+        if self.node_id >= IMPORT_NODES {
+            bail!(
+                "node_id must be below {IMPORT_NODES} (higher ids are reserved for imports), got {}",
+                self.node_id
+            );
         }
         if self.worker.concurrency == 0 {
             bail!("worker.concurrency must be at least 1");

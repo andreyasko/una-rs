@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", visible_to FROM discussion_categories",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "discussion_categories",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "visible_to",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "discussion_categories",
+            "name": "visible_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "a776246d1c402cc10f45e5d96c58566a5f5167422ef71f956a46ed7273cee9df"
+}

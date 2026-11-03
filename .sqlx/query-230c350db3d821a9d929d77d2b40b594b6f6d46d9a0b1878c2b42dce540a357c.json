@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO post_revisions (post_id, revision, editor_id, title, summary, body_html, created_at)\n                 VALUES ($1, 1, $2, $3, $4, $5, COALESCE($6, now()))\n                 ON CONFLICT (post_id, revision) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary, body_html = EXCLUDED.body_html",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "230c350db3d821a9d929d77d2b40b594b6f6d46d9a0b1878c2b42dce540a357c"
+}

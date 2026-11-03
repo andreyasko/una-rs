@@ -29,6 +29,7 @@ use una_kernel::{
     AppState, Job, Manifest, Module, PermissionSpec, Registrar, SettingsGroup, roles,
 };
 
+pub use crypto::hash_password;
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
 pub use service::{
     Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,

@@ -1,0 +1,68 @@
+# Load results
+
+## 2026-11-03: M1 Max, Docker Desktop, 50k people
+
+Dataset from `una seed --people 50000 --follows 40 --posts 4 --groups 200`:
+50,000 people, 1.97 million follows (median person: 22 followers, 40
+followed; the two most followed have 33,000 and 12,000, above the fan-out
+limit, so their posts are read on demand), 200,000 feed posts and
+activities, 3.9 million inbox rows, 4,936 hot posts.
+
+Apache Bench, 2,000 requests at concurrency 20, one signed-in member, 20
+items per page, release build:
+
+| Feed | Server on the host, Postgres in Docker |
+|---|---|
+| home | 603 req/s, p50 31 ms, p99 56 ms |
+| for-you | 420 req/s, p50 46 ms, p99 68 ms |
+| public | 663 req/s, p50 29 ms, p99 42 ms |
+| hot | 668 req/s, p50 28 ms, p99 59 ms |
+
+With the server on the host, the limit is Docker Desktop, not una-rs: during
+the run its VM and port-forwarding process used about 560% CPU against
+85% for the server, and the same server answers `/healthz` (no database) at
+29,000 req/s. Every query crosses the forwarding layer, so throughput
+follows queries per request (about ten for a home page) and not their cost:
+in Postgres, a home page takes about 1 ms in total
+(`pg_stat_statements`), and every query plan uses indexes. EXPLAIN of the
+home feed's visibility filter over 60 candidates: 1.2 ms, primary-key and
+index lookups only.
+
+The latency targets in the plan (feed pages under 50 ms at p99) assume
+Postgres on the same network as the API, which a Mac with Docker Desktop
+doesn't give. Measure on Linux, or with the server inside the compose
+network (below).
+
+### Server inside the compose network
+
+`docker build -t una-rs:load .`, run on the `una-rs_default` network with
+`UNA_DATABASE__URL=postgres://una:una@postgres:5432/una_seed`, published on
+port 8094. Only HTTP crosses Docker's forwarding now.
+
+| Feed | Server next to Postgres |
+|---|---|
+| home | 1,025 req/s, p50 16 ms, p99 97 ms |
+| home, following popular accounts | 1,099 req/s, p50 17 ms, p99 36 ms |
+| for-you | 672 req/s, p50 25 ms, p99 79 ms |
+| public | 1,127 req/s, p50 16 ms, p99 46 ms |
+| hot | 1,016 req/s, p50 16 ms, p99 66 ms |
+
+`/healthz` through the same published port: 7,354 req/s, p99 11 ms, so the
+forwarding still caps these figures. During a home run the server used
+1.8 cores and Postgres 3.0, for about 10,000 small queries a second.
+
+What would move these numbers next, in order:
+
+1. Fewer queries per request. A home page makes about ten: the session,
+   the viewer's profiles and groups, the feed, then authors, cards, media,
+   reactions and reposts. A short-lived session cache (with revocation
+   pushed over `LISTEN`) and the hydrated-card cache the plan puts in Redis
+   would remove most of them.
+2. For You runs the home and hot pipelines both; caching the hot page for a
+   few seconds, as it's the same for everyone with the same filters, halves
+   its work.
+3. A Linux run with Postgres on the host network, to measure without
+   Docker Desktop at all.
+
+Changes made from this run: the home feed's three sources became one query,
+and a page's author, card, media and viewer lookups run concurrently.

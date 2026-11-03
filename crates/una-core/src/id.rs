@@ -27,6 +27,9 @@ const TIME_SHIFT: u32 = NODE_BITS + SEQ_BITS;
 const MAX_SEQ: u64 = (1 << SEQ_BITS) - 1;
 /// Highest node id that fits the layout.
 pub const MAX_NODE: u16 = (1 << NODE_BITS) - 1;
+/// Node ids from here up are reserved for imported rows, so their ids never
+/// collide with ids servers generate.
+pub const IMPORT_NODES: u16 = 480;
 
 /// Time-ordered identifier, encoded in JSON as a decimal string.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type, ToSchema)]
@@ -55,6 +58,13 @@ impl Id {
 
     pub const fn sequence(self) -> u16 {
         (self.0 & MAX_SEQ as i64) as u16
+    }
+
+    /// The id at `unix_ms` with the given node and sequence. For imports,
+    /// which derive ids from a row's original creation time.
+    pub const fn compose(unix_ms: i64, node: u16, sequence: u16) -> Self {
+        let base = Self::min_at(unix_ms).0;
+        Self(base | (((node & MAX_NODE) as i64) << SEQ_BITS) | ((sequence as u64 & MAX_SEQ) as i64))
     }
 
     /// The smallest id that can exist at `unix_ms`; a keyset bound for time ranges.

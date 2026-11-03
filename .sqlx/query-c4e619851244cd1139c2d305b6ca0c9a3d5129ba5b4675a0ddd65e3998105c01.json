@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO activities (id, verb, actor_id, actor_hidden, object_id, owner_id, context_id,\n                                             pinned_at, sticky_at, promoted_at, created_at)\n                     VALUES ($1, 'posted', $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10))\n                     ON CONFLICT (object_id) WHERE verb = 'posted' DO UPDATE SET\n                         pinned_at = EXCLUDED.pinned_at, sticky_at = EXCLUDED.sticky_at, promoted_at = EXCLUDED.promoted_at\n                     RETURNING (xmax = 0) AS \"inserted!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "inserted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c4e619851244cd1139c2d305b6ca0c9a3d5129ba5b4675a0ddd65e3998105c01"
+}

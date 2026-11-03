@@ -3807,6 +3807,7 @@ dependencies = [
  "axum",
  "clap",
  "serde_json",
+ "sqlx",
  "tokio",
  "tokio-util",
  "tracing",
@@ -3820,6 +3821,7 @@ dependencies = [
  "una-graph",
  "una-groups",
  "una-identity",
+ "una-importer",
  "una-kernel",
  "una-layout",
  "una-mail",
@@ -4047,6 +4049,34 @@ dependencies = [
  "una-mail",
  "utoipa",
  "utoipa-axum",
+]
+
+[[package]]
+name = "una-importer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-discussions",
+ "una-graph",
+ "una-groups",
+ "una-kernel",
+ "una-media",
+ "una-notify",
+ "una-posts",
+ "una-realtime",
+ "una-search",
+ "una-social",
+ "una-testkit",
+ "una-timeline",
 ]
 
 [[package]]

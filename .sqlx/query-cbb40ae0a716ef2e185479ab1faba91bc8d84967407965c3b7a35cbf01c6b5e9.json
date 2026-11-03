@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO posts (id, title, summary, body_html, body_text, category_id, reading_minutes)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7)\n                 ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary,\n                     body_html = EXCLUDED.body_html, body_text = EXCLUDED.body_text,\n                     category_id = EXCLUDED.category_id, reading_minutes = EXCLUDED.reading_minutes",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cbb40ae0a716ef2e185479ab1faba91bc8d84967407965c3b7a35cbf01c6b5e9"
+}

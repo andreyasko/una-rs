@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content (id, kind, author_id, anonymous, context_id, audience, state, moderation, publish_at,\n                              published_at, featured_at, comments_enabled, allowed_roles, created_at, updated_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, now()), COALESCE($15, $14, now()))\n         ON CONFLICT (id) DO UPDATE SET\n             author_id = EXCLUDED.author_id, anonymous = EXCLUDED.anonymous, context_id = EXCLUDED.context_id,\n             audience = EXCLUDED.audience, state = EXCLUDED.state, moderation = EXCLUDED.moderation,\n             publish_at = EXCLUDED.publish_at, published_at = EXCLUDED.published_at, featured_at = EXCLUDED.featured_at,\n             comments_enabled = EXCLUDED.comments_enabled, allowed_roles = EXCLUDED.allowed_roles,\n             updated_at = EXCLUDED.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Bool",
+        "Int8",
+        {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "content_state",
+            "kind": {
+              "Enum": [
+                "draft",
+                "scheduled",
+                "processing",
+                "published",
+                "hidden",
+                "deleted"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "moderation_state",
+            "kind": {
+              "Enum": [
+                "approved",
+                "pending",
+                "rejected"
+              ]
+            }
+          }
+        },
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Bool",
+        "TextArray",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b108978b6ea6e46ed3187efde1d1d390ebbdeaa1a2beeac8cde22690b8ce1b3d"
+}

@@ -121,33 +121,18 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
         .iter()
         .flat_map(|r| [r.actor_id, r.author_id])
         .collect();
-    let profiles: HashMap<Id, Profile> =
-        una_identity::load_profiles_by_ids(state.db(), &profile_ids)
-            .await?
-            .into_iter()
-            .map(|p| (p.id, p))
-            .collect();
     let objects: Vec<(Id, String)> = rows.iter().map(|r| (r.object_id, r.kind.clone())).collect();
-    let cards = state.ext::<Cards>().load(state, &objects).await?;
     let object_ids: Vec<Id> = objects.iter().map(|(id, _)| *id).collect();
-    let media = una_media::for_content(state, &object_ids).await?;
-
-    let mut reactions = HashMap::new();
-    let mut reposted = HashSet::new();
-    if let Some(me) = ctx.acting {
-        reactions = una_social::reactions_of(state, me, &object_ids).await?;
-        let raw: Vec<i64> = object_ids.iter().map(|id| id.get()).collect();
-        reposted = sqlx::query_scalar!(
-            r#"SELECT object_id AS "id: Id" FROM activities
-               WHERE verb = 'reposted' AND actor_id = $1 AND object_id = ANY($2)"#,
-            me.get(),
-            &raw,
-        )
-        .fetch_all(state.db().rw())
-        .await?
-        .into_iter()
-        .collect();
-    }
+    // Independent lookups run at once: a page costs one round trip of
+    // latency for them, not five.
+    let card_sources = state.ext::<Cards>();
+    let (profiles, cards, media, (reactions, reposted)) = futures::try_join!(
+        una_identity::load_profiles_by_ids(state.db(), &profile_ids),
+        card_sources.load(state, &objects),
+        una_media::for_content(state, &object_ids),
+        viewer_marks(state, ctx, &object_ids),
+    )?;
+    let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
 
     Ok(rows
         .into_iter()
@@ -193,4 +178,31 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
             }
         })
         .collect())
+}
+
+/// The viewer's reactions to and reposts of `objects`.
+async fn viewer_marks(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    objects: &[Id],
+) -> Result<(HashMap<Id, String>, HashSet<Id>)> {
+    let Some(me) = ctx.acting else {
+        return Ok((HashMap::new(), HashSet::new()));
+    };
+    let raw: Vec<i64> = objects.iter().map(|id| id.get()).collect();
+    let reposts = async {
+        Ok::<_, una_core::Error>(
+            sqlx::query_scalar!(
+                r#"SELECT object_id AS "id: Id" FROM activities
+                   WHERE verb = 'reposted' AND actor_id = $1 AND object_id = ANY($2)"#,
+                me.get(),
+                &raw,
+            )
+            .fetch_all(state.db().ro())
+            .await?
+            .into_iter()
+            .collect(),
+        )
+    };
+    futures::try_join!(una_social::reactions_of(state, me, objects), reposts)
 }

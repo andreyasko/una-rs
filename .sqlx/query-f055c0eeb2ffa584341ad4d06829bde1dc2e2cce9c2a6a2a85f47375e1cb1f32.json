@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO import_ids (entity, legacy_id, id)\n             SELECT * FROM UNNEST($1::text[], $2::bigint[], $3::bigint[])\n             ON CONFLICT (entity, legacy_id) DO UPDATE SET id = EXCLUDED.id, imported_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f055c0eeb2ffa584341ad4d06829bde1dc2e2cce9c2a6a2a85f47375e1cb1f32"
+}

@@ -155,11 +155,17 @@ impl ViewerCtx {
         let Some(viewer) = &viewer.0 else {
             return Ok(Self::guest());
         };
-        let owned = una_identity::owned_profile_ids(state.db(), viewer.account_id).await?;
-        let contexts = match viewer.profile_id {
-            Some(profile) => state.ext::<Contexts>().memberships(state, profile).await?,
-            None => Vec::new(),
+        let memberships = async {
+            match viewer.profile_id {
+                Some(profile) => state.ext::<Contexts>().memberships(state, profile).await,
+                None => Ok(Vec::new()),
+            }
         };
+        // Both are needed for every signed-in request; one round trip.
+        let (owned, contexts) = futures::try_join!(
+            una_identity::owned_profile_ids(state.db(), viewer.account_id),
+            memberships,
+        )?;
         Ok(Self {
             signed_in: true,
             acting: viewer.profile_id,

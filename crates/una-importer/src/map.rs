@@ -1,0 +1,288 @@
+//! How UNA's values become una-rs values. Pure functions, unit-tested.
+
+use una_content::{Audience, ContentState, Moderation};
+use una_core::Id;
+use una_core::id::IMPORT_NODES;
+
+/// What a legacy id belongs to. Each entity gets its own node id, so ids
+/// derived from creation time never collide across entities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Entity {
+    Account,
+    Profile,
+    PostCategory,
+    Post,
+    ForumCategory,
+    Discussion,
+    PostComment,
+    ForumComment,
+    PostActivity,
+    DiscussionActivity,
+    FeedPost,
+    FeedPostActivity,
+    Repost,
+}
+
+impl Entity {
+    pub const ALL: [Self; 13] = [
+        Self::Account,
+        Self::Profile,
+        Self::PostCategory,
+        Self::Post,
+        Self::ForumCategory,
+        Self::Discussion,
+        Self::PostComment,
+        Self::ForumComment,
+        Self::PostActivity,
+        Self::DiscussionActivity,
+        Self::FeedPost,
+        Self::FeedPostActivity,
+        Self::Repost,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Account => "account",
+            Self::Profile => "profile",
+            Self::PostCategory => "post_category",
+            Self::Post => "post",
+            Self::ForumCategory => "forum_category",
+            Self::Discussion => "discussion",
+            Self::PostComment => "post_comment",
+            Self::ForumComment => "forum_comment",
+            Self::PostActivity => "post_activity",
+            Self::DiscussionActivity => "discussion_activity",
+            Self::FeedPost => "feed_post",
+            Self::FeedPostActivity => "feed_post_activity",
+            Self::Repost => "repost",
+        }
+    }
+
+    fn node(self) -> u16 {
+        IMPORT_NODES + Self::ALL.iter().position(|e| *e == self).unwrap_or(0) as u16
+    }
+
+    /// The una-rs id of legacy row `legacy` created at `unix_secs`: the same
+    /// on every run, ordered by creation time like generated ids.
+    pub fn id(self, legacy: i64, unix_secs: i64) -> Id {
+        // A second's worth of milliseconds spreads rows created in the
+        // same second; the low bits of the legacy id fill the sequence.
+        let ms = unix_secs.max(0) * 1000 + (legacy.rem_euclid(1000));
+        Id::compose(ms, self.node(), (legacy.rem_euclid(4096)) as u16)
+    }
+}
+
+/// UNA's `allow_view_to` / `object_privacy_view`. Negative values are a
+/// group's profile id: the item was posted into that group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Privacy {
+    Known(Audience),
+    InGroup(i64),
+    /// Selected friends, relations, custom lists: no equivalent yet, so
+    /// the item is kept to its author.
+    Unsupported,
+}
+
+pub fn privacy(raw: &str) -> Privacy {
+    let raw = raw.trim();
+    match raw {
+        "3" | "" => Privacy::Known(Audience::Public),
+        "4" => Privacy::Known(Audience::Members),
+        "5" => Privacy::Known(Audience::Friends),
+        "1" | "2" => Privacy::Known(Audience::Private),
+        _ => match raw.parse::<i64>() {
+            Ok(n) if n < 0 => Privacy::InGroup(-n),
+            _ => Privacy::Unsupported,
+        },
+    }
+}
+
+/// Group visibility from a group's own `allow_view_to`.
+pub fn group_visibility(raw: &str) -> &'static str {
+    match raw.trim() {
+        "3" | "4" | "" => "public",
+        "s" => "secret",
+        _ => "closed",
+    }
+}
+
+/// The audience of an item posted into a group: what the group lets its
+/// content be seen as.
+pub fn audience_in_group(visibility: &str) -> Audience {
+    if visibility == "public" {
+        Audience::Public
+    } else {
+        Audience::Context
+    }
+}
+
+/// `status` and `status_admin` of UNA content.
+pub fn content_state(status: &str, published: i64, now: i64) -> (ContentState, Option<i64>) {
+    match status {
+        "active" => (ContentState::Published, None),
+        "hidden" => (ContentState::Hidden, None),
+        "draft" => (ContentState::Draft, None),
+        // `awaiting` meant scheduled, or media still processing.
+        "awaiting" if published > now => (ContentState::Scheduled, Some(published)),
+        "awaiting" => (ContentState::Published, None),
+        _ => (ContentState::Hidden, None),
+    }
+}
+
+pub fn moderation(status_admin: &str) -> Moderation {
+    match status_admin {
+        "pending" => Moderation::Pending,
+        "hidden" => Moderation::Rejected,
+        _ => Moderation::Approved,
+    }
+}
+
+/// una-rs roles for a UNA membership level.
+pub fn level_role(level: i64) -> Option<&'static str> {
+    match level {
+        7 => Some("moderator"),
+        8 => Some("admin"),
+        9 => Some("premium"),
+        _ => None,
+    }
+}
+
+/// Roles allowed by a `visible_for_levels` bitmask (bit `level - 1`);
+/// `None` when every level is allowed.
+pub fn levels_to_roles(mask: i64) -> Option<Vec<String>> {
+    if mask == 2_147_483_647 || mask < 0 {
+        return None;
+    }
+    let mut roles: Vec<String> = Vec::new();
+    let mut add = |role: &str| {
+        if !roles.iter().any(|r| r == role) {
+            roles.push(role.to_owned());
+        }
+    };
+    for level in 1..=31 {
+        if mask & (1 << (level - 1)) == 0 {
+            continue;
+        }
+        match level {
+            1 => add("guest"),
+            2 | 3 => add("member"),
+            4 => add("unconfirmed"),
+            5 => add("pending"),
+            6 => add("suspended"),
+            7 => add("moderator"),
+            8 => add("admin"),
+            9 => add("premium"),
+            _ => {}
+        }
+    }
+    Some(roles)
+}
+
+/// UNA's default reaction names, as una-rs names them.
+pub fn reaction(name: &str) -> &'static str {
+    match name {
+        "love" => "love",
+        "joy" => "laugh",
+        "surprise" => "wow",
+        "sadness" => "sad",
+        "anger" => "angry",
+        _ => "like",
+    }
+}
+
+/// A slug from a language key such as `_bx_posts_cat_Animals_Pets`.
+pub fn slug(key: &str, fallback: i64) -> String {
+    let tail = key.rsplit("_cat_").next().unwrap_or(key);
+    let mut slug = String::new();
+    for c in tail.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    let slug: String = slug.trim_matches('-').chars().take(48).collect();
+    if slug.is_empty() {
+        format!("category-{fallback}")
+    } else {
+        slug
+    }
+}
+
+/// A handle from a UNA profile URI such as `ava-jones`, or `None` if it
+/// can't make one.
+pub fn handle(uri: &str) -> Option<String> {
+    let handle: String = uri
+        .chars()
+        .map(|c| match c {
+            'a'..='z' | '0'..='9' | '_' => c,
+            'A'..='Z' => c.to_ascii_lowercase(),
+            _ => '_',
+        })
+        .collect::<String>()
+        .trim_matches('_')
+        .chars()
+        .take(30)
+        .collect();
+    (handle.len() >= 3).then_some(handle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_stable_ordered_and_distinct() {
+        let a = Entity::Post.id(5, 1_789_000_000);
+        assert_eq!(a, Entity::Post.id(5, 1_789_000_000));
+        assert!(Entity::Post.id(6, 1_789_000_001) > a);
+        assert_ne!(a, Entity::Discussion.id(5, 1_789_000_000));
+        assert_ne!(a, Entity::Post.id(4101, 1_789_000_000));
+        assert!(a.node() >= IMPORT_NODES);
+        // Created at time `t`, the id sorts within that second.
+        let ms = a.timestamp_ms();
+        assert!((1_789_000_000_000..1_789_000_001_000).contains(&ms));
+    }
+
+    #[test]
+    fn privacy_maps_or_stays_private() {
+        assert_eq!(privacy("3"), Privacy::Known(Audience::Public));
+        assert_eq!(privacy("4"), Privacy::Known(Audience::Members));
+        assert_eq!(privacy("2"), Privacy::Known(Audience::Private));
+        assert_eq!(privacy("-12"), Privacy::InGroup(12));
+        assert_eq!(privacy("6"), Privacy::Unsupported);
+        assert_eq!(privacy("99"), Privacy::Unsupported);
+        assert_eq!(group_visibility("c"), "closed");
+        assert_eq!(group_visibility("s"), "secret");
+        assert_eq!(audience_in_group("closed"), Audience::Context);
+    }
+
+    #[test]
+    fn states_split_publishing_from_review() {
+        assert_eq!(
+            content_state("awaiting", 2_000, 1_000),
+            (ContentState::Scheduled, Some(2_000))
+        );
+        assert_eq!(
+            content_state("awaiting", 500, 1_000).0,
+            ContentState::Published
+        );
+        assert_eq!(moderation("pending"), Moderation::Pending);
+        assert_eq!(moderation("active"), Moderation::Approved);
+    }
+
+    #[test]
+    fn levels_and_names() {
+        assert_eq!(levels_to_roles(2_147_483_647), None);
+        // Levels 3 (standard) and 9 (premium).
+        assert_eq!(
+            levels_to_roles((1 << 2) | (1 << 8)),
+            Some(vec!["member".into(), "premium".into()])
+        );
+        assert_eq!(slug("_bx_posts_cat_Animals_Pets", 1), "animals-pets");
+        assert_eq!(slug("_x_cat_", 7), "category-7");
+        assert_eq!(handle("ava-jones").as_deref(), Some("ava_jones"));
+        assert_eq!(handle("x"), None);
+        assert_eq!(reaction("joy"), "laugh");
+    }
+}

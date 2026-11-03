@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO post_categories (id, slug, name, position)\n                     VALUES ($1, CASE WHEN EXISTS (SELECT 1 FROM post_categories WHERE slug = $2::text::citext AND id <> $1)\n                                      THEN $2 || '-' || $1 ELSE $2 END, $3, $4)\n                     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, position = EXCLUDED.position",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ed36fc455a1cf9bc1768720664b0c549c6593cab211c7576f1a2964d9d40e9a0"
+}

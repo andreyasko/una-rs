@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "(SELECT activity_id AS \"id!\", 0 AS \"stream!\" FROM feed_inbox\n            WHERE profile_id = $1 AND activity_id < $2 AND activity_id >= $3\n            ORDER BY activity_id DESC LIMIT $4)\n           UNION ALL\n           (SELECT a.id, 1 FROM activities a\n            WHERE a.pull_actor AND a.id < $2 AND a.id >= $3\n              AND a.actor_id IN (SELECT followee_id FROM follows WHERE follower_id = $1)\n            ORDER BY a.id DESC LIMIT $4)\n           UNION ALL\n           (SELECT a.id, 2 FROM activities a\n            WHERE a.pull_context AND a.id < $2 AND a.id >= $3 AND a.context_id = ANY($5)\n            ORDER BY a.id DESC LIMIT $4)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "stream!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "7791a19bd7f013338e95bb0d5014abfafa7e7a71b1bb376bc37c85de8b694425"
+}

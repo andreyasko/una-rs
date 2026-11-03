@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO account_roles (account_id, role, expires_at) VALUES ($1, $2, $3)\n         ON CONFLICT (account_id, role) DO UPDATE SET expires_at = EXCLUDED.expires_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "52bb5805d77488a3df0985096be0273b89cf5ca64d3442f40e36eec9c0d60fd3"
+}

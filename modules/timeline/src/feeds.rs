@@ -195,63 +195,52 @@ async fn promoted(state: &AppState, ctx: &ViewerCtx) -> Result<Vec<(Id, Id)>> {
     fetch_pairs(state, sql).await
 }
 
-/// Ids from one home stream, newest first, below `before`.
-async fn stream(
+/// Ids from the three home streams, each newest first, below `before`:
+/// the inbox, large accounts the viewer follows, and large groups they're
+/// in. One query, so one round trip.
+async fn streams(
     state: &AppState,
     ctx: &ViewerCtx,
     me: Id,
-    which: usize,
     before: i64,
     horizon: i64,
     k: i64,
-) -> Result<Vec<i64>> {
-    let rows = match which {
-        0 => {
-            sqlx::query_scalar!(
-                "SELECT activity_id FROM feed_inbox
-                 WHERE profile_id = $1 AND activity_id < $2 AND activity_id >= $3
-                 ORDER BY activity_id DESC LIMIT $4",
-                me.get(),
-                before,
-                horizon,
-                k,
-            )
-            .fetch_all(state.db().ro())
-            .await?
+) -> Result<[Vec<i64>; 3]> {
+    let contexts: Vec<i64> = ctx.contexts.iter().map(|c| c.get()).collect();
+    let rows = sqlx::query!(
+        r#"(SELECT activity_id AS "id!", 0 AS "stream!" FROM feed_inbox
+            WHERE profile_id = $1 AND activity_id < $2 AND activity_id >= $3
+            ORDER BY activity_id DESC LIMIT $4)
+           UNION ALL
+           (SELECT a.id, 1 FROM activities a
+            WHERE a.pull_actor AND a.id < $2 AND a.id >= $3
+              AND a.actor_id IN (SELECT followee_id FROM follows WHERE follower_id = $1)
+            ORDER BY a.id DESC LIMIT $4)
+           UNION ALL
+           (SELECT a.id, 2 FROM activities a
+            WHERE a.pull_context AND a.id < $2 AND a.id >= $3 AND a.context_id = ANY($5)
+            ORDER BY a.id DESC LIMIT $4)"#,
+        me.get(),
+        before,
+        horizon,
+        k,
+        &contexts,
+    )
+    .fetch_all(state.db().ro())
+    .await?;
+    let mut streams: [Vec<i64>; 3] = Default::default();
+    for row in rows {
+        if let Some(stream) = usize::try_from(row.stream)
+            .ok()
+            .and_then(|s| streams.get_mut(s))
+        {
+            stream.push(row.id);
         }
-        1 => {
-            sqlx::query_scalar!(
-                "SELECT a.id FROM activities a
-                 WHERE a.pull_actor AND a.id < $2 AND a.id >= $3
-                   AND a.actor_id IN (SELECT followee_id FROM follows WHERE follower_id = $1)
-                 ORDER BY a.id DESC LIMIT $4",
-                me.get(),
-                before,
-                horizon,
-                k,
-            )
-            .fetch_all(state.db().ro())
-            .await?
-        }
-        _ => {
-            let contexts: Vec<i64> = ctx.contexts.iter().map(|c| c.get()).collect();
-            if contexts.is_empty() {
-                return Ok(Vec::new());
-            }
-            sqlx::query_scalar!(
-                "SELECT a.id FROM activities a
-                 WHERE a.pull_context AND a.id < $2 AND a.id >= $3 AND a.context_id = ANY($1)
-                 ORDER BY a.id DESC LIMIT $4",
-                &contexts,
-                before,
-                horizon,
-                k,
-            )
-            .fetch_all(state.db().ro())
-            .await?
-        }
-    };
-    Ok(rows)
+    }
+    for stream in &mut streams {
+        stream.sort_unstable_by(|a, b| b.cmp(a));
+    }
+    Ok(streams)
 }
 
 /// The viewer's home feed: their inbox, merged with what large accounts
@@ -278,10 +267,7 @@ async fn home_window(
     let promoted_count = found.len();
     let mut exhausted = false;
     for _ in 0..HOME_ROUNDS {
-        let mut streams = Vec::with_capacity(3);
-        for which in 0..3 {
-            streams.push(stream(state, ctx, me, which, before, horizon, k).await?);
-        }
+        let streams = streams(state, ctx, me, before, horizon, k).await?;
         // Ids at or above the frontier are complete: every stream that
         // was cut off by `k` has been read at least that far.
         let frontier = streams

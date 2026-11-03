@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO activities (id, verb, actor_id, object_id, owner_id, context_id, pinned_at, sticky_at, promoted_at, created_at)\n               VALUES ($1, 'posted', $2, $3, $4, $5, $6, $7, $8, COALESCE($9, now()))\n               ON CONFLICT (object_id) WHERE verb = 'posted' DO NOTHING\n               RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "activities",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b9007d1829be377cfbc6464b65e90439dc7a5a9dbb43f03b026a2c0f56daee63"
+}

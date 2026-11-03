@@ -29,10 +29,14 @@ pub fn init_tracing(config: &TelemetryConfig, environment: Environment) -> anyho
                 fmt::layer()
                     .json()
                     .flatten_event(true)
-                    .with_current_span(true),
+                    .with_current_span(true)
+                    .with_writer(std::io::stderr),
             )
             .try_init()?,
-        LogFormat::Pretty => registry.with(fmt::layer().compact()).try_init()?,
+        // Logs go to stderr so commands' output on stdout stays clean.
+        LogFormat::Pretty => registry
+            .with(fmt::layer().compact().with_writer(std::io::stderr))
+            .try_init()?,
     }
     Ok(())
 }

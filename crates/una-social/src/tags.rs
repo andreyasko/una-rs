@@ -87,6 +87,27 @@ pub async fn index_text(
     author_id: Id,
     text: &str,
 ) -> Result<()> {
+    index(conn, state, content_id, Some(author_id), text).await
+}
+
+/// Like [`index_text`] but announcing nothing, for imported content whose
+/// mentions are old news.
+pub async fn index_imported_text(
+    conn: &mut PgConnection,
+    state: &AppState,
+    content_id: Id,
+    text: &str,
+) -> Result<()> {
+    index(conn, state, content_id, None, text).await
+}
+
+async fn index(
+    conn: &mut PgConnection,
+    state: &AppState,
+    content_id: Id,
+    announce_as: Option<Id>,
+    text: &str,
+) -> Result<()> {
     let tags = extract_tags(text);
     sqlx::query!(
         "DELETE FROM content_tags WHERE content_id = $1",
@@ -141,6 +162,9 @@ pub async fn index_text(
     )
     .fetch_all(&mut *conn)
     .await?;
+    let Some(author_id) = announce_as else {
+        return Ok(());
+    };
     for profile_id in new_mentions.into_iter().filter(|p| *p != author_id) {
         publish(
             conn,

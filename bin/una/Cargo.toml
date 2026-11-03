@@ -15,6 +15,7 @@ una-groups = { workspace = true }
 una-discussions = { workspace = true }
 una-timeline = { workspace = true }
 una-layout = { workspace = true }
+una-importer = { workspace = true }
 una-api = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
@@ -33,6 +34,7 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 serde_json = { workspace = true }
+sqlx = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }

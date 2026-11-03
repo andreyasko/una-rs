@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO import_marks (entity, mark) VALUES ($1, $2)\n             ON CONFLICT (entity) DO UPDATE SET mark = GREATEST(import_marks.mark, EXCLUDED.mark), updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5cc91bb3fb5aae1891f8664e51eca2f6065de6d342d8f04aed798b1019361bf5"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO profiles (id, account_id, kind, handle, display_name, about) VALUES ($1, $2, 'group', $3::text, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8113d9f6688991a58d2ce398c3c90530d8663a462f93de2af386f7b3078c8709"
+}

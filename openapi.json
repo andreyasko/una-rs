@@ -1363,6 +1363,733 @@
         }
       }
     },
+    "/api/v1/groups": {
+      "get": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Public and closed groups, largest first.",
+        "operationId": "listGroups",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Group"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Creates a group owned by the acting profile.",
+        "operationId": "createGroup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGroup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`handle_taken` or `group_limit`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}": {
+      "get": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "A group. Secret groups exist only for their members and invitees.",
+        "operationId": "getGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Deletes a group with everything posted in it: its owner, or staff.",
+        "operationId": "deleteGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Edits a group: its admins, or staff. Making a group closed or secret\nlimits its existing content to members.",
+        "operationId": "updateGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/content": {
+      "get": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Content posted in a group that the viewer may see, newest first.",
+        "operationId": "listGroupContent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ContextItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/invitations": {
+      "post": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Invites a person or organization. Any member may invite, except in\ninvite-only groups, where moderators and above do. Inviting someone who\nasked to join, as a moderator, lets them in.",
+        "operationId": "inviteToGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/invite-links": {
+      "post": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Creates a shareable invite link. Moderators and above.",
+        "operationId": "createInviteLink",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteLink"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/invite-links/{link}": {
+      "delete": {
+        "tags": [
+          "groups"
+        ],
+        "operationId": "revokeInviteLink",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "link",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/groups/{id}/members": {
+      "get": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "A group's members, newest first.",
+        "operationId": "listGroupMembers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Defaults to active members. Other statuses need a moderator.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Status"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Member"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/members/{profile}": {
+      "delete": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Removes a member, request or invitation. Moderators and above, for\nmembers below their own role.",
+        "operationId": "removeMember",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/members/{profile}/approve": {
+      "post": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Accepts a request to join. Moderators and above.",
+        "operationId": "approveMember",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/members/{profile}/ban": {
+      "post": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Bans a profile from the group; it can't rejoin or be invited until unbanned.",
+        "operationId": "banMember",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "groups"
+        ],
+        "operationId": "unbanMember",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/groups/{id}/members/{profile}/role": {
+      "put": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Changes an active member's role. Admins set moderators and members;\nonly the owner names admins.",
+        "operationId": "setMemberRole",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/membership": {
+      "post": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Joins a group: at once if it's open, with an invitation or invite link;\nas a request awaiting approval otherwise.",
+        "operationId": "joinGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`banned` or `invitation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Leaves a group, or withdraws a request or invitation. The owner must\ngive ownership to someone else first.",
+        "operationId": "leaveGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "409": {
+            "description": "`owner_must_transfer`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/transfer": {
+      "post": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Makes an active member the owner; the current owner becomes an admin.",
+        "operationId": "transferGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/i18n/{locale}": {
       "get": {
         "tags": [
@@ -1655,6 +2382,29 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Page_Connected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/groups": {
+      "get": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "Groups the acting profile is an active member of, most recently joined first.",
+        "operationId": "listMyGroups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Group"
+                  }
                 }
               }
             }
@@ -2080,6 +2830,15 @@
             }
           },
           {
+            "name": "context",
+            "in": "query",
+            "description": "Only posts in this group.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -2222,7 +2981,7 @@
         "tags": [
           "posts"
         ],
-        "summary": "Deletes a post: its author, or staff with `posts.delete_any`.",
+        "summary": "Deletes a post: its author, a moderator of the group it's in, or\nstaff with `posts.delete_any`.",
         "operationId": "deletePost",
         "parameters": [
           {
@@ -3475,6 +4234,21 @@
           "deleted"
         ]
       },
+      "ContextItem": {
+        "type": "object",
+        "required": [
+          "content_id",
+          "kind"
+        ],
+        "properties": {
+          "content_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
       "CreateProfileRequest": {
         "type": "object",
         "required": [
@@ -3628,6 +4402,118 @@
           }
         }
       },
+      "Group": {
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "about",
+          "visibility",
+          "join_policy",
+          "post_policy",
+          "member_count",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Also the group's profile id."
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "about": {
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          },
+          "join_policy": {
+            "$ref": "#/components/schemas/JoinPolicy"
+          },
+          "post_policy": {
+            "$ref": "#/components/schemas/PostPolicy"
+          },
+          "member_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ViewerMembership",
+                "description": "The acting profile's membership, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "GroupChanges": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visibility": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "join_policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JoinPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "post_policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "Hit": {
         "type": "object",
         "required": [
@@ -3647,6 +4533,94 @@
         "type": "string",
         "description": "Time-ordered identifier, encoded in JSON as a decimal string.",
         "example": "1203897410298712064"
+      },
+      "InviteLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "token",
+          "url",
+          "expires_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "token": {
+            "type": "string",
+            "description": "Shown once. Send it as `token` to join."
+          },
+          "url": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InviteLinkRequest": {
+        "type": "object",
+        "properties": {
+          "max_uses": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Defaults to the site's setting.",
+            "minimum": 0
+          }
+        }
+      },
+      "InviteRequest": {
+        "type": "object",
+        "required": [
+          "profile_id"
+        ],
+        "properties": {
+          "profile_id": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "JoinPolicy": {
+        "type": "string",
+        "enum": [
+          "open",
+          "approval",
+          "invite"
+        ]
+      },
+      "JoinRequest": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From an invite link."
+          }
+        }
+      },
+      "JoinResult": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          }
+        }
       },
       "LoginRequest": {
         "type": "object",
@@ -3849,6 +4823,30 @@
           "failed"
         ]
       },
+      "Member": {
+        "type": "object",
+        "required": [
+          "profile",
+          "role",
+          "status",
+          "since"
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "MessageCatalog": {
         "type": "object",
         "required": [
@@ -4003,6 +5001,35 @@
           }
         }
       },
+      "NewGroup": {
+        "type": "object",
+        "required": [
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "about": {
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          },
+          "join_policy": {
+            "$ref": "#/components/schemas/JoinPolicy"
+          },
+          "post_policy": {
+            "$ref": "#/components/schemas/PostPolicy"
+          }
+        }
+      },
       "NewPost": {
         "type": "object",
         "required": [
@@ -4025,7 +5052,19 @@
             "description": "Rich text; sanitized to an allowlist of formatting tags."
           },
           "audience": {
-            "$ref": "#/components/schemas/Audience"
+            "$ref": "#/components/schemas/Audience",
+            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers."
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "A group to post into; the author must be allowed to post there."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "category_id": {
             "oneOf": [
@@ -4361,6 +5400,39 @@
           }
         }
       },
+      "Page_ContextItem": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "content_id",
+                "kind"
+              ],
+              "properties": {
+                "content_id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "kind": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Page_FavoriteItem": {
         "type": "object",
         "description": "A page of results. `next_cursor` is absent on the last page.",
@@ -4399,6 +5471,83 @@
           }
         }
       },
+      "Page_Group": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "display_name",
+                "about",
+                "visibility",
+                "join_policy",
+                "post_policy",
+                "member_count",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id",
+                  "description": "Also the group's profile id."
+                },
+                "handle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "about": {
+                  "type": "string"
+                },
+                "visibility": {
+                  "$ref": "#/components/schemas/Visibility"
+                },
+                "join_policy": {
+                  "$ref": "#/components/schemas/JoinPolicy"
+                },
+                "post_policy": {
+                  "$ref": "#/components/schemas/PostPolicy"
+                },
+                "member_count": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "viewer": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ViewerMembership",
+                      "description": "The acting profile's membership, if any."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Page_Hit": {
         "type": "object",
         "description": "A page of results. `next_cursor` is absent on the last page.",
@@ -4420,6 +5569,48 @@
                 },
                 "kind": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_Member": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "profile",
+                "role",
+                "status",
+                "since"
+              ],
+              "properties": {
+                "profile": {
+                  "$ref": "#/components/schemas/Profile"
+                },
+                "role": {
+                  "$ref": "#/components/schemas/Role"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/Status"
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               }
             }
@@ -5051,6 +6242,13 @@
           }
         }
       },
+      "PostPolicy": {
+        "type": "string",
+        "enum": [
+          "members",
+          "admins"
+        ]
+      },
       "PostStats": {
         "type": "object",
         "required": [
@@ -5426,6 +6624,28 @@
           }
         }
       },
+      "Role": {
+        "type": "string",
+        "description": "Ordered from most to least powerful.",
+        "enum": [
+          "owner",
+          "admin",
+          "moderator",
+          "member"
+        ]
+      },
+      "RoleRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "`admin`, `moderator` or `member`. Ownership moves with `/transfer`."
+          }
+        }
+      },
       "RoleSet": {
         "type": "array",
         "items": {
@@ -5597,12 +6817,11 @@
       },
       "Status": {
         "type": "string",
-        "description": "When a post becomes visible.",
         "enum": [
-          "draft",
-          "scheduled",
-          "published",
-          "hidden"
+          "active",
+          "pending",
+          "invited",
+          "banned"
         ]
       },
       "Summary": {
@@ -5724,6 +6943,17 @@
           }
         }
       },
+      "TransferRequest": {
+        "type": "object",
+        "required": [
+          "profile_id"
+        ],
+        "properties": {
+          "profile_id": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
       "TwoFactorRequest": {
         "type": "object",
         "required": [
@@ -5812,6 +7042,29 @@
           }
         }
       },
+      "ViewerMembership": {
+        "type": "object",
+        "required": [
+          "status",
+          "role"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "Visibility": {
+        "type": "string",
+        "enum": [
+          "public",
+          "closed",
+          "secret"
+        ]
+      },
       "VoteRequest": {
         "type": "object",
         "required": [
@@ -5879,6 +7132,10 @@
     {
       "name": "posts",
       "description": "Posts with drafts, scheduling, revisions and categories."
+    },
+    {
+      "name": "groups",
+      "description": "Groups, membership, roles, invitations and group content."
     }
   ]
 }

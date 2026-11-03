@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO group_members (group_id, profile_id, role, status) VALUES ($1, $2, 'member', 'pending')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aeff598465a0bc724afa1aa301eec53ac60db40fea53314e0cfa516faa106e46"
+}

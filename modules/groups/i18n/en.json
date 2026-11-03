@@ -1,0 +1,8 @@
+{
+  "problem.admins_only": "Only group admins can post here.",
+  "problem.banned": "You can't join this group.",
+  "problem.invitation_required": "This group is invite-only.",
+  "problem.not_a_member": "Join the group to post here.",
+  "problem.owner_must_transfer": "Give ownership to another member before leaving.",
+  "problem.role_too_high": "You can't change members with a role equal to or above yours."
+}

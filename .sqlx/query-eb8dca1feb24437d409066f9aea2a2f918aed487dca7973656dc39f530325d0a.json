@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO groups (id, visibility, join_policy, post_policy, member_count) VALUES ($1, $2, $3, $4, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        {
+          "Custom": {
+            "name": "group_visibility",
+            "kind": {
+              "Enum": [
+                "public",
+                "closed",
+                "secret"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "group_join_policy",
+            "kind": {
+              "Enum": [
+                "open",
+                "approval",
+                "invite"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "group_post_policy",
+            "kind": {
+              "Enum": [
+                "members",
+                "admins"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eb8dca1feb24437d409066f9aea2a2f918aed487dca7973656dc39f530325d0a"
+}

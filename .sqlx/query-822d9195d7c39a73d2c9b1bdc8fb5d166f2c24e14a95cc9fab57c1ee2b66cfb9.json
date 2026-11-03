@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE groups SET visibility = $2, join_policy = $3, post_policy = $4 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        {
+          "Custom": {
+            "name": "group_visibility",
+            "kind": {
+              "Enum": [
+                "public",
+                "closed",
+                "secret"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "group_join_policy",
+            "kind": {
+              "Enum": [
+                "open",
+                "approval",
+                "invite"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "group_post_policy",
+            "kind": {
+              "Enum": [
+                "members",
+                "admins"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "822d9195d7c39a73d2c9b1bdc8fb5d166f2c24e14a95cc9fab57c1ee2b66cfb9"
+}

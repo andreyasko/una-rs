@@ -129,17 +129,20 @@ impl Module for NotifyModule {
     }
 }
 
-struct Note {
-    recipient: Id,
-    kind: &'static str,
-    actor: Id,
-    object_id: Option<Id>,
-    data: Value,
-    group_key: String,
+/// One notification to write. Unread notes with the same `group_key`
+/// for a recipient coalesce.
+pub struct Note {
+    pub recipient: Id,
+    pub kind: &'static str,
+    pub actor: Id,
+    /// Content the recipient must be able to see, or nothing is sent.
+    pub object_id: Option<Id>,
+    pub data: Value,
+    pub group_key: String,
 }
 
 impl Note {
-    fn new(recipient: Id, kind: &'static str, actor: Id, group_key: String) -> Self {
+    pub fn new(recipient: Id, kind: &'static str, actor: Id, group_key: String) -> Self {
         Self {
             recipient,
             kind,
@@ -223,7 +226,9 @@ async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx
     }))
 }
 
-async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<()> {
+/// Writes a notification for event `event`, at most once per recipient,
+/// and pushes the new unread count. For other modules' subscribers.
+pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<()> {
     if note.recipient == note.actor {
         return Ok(());
     }

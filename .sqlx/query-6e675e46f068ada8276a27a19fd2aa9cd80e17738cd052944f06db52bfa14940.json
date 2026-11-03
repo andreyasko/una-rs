@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE group_invite_links SET uses = uses + 1\n               WHERE token_hash = $1 AND group_id = $2 AND expires_at > now() AND (max_uses IS NULL OR uses < max_uses)\n               RETURNING created_by AS \"created_by: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "created_by: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "group_invite_links",
+            "name": "created_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6e675e46f068ada8276a27a19fd2aa9cd80e17738cd052944f06db52bfa14940"
+}

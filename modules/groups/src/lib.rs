@@ -1,0 +1,247 @@
+//! Groups: context profiles people join and post into.
+//!
+//! - Membership is a typed table with a role (owner, admin, moderator,
+//!   member) and a status (active, pending, invited, banned). UNA kept
+//!   membership as a connection plus a role bitmask whose meaning depended
+//!   on a site option.
+//! - The module installs the content [`ContextProvider`], so "members only"
+//!   content is filtered by the shared visibility predicate.
+//! - Posting into a group is checked against membership and the group's
+//!   post policy when the post is submitted. UNA checked only when it
+//!   rendered the form, which let a crafted request post into closed groups.
+//! - Making a group less visible narrows the audience of its existing
+//!   content in the same transaction. Making it more visible never widens it.
+
+mod api;
+pub mod events;
+mod members;
+mod model;
+
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use una_content::{Audience, ContextProvider, Contexts};
+use una_core::{Error, FieldError, Id, Result};
+use una_kernel::{
+    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+};
+use una_notify::Note;
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+
+pub use model::{JoinPolicy, PostPolicy, Role, Status, Visibility};
+
+use crate::events::{Invited, JoinApproved, JoinRequested};
+use crate::model::{PostPolicy as Policy, Visibility as Seen, load_group, membership};
+
+pub mod permissions {
+    pub const CREATE: &str = "groups.create";
+    /// Staff power over any group: see secret groups, edit, delete.
+    pub const MANAGE_ANY: &str = "groups.manage_any";
+}
+
+pub struct GroupsModule;
+
+impl Module for GroupsModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "groups",
+            version: env!("CARGO_PKG_VERSION"),
+            core: false,
+            depends_on: &["content", "notify"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<GroupsSettings>();
+        r.extension(|state: AppState| async move {
+            state.ext::<Contexts>().install(Arc::new(GroupContexts));
+            Ok(GroupsInstalled)
+        });
+        r.permission(PermissionSpec {
+            key: permissions::CREATE,
+            description: "Create groups.",
+            granted_to: roles::MEMBERS,
+            quota: Some(Quota {
+                count: 10,
+                period_secs: 86_400,
+            }),
+        });
+        r.permission(PermissionSpec {
+            key: permissions::MANAGE_ANY,
+            description: "See, edit and delete any group.",
+            granted_to: roles::STAFF,
+            quota: None,
+        });
+        r.on("join_requested", |state: AppState, e: Envelope<JoinRequested>| async move {
+            let staff: Vec<Id> = sqlx::query_scalar!(
+                r#"SELECT profile_id AS "id: Id" FROM group_members
+                   WHERE group_id = $1 AND status = 'active' AND role IN ('owner', 'admin', 'moderator')"#,
+                e.event.group_id.get(),
+            )
+            .fetch_all(state.db().ro())
+            .await?;
+            for recipient in staff {
+                let note = Note {
+                    data: json!({ "group_id": e.event.group_id }),
+                    ..Note::new(recipient, "groups.join_requested", e.event.profile_id, format!("groups.join_requested:{}", e.event.group_id))
+                };
+                una_notify::deliver(&state, e.id, note).await?;
+            }
+            Ok(())
+        });
+        r.on(
+            "invited",
+            |state: AppState, e: Envelope<Invited>| async move {
+                let note = Note {
+                    data: json!({ "group_id": e.event.group_id }),
+                    ..Note::new(
+                        e.event.profile_id,
+                        "groups.invited",
+                        e.event.by_id,
+                        format!("groups.invited:{}", e.event.group_id),
+                    )
+                };
+                una_notify::deliver(&state, e.id, note).await
+            },
+        );
+        r.on(
+            "approved",
+            |state: AppState, e: Envelope<JoinApproved>| async move {
+                let note = Note {
+                    data: json!({ "group_id": e.event.group_id }),
+                    ..Note::new(
+                        e.event.profile_id,
+                        "groups.approved",
+                        e.event.by_id,
+                        format!("groups.approved:{}", e.event.group_id),
+                    )
+                };
+                una_notify::deliver(&state, e.id, note).await
+            },
+        );
+        r.routes(
+            OpenApiRouter::new()
+                .merge(api::routes())
+                .merge(members::routes()),
+        );
+        r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+/// Marker extension: the context provider is installed.
+pub struct GroupsInstalled;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct GroupsSettings {
+    /// Groups one profile may own.
+    pub max_owned_per_profile: u32,
+    /// Days an invite link stays valid unless set shorter.
+    pub invite_link_days: u32,
+}
+
+impl Default for GroupsSettings {
+    fn default() -> Self {
+        Self {
+            max_owned_per_profile: 20,
+            invite_link_days: 14,
+        }
+    }
+}
+
+impl SettingsGroup for GroupsSettings {
+    const KEY: &'static str = "groups";
+
+    fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
+        let mut errors = Vec::new();
+        if !(1..=1_000).contains(&self.max_owned_per_profile) {
+            errors.push(FieldError::new(
+                "max_owned_per_profile",
+                "out_of_range",
+                "Must be 1 to 1000.",
+            ));
+        }
+        if !(1..=365).contains(&self.invite_link_days) {
+            errors.push(FieldError::new(
+                "invite_link_days",
+                "out_of_range",
+                "Must be 1 to 365.",
+            ));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+struct GroupContexts;
+
+impl ContextProvider for GroupContexts {
+    fn memberships<'a>(
+        &'a self,
+        state: &'a AppState,
+        profile: Id,
+    ) -> BoxFuture<'a, Result<Vec<Id>>> {
+        Box::pin(async move {
+            Ok(sqlx::query_scalar!(
+                r#"SELECT group_id AS "id: Id" FROM group_members WHERE profile_id = $1 AND status = 'active'"#,
+                profile.get(),
+            )
+            .fetch_all(state.db().ro())
+            .await?)
+        })
+    }
+
+    fn posting_audience<'a>(
+        &'a self,
+        state: &'a AppState,
+        profile: Id,
+        context: Id,
+        requested: Audience,
+    ) -> BoxFuture<'a, Result<Audience>> {
+        Box::pin(async move {
+            let mut conn = state.db().rw().acquire().await?;
+            let group = load_group(&mut conn, context)
+                .await?
+                .ok_or(Error::not_found("group"))?;
+            let role = membership(&mut conn, context, profile)
+                .await?
+                .and_then(|m| m.active_role())
+                .ok_or(Error::forbidden("not_a_member"))?;
+            if group.post_policy == Policy::Admins && !role.at_least(Role::Admin) {
+                return Err(Error::forbidden("admins_only"));
+            }
+            Ok(effective_audience(group.visibility, requested))
+        })
+    }
+
+    fn moderates<'a>(
+        &'a self,
+        state: &'a AppState,
+        profile: Id,
+        context: Id,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let mut conn = state.db().rw().acquire().await?;
+            let role = membership(&mut conn, context, profile)
+                .await?
+                .and_then(|m| m.active_role());
+            Ok(role.is_some_and(|r| r.at_least(Role::Moderator)))
+        })
+    }
+}
+
+/// Content in a public group may be public or for members of the site;
+/// anything else, and everything in closed or secret groups, is for the
+/// group's members.
+pub(crate) fn effective_audience(visibility: Seen, requested: Audience) -> Audience {
+    match (visibility, requested) {
+        (Seen::Public, Audience::Public | Audience::Members) => requested,
+        _ => Audience::Context,
+    }
+}

@@ -28,6 +28,7 @@ use utoipa::OpenApi;
         (name = "search", description = "Full-text search and profile lookup."),
         (name = "admin", description = "Settings, modules, permissions and the audit log, for Studio."),
         (name = "posts", description = "Posts with drafts, scheduling, revisions and categories."),
+        (name = "groups", description = "Groups, membership, roles, invitations and group content."),
     ),
     components(schemas(Problem, FieldError)),
 )]

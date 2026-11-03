@@ -11,6 +11,7 @@ publish.workspace = true
 una-acl = { workspace = true }
 una-admin = { workspace = true }
 una-posts = { workspace = true }
+una-groups = { workspace = true }
 una-api = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }

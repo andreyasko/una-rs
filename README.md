@@ -15,8 +15,9 @@ A Rust rewrite of the [UNA](https://github.com/unacms/UNA) community platform se
 | M1 Identity | Done: accounts, argon2id passwords with UNA hash upgrade, cookie and bearer sessions, CSRF, email verification, password reset, TOTP two-factor with recovery codes, rate limits, profiles, roles, permissions and quotas |
 | M2 Social core | Done: follows, friends, blocks, mutes; one visibility policy as Rust and SQL, checked against each other; comments, reactions, votes, favorites, reports, views, featuring, tags, mentions; uploads with image variants and signed URLs; coalesced notifications; WebSocket push; search |
 | M3 Posts | Done: drafts, scheduling, moderation, anonymous posts, sanitized rich text, covers and attachments, categories, revisions, reading time, five browse orders; plus the admin API Studio builds on |
-| M4 Groups | Next |
-| M5–M10 | Planned; M10 is the Studio app |
+| M4 Groups | Done: public, closed and secret groups; open, approval and invite-only joining; owner, admin, moderator and member roles; bans; invitations and invite links; posting into groups checked on submit; group content filtered by the shared visibility rule |
+| M5 Discussions | Next |
+| M6–M10 | Planned; M10 is the Studio app |
 
 ## Quick start
 
@@ -70,7 +71,7 @@ crates/una-acl/   roles, permission grants, quotas
 crates/una-mail/  email transports and the localized send job
 crates/una-identity/ accounts, sign-in, sessions, 2FA, profiles, the Viewer extractor
 crates/una-{graph,content,social,media,notify,realtime,search,admin}/ the social core and admin API
-modules/posts/    feature modules
+modules/{posts,groups}/ feature modules
 migrations/       one ordered directory of SQL migrations for every module
 .sqlx/            offline query data for compile-time checked SQL
 ```

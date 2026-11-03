@@ -1,0 +1,510 @@
+//! Creating, viewing, editing and finding groups.
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::QueryBuilder;
+use una_acl::Acl;
+use una_content::{ViewerCtx, push_visible};
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
+use una_identity::{MaybeViewer, Viewer};
+use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::{AppState, publish};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::events::GroupCreated;
+use crate::model::{
+    GroupRow, JoinPolicy, Looker, Membership, PostPolicy, Role, Status, Visibility, load_group,
+    visible_group,
+};
+use crate::{GroupsSettings, permissions};
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(discover, create_group))
+        .routes(routes!(get_group, update_group, delete_group))
+        .routes(routes!(my_groups))
+        .routes(routes!(group_content))
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ViewerMembership {
+    pub status: Status,
+    pub role: Role,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Group {
+    /// Also the group's profile id.
+    pub id: Id,
+    pub handle: Option<String>,
+    pub display_name: String,
+    pub about: String,
+    pub visibility: Visibility,
+    pub join_policy: JoinPolicy,
+    pub post_policy: PostPolicy,
+    pub member_count: i32,
+    pub created_at: DateTime<Utc>,
+    /// The acting profile's membership, if any.
+    pub viewer: Option<ViewerMembership>,
+}
+
+pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
+    Group {
+        id: row.id,
+        handle: row.handle,
+        display_name: row.display_name,
+        about: row.about,
+        visibility: row.visibility,
+        join_policy: row.join_policy,
+        post_policy: row.post_policy,
+        member_count: row.member_count,
+        created_at: row.created_at,
+        viewer: membership.map(|m| ViewerMembership {
+            status: m.status,
+            role: m.role,
+        }),
+    }
+}
+
+pub(crate) fn looker(state: &AppState, viewer: &MaybeViewer) -> Looker {
+    Looker {
+        profile: viewer.0.as_ref().and_then(|v| v.profile_id),
+        staff: viewer
+            .0
+            .as_ref()
+            .is_some_and(|v| state.ext::<Acl>().allows(&v.roles, permissions::MANAGE_ANY)),
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewGroup {
+    pub display_name: String,
+    pub handle: Option<String>,
+    #[serde(default)]
+    pub about: String,
+    #[serde(default = "public")]
+    pub visibility: Visibility,
+    #[serde(default = "open")]
+    pub join_policy: JoinPolicy,
+    #[serde(default = "members")]
+    pub post_policy: PostPolicy,
+}
+
+fn public() -> Visibility {
+    Visibility::Public
+}
+
+fn open() -> JoinPolicy {
+    JoinPolicy::Open
+}
+
+fn members() -> PostPolicy {
+    PostPolicy::Members
+}
+
+fn validate_name(name: &str) -> std::result::Result<String, FieldError> {
+    let name = name.trim();
+    if (1..=100).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
+        Ok(name.to_owned())
+    } else {
+        Err(FieldError::new(
+            "display_name",
+            "invalid_length",
+            "Use 1 to 100 characters.",
+        ))
+    }
+}
+
+fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
+    let handle = handle.trim().to_ascii_lowercase();
+    if (3..=30).contains(&handle.len())
+        && handle
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    {
+        Ok(handle)
+    } else {
+        Err(FieldError::new(
+            "handle",
+            "invalid_handle",
+            "Use 3 to 30 letters, digits or underscores.",
+        ))
+    }
+}
+
+fn validate_about(about: &str) -> std::result::Result<String, FieldError> {
+    let about = about.trim();
+    if about.chars().count() <= 5_000 {
+        Ok(about.to_owned())
+    } else {
+        Err(FieldError::new(
+            "about",
+            "too_long",
+            "Use at most 5000 characters.",
+        ))
+    }
+}
+
+fn handle_conflict(e: sqlx::Error) -> Error {
+    match &e {
+        sqlx::Error::Database(db)
+            if db.is_unique_violation() && db.constraint() == Some("profiles_handle_key") =>
+        {
+            Error::conflict("handle_taken")
+        }
+        _ => e.into(),
+    }
+}
+
+/// Creates a group owned by the acting profile.
+#[utoipa::path(
+    post, path = "/groups", tag = "groups", operation_id = "createGroup", request_body = NewGroup,
+    responses((status = 201, body = Group), (status = 409, description = "`handle_taken` or `group_limit`.", body = Problem, content_type = "application/problem+json")),
+)]
+async fn create_group(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(input): Json<NewGroup>,
+) -> ApiResult<(StatusCode, Json<Group>)> {
+    let owner = viewer.require_profile()?;
+    let mut errors = Vec::new();
+    let name = validate_name(&input.display_name)
+        .map_err(|e| errors.push(e))
+        .ok();
+    let handle = input
+        .handle
+        .as_deref()
+        .and_then(|h| validate_handle(h).map_err(|e| errors.push(e)).ok());
+    let about = validate_about(&input.about)
+        .map_err(|e| errors.push(e))
+        .ok();
+    if !errors.is_empty() {
+        return Err(Error::Invalid(errors).into());
+    }
+    let (Some(name), Some(about)) = (name, about) else {
+        unreachable!("validated above")
+    };
+    state
+        .ext::<Acl>()
+        .consume(
+            state.db(),
+            viewer.account_id,
+            &viewer.roles,
+            permissions::CREATE,
+        )
+        .await?;
+
+    let limit = state
+        .settings()
+        .get::<GroupsSettings>()
+        .max_owned_per_profile;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let owned = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM group_members WHERE profile_id = $1 AND role = 'owner'"#,
+        owner.get(),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if owned >= i64::from(limit) {
+        return Err(Error::conflict("group_limit").into());
+    }
+    let id = state.new_id();
+    sqlx::query!(
+        "INSERT INTO profiles (id, account_id, kind, handle, display_name, about) VALUES ($1, $2, 'group', $3::text, $4, $5)",
+        id.get(),
+        viewer.account_id.get(),
+        handle,
+        name,
+        about,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(handle_conflict)?;
+    sqlx::query!(
+        "INSERT INTO groups (id, visibility, join_policy, post_policy, member_count) VALUES ($1, $2, $3, $4, 1)",
+        id.get(),
+        input.visibility as Visibility,
+        input.join_policy as JoinPolicy,
+        input.post_policy as PostPolicy,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    sqlx::query!(
+        "INSERT INTO group_members (group_id, profile_id, role, status, joined_at) VALUES ($1, $2, 'owner', 'active', now())",
+        id.get(),
+        owner.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    publish(
+        &mut tx,
+        state.ids(),
+        &GroupCreated {
+            group_id: id,
+            owner_id: owner,
+        },
+    )
+    .await?;
+    let row = load_group(&mut tx, id)
+        .await?
+        .ok_or(Error::not_found("group"))?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(to_group(
+            row,
+            Some(Membership {
+                role: Role::Owner,
+                status: Status::Active,
+            }),
+        )),
+    ))
+}
+
+/// A group. Secret groups exist only for their members and invitees.
+#[utoipa::path(
+    get, path = "/groups/{id}", tag = "groups", operation_id = "getGroup", params(("id" = Id, Path)),
+    responses((status = 200, body = Group), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_group(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Group>> {
+    let (row, membership) = visible_group(&state, looker(&state, &viewer), id).await?;
+    Ok(Json(to_group(row, membership)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct GroupChanges {
+    pub display_name: Option<String>,
+    pub handle: Option<String>,
+    pub about: Option<String>,
+    pub visibility: Option<Visibility>,
+    pub join_policy: Option<JoinPolicy>,
+    pub post_policy: Option<PostPolicy>,
+}
+
+/// Edits a group: its admins, or staff. Making a group closed or secret
+/// limits its existing content to members.
+#[utoipa::path(
+    patch, path = "/groups/{id}", tag = "groups", operation_id = "updateGroup",
+    params(("id" = Id, Path)), request_body = GroupChanges,
+    responses((status = 200, body = Group), (status = 403, body = Problem, content_type = "application/problem+json")),
+)]
+async fn update_group(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(changes): Json<GroupChanges>,
+) -> ApiResult<Json<Group>> {
+    let maybe = MaybeViewer(Some(viewer));
+    let looker = looker(&state, &maybe);
+    let (row, membership) = visible_group(&state, looker, id).await?;
+    let admin = membership
+        .and_then(|m| m.active_role())
+        .is_some_and(|r| r.at_least(Role::Admin));
+    if !(admin || looker.staff) {
+        return Err(Error::forbidden("permission_denied").into());
+    }
+    let mut errors = Vec::new();
+    let name = changes
+        .display_name
+        .as_deref()
+        .and_then(|n| validate_name(n).map_err(|e| errors.push(e)).ok());
+    let handle = changes
+        .handle
+        .as_deref()
+        .and_then(|h| validate_handle(h).map_err(|e| errors.push(e)).ok());
+    let about = changes
+        .about
+        .as_deref()
+        .and_then(|a| validate_about(a).map_err(|e| errors.push(e)).ok());
+    if !errors.is_empty() {
+        return Err(Error::Invalid(errors).into());
+    }
+    let visibility = changes.visibility.unwrap_or(row.visibility);
+
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE profiles SET display_name = COALESCE($2, display_name), handle = COALESCE($3::text::citext, handle),
+                             about = COALESCE($4, about), updated_at = now()
+         WHERE id = $1",
+        id.get(),
+        name,
+        handle,
+        about,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(handle_conflict)?;
+    sqlx::query!(
+        "UPDATE groups SET visibility = $2, join_policy = $3, post_policy = $4 WHERE id = $1",
+        id.get(),
+        visibility as Visibility,
+        changes.join_policy.unwrap_or(row.join_policy) as JoinPolicy,
+        changes.post_policy.unwrap_or(row.post_policy) as PostPolicy,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if visibility != Visibility::Public {
+        sqlx::query!("UPDATE content SET audience = 'context' WHERE context_id = $1 AND audience <> 'context'", id.get())
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+    }
+    let row = load_group(&mut tx, id)
+        .await?
+        .ok_or(Error::not_found("group"))?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(to_group(row, membership)))
+}
+
+/// Deletes a group with everything posted in it: its owner, or staff.
+#[utoipa::path(delete, path = "/groups/{id}", tag = "groups", operation_id = "deleteGroup", params(("id" = Id, Path)), responses((status = 204), (status = 403, body = Problem, content_type = "application/problem+json")))]
+async fn delete_group(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let maybe = MaybeViewer(Some(viewer));
+    let looker = looker(&state, &maybe);
+    let (_, membership) = visible_group(&state, looker, id).await?;
+    let owner = membership.and_then(|m| m.active_role()) == Some(Role::Owner);
+    if !(owner || looker.staff) {
+        return Err(Error::forbidden("permission_denied").into());
+    }
+    sqlx::query!(
+        "DELETE FROM profiles WHERE id = $1 AND kind = 'group'",
+        id.get()
+    )
+    .execute(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct DiscoverCursor(i32, Id);
+
+/// Public and closed groups, largest first.
+#[utoipa::path(get, path = "/groups", tag = "groups", operation_id = "listGroups", params(PageRequest), responses((status = 200, body = Page<Group>)))]
+async fn discover(
+    State(state): State<AppState>,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<Group>>> {
+    let after: Option<DiscoverCursor> = request.after()?;
+    let ids: Vec<(Id, i32)> = sqlx::query!(
+        r#"SELECT g.id AS "id: Id", g.member_count FROM groups g JOIN profiles p ON p.id = g.id
+           WHERE g.visibility <> 'secret' AND p.status = 'active'
+             AND ($1::int IS NULL OR (g.member_count, g.id) < ($1, $2))
+           ORDER BY g.member_count DESC, g.id DESC LIMIT $3"#,
+        after.as_ref().map(|c| c.0),
+        after.as_ref().map_or(i64::MAX, |c| c.1.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?
+    .into_iter()
+    .map(|r| (r.id, r.member_count))
+    .collect();
+    let page = Page::from_overfetch(ids, request.limit(), |(id, n)| DiscoverCursor(*n, *id));
+    let groups = load_groups(&state, page.items.iter().map(|(id, _)| *id).collect()).await?;
+    Ok(Json(Page {
+        items: groups,
+        next_cursor: page.next_cursor,
+    }))
+}
+
+async fn load_groups(state: &AppState, ids: Vec<Id>) -> Result<Vec<Group>> {
+    let mut conn = state.db().ro().acquire().await?;
+    Ok(crate::model::load_groups(&mut conn, &ids)
+        .await?
+        .into_iter()
+        .map(|row| to_group(row, None))
+        .collect())
+}
+
+/// Groups the acting profile is an active member of, most recently joined first.
+#[utoipa::path(get, path = "/me/groups", tag = "groups", operation_id = "listMyGroups", responses((status = 200, body = Vec<Group>)))]
+async fn my_groups(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Vec<Group>>> {
+    let profile = viewer.require_profile()?;
+    let rows = sqlx::query!(
+        r#"SELECT group_id AS "id: Id", role AS "role: Role" FROM group_members
+           WHERE profile_id = $1 AND status = 'active' ORDER BY joined_at DESC LIMIT 500"#,
+        profile.get(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    let mut groups = load_groups(&state, rows.iter().map(|r| r.id).collect()).await?;
+    for group in &mut groups {
+        let role = rows
+            .iter()
+            .find(|r| r.id == group.id)
+            .map_or(Role::Member, |r| r.role);
+        group.viewer = Some(ViewerMembership {
+            status: Status::Active,
+            role,
+        });
+    }
+    Ok(Json(groups))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContextItem {
+    pub content_id: Id,
+    pub kind: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ContentCursor(Id);
+
+/// Content posted in a group that the viewer may see, newest first.
+#[utoipa::path(get, path = "/groups/{id}/content", tag = "groups", operation_id = "listGroupContent", params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<ContextItem>)))]
+async fn group_content(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<ContextItem>>> {
+    visible_group(&state, looker(&state, &viewer), id).await?;
+    let ctx = ViewerCtx::load(&state, &viewer).await?;
+    let after: Option<ContentCursor> = request.after()?;
+    let mut sql = QueryBuilder::new(
+        "SELECT c.id, c.kind FROM content c WHERE c.kind <> 'comment' AND c.state = 'published' AND c.context_id = ",
+    );
+    sql.push_bind(id.get()).push(" AND ");
+    push_visible(&mut sql, "c", &ctx);
+    if let Some(ContentCursor(last)) = after {
+        sql.push(" AND c.id < ").push_bind(last.get());
+    }
+    sql.push(" ORDER BY c.id DESC LIMIT ")
+        .push_bind(request.fetch_limit());
+    let rows: Vec<(i64, String)> = sql
+        .build_query_as()
+        .fetch_all(state.db().ro())
+        .await
+        .map_err(Error::from)?;
+    let items = rows
+        .into_iter()
+        .map(|(id, kind)| ContextItem {
+            content_id: Id::from_raw(id),
+            kind,
+        })
+        .collect();
+    Ok(Json(Page::from_overfetch(
+        items,
+        request.limit(),
+        |i: &ContextItem| ContentCursor(i.content_id),
+    )))
+}

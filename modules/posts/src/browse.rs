@@ -49,6 +49,8 @@ pub struct ListQuery {
     pub sort: Sort,
     pub author: Option<Id>,
     pub category: Option<Id>,
+    /// Only posts in this group.
+    pub context: Option<Id>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -104,6 +106,9 @@ async fn list_posts(
         // Anonymous posts never show up under their author.
         sql.push(" AND c.anonymous = false AND c.author_id = ")
             .push_bind(author.get());
+    }
+    if let Some(context) = query.context {
+        sql.push(" AND c.context_id = ").push_bind(context.get());
     }
     if let Some(category) = query.category {
         sql.push(" AND EXISTS (SELECT 1 FROM posts p WHERE p.id = c.id AND p.category_id = ")

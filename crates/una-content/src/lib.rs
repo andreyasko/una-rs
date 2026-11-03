@@ -396,15 +396,35 @@ pub async fn set_state(conn: &mut PgConnection, id: Id, state: ContentState) -> 
 
 /// Context memberships, provided by the module that owns contexts (groups).
 pub trait ContextProvider: Send + Sync + 'static {
+    /// Contexts `profile` is an active member of.
     fn memberships<'a>(
         &'a self,
         state: &'a AppState,
         profile: Id,
     ) -> BoxFuture<'a, Result<Vec<Id>>>;
+
+    /// The audience content posted by `profile` into `context` gets, given
+    /// the one requested, or `Forbidden` when `profile` may not post there.
+    fn posting_audience<'a>(
+        &'a self,
+        state: &'a AppState,
+        profile: Id,
+        context: Id,
+        requested: Audience,
+    ) -> BoxFuture<'a, Result<Audience>>;
+
+    /// Whether `profile` moderates content in `context`.
+    fn moderates<'a>(
+        &'a self,
+        state: &'a AppState,
+        profile: Id,
+        context: Id,
+    ) -> BoxFuture<'a, Result<bool>>;
 }
 
-/// Where [`ViewerCtx::load`] learns context memberships. Empty until a
-/// module installs a provider.
+/// Where content modules ask about contexts (groups). Until a module
+/// installs a provider there are no memberships and nothing can be posted
+/// into a context.
 #[derive(Default)]
 pub struct Contexts(RwLock<Option<Arc<dyn ContextProvider>>>);
 
@@ -413,11 +433,38 @@ impl Contexts {
         *self.0.write().unwrap_or_else(|e| e.into_inner()) = Some(provider);
     }
 
+    fn provider(&self) -> Option<Arc<dyn ContextProvider>> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     pub async fn memberships(&self, state: &AppState, profile: Id) -> Result<Vec<Id>> {
-        let provider = self.0.read().unwrap_or_else(|e| e.into_inner()).clone();
-        match provider {
+        match self.provider() {
             Some(provider) => provider.memberships(state, profile).await,
             None => Ok(Vec::new()),
+        }
+    }
+
+    pub async fn posting_audience(
+        &self,
+        state: &AppState,
+        profile: Id,
+        context: Id,
+        requested: Audience,
+    ) -> Result<Audience> {
+        match self.provider() {
+            Some(provider) => {
+                provider
+                    .posting_audience(state, profile, context, requested)
+                    .await
+            }
+            None => Err(Error::not_found("context")),
+        }
+    }
+
+    pub async fn moderates(&self, state: &AppState, profile: Id, context: Id) -> Result<bool> {
+        match self.provider() {
+            Some(provider) => provider.moderates(state, profile, context).await,
+            None => Ok(false),
         }
     }
 }

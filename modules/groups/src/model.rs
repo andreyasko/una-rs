@@ -1,0 +1,174 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use una_core::{Error, Id, Result};
+use una_kernel::AppState;
+use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "group_visibility", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum Visibility {
+    /// Anyone sees the group and its public posts.
+    Public,
+    /// Anyone sees the group; only members see its posts.
+    Closed,
+    /// Only members and invitees know it exists.
+    Secret,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "group_join_policy", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum JoinPolicy {
+    Open,
+    /// Requests wait for a moderator.
+    Approval,
+    /// Only by invitation.
+    Invite,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "group_post_policy", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum PostPolicy {
+    Members,
+    Admins,
+}
+
+/// Ordered from most to least powerful.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, sqlx::Type, ToSchema,
+)]
+#[sqlx(type_name = "group_role", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Owner,
+    Admin,
+    Moderator,
+    Member,
+}
+
+impl Role {
+    /// `self` outranks `other` (lower in the enum is weaker).
+    pub fn outranks(self, other: Self) -> bool {
+        self < other
+    }
+
+    pub fn at_least(self, needed: Self) -> bool {
+        self <= needed
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "membership_status", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Active,
+    /// Asked to join; waiting for a moderator.
+    Pending,
+    /// Invited; joins by accepting.
+    Invited,
+    Banned,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Membership {
+    pub(crate) role: Role,
+    pub(crate) status: Status,
+}
+
+impl Membership {
+    pub(crate) fn active_role(self) -> Option<Role> {
+        (self.status == Status::Active).then_some(self.role)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct GroupRow {
+    pub(crate) id: Id,
+    pub(crate) handle: Option<String>,
+    pub(crate) display_name: String,
+    pub(crate) about: String,
+    pub(crate) visibility: Visibility,
+    pub(crate) join_policy: JoinPolicy,
+    pub(crate) post_policy: PostPolicy,
+    pub(crate) member_count: i32,
+    pub(crate) created_at: DateTime<Utc>,
+}
+
+pub(crate) async fn load_group(conn: &mut PgConnection, id: Id) -> Result<Option<GroupRow>> {
+    Ok(sqlx::query_as!(
+        GroupRow,
+        r#"SELECT g.id AS "id: Id", p.handle::text AS handle, p.display_name, p.about,
+                  g.visibility AS "visibility: Visibility", g.join_policy AS "join_policy: JoinPolicy",
+                  g.post_policy AS "post_policy: PostPolicy", g.member_count, g.created_at
+           FROM groups g JOIN profiles p ON p.id = g.id
+           WHERE g.id = $1 AND p.status = 'active'"#,
+        id.get(),
+    )
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Active groups among `ids`, in the order given.
+pub(crate) async fn load_groups(conn: &mut PgConnection, ids: &[Id]) -> Result<Vec<GroupRow>> {
+    let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let mut rows = sqlx::query_as!(
+        GroupRow,
+        r#"SELECT g.id AS "id: Id", p.handle::text AS handle, p.display_name, p.about,
+                  g.visibility AS "visibility: Visibility", g.join_policy AS "join_policy: JoinPolicy",
+                  g.post_policy AS "post_policy: PostPolicy", g.member_count, g.created_at
+           FROM groups g JOIN profiles p ON p.id = g.id
+           WHERE g.id = ANY($1) AND p.status = 'active'"#,
+        &raw,
+    )
+    .fetch_all(conn)
+    .await?;
+    rows.sort_by_key(|r| ids.iter().position(|id| *id == r.id));
+    Ok(rows)
+}
+
+pub(crate) async fn membership(
+    conn: &mut PgConnection,
+    group: Id,
+    profile: Id,
+) -> Result<Option<Membership>> {
+    Ok(sqlx::query_as!(
+        Membership,
+        r#"SELECT role AS "role: Role", status AS "status: Status" FROM group_members WHERE group_id = $1 AND profile_id = $2"#,
+        group.get(),
+        profile.get(),
+    )
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Who is looking at a group.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Looker {
+    pub(crate) profile: Option<Id>,
+    pub(crate) staff: bool,
+}
+
+/// The group if `looker` may know it exists, with their membership.
+/// Secret groups are invisible to everyone but members, invitees and staff.
+pub(crate) async fn visible_group(
+    state: &AppState,
+    looker: Looker,
+    id: Id,
+) -> Result<(GroupRow, Option<Membership>)> {
+    let mut conn = state.db().rw().acquire().await?;
+    let group = load_group(&mut conn, id)
+        .await?
+        .ok_or(Error::not_found("group"))?;
+    let membership = match looker.profile {
+        Some(profile) => membership(&mut conn, id, profile).await?,
+        None => None,
+    };
+    let insider = membership.is_some_and(|m| matches!(m.status, Status::Active | Status::Invited));
+    if group.visibility == Visibility::Secret && !insider && !looker.staff {
+        return Err(Error::not_found("group"));
+    }
+    Ok((group, membership))
+}

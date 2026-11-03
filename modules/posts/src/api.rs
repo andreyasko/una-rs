@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx};
+use una_content::{Audience, ContentState, Contexts, Moderation, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, Json, Path, Problem};
@@ -61,8 +61,12 @@ pub struct NewPost {
     pub summary: Option<String>,
     /// Rich text; sanitized to an allowlist of formatting tags.
     pub body_html: String,
+    /// With `context_id`, the group's visibility may narrow this to its
+    /// members.
     #[serde(default = "public")]
     pub audience: Audience,
+    /// A group to post into; the author must be allowed to post there.
+    pub context_id: Option<Id>,
     pub category_id: Option<Id>,
     /// An uploaded image; attached along with `media_ids`.
     pub cover_media_id: Option<Id>,
@@ -145,15 +149,27 @@ fn validate_text(title: &str, summary: Option<&str>, body_html: &str) -> Result<
     }
 }
 
-fn check_audience(audience: Audience) -> Result<()> {
-    if audience == Audience::Context {
-        return Err(Error::invalid(
+/// The audience the post gets: in a group, what the group allows.
+async fn resolve_audience(
+    state: &AppState,
+    author: Id,
+    context: Option<Id>,
+    requested: Audience,
+) -> Result<Audience> {
+    match context {
+        Some(context) => {
+            state
+                .ext::<Contexts>()
+                .posting_audience(state, author, context, requested)
+                .await
+        }
+        None if requested == Audience::Context => Err(Error::invalid(
             "audience",
-            "unsupported",
-            "Posting into groups isn't available yet.",
-        ));
+            "context_required",
+            "Members-only posts need a group.",
+        )),
+        None => Ok(requested),
     }
-    Ok(())
 }
 
 fn check_schedule(
@@ -242,7 +258,7 @@ async fn create_post(
     let author = viewer.require_profile()?;
     let settings = state.settings().get::<PostsSettings>();
     let text = validate_text(&input.title, input.summary.as_deref(), &input.body_html)?;
-    check_audience(input.audience)?;
+    let audience = resolve_audience(&state, author, input.context_id, input.audience).await?;
     let publish_at = check_schedule(input.status, input.publish_at, state.clock().now())?;
     if input.status == Status::Hidden {
         return Err(
@@ -287,8 +303,8 @@ async fn create_post(
             kind: KIND,
             author_id: author,
             anonymous: input.anonymous,
-            context_id: None,
-            audience: input.audience,
+            context_id: input.context_id,
+            audience,
             state: state_now,
             moderation,
             publish_at,
@@ -322,7 +338,7 @@ async fn create_post(
                 post_id: id,
                 author_id: author,
                 anonymous: input.anonymous,
-                context_id: None,
+                context_id: input.context_id,
             },
         )
         .await?;
@@ -458,9 +474,12 @@ async fn update_post(
             }),
         changes.body_html.as_deref().unwrap_or(&current.body_html),
     )?;
-    if let Some(audience) = changes.audience {
-        check_audience(audience)?;
-    }
+    let audience = match changes.audience {
+        Some(requested) => {
+            resolve_audience(&state, item.author_id, item.context_id, requested).await?
+        }
+        None => current.audience,
+    };
     let category = changes.category_id.unwrap_or(current.category_id);
     check_category(&state, category).await?;
     let cover = changes.cover_media_id.unwrap_or(current.cover_media_id);
@@ -531,7 +550,7 @@ async fn update_post(
     sqlx::query!(
         "UPDATE content SET audience = $2, comments_enabled = $3, publish_at = $4, updated_at = now() WHERE id = $1",
         id.get(),
-        changes.audience.unwrap_or(current.audience) as Audience,
+        audience as Audience,
         changes.comments_enabled.unwrap_or(current.comments_enabled),
         publish_at,
     )
@@ -563,7 +582,8 @@ async fn update_post(
     Ok(Json(load_post(&state, &ctx, &maybe, id, true).await?))
 }
 
-/// Deletes a post: its author, or staff with `posts.delete_any`.
+/// Deletes a post: its author, a moderator of the group it's in, or
+/// staff with `posts.delete_any`.
 #[utoipa::path(delete, path = "/posts/{id}", tag = "posts", operation_id = "deletePost", params(("id" = Id, Path)), responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")))]
 async fn delete_post(
     State(state): State<AppState>,
@@ -575,7 +595,16 @@ async fn delete_post(
     if item.kind != KIND {
         return Err(Error::not_found("post").into());
     }
-    if !ctx.owns(item.author_id) {
+    let group_moderator = match (item.context_id, viewer.profile_id) {
+        (Some(context), Some(profile)) => {
+            state
+                .ext::<Contexts>()
+                .moderates(&state, profile, context)
+                .await?
+        }
+        _ => false,
+    };
+    if !ctx.owns(item.author_id) && !group_moderator {
         state
             .ext::<Acl>()
             .check(&viewer.roles, permissions::DELETE_ANY)?;

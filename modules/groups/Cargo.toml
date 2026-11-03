@@ -1,0 +1,42 @@
+[package]
+name = "una-groups"
+description = "Groups: membership, roles, join policies, invitations and posting in context"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = { workspace = true }
+una-content = { workspace = true }
+una-core = { workspace = true }
+una-db = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+una-notify = { workspace = true }
+
+anyhow = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+futures = { workspace = true }
+getrandom = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+una-graph = { workspace = true }
+una-media = { workspace = true }
+una-posts = { workspace = true }
+una-realtime = { workspace = true }
+una-social = { workspace = true }
+una-testkit = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

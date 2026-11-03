@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE group_members SET role = 'owner', updated_at = now() WHERE group_id = $1 AND profile_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a4fbae2782c2387c8014086adbe676938d26eca03228e5ef2eb9dab9dd07a62"
+}

@@ -1,0 +1,151 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id AS \"id: Id\", p.handle::text AS handle, p.display_name, p.about,\n                  g.visibility AS \"visibility: Visibility\", g.join_policy AS \"join_policy: JoinPolicy\",\n                  g.post_policy AS \"post_policy: PostPolicy\", g.member_count, g.created_at\n           FROM groups g JOIN profiles p ON p.id = g.id\n           WHERE g.id = ANY($1) AND p.status = 'active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "handle",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "about",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "about"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "visibility: Visibility",
+        "type_info": {
+          "Custom": {
+            "name": "group_visibility",
+            "kind": {
+              "Enum": [
+                "public",
+                "closed",
+                "secret"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "visibility"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "join_policy: JoinPolicy",
+        "type_info": {
+          "Custom": {
+            "name": "group_join_policy",
+            "kind": {
+              "Enum": [
+                "open",
+                "approval",
+                "invite"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "join_policy"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "post_policy: PostPolicy",
+        "type_info": {
+          "Custom": {
+            "name": "group_post_policy",
+            "kind": {
+              "Enum": [
+                "members",
+                "admins"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "post_policy"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "member_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "member_count"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "76d17809249fb611b8059646256a9bedb780f2fa73d908e0d25c39cf63b24359"
+}

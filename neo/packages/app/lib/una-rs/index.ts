@@ -16,7 +16,7 @@ import { Platform } from 'react-native';
 import { unaRsRequest } from './http';
 import i18n from 'i18next';
 import { catalog } from './i18n';
-import { menuContent, unaRsPage } from './page';
+import { menuContent, toUser, unaRsPage } from './page';
 
 export { unaRsPage } from './page';
 
@@ -59,6 +59,22 @@ function menuItems(name: string): Promise<Schema<'MenuItem'>[]> {
     return items;
 }
 
+/**
+ * The viewer for `profile_info`, which native tabs and the counter checker ask for:
+ * `data: null` for guests, as UNA answers. Anything but a 200 or 401 is an error.
+ */
+async function fetchViewer() {
+    const [me, unread] = await Promise.all([
+        unaRsRequest<Schema<'Me'>>('/api/v1/me'),
+        unaRsRequest<Schema<'UnreadCount'>>('/api/v1/notifications/unread-count'),
+    ]);
+    if (me.status === 401) return { status: 200, data: null };
+    if (me.status !== 200) return {};
+    const user = toUser(me.body);
+    if (!user) return { status: 200, data: null };
+    return { status: 200, data: { ...user, notifications: unread.status === 200 ? (unread.body?.unread ?? 0) : 0 } };
+}
+
 /** The page path a `get_page_by_request` / `get_page_content_by_request` call asks for. */
 function requestedPage(url: string): string | null {
     if (!/[?&]r=system\/get_page(_content)?_by_request\//.test(url)) return null;
@@ -76,6 +92,7 @@ export async function unaRsFetch(request: unknown): Promise<any | undefined> {
     const url = Array.isArray(request) ? request[0] : request;
     if (typeof url !== 'string') return undefined;
     if (/[?&]r=system\/get_menu\//.test(url)) return fetchMenu(url);
+    if (/[?&]r=system\/profile_info\//.test(url)) return fetchViewer();
     const page = requestedPage(url);
     if (page !== null) {
         const result = await unaRsPage(decodeURIComponent(page));

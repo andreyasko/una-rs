@@ -132,6 +132,8 @@ const expoConfig = {
         "PORT": process.env.PORT,
         "APP_URL": process.env.APP_URL,
         "GOOGLE_WEB_CLIENT_ID": process.env.GOOGLE_WEB_CLIENT_ID,
+        "NEO_BACKEND": process.env.NEO_BACKEND,
+        "UNA_RS_URL": process.env.UNA_RS_URL,
         "EXPO_OS": "native",
     },
     plugins: [

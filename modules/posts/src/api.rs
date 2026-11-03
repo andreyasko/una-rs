@@ -8,7 +8,7 @@ use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentState, Contexts, Moderation, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -259,6 +259,7 @@ pub(crate) async fn load_post(
 async fn create_post(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Json(input): Json<NewPost>,
 ) -> ApiResult<(StatusCode, Json<Post>)> {
     let author = viewer.require_profile()?;
@@ -301,7 +302,10 @@ async fn create_post(
     let checked = una_social::Checked {
         viewer: &viewer,
         text: &document(&text),
-        existing: None,
+        content_id: id,
+        edit: false,
+        ip: ip.0,
+        kind: "blog-post",
     };
     let spam = una_social::check_content(&mut tx, &state, checked).await?;
     let moderation = if spam == Moderation::Pending
@@ -461,6 +465,7 @@ mod nullable {
 async fn update_post(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(changes): Json<PostChanges>,
 ) -> ApiResult<Json<Post>> {
@@ -584,7 +589,19 @@ async fn update_post(
     }
     let mut held = false;
     if text_changed {
-        held = una_social::check_edit(&mut tx, &state, &viewer, id, &document(&text)).await?;
+        held = una_social::check_edit(
+            &mut tx,
+            &state,
+            una_social::Checked {
+                viewer: &viewer,
+                text: &document(&text),
+                content_id: id,
+                edit: true,
+                ip: ip.0,
+                kind: "blog-post",
+            },
+        )
+        .await?;
         save_revision(&mut tx, id, revision, editor, &text).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }

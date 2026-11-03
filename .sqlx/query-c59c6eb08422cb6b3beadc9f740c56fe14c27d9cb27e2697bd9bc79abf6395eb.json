@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO spam_email_domains (domain) SELECT DISTINCT unnest($1::text[]) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c59c6eb08422cb6b3beadc9f740c56fe14c27d9cb27e2697bd9bc79abf6395eb"
+}

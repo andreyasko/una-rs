@@ -485,6 +485,19 @@ async fn sign_ups_from_throwaway_addresses_are_refused(pool: PgPool) {
         )
         .await;
     assert_eq!(refused.body["errors"][0]["code"], "email_domain_blocked");
+    // Domains from the refreshed public list, and their subdomains.
+    sqlx::query("INSERT INTO spam_email_domains (domain) VALUES ('throwaway.example')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let refused = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            register("a@mx.throwaway.example"),
+        )
+        .await;
+    assert_eq!(refused.body["errors"][0]["code"], "email_domain_blocked");
     let fine = app
         .post(
             "/api/v1/auth/register",

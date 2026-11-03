@@ -33,9 +33,9 @@ use una_discussions::events::DiscussionStarted;
 use una_graph::events::{Blocked, Unfollowed};
 use una_groups::events::MemberLeft;
 use una_kernel::{
-    AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemListParams, Job,
-    ListParams, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, publish,
-    roles,
+    AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams,
+    Job, ListParams, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget,
+    publish, roles,
 };
 use una_notify::Note;
 use una_posts::events::PostPublished;
@@ -212,6 +212,12 @@ impl Module for TimelineModule {
             "A profile's or group's timeline.",
             "/profiles/{id}/timeline",
             true,
+        ));
+        r.block(BlockSpec::new::<ItemParams>(
+            "timeline.feed_post",
+            "One feed post, as its activity.",
+            "/feed-posts/{id}",
+            false,
         ));
         r.form(FormSpec::new::<api::NewFeedPost>(
             "timeline.post",

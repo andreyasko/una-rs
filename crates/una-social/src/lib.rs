@@ -122,6 +122,13 @@ impl Module for SocialModule {
             "0 40 3 * * *",
             links::PruneLinkPreviews,
         );
+        r.job::<spam::RecheckSpam>();
+        r.job::<spam::RefreshDisposableDomains>();
+        r.cron(
+            "social.refresh_disposable_domains",
+            "0 30 4 * * Sun",
+            spam::RefreshDisposableDomains,
+        );
         r.job::<spam::PruneFingerprints>();
         r.cron(
             "social.prune_spam_fingerprints",

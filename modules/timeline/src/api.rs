@@ -6,7 +6,7 @@ use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -124,6 +124,7 @@ async fn one(state: &AppState, ctx: &ViewerCtx, activity: Id) -> Result<Activity
 async fn create_feed_post(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Json(input): Json<NewFeedPost>,
 ) -> ApiResult<(StatusCode, Json<Activity>)> {
     let author = viewer.require_profile()?;
@@ -176,7 +177,10 @@ async fn create_feed_post(
     let checked = una_social::Checked {
         viewer: &viewer,
         text: &body.text,
-        existing: None,
+        content_id: id,
+        edit: false,
+        ip: ip.0,
+        kind: "comment",
     };
     let moderation = una_social::check_content(&mut tx, &state, checked).await?;
     una_content::insert(
@@ -252,6 +256,7 @@ pub struct FeedPostChanges {
 async fn update_feed_post(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(changes): Json<FeedPostChanges>,
 ) -> ApiResult<Json<Activity>> {
@@ -286,7 +291,19 @@ async fn update_feed_post(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    una_social::check_edit(&mut tx, &state, &viewer, id, &body.text).await?;
+    una_social::check_edit(
+        &mut tx,
+        &state,
+        una_social::Checked {
+            viewer: &viewer,
+            text: &body.text,
+            content_id: id,
+            edit: true,
+            ip: ip.0,
+            kind: "comment",
+        },
+    )
+    .await?;
     una_social::index_text(&mut tx, &state, id, item.author_id, &body.text).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(one(&state, &ctx, activity).await?))

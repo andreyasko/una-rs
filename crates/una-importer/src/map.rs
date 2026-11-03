@@ -21,10 +21,15 @@ pub enum Entity {
     FeedPost,
     FeedPostActivity,
     Repost,
+    Poll,
+    PollOption,
+    Invite,
+    InviteRequest,
 }
 
 impl Entity {
-    pub const ALL: [Self; 13] = [
+    // New entities go last: an entity's place is its node id.
+    pub const ALL: [Self; 17] = [
         Self::Account,
         Self::Profile,
         Self::PostCategory,
@@ -38,6 +43,10 @@ impl Entity {
         Self::FeedPost,
         Self::FeedPostActivity,
         Self::Repost,
+        Self::Poll,
+        Self::PollOption,
+        Self::Invite,
+        Self::InviteRequest,
     ];
 
     pub fn name(self) -> &'static str {
@@ -55,6 +64,10 @@ impl Entity {
             Self::FeedPost => "feed_post",
             Self::FeedPostActivity => "feed_post_activity",
             Self::Repost => "repost",
+            Self::Poll => "poll",
+            Self::PollOption => "poll_option",
+            Self::Invite => "invite",
+            Self::InviteRequest => "invite_request",
         }
     }
 

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO invite_requests (id, name, email, note, status, invite_id, created_at)\n                 VALUES ($1, $2, $3::text, $4, $5::text::invite_request_status, $6, COALESCE($7, now()))\n                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, invite_id = EXCLUDED.invite_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "baf6f6f43acb008e000b70553d567c808cf6bc231f20c6ba238f41cec61daf31"
+}

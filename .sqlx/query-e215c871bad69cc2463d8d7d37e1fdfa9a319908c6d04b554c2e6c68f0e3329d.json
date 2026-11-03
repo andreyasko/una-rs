@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO poll_votes (poll_id, profile_id, option_id, created_at)\n                 SELECT poll_id, $2, id, COALESCE($3, now()) FROM poll_options WHERE id = $1\n                 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e215c871bad69cc2463d8d7d37e1fdfa9a319908c6d04b554c2e6c68f0e3329d"
+}

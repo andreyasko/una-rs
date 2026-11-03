@@ -23,6 +23,8 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_posts::PostsModule),
             Arc::new(una_discussions::DiscussionsModule),
             Arc::new(una_timeline::TimelineModule),
+            Arc::new(una_admin::AdminModule),
+            Arc::new(una_layout::LayoutModule),
         ],
     )
     .await
@@ -71,6 +73,20 @@ async fn feed_posts_carry_polls(pool: PgPool) {
     assert_eq!(item["poll"]["voters"], 1);
     assert_eq!(item["poll"]["viewer"]["voted"], soup);
     assert_eq!(item["links"], json!([]));
+
+    // Each feed post has a page, with its comments.
+    let id = posted.body["object"]["id"].as_str().unwrap();
+    let page = app
+        .get(
+            &format!("/api/v1/layout/resolve?path=/feed-posts/{id}"),
+            &bob.auth,
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let blocks = page.body["cells"][0]["blocks"].as_array().unwrap();
+    assert_eq!(blocks[0]["kind"], "timeline.feed_post");
+    assert_eq!(blocks[0]["data"]["object"]["poll"]["question"], "Lunch?");
+    assert_eq!(blocks[1]["kind"], "social.comments");
 
     // Posts and discussions take one too.
     let post = app

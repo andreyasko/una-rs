@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO polls (id, content_id, question) VALUES ($1, $2, $3)\n                       ON CONFLICT (content_id) DO UPDATE SET question = EXCLUDED.question\n                       WHERE polls.id = EXCLUDED.id\n                       RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "polls",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "15c07bad77cea88e87d2b8582a2c83b063317ca4400c62ac617b9476098f4f2c"
+}

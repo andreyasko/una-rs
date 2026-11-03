@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM spam_email_domains",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "b67e8371d436bbcca0c1c36cd7329f598e13a0e75b574f3736b4dfe507e1d16e"
+}

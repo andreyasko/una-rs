@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO poll_options (id, poll_id, position, title)\n                 VALUES ($1, $2, (SELECT count(*) FROM poll_options WHERE poll_id = $2)::smallint, $3)\n                 ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db2a67c70555ed269a6892d52a846405c4b57145d541526b0055e3cca30425a8"
+}

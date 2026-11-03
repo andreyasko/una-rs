@@ -13135,6 +13135,10 @@
       "endpoint": "/api/v1/content/{id}/comments",
       "paged": true
     },
+    "timeline.feed_post": {
+      "endpoint": "/api/v1/feed-posts/{id}",
+      "paged": false
+    },
     "timeline.for_you": {
       "endpoint": "/api/v1/feeds/for-you",
       "paged": true

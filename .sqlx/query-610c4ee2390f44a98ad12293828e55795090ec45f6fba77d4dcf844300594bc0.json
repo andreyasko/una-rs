@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE poll_options o SET votes = (SELECT count(*) FROM poll_votes v WHERE v.option_id = o.id)\n         WHERE o.poll_id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "610c4ee2390f44a98ad12293828e55795090ec45f6fba77d4dcf844300594bc0"
+}

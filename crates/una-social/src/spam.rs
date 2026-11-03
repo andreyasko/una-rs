@@ -7,13 +7,19 @@
 //! same text posted again and again, and words the site blocks. Staff are
 //! never checked.
 //!
-//! Sign-ups go through a sign-up check: disposable email domains, domains
-//! the site blocks and, when the site turns it on, StopForumSpam's list of
+//! Sign-ups go through a sign-up check: disposable email domains (a short
+//! built-in list plus the public list a weekly job downloads), domains the
+//! site blocks and, when the site turns it on, StopForumSpam's list of
 //! known spammers (which sends the address and IP to StopForumSpam).
 //!
-//! UNA's antispam module also asks IP block lists, Akismet and Perspective;
-//! those can be added as further rules behind the same calls.
+//! Checks that ask other services run off the request path: sign-ups ask
+//! DNS block lists about their IP (and StopForumSpam when turned on), and
+//! new items are checked right after they're posted against link block
+//! lists and, with a key in the configuration, Akismet. A positive answer
+//! sends the item to review. UNA's antispam module also has Perspective
+//! and a profanity filter; they can be added the same way.
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -23,7 +29,7 @@ use sqlx::PgConnection;
 use una_content::Moderation;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{SignupAttempt, SignupCheck, Viewer};
-use una_kernel::{AppState, Job, SettingsGroup};
+use una_kernel::{AppState, Enqueue, Job, SettingsGroup};
 use utoipa::ToSchema;
 
 use crate::links::extract_urls;
@@ -61,6 +67,14 @@ pub struct SpamSettings {
     pub stop_forum_spam: bool,
     /// Reports of a sign-up's email or IP at StopForumSpam that refuse it.
     pub stop_forum_spam_min_reports: u16,
+    /// DNS block lists of spammers' addresses, asked about each sign-up's IP.
+    pub ip_block_lists: Vec<String>,
+    /// DNS block lists of spam sites, asked about the links in new items
+    /// right after they're posted; a listed link sends the item to review.
+    pub link_block_lists: Vec<String>,
+    /// Refresh the list of throwaway email domains every week from the
+    /// public list UNA uses.
+    pub refresh_disposable_domains: bool,
 }
 
 impl Default for SpamSettings {
@@ -76,6 +90,10 @@ impl Default for SpamSettings {
             blocked_email_domains: Vec::new(),
             stop_forum_spam: false,
             stop_forum_spam_min_reports: 3,
+            // UNA's defaults.
+            ip_block_lists: vec!["sbl.spamhaus.org".into()],
+            link_block_lists: vec!["multi.surbl.org".into()],
+            refresh_disposable_domains: true,
         }
     }
 }
@@ -123,10 +141,53 @@ impl SettingsGroup for SpamSettings {
                 "Use at most 1000 domains such as example.com.",
             ));
         }
+        let zone = |z: &String| {
+            z.len() <= 200
+                && z.contains('.')
+                && z.trim_end_matches('.').split('.').all(|label| {
+                    !label.is_empty()
+                        && label
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+        };
+        for (field, zones) in [
+            ("ip_block_lists", &self.ip_block_lists),
+            ("link_block_lists", &self.link_block_lists),
+        ] {
+            if zones.len() > 10 || !zones.iter().all(zone) {
+                errors.push(FieldError::new(
+                    field,
+                    "invalid",
+                    "Use at most 10 DNS zones such as sbl.spamhaus.org.",
+                ));
+            }
+        }
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
+        }
+    }
+}
+
+/// The `[spam]` configuration section: what the settings can't hold.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub(crate) struct SpamConfig {
+    /// Ask block lists, Akismet and the domain list over the network. Off
+    /// in tests.
+    pub(crate) network_checks: bool,
+    /// An Akismet API key; with one, new items are checked by Akismet
+    /// right after they're posted.
+    pub(crate) akismet_key: Option<String>,
+}
+
+impl Default for SpamConfig {
+    fn default() -> Self {
+        Self {
+            network_checks: true,
+            akismet_key: None,
         }
     }
 }
@@ -149,11 +210,17 @@ impl Rule {
     }
 }
 
-/// A text being checked: a new item, or an edit of `existing`.
+/// A text being checked: a new item about to be written as `content_id`,
+/// or an edit of it.
 pub struct Checked<'a> {
     pub viewer: &'a Viewer,
     pub text: &'a str,
-    pub existing: Option<Id>,
+    pub content_id: Id,
+    pub edit: bool,
+    /// Who sent it, for the checks run after it's saved.
+    pub ip: Option<IpAddr>,
+    /// Akismet's name for it: `blog-post`, `forum-post`, `comment`, ...
+    pub kind: &'static str,
 }
 
 /// The moderation state a new or edited item gets: `Approved` when it
@@ -182,6 +249,7 @@ pub async fn check_content(
     )
     .await?;
     let Some(rule) = rule else {
+        queue_recheck(conn, state, &settings, &checked).await?;
         return Ok(Moderation::Approved);
     };
     let verdict = match settings.action {
@@ -197,7 +265,8 @@ pub async fn check_content(
         verdict,
         rule.name(),
         checked.viewer.account_id.get(),
-        checked.existing.map(Id::get),
+        // A new item isn't written yet.
+        checked.edit.then_some(checked.content_id.get()),
         detail,
     );
     match settings.action {
@@ -245,10 +314,10 @@ async fn flagged(
         let repeats = sqlx::query_scalar!(
             r#"SELECT count(*) AS "n!" FROM spam_fingerprints
                WHERE author_id = $1 AND hash = $2 AND created_at > now() - interval '1 day'
-                 AND content_id IS DISTINCT FROM $3"#,
+                 AND content_id <> $3"#,
             author.get(),
             &hash[..],
-            checked.existing.map(Id::get),
+            checked.content_id.get(),
         )
         .fetch_one(&mut *conn)
         .await?;
@@ -259,19 +328,17 @@ async fn flagged(
     Ok(None)
 }
 
-/// Checks an edited text of `id`. A held edit takes the item back to
-/// `pending` until a moderator approves it; returns whether it did.
+/// Checks an edited text. A held edit takes the item back to `pending`
+/// until a moderator approves it; returns whether it did.
 pub async fn check_edit(
     conn: &mut PgConnection,
     state: &AppState,
-    viewer: &Viewer,
-    id: Id,
-    text: &str,
+    checked: Checked<'_>,
 ) -> Result<bool> {
+    let id = checked.content_id;
     let checked = Checked {
-        viewer,
-        text,
-        existing: Some(id),
+        edit: true,
+        ..checked
     };
     if check_content(conn, state, checked).await? == Moderation::Approved {
         return Ok(false);
@@ -283,6 +350,273 @@ pub async fn check_edit(
     .execute(conn)
     .await?;
     Ok(held.rows_affected() > 0)
+}
+
+/// Queues the network checks for an item that passed the local ones; they
+/// run after it's saved, so posting never waits for them.
+async fn queue_recheck(
+    conn: &mut PgConnection,
+    state: &AppState,
+    settings: &SpamSettings,
+    checked: &Checked<'_>,
+) -> Result<()> {
+    let config: SpamConfig = state.config().section("spam")?;
+    if !config.network_checks {
+        return Ok(());
+    }
+    let links = !settings.link_block_lists.is_empty() && !extract_urls(checked.text, 1).is_empty();
+    if !links && config.akismet_key.is_none() {
+        return Ok(());
+    }
+    let job = RecheckSpam {
+        content_id: checked.content_id,
+        account_id: checked.viewer.account_id,
+        ip: checked.ip.map(|ip| ip.to_string()),
+        kind: checked.kind.to_owned(),
+        text: checked.text.chars().take(20_000).collect(),
+    };
+    Enqueue::new(&job)?
+        .unique_key(format!("social.recheck_spam:{}", checked.content_id))
+        .send(conn, state.ids())
+        .await?;
+    Ok(())
+}
+
+/// Block lists and Akismet for one item, after it was posted. A positive
+/// answer sends it to review; failures to ask let it be.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct RecheckSpam {
+    content_id: Id,
+    account_id: Id,
+    ip: Option<String>,
+    kind: String,
+    text: String,
+}
+
+impl Job for RecheckSpam {
+    const KIND: &'static str = "social.recheck_spam";
+    const MAX_ATTEMPTS: i32 = 3;
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let settings = state.settings().get::<SpamSettings>();
+        let config: SpamConfig = state.config().section("spam")?;
+        let mut rule = None;
+        for url in extract_urls(&self.text, 10) {
+            let Some(host) = reqwest::Url::parse(&url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+            else {
+                continue;
+            };
+            if let Some(zone) = listed_site(&host, &settings.link_block_lists).await {
+                rule = Some(("link_block_list", format!("{host} in {zone}")));
+                break;
+            }
+        }
+        if rule.is_none()
+            && let Some(key) = &config.akismet_key
+            && akismet_says_spam(&state, key, &self).await
+        {
+            rule = Some(("akismet", String::new()));
+        }
+        let Some((rule, detail)) = rule else {
+            return Ok(());
+        };
+        let mut tx = state.db().rw().begin().await?;
+        let held = sqlx::query!(
+            "UPDATE content SET moderation = 'pending', updated_at = now() WHERE id = $1 AND moderation = 'approved'",
+            self.content_id.get()
+        )
+        .execute(&mut *tx)
+        .await?;
+        if held.rows_affected() > 0 {
+            sqlx::query!(
+                "INSERT INTO spam_log (id, verdict, rule, account_id, content_id, detail) VALUES ($1, 'held', $2, $3, $4, $5)",
+                state.new_id().get(),
+                rule,
+                self.account_id.get(),
+                self.content_id.get(),
+                detail,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// Addresses a DNS name resolves to, or none within a couple of seconds.
+async fn resolve(name: &str) -> Vec<IpAddr> {
+    match tokio::time::timeout(Duration::from_secs(2), tokio::net::lookup_host((name, 0))).await {
+        Ok(Ok(addrs)) => addrs.map(|a| a.ip()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether a block list answered with a listing: 127.0.0.2 and up.
+/// 127.0.0.1 and 127.255.255.x are the lists' error answers.
+fn is_listing(answer: &[IpAddr]) -> bool {
+    answer.iter().any(|ip| match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, c, d] = v4.octets();
+            a == 127 && b == 0 && c == 0 && d >= 2
+        }
+        IpAddr::V6(_) => false,
+    })
+}
+
+/// The first of `zones` listing a site, by its host and its last two labels.
+async fn listed_site(host: &str, zones: &[String]) -> Option<String> {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host.parse::<IpAddr>().is_ok() || !host.contains('.') {
+        return None;
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    let base = labels[labels.len().saturating_sub(2)..].join(".");
+    let mut names = vec![base];
+    if host != names[0] {
+        names.push(host.clone());
+    }
+    for zone in zones {
+        for name in &names {
+            if is_listing(&resolve(&format!("{name}.{}", zone.trim_end_matches('.'))).await) {
+                return Some(zone.clone());
+            }
+        }
+    }
+    None
+}
+
+/// The first of `zones` listing a public IPv4 address.
+async fn listed_ip(ip: IpAddr, zones: &[String]) -> Option<String> {
+    let IpAddr::V4(v4) = ip else { return None };
+    if !crate::fetch::is_public(ip) {
+        return None;
+    }
+    let [a, b, c, d] = v4.octets();
+    for zone in zones {
+        if is_listing(&resolve(&format!("{d}.{c}.{b}.{a}.{}", zone.trim_end_matches('.'))).await) {
+            return Some(zone.clone());
+        }
+    }
+    None
+}
+
+/// Akismet's verdict; `false` when it can't be asked.
+async fn akismet_says_spam(state: &AppState, key: &str, job: &RecheckSpam) -> bool {
+    let Some(ip) = &job.ip else { return false };
+    let email = sqlx::query_scalar!(
+        "SELECT email::text AS \"email!\" FROM accounts WHERE id = $1",
+        job.account_id.get()
+    )
+    .fetch_optional(state.db().ro())
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default();
+    let form = [
+        ("blog", state.config().http.app_url().to_owned()),
+        ("user_ip", ip.clone()),
+        ("comment_type", job.kind.clone()),
+        ("comment_author_email", email),
+        ("comment_content", job.text.clone()),
+    ];
+    let body = form
+        .iter()
+        .map(|(k, v)| format!("{k}={}", urlencode(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let answer = async {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()?;
+        let response = client
+            .post(format!("https://{key}.rest.akismet.com/1.1/comment-check"))
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(body)
+            .send()
+            .await?;
+        anyhow::Ok(response.text().await?)
+    };
+    match answer.await {
+        Ok(text) => text.trim() == "true",
+        Err(e) => {
+            tracing::warn!(error = %e, "Akismet didn't answer");
+            false
+        }
+    }
+}
+
+fn urlencode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Replaces the throwaway domain list with the public one UNA uses.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct RefreshDisposableDomains;
+
+const DISPOSABLE_LIST: &str = "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf";
+
+impl Job for RefreshDisposableDomains {
+    const KIND: &'static str = "social.refresh_disposable_domains";
+    const MAX_ATTEMPTS: i32 = 3;
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let config: SpamConfig = state.config().section("spam")?;
+        if !config.network_checks
+            || !state
+                .settings()
+                .get::<SpamSettings>()
+                .refresh_disposable_domains
+        {
+            return Ok(());
+        }
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()?;
+        let response = client
+            .get(DISPOSABLE_LIST)
+            .send()
+            .await?
+            .error_for_status()?;
+        let body = response.bytes().await?;
+        anyhow::ensure!(body.len() < 8 * 1024 * 1024, "the list is too large");
+        let domains: Vec<String> = String::from_utf8_lossy(&body)
+            .lines()
+            .map(|l| l.trim().to_ascii_lowercase())
+            .filter(|l| !l.is_empty() && !l.starts_with('#') && l.contains('.') && l.len() <= 253)
+            .collect();
+        // A list that came back nearly empty is a fault, not the news.
+        anyhow::ensure!(
+            domains.len() > 1_000,
+            "only {} domains in the list",
+            domains.len()
+        );
+        let mut tx = state.db().rw().begin().await?;
+        sqlx::query!("DELETE FROM spam_email_domains")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query!(
+            "INSERT INTO spam_email_domains (domain) SELECT DISTINCT unnest($1::text[]) ON CONFLICT DO NOTHING",
+            &domains
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
 }
 
 /// Remembers an item's text for the repeat rule, in the transaction that
@@ -430,8 +764,21 @@ impl SignupCheck for SpamSignupCheck {
                 let d = d.trim().to_ascii_lowercase();
                 domain == d || domain.ends_with(&format!(".{d}"))
             };
-            let disposable =
-                settings.block_disposable_emails && DISPOSABLE.iter().any(|d| blocked(d));
+            // The domain and each parent domain, for the refreshed list.
+            let parents: Vec<String> = domain
+                .match_indices('.')
+                .map(|(i, _)| domain[i + 1..].to_owned())
+                .chain(std::iter::once(domain.clone()))
+                .collect();
+            let listed = settings.block_disposable_emails
+                && sqlx::query_scalar!(
+                    r#"SELECT EXISTS (SELECT 1 FROM spam_email_domains WHERE domain = ANY($1)) AS "e!""#,
+                    &parents
+                )
+                .fetch_one(state.db().ro())
+                .await?;
+            let disposable = listed
+                || (settings.block_disposable_emails && DISPOSABLE.iter().any(|d| blocked(d)));
             if disposable || settings.blocked_email_domains.iter().any(|d| blocked(d)) {
                 log_signup(state, "email_domain", &domain).await?;
                 return Err(Error::invalid(
@@ -440,7 +787,20 @@ impl SignupCheck for SpamSignupCheck {
                     "Use another email address.",
                 ));
             }
-            if settings.stop_forum_spam
+            let config: SpamConfig = state.config().section("spam")?;
+            let ip = attempt
+                .ip
+                .as_deref()
+                .and_then(|ip| ip.parse::<IpAddr>().ok());
+            if config.network_checks
+                && let Some(ip) = ip
+                && let Some(zone) = listed_ip(ip, &settings.ip_block_lists).await
+            {
+                log_signup(state, "ip_block_list", &zone).await?;
+                return Err(Error::forbidden("spam"));
+            }
+            if config.network_checks
+                && settings.stop_forum_spam
                 && listed_spammer(attempt, settings.stop_forum_spam_min_reports).await
             {
                 log_signup(state, "stop_forum_spam", &domain).await?;
@@ -515,6 +875,23 @@ mod tests {
         assert!(contains_word("cheap pills!", "cheap pills"));
         assert!(!contains_word("cheapest pills", "cheap"));
         assert!(!contains_word("anything", ""));
+    }
+
+    #[test]
+    fn block_lists_answer_in_loopback() {
+        let ip = |s: &str| vec![s.parse::<IpAddr>().unwrap()];
+        assert!(is_listing(&ip("127.0.0.2")));
+        assert!(is_listing(&ip("127.0.0.10")));
+        // "Query refused" and errors aren't listings.
+        assert!(!is_listing(&ip("127.0.0.1")));
+        assert!(!is_listing(&ip("127.255.255.254")));
+        assert!(!is_listing(&ip("93.184.216.34")));
+        assert!(!is_listing(&[]));
+    }
+
+    #[test]
+    fn akismet_forms_are_encoded() {
+        assert_eq!(urlencode("a b&c=é"), "a%20b%26c%3D%C3%A9");
     }
 
     #[test]

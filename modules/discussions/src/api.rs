@@ -7,7 +7,7 @@ use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -206,6 +206,7 @@ pub(crate) async fn load(
 async fn create_discussion(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Json(input): Json<NewDiscussion>,
 ) -> ApiResult<(StatusCode, Json<Discussion>)> {
     let author = viewer.require_profile()?;
@@ -231,7 +232,10 @@ async fn create_discussion(
     let checked = una_social::Checked {
         viewer: &viewer,
         text: &document(&text),
-        existing: None,
+        content_id: id,
+        edit: false,
+        ip: ip.0,
+        kind: "forum-post",
     };
     let moderation = una_social::check_content(&mut tx, &state, checked).await?;
     una_content::insert(
@@ -343,6 +347,7 @@ mod nullable {
 async fn update_discussion(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(changes): Json<DiscussionChanges>,
 ) -> ApiResult<Json<Discussion>> {
@@ -407,7 +412,19 @@ async fn update_discussion(
     .await
     .map_err(Error::from)?;
     if text_changed {
-        una_social::check_edit(&mut tx, &state, &viewer, id, &document(&text)).await?;
+        una_social::check_edit(
+            &mut tx,
+            &state,
+            una_social::Checked {
+                viewer: &viewer,
+                text: &document(&text),
+                content_id: id,
+                edit: true,
+                ip: ip.0,
+                kind: "forum-post",
+            },
+        )
+        .await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }
     publish(

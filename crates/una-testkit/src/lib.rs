@@ -83,6 +83,9 @@ impl TestApp {
             .insert("link_previews".into(), json!({ "fetch": false }));
         config
             .sections
+            .insert("spam".into(), json!({ "network_checks": false }));
+        config
+            .sections
             .insert("mail".into(), json!({ "transport": "capture" }));
         config.http.app_url = Some("https://app.example".into());
         let media_dir = std::env::temp_dir().join(format!("una-test-media-{}", rand_suffix()));

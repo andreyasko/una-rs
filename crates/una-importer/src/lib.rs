@@ -14,14 +14,16 @@
 //! - **Checked.** The report compares each entity's rows in the source with
 //!   what una-rs holds, with the reasons rows were skipped.
 //!
-//! Not imported yet: media files, notifications, pages and menus (the
-//! starting site stays), votes and favorites. Sessions never are: people
+//! Polls, link previews and invitations come after the items they belong
+//! to (see `extras`). Not imported yet: media files, notifications, pages
+//! and menus (the starting site stays), votes and favorites. Sessions never are: people
 //! sign in again, and their UNA password still works once.
 //!
 //! The source side uses runtime queries: the UNA schema isn't available to
 //! check them at compile time. Writes to una-rs are checked as usual.
 
 mod content;
+mod extras;
 pub mod map;
 mod people;
 pub mod php;
@@ -278,6 +280,9 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     content::reactions(&mut import).await?;
     content::recount(&mut import).await?;
     timeline::activities(&mut import).await?;
+    extras::polls(&mut import).await?;
+    extras::links(&mut import).await?;
+    extras::invites(&mut import).await?;
     timeline::fan_out(&mut import).await?;
     totals(&mut import).await?;
 
@@ -340,6 +345,18 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
             Entity::Repost,
             "SELECT COUNT(*) FROM bx_timeline_events WHERE type = 'timeline_common_repost'",
         ),
+        (
+            Entity::Poll,
+            "SELECT (SELECT COUNT(*) FROM bx_posts_polls) + (SELECT COUNT(*) FROM bx_timeline_polls)
+                    + (SELECT COUNT(*) FROM bx_forum_polls)",
+        ),
+        (
+            Entity::PollOption,
+            "SELECT (SELECT COUNT(*) FROM bx_posts_polls_answers) + (SELECT COUNT(*) FROM bx_timeline_polls_answers)
+                    + (SELECT COUNT(*) FROM bx_forum_polls_answers)",
+        ),
+        (Entity::Invite, "SELECT COUNT(*) FROM bx_inv_invites"),
+        (Entity::InviteRequest, "SELECT COUNT(*) FROM bx_inv_requests"),
     ];
     for entity in Entity::ALL {
         let sql = counts

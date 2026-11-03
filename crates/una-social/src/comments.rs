@@ -11,7 +11,7 @@ use una_acl::{Acl, RoleSet};
 use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx, push_visible};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -249,6 +249,7 @@ fn validate_body(body: &str) -> Result<String> {
 async fn create_comment(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<NewComment>,
 ) -> ApiResult<(StatusCode, Json<Comment>)> {
@@ -304,7 +305,10 @@ async fn create_comment(
     let checked = crate::Checked {
         viewer: &viewer,
         text: &body,
-        existing: None,
+        content_id: comment_id,
+        edit: false,
+        ip: ip.0,
+        kind: "comment",
     };
     let moderation = crate::check_content(&mut tx, &state, checked).await?;
     una_content::insert(
@@ -409,6 +413,7 @@ pub struct EditComment {
 async fn edit_comment(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<EditComment>,
 ) -> ApiResult<Json<Comment>> {
@@ -427,7 +432,19 @@ async fn edit_comment(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    crate::check_edit(&mut tx, &state, &viewer, id, &body).await?;
+    crate::check_edit(
+        &mut tx,
+        &state,
+        crate::Checked {
+            viewer: &viewer,
+            text: &body,
+            content_id: id,
+            edit: true,
+            ip: ip.0,
+            kind: "comment",
+        },
+    )
+    .await?;
     tags::index_comment_text(&mut tx, &state, id, comment.author_id, &body).await?;
     tx.commit().await.map_err(Error::from)?;
     let row = load_row(&state, id).await?;

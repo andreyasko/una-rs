@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO link_previews (id, url, state, title, description, fetched_at)\n                       VALUES ($1, $2, 'ready', $3, $4, COALESCE($5, now()))\n                       ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url\n                       RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "link_previews",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4ee86e61b11e2a7cfe3da0119246f49bbb73cf5f25e45d723a9218261ec741f4"
+}

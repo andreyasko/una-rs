@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"n!\" FROM spam_fingerprints\n               WHERE author_id = $1 AND hash = $2 AND created_at > now() - interval '1 day'\n                 AND content_id IS DISTINCT FROM $3",
+  "query": "SELECT count(*) AS \"n!\" FROM spam_fingerprints\n               WHERE author_id = $1 AND hash = $2 AND created_at > now() - interval '1 day'\n                 AND content_id <> $3",
   "describe": {
     "columns": [
       {
@@ -21,5 +21,5 @@
       null
     ]
   },
-  "hash": "7fa9ee6a445161bd9130030d1c1192838b09d21d26b5c7a4a5c98c4a20ca8e88"
+  "hash": "d8644e42abf722abd0e63959f6a23356150c3f5054f7537e15574018c3ad4332"
 }

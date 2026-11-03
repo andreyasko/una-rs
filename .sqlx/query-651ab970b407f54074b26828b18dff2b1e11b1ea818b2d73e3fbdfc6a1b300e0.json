@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_links (content_id, link_id, position)\n                     VALUES ($1, $2, (SELECT count(*) FROM content_links WHERE content_id = $1)::smallint)\n                     ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "651ab970b407f54074b26828b18dff2b1e11b1ea818b2d73e3fbdfc6a1b300e0"
+}

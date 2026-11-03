@@ -34,6 +34,8 @@ utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
+una-admin = { workspace = true }
+una-layout = { workspace = true }
 una-testkit = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

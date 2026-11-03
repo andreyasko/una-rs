@@ -1,0 +1,163 @@
+/** Full views of one una-rs item, and the layout module's own blocks. */
+import { useTranslation } from 'react-i18next';
+import { H1, Text } from 'app/design/typography';
+import { Row, View } from 'app/design/view';
+import Html from 'app/ui/atoms/html';
+import { Icon } from 'app/ui/atoms/icon';
+import Image from 'app/ui/atoms/image';
+import Link from 'app/ui/atoms/link';
+import Profile from 'app/ui/molecules/profile/profile';
+import { imageUrl, paths, profileProps, type BlockData } from 'app/lib/una-rs/client';
+import { RsAuthor, RsBadge, RsStats, mediaUrl, useCount } from './common';
+
+export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
+    const { t } = useTranslation();
+    return (
+        <View className="gap-5">
+            {post.cover && (
+                <View className="aspect-video w-full overflow-hidden rounded-2xl bg-muted">
+                    <Image src={mediaUrl(post.cover, 'large')} alt="" view="cover" className="u-cover absolute" priority sizes="(max-width: 768px) 100vw, 768px" />
+                </View>
+            )}
+            <H1>{post.title}</H1>
+            <Row className="items-center gap-3">
+                <View className="flex-1 min-w-0">
+                    <RsAuthor profile={post.author} at={post.published_at ?? post.created_at} size="sm" />
+                </View>
+                <Row className="shrink-0 items-center gap-2">
+                    {post.reading_minutes > 0 && <Text className="text-xs text-muted-foreground">{t('{{count}} min read', { count: post.reading_minutes })}</Text>}
+                    {post.category && <RsBadge>{post.category.name}</RsBadge>}
+                </Row>
+            </Row>
+            {!!post.body_html && <Html data={post.body_html} />}
+            <RsStats comments={post.stats.comments} reactions={post.stats.reactions} />
+        </View>
+    );
+}
+
+export function DiscussionView({ data: d }: { data: BlockData['discussions.view'] }) {
+    const { t } = useTranslation();
+    const count = useCount();
+    return (
+        <View className="gap-4">
+            <Row className="items-center gap-2 flex-wrap">
+                {d.pinned && <RsBadge>{t('Pinned')}</RsBadge>}
+                {d.locked && <RsBadge>{t('Locked')}</RsBadge>}
+                {d.resolved && <RsBadge>{t('Resolved')}</RsBadge>}
+                {d.category && <RsBadge>{d.category.name}</RsBadge>}
+            </Row>
+            <H1>{d.title}</H1>
+            <Row className="items-center gap-3">
+                <View className="flex-1 min-w-0">
+                    <RsAuthor profile={d.author} at={d.created_at} size="sm" />
+                </View>
+                <Text className="shrink-0 text-xs text-muted-foreground">{count(d.stats.replies, '{{count}} reply', '{{count}} replies')}</Text>
+            </Row>
+            {!!d.body_html && <Html data={d.body_html} />}
+        </View>
+    );
+}
+
+export function ProfileView({ data: profile }: { data: BlockData['identity.profile'] }) {
+    return (
+        <View className="gap-4">
+            {profile.cover && (
+                <View className="aspect-[3/1] w-full overflow-hidden rounded-2xl bg-muted">
+                    <Image src={imageUrl(profile.cover, 'large')} alt="" view="cover" className="u-cover absolute" priority sizes="(max-width: 768px) 100vw, 960px" />
+                </View>
+            )}
+            <Row className="items-center gap-4">
+                <Profile {...profileProps(profile)} displayType="unit_wo_info" displaySize="3xl" showLinks={false} />
+                <View className="flex-1 min-w-0">
+                    <H1>{profile.display_name}</H1>
+                    {!!profile.handle && <Text className="text-sm text-muted-foreground">@{profile.handle}</Text>}
+                </View>
+            </Row>
+            {!!profile.about && <Text className="text-base text-foreground">{profile.about}</Text>}
+        </View>
+    );
+}
+
+export function GroupView({ data: group }: { data: BlockData['groups.view'] }) {
+    const { t } = useTranslation();
+    const count = useCount();
+    return (
+        <View className="gap-3">
+            <Row className="items-center gap-4">
+                <Profile id={group.id} display_name={group.display_name} url={paths.group(group.id)} url_avatar="" displayType="unit_wo_info" displaySize="3xl" showLinks={false} />
+                <View className="flex-1 min-w-0 gap-1">
+                    <H1>{group.display_name}</H1>
+                    <Row className="items-center gap-2 flex-wrap">
+                        <Text className="text-sm text-muted-foreground">{count(group.member_count, '{{count}} member', '{{count}} members')}</Text>
+                        <RsBadge>{t(group.visibility)}</RsBadge>
+                        {group.viewer?.status === 'active' && <RsBadge>{t('Member')}</RsBadge>}
+                    </Row>
+                </View>
+            </Row>
+            {!!group.about && <Text className="text-base text-foreground">{group.about}</Text>}
+        </View>
+    );
+}
+
+export function TextView({ data }: { data: BlockData['layout.text'] }) {
+    return <Html data={data.body_html} />;
+}
+
+/** A layout menu block: its links, one per row, with Lucide icons. */
+export function MenuView({ data: items }: { data: BlockData['layout.menu'] }) {
+    return (
+        <View className="gap-0.5">
+            {items.map((item) => {
+                const href = item.target.type === 'route' ? item.target.path : item.target.type === 'url' ? item.target.href : '';
+                if (!href) return null;
+                return (
+                    <Link key={item.id} href={href} className="rounded-lg px-2 py-2 web:hover:bg-button-hover">
+                        <Row className="items-center gap-3">
+                            {!!item.icon && <Icon icon={lucideName(item.icon)} size={18} className="text-muted-foreground" />}
+                            <Text className="text-sm text-foreground">{item.label}</Text>
+                        </Row>
+                    </Link>
+                );
+            })}
+        </View>
+    );
+}
+
+/** `file-text` → `FileText`: Lucide component names. */
+function lucideName(icon: string): string {
+    return icon
+        .split('-')
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join('');
+}
+
+/**
+ * The discussion categories, as a list. Not links yet: `/layout/resolve`
+ * takes only the path, so a page can't be filtered by category.
+ */
+export function CategoriesView({ data: categories }: { data: BlockData['discussions.categories'] }) {
+    return (
+        <View className="gap-0.5">
+            {categories.map((c) => (
+                <Text key={c.id} className="px-2 py-1.5 text-sm text-foreground" style={{ paddingLeft: c.parent_id ? 24 : 8 }}>
+                    {c.name}
+                </Text>
+            ))}
+        </View>
+    );
+}
+
+export function ParticipantsView({ data: participants }: { data: BlockData['discussions.participants'] }) {
+    const count = useCount();
+    return (
+        <View className="gap-2">
+            {participants.map((p) => (
+                <Row key={p.profile.id} className="items-center justify-between gap-2">
+                    <RsAuthor profile={p.profile}>
+                        <Text className="text-xs text-muted-foreground">{count(p.replies, '{{count}} reply', '{{count}} replies')}</Text>
+                    </RsAuthor>
+                </Row>
+            ))}
+        </View>
+    );
+}

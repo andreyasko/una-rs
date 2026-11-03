@@ -1,88 +1,60 @@
 /**
- * Pilot: NEO on a una-rs server instead of UNA's api.php (`NEO_BACKEND=una-rs`).
+ * NEO on a una-rs server instead of UNA's api.php (`NEO_BACKEND=una-rs`).
  *
- * Pages come from una-rs's `/api/v1/layout/resolve` and lists page through its
- * cursor-paginated endpoints, both shaped as the UNA data NEO's elements and units
- * render (see `page.ts`, `units.ts`). Other api.php calls aren't available in this mode
- * and come back empty, which NEO shows as missing data.
+ * Pages come from una-rs's `/api/v1/layout/resolve`. NEO keeps its own chrome
+ * (header, tabs, columns), and each block is one `una_rs_block` element drawn
+ * by the component for its kind from typed data (`components/una-rs`); lists
+ * page through una-rs cursors (`use-list.ts`). The data layer is `client.ts`.
  *
- * Covered: pages, menus, lists of posts, discussions, groups, feeds, comments and
- * notifications, post and discussion views, and the signed-in viewer. Not yet: forms,
- * actions (reacting, commenting, posting), messaging, uploads, and native sign-in.
+ * This module answers the few UNA calls NEO's chrome still makes: the page,
+ * site menus and sign-in. Other api.php calls come back empty. Not yet:
+ * actions (reacting, commenting, posting), forms beyond sign-in, messaging,
+ * uploads, realtime and native sign-in.
  */
 import { NEO_BACKEND } from 'app/config';
 import type { Schema } from 'una-rs-client';
 import { unaRsRequest } from './http';
-import { LOGIN_FORM_URL, loginFormItem, unaRsPage } from './page';
-import {
-    activityUnit,
-    commentUnit,
-    discussionUnit,
-    groupUnit,
-    notificationUnit,
-    postUnit,
-    type ContentUnit,
-} from './units';
+import { LOGIN_FORM_URL, loginFormItem, menuContent, unaRsPage } from './page';
 
 export { unaRsPage } from './page';
 
 export const USES_UNA_RS = NEO_BACKEND === 'una-rs';
 
-/** Marks a `request_url` that pages through a una-rs endpoint. */
-const LIST_PREFIX = 'una-rs:';
+/** una-rs menus for the UNA menus NEO's chrome asks for. */
+const MENUS: Record<string, string> = {
+    sys_site: 'main',
+    sys_homepage: 'main',
+    sys_tabbar: 'main',
+    sys_account_popup: 'account',
+    sys_profile_stats: 'account',
+};
 
-type Page<T> = { items: T[]; next_cursor?: string | null };
-
-/** The unit mapper for a list endpoint. */
-function unitsFor(endpoint: string): ((item: any) => ContentUnit) | null {
-    const path = endpoint.split('?')[0] ?? '';
-    if (/^\/api\/v1\/feeds\//.test(path) || /\/timeline$/.test(path)) return activityUnit;
-    if (/\/comments$/.test(path)) return commentUnit;
-    if (path === '/api/v1/posts') return postUnit;
-    if (path === '/api/v1/discussions') return discussionUnit;
-    if (path === '/api/v1/groups') return groupUnit;
-    if (path === '/api/v1/notifications') return notificationUnit;
-    return null;
+/** The menu a `get_menu` call asks for, as NEO's menu data. */
+async function fetchMenu(url: string) {
+    let object = '';
+    try {
+        const raw = new URLSearchParams(url.slice(url.indexOf('?') + 1)).getAll('params[]')[0] ?? '{}';
+        object = JSON.parse(raw).object ?? '';
+    } catch {
+        object = '';
+    }
+    const name = MENUS[object];
+    if (!name) return { status: 200, data: { items: [] } };
+    return { status: 200, data: menuContent(await menuItems(name)) };
 }
 
-/**
- * One page of a una-rs list in the envelope `fetchUniListData` reads. NEO appends
- * `{"params": …}` to the `request_url`; its `start` carries una-rs's cursor.
- */
-async function fetchUnaRsList(url: string) {
-    const rest = url.slice(LIST_PREFIX.length);
-    const split = rest.indexOf('{"params"');
-    const endpoint = split >= 0 ? rest.slice(0, split) : rest;
-    let params: Record<string, any> = {};
-    try {
-        params = split >= 0 ? JSON.parse(decodeURIComponent(rest.slice(split))).params ?? {} : {};
-    } catch {
-        params = {};
-    }
-    const mapper = unitsFor(endpoint);
-    const cursor = typeof params.start === 'string' ? params.start : '';
-    const target = cursor
-        ? endpoint + (endpoint.includes('?') ? '&' : '?') + 'cursor=' + encodeURIComponent(cursor)
-        : endpoint;
-    const response = await unaRsRequest<Page<unknown>>(target);
-    const page = response.body;
-    if (!mapper || response.status !== 200 || !page) return { status: response.status, data: [] };
-    const next = page.next_cursor ?? null;
-    return {
-        status: 200,
-        data: [{
-            id: 1,
-            type: 'browse',
-            data: {
-                data: page.items.map(mapper),
-                params: { ...params, start: next ?? '' },
-                cursor: next,
-                unit: 'general-content-list',
-                module: 'una_rs',
-                request_url: url,
-            },
-        }],
-    };
+/** Several of NEO's menus are one una-rs menu: ask for it once a minute at most. */
+const menuCache = new Map<string, { at: number; items: Promise<Schema<'MenuItem'>[]> }>();
+const MENU_TTL_MS = 60_000;
+
+function menuItems(name: string): Promise<Schema<'MenuItem'>[]> {
+    const cached = menuCache.get(name);
+    if (cached && Date.now() - cached.at < MENU_TTL_MS) return cached.items;
+    const items = unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${name}?platform=web`).then((response) =>
+        response.status === 200 ? (response.body?.items ?? []) : [],
+    );
+    menuCache.set(name, { at: Date.now(), items });
+    return items;
 }
 
 /** The page path a `get_page_by_request` / `get_page_content_by_request` call asks for. */
@@ -101,7 +73,7 @@ export async function unaRsFetch(request: unknown): Promise<any | undefined> {
     if (!USES_UNA_RS) return undefined;
     const url = Array.isArray(request) ? request[0] : request;
     if (typeof url !== 'string') return undefined;
-    if (url.startsWith(LIST_PREFIX)) return fetchUnaRsList(url);
+    if (/[?&]r=system\/get_menu\//.test(url)) return fetchMenu(url);
     if (url.startsWith(LOGIN_FORM_URL)) {
         const body = Array.isArray(request) ? request[2] : null;
         return body ? signIn(body) : { status: 200, data: [loginFormItem()] };

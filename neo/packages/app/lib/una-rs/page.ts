@@ -6,7 +6,7 @@
 import type { Schema } from 'una-rs-client';
 import type { PageData, PageElement } from 'app/lib/util/page-data';
 import { unaRsRequest } from './http';
-import { entityAuthor, entityText, moduleOf, unix } from './units';
+import { imageUrl } from './client';
 
 type ResolvedPage = Schema<'ResolvedPage'>;
 type ResolvedBlock = Schema<'ResolvedBlock'>;
@@ -24,20 +24,6 @@ const LAYOUTS: Record<string, string> = {
     sidebar_right: 'layout_bar_right',
     sidebar_left: 'layout_bar_left',
     three_columns: 'layout_3_columns',
-};
-
-/** Block types whose list NEO fetches page by page (see `fetchUnaRsList`). */
-const LIST_UNITS: Record<string, string> = {
-    'posts.list': 'general-content-list',
-    'discussions.list': 'general-content-list',
-    'groups.list': 'general-content-list',
-    'timeline.home': 'general-content-list',
-    'timeline.public': 'general-content-list',
-    'timeline.hot': 'general-content-list',
-    'timeline.for_you': 'general-content-list',
-    'timeline.profile': 'general-content-list',
-    'social.comments': 'general-content-list',
-    'notify.list': 'general-content-list',
 };
 
 /** Views of one item: a 404 there is the page's 404. */
@@ -83,91 +69,30 @@ export function menuContent(items: Schema<'MenuItem'>[]) {
     };
 }
 
-/** The content items of one block, or null when it shows nothing. */
-function contentOf(block: ResolvedBlock): any[] | null {
-    const data: any = block.data;
-    if (block.error || data == null) return null;
-    const unitType = LIST_UNITS[block.kind];
-    if (unitType && block.endpoint) {
-        const limit = Number(new URLSearchParams(block.endpoint.split('?')[1] || '').get('limit')) || 20;
-        return [{
-            id: 1,
-            type: 'browse',
-            data: {
-                module: moduleOf(block.kind.split('.')[0] === 'discussions' ? 'discussion' : 'post'),
-                unit: unitType,
-                request_url: 'una-rs:' + block.endpoint,
-                params: { start: '', per_page: limit },
-                data: [],
-                hide_empty_msg: false,
-            },
-        }];
-    }
-    switch (block.kind) {
-        case 'posts.view':
-        case 'discussions.view': {
-            const added = unix(data.published_at ?? data.created_at);
-            return [
-                { id: 1, type: 'entity_author', data: entityAuthor(data.author, added) },
-                { id: 2, type: 'entity_text', data: entityText({ id: data.id, title: data.title, html: data.body_html ?? '', added, author: data.author }) },
-            ];
-        }
-        case 'groups.view':
-        case 'identity.profile':
-            return [{ id: 1, type: 'entity_text', data: entityText({ id: data.id, title: data.display_name, html: escapeHtml(data.about ?? ''), added: unix(data.created_at) }) }];
-        case 'layout.text':
-            return [{ id: 1, type: 'entity_text', data: entityText({ id: String(block.id), title: '', html: data.body_html ?? '', added: 0 }) }];
-        case 'layout.menu':
-            return [{ id: 1, type: 'menu', data: { content: menuContent(data) } }];
-        case 'discussions.categories':
-            return [{
-                id: 1,
-                type: 'menu',
-                data: {
-                    content: {
-                        items: (data as any[]).map((c) => ({ id: c.id, name: c.slug, title: c.name, link: `/discussions?category=${c.id}`, icon: 'Folder' })),
-                    },
-                },
-            }];
-        case 'discussions.participants':
-            return [{
-                id: 1,
-                type: 'menu',
-                data: {
-                    content: {
-                        items: (data as any[]).map((p) => ({ id: p.profile.id, name: p.profile.handle || p.profile.id, title: `${p.profile.display_name} (${p.replies})`, link: `/profiles/${p.profile.id}`, icon: 'User' })),
-                    },
-                },
-            }];
-        default:
-            return null;
-    }
+/** Block kinds that list items: they draw their own title and cards. */
+function isList(block: ResolvedBlock): boolean {
+    return block.paged || block.kind === 'notify.list';
 }
 
-function escapeHtml(text: string): string {
-    return text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .split(/\n{2,}/)
-        .map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`)
-        .join('');
-}
-
+/**
+ * One block as a page element: a single `una_rs_block` item carrying the
+ * resolved block, drawn by the component for its kind (`components/una-rs`).
+ */
 function toElement(block: ResolvedBlock): PageElement | null {
-    const content = contentOf(block);
-    if (!content) return null;
+    if (block.error) return null;
+    const list = isList(block);
     return {
         id: 'rs' + block.id,
         source: 'una-rs:' + block.kind,
-        module: moduleOf(block.kind.split('.')[0] ?? ''),
+        module: 'una_rs',
         title: block.title,
-        designbox_id: block.title ? 13 : 0,
+        // Lists skip the block surface; views get one, titled when the block has a title.
+        designbox_id: list ? 0 : block.title ? 11 : 13,
         config_api: '',
         menu: '',
         hidden_on: '',
         content_empty: '',
-        content,
+        content: [{ id: 1, type: 'una_rs_block', data: block }],
     };
 }
 
@@ -210,7 +135,9 @@ function toUser(me: Schema<'Me'> | null) {
         account_id: (me.account as any)?.id,
         display_name: profile.display_name,
         url: `/profiles/${profile.id}`,
-        url_avatar: '',
+        // NEO reads both names.
+        avatar: imageUrl(profile.avatar, 'thumb'),
+        url_avatar: imageUrl(profile.avatar, 'thumb'),
         confirmed: true,
         confirm_pending: false,
         profile_required: false,

@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+# NEO web (NEO_APP=web) or Studio (NEO_APP=studio) on Railway, built from
+# `neo/`. yarn.lock is not committed, so the install resolves the ranges in
+# package.json, as Vercel builds do.
+
+FROM node:24-bookworm
+
+ARG NEO_APP=web
+# Next reads these at build time: public variables are inlined, and Studio's
+# /api/v1 rewrite is fixed when it builds.
+ARG NEO_BACKEND=una-rs
+ARG UNA_RS_URL
+ARG APP_URL
+ARG NEXT_PUBLIC_APP_URL
+ENV NEO_APP=$NEO_APP \
+    NEO_BACKEND=$NEO_BACKEND \
+    NEXT_PUBLIC_NEO_BACKEND=$NEO_BACKEND \
+    UNA_RS_URL=$UNA_RS_URL \
+    APP_URL=$APP_URL \
+    NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
+    NEXT_TELEMETRY_DISABLED=1 \
+    NODE_OPTIONS=--max-old-space-size=6144
+
+WORKDIR /app
+COPY . .
+RUN corepack enable && yarn install --non-interactive --network-timeout 600000
+RUN if [ "$NEO_APP" = studio ]; then yarn workspace studio build; else yarn build; fi
+
+ENV NODE_ENV=production
+# `next start` listens on $PORT, which Railway sets.
+CMD if [ "$NEO_APP" = studio ]; then cd apps/studio && exec ../../node_modules/.bin/next start -p "${PORT:-3020}"; \
+    else cd apps/next && exec ../../node_modules/.bin/next start -p "${PORT:-3000}"; fi

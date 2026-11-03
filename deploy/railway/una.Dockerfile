@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+# una-rs on Railway. Unlike the root Dockerfile: no BuildKit cache mounts
+# (Railway wants its own cache ids), ffmpeg in the image for video
+# transcoding, and root, so the process can write to a mounted volume.
+
+FROM rust:1.99-slim-bookworm AS build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends cmake clang pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+# Queries are checked against the committed .sqlx data; no database needed.
+ENV SQLX_OFFLINE=true
+COPY . .
+RUN cargo build --release --locked -p una
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/target/release/una /usr/local/bin/una
+ENV UNA_ENVIRONMENT=production \
+    UNA_HTTP__BIND=0.0.0.0:8080 \
+    UNA_HTTP__ADMIN_BIND=127.0.0.1:9464
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/una"]
+# One instance serves, runs jobs and applies migrations before starting.
+CMD ["serve", "--with-worker", "--migrate"]

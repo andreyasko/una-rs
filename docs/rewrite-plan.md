@@ -301,6 +301,7 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 | **M7 Layout and admin** | Pages, blocks, menus, typed block registry, `/layout/resolve`, form schemas, admin APIs |
 | **M8 Migration and scale** | Importer, parity harness, `una seed` (synthetic data at 1M users and 50M activities), goose/k6 load tests, tuning |
 | **M9 NEO adapter** | In the UNA repo, `neo/`: generated client package (openapi-typescript + openapi-fetch), a layout-source adapter that maps typed blocks onto the existing element renderers, and a pilot site switch |
+| **M10 Studio** | A separate Next.js app in the NEO monorepo (`neo/apps/studio`), deployed on its own origin. Uses the generated API client and shared UI packages. Settings forms are generated from JSON Schema served by admin endpoints; also covers module toggles, roles and permissions, the moderation queue and the page, block and menu builder. Staff must use 2FA, re-enter the password for destructive changes, and every admin action is audit-logged. |
 
 **Performance targets** (single Postgres primary plus a replica, at M8 data scale):
 - feed page p99 < 50 ms;
@@ -335,7 +336,7 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 
 ## Out of scope for this phase
 
-- Studio UI (only the admin APIs are in scope).
+- The Studio UI until M10. Admin endpoints are added with each milestone.
 - Every module beyond the four, including messenger, payments, events, AI agents and OAuth provider apps.
 - Admin-defined custom profile fields. A jsonb plus schema design is planned for a later phase.
 - Paid group roles: the schema keeps `expires_at`, but there is no payment flow.
@@ -351,3 +352,4 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 - **M0:** ids use a 2000-01-01 epoch (42-bit time, 9-bit node, 12-bit sequence) so imported content keeps its original order. All modules share one `migrations/` directory; disabling a module hides its routes but keeps its tables.
 - **M1:** roles are assigned per account (`account_roles`), not per profile, so switching profiles never changes what a person may do. Rate limits for sign-in and similar low-volume actions use an unlogged Postgres table; Redis comes in when a hot path needs it. Unsafe requests from a foreign `Origin` are refused globally, which covers login CSRF. Group profiles are not served by the identity endpoints; the groups module will apply group privacy.
 - **M2:** realtime messages travel through Postgres `NOTIFY` (8 KB payload cap, so messages are hints and clients fetch details); Redis pub/sub can replace it later behind the same `publish` call. Search uses Postgres full-text (`simple` configuration) and trigram profile lookup. Views are deduplicated in an unlogged table rather than Redis. Video is stored and served as uploaded; transcoding is still to do. Comment bodies are plain text.
+- **Studio (decided after M2):** `una-rs` serves no HTML besides `/docs`; the PHP member UI is not rebuilt, so NEO web and native are the only member-facing apps. Studio is its own Next.js app in the NEO monorepo, on a separate origin with a strict CSP, rather than a section of NEO web. Each module exposes admin endpoints that return its settings' JSON Schema and values, so Studio renders forms without module-specific code. The `una admin` CLI stays the fallback for bootstrap and recovery.

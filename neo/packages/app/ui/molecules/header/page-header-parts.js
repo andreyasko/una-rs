@@ -268,8 +268,9 @@ export function usePageHeaderBase(pageData) {
 
     const isWeb = Platform.OS === 'web';
     const isDesktop = useIsDesktop();
-    // A backend may mark its home page itself (una-rs pages keep their own URIs).
-    const isHome = pageData?.uri === 'home' || pageData?.home === true;
+    // UNA can serve another page at `home` (members get the dashboard: uri `dashboard`, url `home`);
+    // una-rs pages keep their own URIs and mark Home themselves.
+    const isHome = pageData?.uri === 'home' || pageData?.url === 'home' || pageData?.home === true;
     const isCollapsibleHeader =
         appSetting('native', 'collapsible_header') && !isDesktop;
     const isContextSelector = !!pageData?.context && (appSetting('context_selector', 'show_always') || pageData?.context?.current?.id);

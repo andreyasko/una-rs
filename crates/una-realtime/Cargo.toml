@@ -1,0 +1,27 @@
+[package]
+name = "una-realtime"
+description = "WebSocket push to signed-in profiles across every API node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-core = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+
+anyhow = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[lints]
+workspace = true

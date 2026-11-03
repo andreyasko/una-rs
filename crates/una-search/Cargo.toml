@@ -1,0 +1,30 @@
+[package]
+name = "una-search"
+description = "Full-text search over visible content and profile lookup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-content = { workspace = true }
+una-core = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+
+axum = { workspace = true }
+serde = { workspace = true }
+sqlx = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+una-db = { workspace = true }
+serde_json = { workspace = true }
+una-graph = { workspace = true }
+una-social = { workspace = true }
+una-testkit = { workspace = true }
+
+[lints]
+workspace = true

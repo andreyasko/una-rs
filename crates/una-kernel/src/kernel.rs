@@ -21,7 +21,7 @@ use crate::http::ApiError;
 use crate::i18n::{DEFAULT_LOCALE, I18n};
 use crate::jobs::{JobEntry, Worker};
 use crate::listener::{self, Signals};
-use crate::module::{Modules, Registry};
+use crate::module::{BackgroundTask, Modules, Registry};
 use crate::settings::Settings;
 use crate::state::{AppState, Inner};
 
@@ -49,6 +49,7 @@ pub struct Kernel {
     jobs: Arc<HashMap<String, JobEntry>>,
     subscribers: Arc<HashMap<&'static str, Vec<Subscriber>>>,
     cron: Arc<Vec<CronSpec>>,
+    background: Vec<(&'static str, BackgroundTask)>,
     signals: Signals,
 }
 
@@ -101,6 +102,7 @@ impl Kernel {
             jobs: Arc::new(registry.jobs),
             subscribers: Arc::new(registry.subscribers),
             cron: Arc::new(registry.cron),
+            background: registry.background,
             signals: Signals::default(),
         })
     }
@@ -144,6 +146,10 @@ impl Kernel {
             self.signals.clone(),
             shutdown.clone(),
         ));
+        for (name, task) in &self.background {
+            tracing::debug!(task = name, "starting background task");
+            tasks.spawn(task(self.state.clone(), shutdown.clone()));
+        }
         if roles.worker {
             tasks.spawn(self.worker().run(shutdown.clone()));
             tasks.spawn(self.dispatcher().run(shutdown.clone()));

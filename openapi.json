@@ -1521,6 +1521,95 @@
         }
       }
     },
+    "/api/v1/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "The acting profile's notifications, most recently updated first.",
+        "operationId": "listNotifications",
+        "parameters": [
+          {
+            "name": "unread_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Notification"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/read": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Marks notifications read.",
+        "operationId": "markNotificationsRead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkRead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "getUnreadCount",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/profiles": {
       "post": {
         "tags": [
@@ -2101,6 +2190,112 @@
         }
       }
     },
+    "/api/v1/realtime": {
+      "get": {
+        "tags": [
+          "realtime"
+        ],
+        "summary": "Opens a WebSocket that receives the acting profile's messages, as JSON\ntext frames `{\"type\": ..., \"data\": ...}`. Reconnect after switching\nprofiles.",
+        "operationId": "connectRealtime",
+        "responses": {
+          "101": {
+            "description": "Switched to the WebSocket protocol."
+          }
+        }
+      }
+    },
+    "/api/v1/search/content": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Content matching the words that the viewer may see, newest first.",
+        "operationId": "searchContent",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words to find. Supports quotes, `or` and `-word`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only this kind, for example `post` or `discussion`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Hit"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/search/profiles": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Up to 20 active people and organizations whose name or handle best\nmatch, leaving out profiles blocked either way.",
+        "operationId": "searchProfiles",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of a display name or the start of a handle.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Profile"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/info": {
       "get": {
         "tags": [
@@ -2505,6 +2700,21 @@
           "friends"
         ]
       },
+      "Hit": {
+        "type": "object",
+        "required": [
+          "content_id",
+          "kind"
+        ],
+        "properties": {
+          "content_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
       "Id": {
         "type": "string",
         "description": "Time-ordered identifier, encoded in JSON as a decimal string.",
@@ -2568,6 +2778,21 @@
             }
           }
         ]
+      },
+      "MarkRead": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Notifications to mark read; all of them when absent."
+          }
+        }
       },
       "Me": {
         "type": "object",
@@ -2797,6 +3022,66 @@
           "organization"
         ]
       },
+      "Notification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actors",
+          "data",
+          "read",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "description": "For example `social.comment`, `social.reacted`, `graph.followed`."
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The latest actor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many actors this notification stands for."
+          },
+          "object_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {},
+          "read": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "OpenReport": {
         "type": "object",
         "required": [
@@ -2981,6 +3266,117 @@
                   "type": "string"
                 },
                 "favorited_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_Hit": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "content_id",
+                "kind"
+              ],
+              "properties": {
+                "content_id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "kind": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_Notification": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "actors",
+                "data",
+                "read",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "For example `social.comment`, `social.reacted`, `graph.followed`."
+                },
+                "actor": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile",
+                      "description": "The latest actor."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "actors": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "How many actors this notification stands for."
+                },
+                "object_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id",
+                      "description": "The content (or profile) it's about."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "data": {},
+                "read": {
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
                   "type": "string",
                   "format": "date-time"
                 }
@@ -3706,6 +4102,18 @@
           }
         }
       },
+      "UnreadCount": {
+        "type": "object",
+        "required": [
+          "unread"
+        ],
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "UpdateProfileRequest": {
         "type": "object",
         "description": "Fields to change; omitted fields stay as they are. `handle: null`\nremoves the handle.",
@@ -3813,6 +4221,18 @@
     {
       "name": "media",
       "description": "Uploads and signed file URLs."
+    },
+    {
+      "name": "notifications",
+      "description": "In-app notifications."
+    },
+    {
+      "name": "realtime",
+      "description": "WebSocket push of the acting profile's events."
+    },
+    {
+      "name": "search",
+      "description": "Full-text search and profile lookup."
     }
   ]
 }

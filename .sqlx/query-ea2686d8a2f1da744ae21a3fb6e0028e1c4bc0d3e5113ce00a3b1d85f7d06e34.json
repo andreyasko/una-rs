@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notification_deliveries WHERE created_at < now() - interval '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ea2686d8a2f1da744ae21a3fb6e0028e1c4bc0d3e5113ce00a3b1d85f7d06e34"
+}

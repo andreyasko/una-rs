@@ -247,7 +247,9 @@ impl Worker {
 
     /// Claims and runs ready jobs one after another. Returns how many ran.
     pub(crate) async fn run_ready(&self, limit: usize) -> anyhow::Result<usize> {
-        let claimed = self.claim(limit).await?;
+        let mut claimed = self.claim(limit).await?;
+        // In queue order, so tests and tools see a deterministic sequence.
+        claimed.sort_by_key(|job| job.id);
         let count = claimed.len();
         for job in claimed {
             execute(

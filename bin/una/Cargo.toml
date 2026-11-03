@@ -17,6 +17,9 @@ una-graph = { workspace = true }
 una-content = { workspace = true }
 una-social = { workspace = true }
 una-media = { workspace = true }
+una-notify = { workspace = true }
+una-realtime = { workspace = true }
+una-search = { workspace = true }
 una-kernel = { workspace = true }
 una-mail = { workspace = true }
 

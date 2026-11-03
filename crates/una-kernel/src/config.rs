@@ -163,6 +163,17 @@ impl HttpConfig {
             .trim_end_matches('/')
     }
 
+    /// Whether a browser `Origin` may make unsafe or WebSocket requests:
+    /// the server itself, the web app or a CORS origin.
+    pub fn is_trusted_origin(&self, origin: &str) -> bool {
+        let origin = origin.to_ascii_lowercase();
+        [self.public_url.as_str(), self.app_url()]
+            .into_iter()
+            .chain(self.cors_origins.iter().map(String::as_str))
+            .filter_map(origin_of)
+            .any(|trusted| trusted == origin)
+    }
+
     pub fn secure_cookies(&self) -> bool {
         self.secure_cookies
             .unwrap_or_else(|| self.public_url.starts_with("https://"))
@@ -184,6 +195,16 @@ impl Default for HttpConfig {
             secure_cookies: None,
         }
     }
+}
+
+fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split('/').next()?;
+    Some(format!(
+        "{}://{}",
+        scheme.to_ascii_lowercase(),
+        authority.to_ascii_lowercase()
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

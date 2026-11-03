@@ -23,6 +23,8 @@ use crate::listener;
 use crate::permission::PermissionSpec;
 use crate::settings::{SettingsEntry, SettingsGroup};
 use crate::state::AppState;
+use futures::future::BoxFuture;
+use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Manifest {
@@ -42,6 +44,9 @@ pub trait Module: Send + Sync + 'static {
     fn register(&self, r: &mut Registrar<'_>);
 }
 
+pub(crate) type BackgroundTask =
+    Arc<dyn Fn(AppState, CancellationToken) -> BoxFuture<'static, ()> + Send + Sync>;
+
 /// What a module registers, collected before the server connects to anything.
 pub struct Registry {
     pub(crate) manifests: Vec<Manifest>,
@@ -54,6 +59,7 @@ pub struct Registry {
     pub(crate) permissions: Vec<PermissionSpec>,
     pub(crate) extensions: Vec<ExtensionInit>,
     pub(crate) change_hooks: HashMap<&'static str, Vec<ChangeHook>>,
+    pub(crate) background: Vec<(&'static str, BackgroundTask)>,
     errors: Vec<String>,
 }
 
@@ -75,6 +81,7 @@ impl Registry {
             permissions: Vec::new(),
             extensions: Vec::new(),
             change_hooks: HashMap::new(),
+            background: Vec::new(),
             errors: Vec::new(),
         };
 
@@ -261,6 +268,17 @@ impl Registrar<'_> {
             .entry(topic)
             .or_default()
             .push(hook);
+    }
+
+    /// Runs `task` in every `una` process until shutdown is requested. It
+    /// should return promptly once `shutdown` is cancelled.
+    pub fn background<F, Fut>(&mut self, name: &'static str, task: F)
+    where
+        F: Fn(AppState, CancellationToken) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let task: BackgroundTask = Arc::new(move |state, shutdown| Box::pin(task(state, shutdown)));
+        self.registry.background.push((name, task));
     }
 }
 

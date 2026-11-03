@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_search (content_id, document) VALUES ($1, to_tsvector('simple', $2))\n         ON CONFLICT (content_id) DO UPDATE SET document = EXCLUDED.document",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "78446961de321c1c14ec0e5ddeda561dbeb1c2c5e32e38da1b78f352e17ee0e4"
+}

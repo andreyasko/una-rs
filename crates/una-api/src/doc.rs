@@ -23,6 +23,9 @@ use utoipa::OpenApi;
         (name = "social", description = "Comments, reactions, votes, favorites, views, reports and tags on any content."),
         (name = "moderation", description = "Report review for moderators."),
         (name = "media", description = "Uploads and signed file URLs."),
+        (name = "notifications", description = "In-app notifications."),
+        (name = "realtime", description = "WebSocket push of the acting profile's events."),
+        (name = "search", description = "Full-text search and profile lookup."),
     ),
     components(schemas(Problem, FieldError)),
 )]

@@ -78,8 +78,8 @@ fn collect(
     found.into_iter().collect()
 }
 
-/// Replaces an item's tags and mentions with those in `text`. Newly
-/// mentioned profiles get a `Mentioned` event.
+/// Replaces an item's search document, tags and mentions with those in
+/// `text`. Newly mentioned profiles get a `Mentioned` event.
 pub async fn index_text(
     conn: &mut PgConnection,
     state: &AppState,
@@ -113,6 +113,15 @@ pub async fn index_text(
         .execute(&mut *conn)
         .await?;
     }
+
+    sqlx::query!(
+        "INSERT INTO content_search (content_id, document) VALUES ($1, to_tsvector('simple', $2))
+         ON CONFLICT (content_id) DO UPDATE SET document = EXCLUDED.document",
+        content_id.get(),
+        text,
+    )
+    .execute(&mut *conn)
+    .await?;
 
     let handles = extract_mentions(text);
     let new_mentions = sqlx::query_scalar!(

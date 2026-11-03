@@ -1,0 +1,448 @@
+//! In-app notifications.
+//!
+//! Each notification is written when its event happens (UNA computed them
+//! on every read by joining subscriptions). Unread ones about the same thing
+//! coalesce, a retried delivery never counts twice, blocked profiles never
+//! notify each other, and a profile is never told about content it can't
+//! see. Every change pushes the unread count over realtime.
+
+use std::collections::HashMap;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use una_content::{ContentState, ViewerCtx};
+use una_core::{Error, Id, Page, Result};
+use una_graph::events::{Befriended, Followed, FriendRequested};
+use una_identity::{Profile, Viewer};
+use una_kernel::http::{ApiResult, Json, Query};
+use una_kernel::{AppState, Envelope, Job, Manifest, Module, Registrar};
+use una_social::events::{CommentCreated, Mentioned, Reacted};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+pub struct NotifyModule;
+
+impl Module for NotifyModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "notify",
+            version: env!("CARGO_PKG_VERSION"),
+            core: true,
+            depends_on: &["graph", "social", "realtime"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.on(
+            "followed",
+            |state: AppState, e: Envelope<Followed>| async move {
+                let n = Note::new(
+                    e.event.followee_id,
+                    "graph.followed",
+                    e.event.follower_id,
+                    "graph.followed".into(),
+                );
+                deliver(&state, e.id, n).await
+            },
+        );
+        r.on(
+            "friend_requested",
+            |state: AppState, e: Envelope<FriendRequested>| async move {
+                let group = format!("graph.friend_requested:{}", e.event.from_id);
+                deliver(
+                    &state,
+                    e.id,
+                    Note::new(
+                        e.event.to_id,
+                        "graph.friend_requested",
+                        e.event.from_id,
+                        group,
+                    ),
+                )
+                .await
+            },
+        );
+        r.on(
+            "befriended",
+            |state: AppState, e: Envelope<Befriended>| async move {
+                let group = format!("graph.befriended:{}", e.event.accepted_by);
+                deliver(
+                    &state,
+                    e.id,
+                    Note::new(
+                        e.event.requested_by,
+                        "graph.befriended",
+                        e.event.accepted_by,
+                        group,
+                    ),
+                )
+                .await
+            },
+        );
+        r.on("commented", |state: AppState, e: Envelope<CommentCreated>| async move { commented(&state, e).await });
+        r.on(
+            "reacted",
+            |state: AppState, e: Envelope<Reacted>| async move {
+                let Some(author) = author_of(&state, e.event.target_id).await? else {
+                    return Ok(());
+                };
+                let note = Note {
+                    object_id: Some(e.event.target_id),
+                    data: json!({ "kind": e.event.kind }),
+                    ..Note::new(
+                        author,
+                        "social.reacted",
+                        e.event.profile_id,
+                        format!("social.reacted:{}", e.event.target_id),
+                    )
+                };
+                deliver(&state, e.id, note).await
+            },
+        );
+        r.on(
+            "mentioned",
+            |state: AppState, e: Envelope<Mentioned>| async move {
+                let note = Note {
+                    object_id: Some(e.event.content_id),
+                    ..Note::new(
+                        e.event.profile_id,
+                        "social.mentioned",
+                        e.event.by_id,
+                        format!("social.mentioned:{}", e.event.content_id),
+                    )
+                };
+                deliver(&state, e.id, note).await
+            },
+        );
+        r.job::<PruneDeliveries>();
+        r.cron("notify.prune_deliveries", "0 40 3 * * *", PruneDeliveries);
+        r.routes(
+            OpenApiRouter::new()
+                .routes(routes!(list))
+                .routes(routes!(unread_count))
+                .routes(routes!(mark_read)),
+        );
+    }
+}
+
+struct Note {
+    recipient: Id,
+    kind: &'static str,
+    actor: Id,
+    object_id: Option<Id>,
+    data: Value,
+    group_key: String,
+}
+
+impl Note {
+    fn new(recipient: Id, kind: &'static str, actor: Id, group_key: String) -> Self {
+        Self {
+            recipient,
+            kind,
+            actor,
+            object_id: None,
+            data: json!({}),
+            group_key,
+        }
+    }
+}
+
+async fn author_of(state: &AppState, content: Id) -> anyhow::Result<Option<Id>> {
+    let mut conn = state.db().rw().acquire().await?;
+    Ok(una_content::load(&mut conn, content)
+        .await?
+        .filter(|c| !c.anonymous)
+        .map(|c| c.author_id))
+}
+
+async fn commented(state: &AppState, e: Envelope<CommentCreated>) -> anyhow::Result<()> {
+    let CommentCreated {
+        comment_id,
+        target_id,
+        parent_id,
+        author_id,
+    } = e.event;
+    let data = json!({ "comment_id": comment_id });
+    let target_author = author_of(state, target_id).await?;
+    if let Some(recipient) = target_author {
+        let note = Note {
+            object_id: Some(target_id),
+            data: data.clone(),
+            ..Note::new(
+                recipient,
+                "social.comment",
+                author_id,
+                format!("social.comment:{target_id}"),
+            )
+        };
+        deliver(state, e.id, note).await?;
+    }
+    if let Some(parent) = parent_id {
+        let parent_author = author_of(state, parent).await?;
+        if let Some(recipient) = parent_author.filter(|p| Some(*p) != target_author) {
+            let note = Note {
+                object_id: Some(target_id),
+                data,
+                ..Note::new(
+                    recipient,
+                    "social.reply",
+                    author_id,
+                    format!("social.reply:{parent}"),
+                )
+            };
+            deliver(state, e.id, note).await?;
+        }
+    }
+    Ok(())
+}
+
+/// What a recipient would be allowed to see.
+async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx>> {
+    let Some(account) = sqlx::query_scalar!(
+        r#"SELECT account_id AS "id: Id" FROM profiles WHERE id = $1"#,
+        profile.get()
+    )
+    .fetch_optional(state.db().ro())
+    .await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(ViewerCtx {
+        signed_in: true,
+        acting: Some(profile),
+        owned: una_identity::owned_profile_ids(state.db(), account).await?,
+        staff: false,
+        contexts: state
+            .ext::<una_content::Contexts>()
+            .memberships(state, profile)
+            .await?,
+    }))
+}
+
+async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<()> {
+    if note.recipient == note.actor {
+        return Ok(());
+    }
+    if let Some(object) = note.object_id {
+        let Some(ctx) = recipient_ctx(state, note.recipient).await? else {
+            return Ok(());
+        };
+        match una_content::visible(state.db(), &ctx, object).await {
+            Ok(item) if item.state != ContentState::Deleted => {}
+            _ => return Ok(()),
+        }
+    }
+    let mut tx = state.db().rw().begin().await?;
+    let first = sqlx::query!(
+        "INSERT INTO notification_deliveries (event_id, recipient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        event.get(),
+        note.recipient.get(),
+    )
+    .execute(&mut *tx)
+    .await?;
+    if first.rows_affected() == 0
+        || una_graph::blocked_either(&mut tx, note.actor, note.recipient).await?
+    {
+        tx.commit().await?;
+        return Ok(());
+    }
+    let id = sqlx::query_scalar!(
+        r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (recipient_id, group_key) WHERE read_at IS NULL DO UPDATE SET
+               actors = notifications.actors + 1,
+               actor_id = CASE WHEN EXCLUDED.last_event > notifications.last_event
+                               THEN EXCLUDED.actor_id ELSE notifications.actor_id END,
+               data = CASE WHEN EXCLUDED.last_event > notifications.last_event
+                           THEN EXCLUDED.data ELSE notifications.data END,
+               last_event = GREATEST(notifications.last_event, EXCLUDED.last_event),
+               updated_at = now()
+           RETURNING id AS "id: Id""#,
+        state.new_id().get(),
+        note.recipient.get(),
+        note.kind,
+        note.actor.get(),
+        note.object_id.map(Id::get),
+        note.data,
+        note.group_key,
+        event.get(),
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let unread = unread(&mut tx, note.recipient).await?;
+    una_realtime::publish(
+        &mut tx,
+        note.recipient,
+        "notification",
+        json!({ "id": id, "unread": unread }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn unread(conn: &mut sqlx::PgConnection, recipient: Id) -> Result<i64> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM notifications WHERE recipient_id = $1 AND read_at IS NULL"#,
+        recipient.get(),
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Notification {
+    pub id: Id,
+    /// For example `social.comment`, `social.reacted`, `graph.followed`.
+    pub kind: String,
+    /// The latest actor.
+    pub actor: Option<Profile>,
+    /// How many actors this notification stands for.
+    pub actors: i32,
+    /// The content (or profile) it's about.
+    pub object_id: Option<Id>,
+    pub data: Value,
+    pub read: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListQuery {
+    #[serde(default)]
+    pub unread_only: bool,
+    pub cursor: Option<String>,
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Cursor(DateTime<Utc>, Id);
+
+/// The acting profile's notifications, most recently updated first.
+#[utoipa::path(get, path = "/notifications", tag = "notifications", operation_id = "listNotifications", params(ListQuery), responses((status = 200, body = Page<Notification>)))]
+async fn list(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(query): Query<ListQuery>,
+) -> ApiResult<Json<Page<Notification>>> {
+    let recipient = viewer.require_profile()?;
+    let request = una_core::PageRequest {
+        cursor: query.cursor,
+        limit: query.limit,
+    };
+    let after: Option<Cursor> = request.after()?;
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Id", kind, actor_id AS "actor_id: Id", actors, object_id AS "object_id: Id", data,
+                  read_at IS NOT NULL AS "read!", created_at, updated_at
+           FROM notifications
+           WHERE recipient_id = $1 AND (NOT $2 OR read_at IS NULL)
+             AND ($3::timestamptz IS NULL OR (updated_at, id) < ($3, $4))
+           ORDER BY updated_at DESC, id DESC LIMIT $5"#,
+        recipient.get(),
+        query.unread_only,
+        after.as_ref().map(|c| c.0),
+        after.as_ref().map_or(i64::MAX, |c| c.1.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    let actor_ids: Vec<Id> = rows.iter().filter_map(|r| r.actor_id).collect();
+    let actors: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state.db(), &actor_ids)
+        .await?
+        .into_iter()
+        .map(|p| (p.id, p))
+        .collect();
+    let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.updated_at, r.id));
+    Ok(Json(page.map(|r| Notification {
+        id: r.id,
+        kind: r.kind,
+        actor: r.actor_id.and_then(|a| actors.get(&a).cloned()),
+        actors: r.actors,
+        object_id: r.object_id,
+        data: r.data,
+        read: r.read,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+    })))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct UnreadCount {
+    pub unread: i64,
+}
+
+#[utoipa::path(get, path = "/notifications/unread-count", tag = "notifications", operation_id = "getUnreadCount", responses((status = 200, body = UnreadCount)))]
+async fn unread_count(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<UnreadCount>> {
+    let recipient = viewer.require_profile()?;
+    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    Ok(Json(UnreadCount {
+        unread: unread(&mut conn, recipient).await?,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct MarkRead {
+    /// Notifications to mark read; all of them when absent.
+    pub ids: Option<Vec<Id>>,
+}
+
+/// Marks notifications read.
+#[utoipa::path(post, path = "/notifications/read", tag = "notifications", operation_id = "markNotificationsRead", request_body = MarkRead, responses((status = 204)))]
+async fn mark_read(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<MarkRead>,
+) -> ApiResult<StatusCode> {
+    let recipient = viewer.require_profile()?;
+    let ids: Option<Vec<i64>> = request
+        .ids
+        .map(|ids| ids.into_iter().take(500).map(Id::get).collect());
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE notifications SET read_at = now()
+         WHERE recipient_id = $1 AND read_at IS NULL AND ($2::bigint[] IS NULL OR id = ANY($2))",
+        recipient.get(),
+        ids.as_deref(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    let unread = unread(&mut tx, recipient).await?;
+    una_realtime::publish(
+        &mut tx,
+        recipient,
+        "notifications_read",
+        json!({ "unread": unread }),
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct PruneDeliveries;
+
+impl Job for PruneDeliveries {
+    const KIND: &'static str = "notify.prune_deliveries";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        sqlx::query!(
+            "DELETE FROM notification_deliveries WHERE created_at < now() - interval '30 days'"
+        )
+        .execute(state.db().rw())
+        .await?;
+        sqlx::query!("DELETE FROM notifications WHERE read_at < now() - interval '180 days'")
+            .execute(state.db().rw())
+            .await?;
+        Ok(())
+    }
+}

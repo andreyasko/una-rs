@@ -28,6 +28,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
+#[schema(as = PostSort)]
 pub enum Sort {
     /// Newest first.
     #[default]
@@ -46,6 +47,7 @@ pub enum Sort {
 #[into_params(parameter_in = Query)]
 pub struct ListQuery {
     #[serde(default)]
+    #[param(inline)]
     pub sort: Sort,
     pub author: Option<Id>,
     pub category: Option<Id>,

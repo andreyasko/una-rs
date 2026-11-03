@@ -2161,7 +2161,14 @@
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Sort"
+              "type": "string",
+              "enum": [
+                "activity",
+                "recent",
+                "top",
+                "popular",
+                "featured"
+              ]
             }
           },
           {
@@ -2169,7 +2176,15 @@
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Filter"
+              "type": "string",
+              "enum": [
+                "unreplied",
+                "unresolved",
+                "resolved",
+                "subscribed",
+                "partaken",
+                "unread"
+              ]
             }
           },
           {
@@ -4901,7 +4916,14 @@
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Sort"
+              "type": "string",
+              "enum": [
+                "recent",
+                "updated",
+                "popular",
+                "top",
+                "featured"
+              ]
             }
           },
           {

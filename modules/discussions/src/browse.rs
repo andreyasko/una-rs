@@ -27,6 +27,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
+#[schema(as = DiscussionSort)]
 pub enum Sort {
     /// Most recently started or replied to first.
     #[default]
@@ -43,6 +44,7 @@ pub enum Sort {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
+#[schema(as = DiscussionFilter)]
 pub enum Filter {
     /// Nobody has replied yet.
     Unreplied,
@@ -61,7 +63,9 @@ pub enum Filter {
 #[into_params(parameter_in = Query)]
 pub struct ListQuery {
     #[serde(default)]
+    #[param(inline)]
     pub sort: Sort,
+    #[param(inline)]
     pub filter: Option<Filter>,
     /// This category and its subcategories.
     pub category: Option<Id>,

@@ -333,3 +333,26 @@ fn write_openapi(out: &std::path::Path) -> anyhow::Result<()> {
     println!("wrote {}", out.display());
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    /// Every `$ref` in the API document points at a schema it defines;
+    /// client generators refuse documents that don't.
+    #[test]
+    fn openapi_references_resolve() {
+        let registry = una_kernel::Registry::build(&super::modules::all()).unwrap();
+        let doc = serde_json::to_value(una_api::openapi(registry)).unwrap();
+        let defined: std::collections::HashSet<String> = doc["components"]["schemas"]
+            .as_object()
+            .map(|s| s.keys().cloned().collect())
+            .unwrap_or_default();
+        let text = doc.to_string();
+        let missing: Vec<&str> = text
+            .split("\"#/components/schemas/")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .filter(|name| !defined.contains(*name))
+            .collect();
+        assert!(missing.is_empty(), "undefined schemas: {missing:?}");
+    }
+}

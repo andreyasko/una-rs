@@ -23,7 +23,6 @@ export const USES_UNA_RS = NEO_BACKEND === 'una-rs';
 /** una-rs menus for the UNA menus NEO's chrome asks for. */
 const MENUS: Record<string, string> = {
     sys_site: 'main',
-    sys_homepage: 'main',
     sys_tabbar: 'main',
     sys_account_popup: 'account',
     sys_profile_stats: 'account',

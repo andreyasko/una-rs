@@ -49,18 +49,26 @@ function linkOf(target: any): string {
     return '';
 }
 
+/**
+ * A menu item's name as NEO matches it: the last part of its translation key
+ * (`menu.home` → `home`), which is how NEO's navbar spots the Home it adds itself.
+ */
+function itemName(item: { label: string; label_key?: string | null }): string {
+    return (item.label_key || item.label).split('.').pop() || item.label;
+}
+
 /** A una-rs menu as the `menu` element's content. */
 export function menuContent(items: Schema<'MenuItem'>[]) {
     return {
         items: items.map((item: any) => ({
             id: item.id,
-            name: item.label_key || item.label,
+            name: itemName(item),
             title: item.label,
             link: linkOf(item.target),
             icon: lucide(item.icon),
             subitems: (item.children ?? []).map((child: any) => ({
                 id: child.id,
-                name: child.label_key || child.label,
+                name: itemName(child),
                 title: child.label,
                 link: linkOf(child.target),
                 icon: lucide(child.icon),
@@ -113,7 +121,16 @@ function pageModule(page: ResolvedPage): string {
     return 'una_rs';
 }
 
-/** The title of the page: its own, else the item it shows. */
+/** Whether the page shows one item (a post, a profile …), which draws its own heading. */
+function showsItem(page: ResolvedPage): boolean {
+    return page.cells.some((cell) => cell.blocks.some((b) => ITEM_VIEWS.includes(b.kind)));
+}
+
+/**
+ * The title of the page: its own, else the item it shows, else one made from
+ * its translation key (`page.posts` → "Posts") until NEO has una-rs's
+ * translations.
+ */
 function pageTitle(page: ResolvedPage): string {
     if (page.title) return page.title;
     for (const cell of page.cells) {
@@ -122,7 +139,8 @@ function pageTitle(page: ResolvedPage): string {
             if (ITEM_VIEWS.includes(block.kind) && data) return data.title ?? data.display_name ?? '';
         }
     }
-    return '';
+    const key = page.title_key?.split('.').pop() ?? '';
+    return key ? key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, ' ') : '';
 }
 
 /** The signed-in viewer as UNA's `user`, or undefined for guests. */
@@ -228,6 +246,8 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
         return { status: 404, code: 404, data: { title: '', page_status: 404, user, elements: {} } };
     }
     const cells = CELLS[page.layout] ?? {};
+    const isHome = normalized === '/';
+    const title = pageTitle(page);
     const elements: Record<string, any> = {};
     for (const cell of page.cells) {
         const key = cells[cell.name] ?? 'cell_center';
@@ -238,17 +258,22 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
         status: 200,
         data: {
             id: page.id,
-            title: pageTitle(page),
-            name: pageTitle(page),
+            title,
+            name: title,
             description: '',
+            // URIs of their own keep una-rs pages away from NEO's UNA-specific
+            // layouts and settings (`home` has both); `home` says which page is Home.
             uri: pageUri(page.uri),
+            home: isHome,
             url: normalized.replace(/^\//, '') || 'home',
             module: pageModule(page),
             type: 1,
             layout: LAYOUTS[page.layout] ?? 'layout_bar_right',
             layout_parsed: true,
             cover_block: '',
-            cover: 0,
+            // The cover shows the page's title on phones (and above the blocks on
+            // desktop); pages of one item have their own heading, Home its logo.
+            cover: !isHome && !showsItem(page) && title ? 1 : 0,
             menu_top: '',
             menu: '',
             menu_bottom: '',

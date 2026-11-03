@@ -10,7 +10,7 @@ import { Platform } from 'react-native';
 // Persist indicator state across remounts (web/native)
 let __menuTopIndicatorPersist = { initialized: false, translateX: 0, width: 0 };
 
-export default function MenuTop({ url, uri }) {
+export default function MenuTop({ url, uri, home }) {
     const { currentUser } = useCurrentUser();
     const { t } = useTranslation()
     // The launcher's apps join More when `layout.apps` is on: the `menu_launcher`
@@ -61,8 +61,8 @@ export default function MenuTop({ url, uri }) {
 
     // Compute active index based on current route
     const activeIndex = useMemo(() => {
-        return menu_navbar_items.findIndex((item) => (item.link === '/' + url) || (item.link === '/' && uri === 'home'));
-    }, [menu_navbar_items, url, uri]);
+        return menu_navbar_items.findIndex((item) => (item.link === '/' + url) || (item.link === '/' && (uri === 'home' || home)));
+    }, [menu_navbar_items, url, uri, home]);
 
     // Track measured layouts for each tab item
     const [itemLayouts, setItemLayouts] = useState({});

@@ -7,6 +7,9 @@ import { BlockTitle } from 'app/ui/molecules/page/page-block';
 import type { Page } from 'app/lib/una-rs/client';
 import { useRsList } from 'app/lib/una-rs/use-list';
 
+/** Rows drawn with the page, before the list measures anything. */
+const FIRST_ROWS = 20;
+
 /**
  * A paged block: its first page comes with the page, the rest by cursor as
  * the viewer scrolls. `layout` is the item width class (see `layoutForList`);
@@ -38,6 +41,9 @@ export function RsListBlock<T extends { id: string }>({ endpoint, first, title, 
                     layout={layout}
                     mode={single ? 'simple' : ''}
                     renderItem={({ item, index }: { item: T; index: number }) => <Card item={item} index={index} />}
+                    // react-virtuoso draws nothing on the server unless told how many
+                    // rows to start with: the first page renders with the page.
+                    initialItemCount={Math.min(list.items.length, FIRST_ROWS)}
                     onEndReached={list.loadMore}
                     onRefresh={list.refresh}
                     refreshing={list.refreshing}

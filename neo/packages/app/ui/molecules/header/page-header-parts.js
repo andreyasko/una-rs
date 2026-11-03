@@ -263,7 +263,8 @@ export function usePageHeaderBase(pageData) {
 
     const isWeb = Platform.OS === 'web';
     const isDesktop = useIsDesktop();
-    const isHome = pageData?.uri === 'home';
+    // A backend may mark its home page itself (una-rs pages keep their own URIs).
+    const isHome = pageData?.uri === 'home' || pageData?.home === true;
     const isCollapsibleHeader =
         appSetting('native', 'collapsible_header') && !isDesktop;
     const isContextSelector = !!pageData?.context && (appSetting('context_selector', 'show_always') || pageData?.context?.current?.id);
@@ -567,7 +568,7 @@ export const PageHeaderBody = memo(({
                         {contextSelectorElement}
                     </Row>
                 </View>
-                {isWeb && <MenuTop url={pageData?.url} uri={pageData?.uri} />}
+                {isWeb && <MenuTop url={pageData?.url} uri={pageData?.uri} home={pageData?.home === true} />}
                 <View className={' ' + appSetting('layout', 'header', 'content_right')}>
                 
                     {header.headerActions ?? <HeaderElement url={pageData?.url} uri={pageData?.uri} />}

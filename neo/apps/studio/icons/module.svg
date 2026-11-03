@@ -1,0 +1,29 @@
+<svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M72 0H0V72H72V0Z" fill="url(#bg)"/>
+<rect width="72" height="72" fill="url(#dots)" opacity="0.16"/>
+<rect opacity="0.8" x="15" y="23.4" width="16.8" height="16.8" fill="url(#tile)"/>
+<rect opacity="0.8" x="15" y="40.2" width="16.8" height="16.8" fill="url(#tile)"/>
+<rect opacity="0.8" x="31.8" y="40.2" width="16.8" height="16.8" fill="url(#tile)"/>
+<rect x="40.2" y="15" width="16.8" height="16.8" fill="url(#red)" fill-opacity="0.8"/>
+<path d="M31.8 57V27.6A4.2 4.2 0 0 0 27.6 23.4H19.2A4.2 4.2 0 0 0 15 27.6V52.8A4.2 4.2 0 0 0 19.2 57H44.4A4.2 4.2 0 0 0 48.6 52.8V44.4A4.2 4.2 0 0 0 44.4 40.2H15M44.4 15H52.8A4.2 4.2 0 0 1 57 19.2V27.6A4.2 4.2 0 0 1 52.8 31.8H44.4A4.2 4.2 0 0 1 40.2 27.6V19.2A4.2 4.2 0 0 1 44.4 15Z" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M31.8 58V28.6A4.2 4.2 0 0 0 27.6 24.4H19.2A4.2 4.2 0 0 0 15 28.6V53.8A4.2 4.2 0 0 0 19.2 58H44.4A4.2 4.2 0 0 0 48.6 53.8V45.4A4.2 4.2 0 0 0 44.4 41.2H15M44.4 16H52.8A4.2 4.2 0 0 1 57 20.2V28.6A4.2 4.2 0 0 1 52.8 32.8H44.4A4.2 4.2 0 0 1 40.2 28.6V20.2A4.2 4.2 0 0 1 44.4 16Z" stroke="url(#shade)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+<stop stop-color="#71717A"/>
+<stop offset="1" stop-color="#3F3F46"/>
+</linearGradient>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+<stop stop-color="#52525B"/>
+<stop offset="1" stop-color="#27272A"/>
+</linearGradient>
+<linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
+<stop stop-color="#F43F5E"/>
+<stop offset="1" stop-color="#BE123C"/>
+</linearGradient>
+<linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+<stop stop-opacity="0.1"/>
+<stop offset="1" stop-opacity="0.2"/>
+</linearGradient>
+<pattern id="dots" x="-3" y="-3" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r=".75" fill="white"/></pattern>
+</defs>
+</svg>

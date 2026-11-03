@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Loading, Notice, PageHeader, Switch } from '@/components/ui';
@@ -38,7 +39,13 @@ export default function ModulesPage() {
                         <li key={module.name} className="flex items-center justify-between gap-4 px-4 py-3">
                             <div className="min-w-0">
                                 <div className="flex items-center gap-2">
-                                    <span className="font-mono text-sm">{module.name}</span>
+                                    {module.core ? (
+                                        <span className="font-mono text-sm">{module.name}</span>
+                                    ) : (
+                                        <Link href={`/apps/${encodeURIComponent(module.name)}`} className="font-mono text-sm text-accent hover:underline">
+                                            {module.name}
+                                        </Link>
+                                    )}
                                     <span className="text-xs text-muted">{module.version}</span>
                                     {module.core && <span className="rounded bg-bg px-1.5 py-0.5 text-xs text-muted">core</span>}
                                 </div>

@@ -26,6 +26,9 @@ Sign in to Studio and turn on two-factor authentication under Security: una-rs r
 
 ## How it works
 
+- The home page is a launcher, as in UNA Studio: a grid of apps in sections (Configuration, Structure, Oversight, Apps), with search and badges (open reports on Moderation, a warning on Security while an admin has no two-factor). Each app opens with a header that leads back to the launcher.
+- Studio's own apps are listed in `lib/apps.ts`. Every optional module gets an app too, built from what the server says the module owns: its settings groups, permissions and block types (each carries a `module`). Known modules have a title, an icon and extras in `lib/apps.ts` (Posts and Discussions add Categories); any other module still gets an app with the generic icon. Core modules' settings are sections of the Settings app.
+- App icons are SVGs in `icons/`, named by app. Their hover animations need the SVG inline, so `yarn workspace studio icons` turns them into `lib/icons.ts`; run it after adding or changing one. Most glyphs come from Lucide (license in `icons/LICENSE-lucide`).
 - Every page is a client component calling una-rs through the generated client (`una-rs-client`). `next.config.ts` rewrites `/api/v1/*` to `UNA_RS_URL`, so una-rs's session and CSRF cookies are first-party; `lib/api.ts` sends the CSRF token on every change.
 - `proxy.ts` sets a nonce-based Content Security Policy and refuses framing. Nothing else runs on the server.
 - Admin changes go through `useConfirmed()` (`lib/confirm.tsx`). When una-rs answers `confirmation_required`, it asks for the password (and a code with two-factor on), calls `POST /me/confirm` and retries once. A confirmation lasts ten minutes.

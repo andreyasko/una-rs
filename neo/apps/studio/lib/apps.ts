@@ -1,0 +1,95 @@
+import type { IconName } from './icons';
+import { ADMIN, MODERATE } from './session';
+
+/** Launcher sections, in order. */
+export const GROUPS = [
+    { id: 'configuration', title: 'Configuration' },
+    { id: 'structure', title: 'Structure' },
+    { id: 'oversight', title: 'Oversight' },
+    { id: 'apps', title: 'Apps' },
+] as const;
+
+export type GroupId = (typeof GROUPS)[number]['id'];
+
+export type App = {
+    id: string;
+    title: string;
+    /** One line for search and the launcher's tooltip. */
+    description: string;
+    href: string;
+    icon: IconName;
+    group: GroupId;
+    /** Permission the viewer needs to see it; `null` for everyone signed in. */
+    needs: string | null;
+};
+
+/** Studio's own apps. Module apps come from the server's module list. */
+export const SYSTEM_APPS: App[] = [
+    { id: 'settings', title: 'Settings', description: 'Site-wide settings of the core modules.', href: '/settings', icon: 'settings', group: 'configuration', needs: ADMIN },
+    { id: 'modules', title: 'Modules', description: 'Turn optional modules on and off.', href: '/modules', icon: 'modules', group: 'configuration', needs: ADMIN },
+    { id: 'permissions', title: 'Permissions', description: 'What each role may do, and quotas.', href: '/permissions', icon: 'permissions', group: 'configuration', needs: ADMIN },
+    { id: 'security', title: 'Security', description: 'Two-factor authentication for your account.', href: '/security', icon: 'security', group: 'configuration', needs: null },
+    { id: 'pages', title: 'Pages', description: 'Server-driven pages and their blocks.', href: '/pages', icon: 'pages', group: 'structure', needs: ADMIN },
+    { id: 'menus', title: 'Menus', description: 'Site navigation.', href: '/menus', icon: 'menus', group: 'structure', needs: ADMIN },
+    { id: 'moderation', title: 'Moderation', description: 'Reports and items waiting for approval.', href: '/moderation', icon: 'moderation', group: 'oversight', needs: MODERATE },
+    { id: 'audit', title: 'Audit log', description: 'Every administrative change.', href: '/audit', icon: 'audit', group: 'oversight', needs: ADMIN },
+];
+
+export type ModuleExtra = 'categories';
+
+type ModuleLook = { title: string; description: string; icon: IconName; extras?: ModuleExtra[] };
+
+/**
+ * How Studio shows modules it knows. Any other optional module still gets an
+ * app, named after it, with the generic icon and the generic sections.
+ */
+const MODULES: Record<string, ModuleLook> = {
+    posts: { title: 'Posts', description: 'Articles with covers, categories and scheduling.', icon: 'posts', extras: ['categories'] },
+    discussions: { title: 'Discussions', description: 'Forum threads in categories.', icon: 'discussions', extras: ['categories'] },
+    groups: { title: 'Groups', description: 'Communities with members and roles.', icon: 'groups' },
+    timeline: { title: 'Timeline', description: 'Feeds, reposts and the hot list.', icon: 'timeline' },
+    search: { title: 'Search', description: 'Full-text search of content and profiles.', icon: 'search' },
+};
+
+/** Titles for settings groups that live in the Settings app, in display order. */
+export const SETTINGS_TITLES: Record<string, string> = {
+    site: 'Site',
+    identity: 'Accounts',
+    admin: 'Administration',
+    social: 'Social',
+    media: 'Media',
+    kernel: 'System',
+};
+
+/** Known groups in `SETTINGS_TITLES` order, then the rest by key. */
+export function bySettingsOrder(a: { key: string }, b: { key: string }): number {
+    const order = Object.keys(SETTINGS_TITLES);
+    const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
+    return rank(a.key) - rank(b.key) || a.key.localeCompare(b.key);
+}
+
+export function humanize(name: string): string {
+    const text = name.replace(/[_.-]+/g, ' ');
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function moduleLook(name: string): ModuleLook {
+    return MODULES[name] ?? { title: humanize(name), description: `The ${name} module.`, icon: 'module' };
+}
+
+export function moduleApp(name: string): App {
+    const look = moduleLook(name);
+    return { id: `module:${name}`, title: look.title, description: look.description, href: `/apps/${name}`, icon: look.icon, group: 'apps', needs: ADMIN };
+}
+
+/** Optional modules get their own app; core modules' settings live in Settings. */
+export function hasOwnApp(module: { core: boolean }): boolean {
+    return !module.core;
+}
+
+/** The app a Studio path belongs to, for the header. */
+export function appForPath(pathname: string): App | null {
+    const module = pathname.match(/^\/apps\/([^/]+)/)?.[1];
+    if (module) return moduleApp(decodeURIComponent(module));
+    return SYSTEM_APPS.find((app) => pathname === app.href || pathname.startsWith(`${app.href}/`)) ?? null;
+}

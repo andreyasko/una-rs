@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO activities (id, verb, actor_id, object_id, owner_id) VALUES ($1, 'reposted', $2, $3, $2)\n         ON CONFLICT (actor_id, object_id) WHERE verb = 'reposted' DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f421275fd422a05873e45e5b683efe8f0803982301b9b731d60d4445d9081fa0"
+}

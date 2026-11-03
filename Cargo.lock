@@ -3828,6 +3828,7 @@ dependencies = [
  "una-realtime",
  "una-search",
  "una-social",
+ "una-timeline",
 ]
 
 [[package]]
@@ -4155,6 +4156,7 @@ dependencies = [
  "anyhow",
  "axum",
  "chrono",
+ "futures",
  "image",
  "serde",
  "serde_json",
@@ -4252,6 +4254,39 @@ dependencies = [
  "una-identity",
  "una-kernel",
  "una-mail",
+]
+
+[[package]]
+name = "una-timeline"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tokio-util",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-discussions",
+ "una-graph",
+ "una-groups",
+ "una-identity",
+ "una-kernel",
+ "una-media",
+ "una-notify",
+ "una-posts",
+ "una-realtime",
+ "una-social",
+ "una-testkit",
+ "utoipa",
+ "utoipa-axum",
 ]
 
 [[package]]

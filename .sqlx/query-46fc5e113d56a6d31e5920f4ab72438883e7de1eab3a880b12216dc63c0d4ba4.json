@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM hot_scores WHERE computed_at < $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "46fc5e113d56a6d31e5920f4ab72438883e7de1eab3a880b12216dc63c0d4ba4"
+}

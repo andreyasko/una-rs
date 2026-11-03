@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE activities SET promoted_at = CASE WHEN $2 THEN COALESCE(promoted_at, now()) END WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "471d88dacaef5a0e4a077181da10b2d22e6ba60db249ee3dad3bd6ac28581219"
+}

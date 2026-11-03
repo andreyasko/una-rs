@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)\n           VALUES ($1, $2, $1, $3, 'self') ON CONFLICT DO NOTHING RETURNING profile_id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "feed_inbox",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8f2d3565745eb5bcaf3d7d292011802e2f6439ab370be9611625815bf90d00aa"
+}

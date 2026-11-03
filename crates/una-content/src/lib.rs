@@ -38,6 +38,7 @@ impl Module for ContentModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.extension(|_state: AppState| async { Ok(Contexts::default()) });
+        r.extension(|_state: AppState| async { Ok(Cards::default()) });
     }
 }
 
@@ -460,6 +461,17 @@ pub trait ContextProvider: Send + Sync + 'static {
         profile: Id,
         context: Id,
     ) -> BoxFuture<'a, Result<bool>>;
+
+    /// Active members of `context` with ids above `after`, in id order.
+    fn members<'a>(
+        &'a self,
+        state: &'a AppState,
+        context: Id,
+        after: Id,
+        limit: i64,
+    ) -> BoxFuture<'a, Result<Vec<Id>>>;
+
+    fn member_count<'a>(&'a self, state: &'a AppState, context: Id) -> BoxFuture<'a, Result<i64>>;
 }
 
 /// Where content modules ask about contexts (groups). Until a module
@@ -506,5 +518,86 @@ impl Contexts {
             Some(provider) => provider.moderates(state, profile, context).await,
             None => Ok(false),
         }
+    }
+
+    pub async fn members(
+        &self,
+        state: &AppState,
+        context: Id,
+        after: Id,
+        limit: i64,
+    ) -> Result<Vec<Id>> {
+        match self.provider() {
+            Some(provider) => provider.members(state, context, after, limit).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
+    pub async fn member_count(&self, state: &AppState, context: Id) -> Result<i64> {
+        match self.provider() {
+            Some(provider) => provider.member_count(state, context).await,
+            None => Ok(0),
+        }
+    }
+}
+
+/// What a feed shows of an item, beyond the shared columns.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct Card {
+    pub title: Option<String>,
+    /// Plain text: a summary, an excerpt or the whole short text.
+    pub text: String,
+    /// Sanitized HTML, for kinds whose whole body belongs in a feed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body_html: Option<String>,
+}
+
+/// Loads cards for one content kind. Implemented by the module that owns
+/// the kind, so feeds show its items without depending on it.
+pub trait CardSource: Send + Sync + 'static {
+    /// Cards for `ids`, all of this kind; missing ids are skipped.
+    fn cards<'a>(
+        &'a self,
+        state: &'a AppState,
+        ids: &'a [Id],
+    ) -> BoxFuture<'a, Result<std::collections::HashMap<Id, Card>>>;
+}
+
+/// Card sources by content kind.
+#[derive(Default)]
+pub struct Cards(RwLock<std::collections::HashMap<String, Arc<dyn CardSource>>>);
+
+impl Cards {
+    pub fn install(&self, kind: &str, source: Arc<dyn CardSource>) {
+        self.0
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(kind.to_owned(), source);
+    }
+
+    /// Cards for items of mixed kinds, one query per kind. Kinds without a
+    /// source get no card.
+    pub async fn load(
+        &self,
+        state: &AppState,
+        items: &[(Id, String)],
+    ) -> Result<std::collections::HashMap<Id, Card>> {
+        let mut by_kind: std::collections::BTreeMap<&str, Vec<Id>> = Default::default();
+        for (id, kind) in items {
+            by_kind.entry(kind.as_str()).or_default().push(*id);
+        }
+        let mut all = std::collections::HashMap::new();
+        for (kind, ids) in by_kind {
+            let source = self
+                .0
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(kind)
+                .cloned();
+            if let Some(source) = source {
+                all.extend(source.cards(state, &ids).await?);
+            }
+        }
+        Ok(all)
     }
 }

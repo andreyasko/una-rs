@@ -9,6 +9,394 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/activities/{id}": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "operationId": "getActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Undoes one of your own reposts. A post is deleted through its own\nendpoint, which takes its activity with it.",
+        "operationId": "deleteActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_repost`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/activities/{id}/pin": {
+      "post": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Pins an activity to the top of its timeline: the timeline's profile, a moderator of its group, or staff. `409 pin_limit` past the site's limit.",
+        "operationId": "pinActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "timeline"
+        ],
+        "operationId": "unpinActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/activities/{id}/promote": {
+      "post": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Shows an activity at the top of everyone's home and For You feeds. Staff only.",
+        "operationId": "promoteActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "timeline"
+        ],
+        "operationId": "unpromoteActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/activities/{id}/repost": {
+      "post": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Reposts an activity's item to the acting profile's timeline and\nfollowers. Only public and members-only items can be reposted; doing it\nagain returns the existing repost.",
+        "operationId": "repost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Already reposted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_repostable` or `permission_denied`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/activities/{id}/stick": {
+      "post": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Keeps an activity at the top of the public feed. Staff only.",
+        "operationId": "stickActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "timeline"
+        ],
+        "operationId": "unstickActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/audit": {
       "get": {
         "tags": [
@@ -2084,6 +2472,347 @@
         ],
         "responses": {
           "204": {}
+        }
+      }
+    },
+    "/api/v1/feed-posts": {
+      "post": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Writes a short post on the author's timeline, or into a group.",
+        "operationId": "createFeedPost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFeedPost"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feed-posts/{id}": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "A feed post, as its `posted` activity.",
+        "operationId": "getFeedPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Deletes a feed post: its author, a moderator of its group, or staff.",
+        "operationId": "deleteFeedPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Edits one of your own feed posts.",
+        "operationId": "updateFeedPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedPostChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feeds/for-you": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "The home feed (the public feed for guests) mixed with the hot feed by\nthe site's ranker; by default two home items, then one hot item.",
+        "operationId": "forYouFeed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Activity"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feeds/home": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "The viewer's home feed: what they, the profiles they follow and their\ngroups posted or reposted over the last `inbox_days`, newest first,\nafter any promoted activities.",
+        "operationId": "homeFeed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Activity"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feeds/hot": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Recent posts with the most reactions, replies and reposts, cooling\ndown with age. Scores are refreshed every few minutes.",
+        "operationId": "hotFeed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Activity"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feeds/public": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "Public items as they're posted, after any sticky activities.",
+        "operationId": "publicFeed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Activity"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4544,6 +5273,54 @@
         }
       }
     },
+    "/api/v1/profiles/{id}/timeline": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "summary": "A profile's or group's timeline: pinned activities first, then what it\nowns and what the profile posted or reposted elsewhere, newest first.\nAnonymous items never appear on their author's timeline.",
+        "operationId": "profileTimeline",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Activity"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/realtime": {
       "get": {
         "tags": [
@@ -4812,6 +5589,93 @@
           }
         }
       },
+      "Activity": {
+        "type": "object",
+        "required": [
+          "id",
+          "verb",
+          "object",
+          "pinned",
+          "sticky",
+          "promoted",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "verb": {
+            "$ref": "#/components/schemas/Verb"
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "Who posted or reposted it; absent when it was posted anonymously."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The timeline it belongs to: a profile or a group."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "object": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "sticky": {
+            "type": "boolean"
+          },
+          "promoted": {
+            "type": "boolean"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActivityViewer",
+                "description": "Absent for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ActivityViewer": {
+        "type": "object",
+        "description": "What the signed-in viewer has done with the item.",
+        "required": [
+          "reposted"
+        ],
+        "properties": {
+          "reaction": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reposted": {
+            "type": "boolean"
+          }
+        }
+      },
       "Audience": {
         "type": "string",
         "enum": [
@@ -4862,6 +5726,32 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "Card": {
+        "type": "object",
+        "description": "What a feed shows of an item, beyond the shared columns.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "Plain text: a summary, an excerpt or the whole short text."
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sanitized HTML, for kinds whose whole body belongs in a feed."
           }
         }
       },
@@ -5347,6 +6237,17 @@
           }
         }
       },
+      "FeedPostChanges": {
+        "type": "object",
+        "required": [
+          "body_html"
+        ],
+        "properties": {
+          "body_html": {
+            "type": "string"
+          }
+        }
+      },
       "FieldError": {
         "type": "object",
         "description": "One invalid input field.",
@@ -5627,6 +6528,101 @@
         "properties": {
           "profile_id": {
             "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "description": "The posted or reposted item.",
+        "required": [
+          "id",
+          "kind",
+          "anonymous",
+          "audience",
+          "card",
+          "media",
+          "stats"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`post`, `discussion`, `feed_post`, …"
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "Absent for anonymous items, except to their author and staff."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "card": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            }
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ItemStats"
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ItemStats": {
+        "type": "object",
+        "required": [
+          "comments",
+          "reactions",
+          "reposts",
+          "views"
+        ],
+        "properties": {
+          "comments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reactions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reposts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -6106,6 +7102,37 @@
           }
         }
       },
+      "NewFeedPost": {
+        "type": "object",
+        "properties": {
+          "body_html": {
+            "type": "string",
+            "description": "Rich text; sanitized to an allowlist of formatting tags."
+          },
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Uploads to attach, in display order. A post needs text or media."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers."
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "A group to post into; the author must be allowed to post there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NewGroup": {
         "type": "object",
         "required": [
@@ -6324,6 +7351,93 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "Page_Activity": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "verb",
+                "object",
+                "pinned",
+                "sticky",
+                "promoted",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "verb": {
+                  "$ref": "#/components/schemas/Verb"
+                },
+                "actor": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile",
+                      "description": "Who posted or reposted it; absent when it was posted anonymously."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "owner_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id",
+                      "description": "The timeline it belongs to: a profile or a group."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "object": {
+                  "$ref": "#/components/schemas/Item"
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "sticky": {
+                  "type": "boolean"
+                },
+                "promoted": {
+                  "type": "boolean"
+                },
+                "viewer": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ActivityViewer",
+                      "description": "Absent for guests."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -8331,6 +9445,13 @@
           }
         }
       },
+      "Verb": {
+        "type": "string",
+        "enum": [
+          "posted",
+          "reposted"
+        ]
+      },
       "ViewerMembership": {
         "type": "object",
         "required": [
@@ -8461,6 +9582,10 @@
     {
       "name": "discussions",
       "description": "Forum threads: categories, replies, pinning, locking, resolving, subscriptions and unread tracking."
+    },
+    {
+      "name": "timeline",
+      "description": "Feed posts, reposts, and the home, public, hot, For You and profile feeds."
     }
   ]
 }

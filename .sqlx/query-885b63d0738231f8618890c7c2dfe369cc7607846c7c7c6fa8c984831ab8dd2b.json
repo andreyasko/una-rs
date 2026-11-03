@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE feed_posts SET body_html = $2, body_text = $3, edited_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "885b63d0738231f8618890c7c2dfe369cc7607846c7c7c6fa8c984831ab8dd2b"
+}

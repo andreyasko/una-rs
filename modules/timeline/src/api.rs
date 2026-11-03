@@ -1,0 +1,643 @@
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::Deserialize;
+use una_acl::Acl;
+use una_content::html::{RichText, sanitize};
+use una_content::{
+    Audience, ContentMeta, ContentState, Contexts, Moderation, NewContent, ViewerCtx,
+};
+use una_core::{Error, FieldError, Id, Result};
+use una_identity::{MaybeViewer, Viewer};
+use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::{AppState, publish};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::events::{ActivityCreated, Reposted};
+use crate::view::{self, Activity};
+use crate::{KIND, Posted, TimelineSettings, permissions, record_posted};
+
+const MAX_MEDIA: usize = 10;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(create_feed_post))
+        .routes(routes!(get_feed_post, update_feed_post, delete_feed_post))
+        .routes(routes!(get_activity, delete_activity))
+        .routes(routes!(repost))
+        .routes(routes!(pin, unpin))
+        .routes(routes!(stick, unstick))
+        .routes(routes!(promote, unpromote))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewFeedPost {
+    /// Rich text; sanitized to an allowlist of formatting tags.
+    #[serde(default)]
+    pub body_html: String,
+    /// Uploads to attach, in display order. A post needs text or media.
+    #[serde(default)]
+    pub media_ids: Vec<Id>,
+    /// With `context_id`, the group's visibility may narrow this to its
+    /// members.
+    #[serde(default = "public")]
+    pub audience: Audience,
+    /// A group to post into; the author must be allowed to post there.
+    pub context_id: Option<Id>,
+}
+
+fn public() -> Audience {
+    Audience::Public
+}
+
+fn validate_body(body_html: &str, has_media: bool) -> Result<RichText> {
+    let mut errors = Vec::new();
+    if body_html.chars().count() > 40_000 {
+        errors.push(FieldError::new(
+            "body_html",
+            "too_long",
+            "The post is too long.",
+        ));
+    }
+    let body = sanitize(body_html);
+    if body.text.chars().count() > 10_000 {
+        errors.push(FieldError::new(
+            "body_html",
+            "too_long",
+            "Use at most 10000 characters.",
+        ));
+    }
+    if body.text.is_empty() && !has_media {
+        errors.push(FieldError::new(
+            "body_html",
+            "empty",
+            "Write something or attach a file.",
+        ));
+    }
+    if errors.is_empty() {
+        Ok(body)
+    } else {
+        Err(Error::Invalid(errors))
+    }
+}
+
+async fn ctx_of(state: &AppState, viewer: &Viewer) -> Result<(MaybeViewer, ViewerCtx)> {
+    let maybe = MaybeViewer(Some(viewer.clone()));
+    let ctx = ViewerCtx::load(state, &maybe).await?;
+    Ok((maybe, ctx))
+}
+
+/// The `posted` activity of a feed post the viewer may see.
+async fn posted_activity(state: &AppState, ctx: &ViewerCtx, post: Id) -> Result<(ContentMeta, Id)> {
+    let item = una_content::visible(state.db(), ctx, post).await?;
+    if item.kind != KIND {
+        return Err(Error::not_found("feed_post"));
+    }
+    let activity = sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM activities WHERE object_id = $1 AND verb = 'posted'"#,
+        post.get()
+    )
+    .fetch_optional(state.db().rw())
+    .await?
+    .ok_or(Error::not_found("feed_post"))?;
+    Ok((item, activity))
+}
+
+async fn one(state: &AppState, ctx: &ViewerCtx, activity: Id) -> Result<Activity> {
+    view::load(state, ctx, &[activity])
+        .await?
+        .pop()
+        .ok_or(Error::not_found("activity"))
+}
+
+/// Writes a short post on the author's timeline, or into a group.
+#[utoipa::path(
+    post, path = "/feed-posts", tag = "timeline", operation_id = "createFeedPost", request_body = NewFeedPost,
+    responses(
+        (status = 201, body = Activity),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn create_feed_post(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(input): Json<NewFeedPost>,
+) -> ApiResult<(StatusCode, Json<Activity>)> {
+    let author = viewer.require_profile()?;
+    if input.media_ids.len() > MAX_MEDIA {
+        return Err(Error::invalid(
+            "media_ids",
+            "too_many",
+            format!("Attach at most {MAX_MEDIA}."),
+        )
+        .into());
+    }
+    let body = validate_body(&input.body_html, !input.media_ids.is_empty())?;
+    let audience = match input.context_id {
+        Some(context) => {
+            state
+                .ext::<Contexts>()
+                .posting_audience(&state, author, context, input.audience)
+                .await?
+        }
+        None if input.audience == Audience::Context => {
+            return Err(Error::invalid(
+                "audience",
+                "context_required",
+                "Members-only posts need a group.",
+            )
+            .into());
+        }
+        None => input.audience,
+    };
+    state
+        .ext::<Acl>()
+        .consume(
+            state.db(),
+            viewer.account_id,
+            &viewer.roles,
+            permissions::POST,
+        )
+        .await?;
+    let (_, ctx) = ctx_of(&state, &viewer).await?;
+
+    let id = state.new_id();
+    let activity = state.new_id();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    una_content::insert(
+        &mut tx,
+        id,
+        &NewContent {
+            kind: KIND,
+            author_id: author,
+            anonymous: false,
+            context_id: input.context_id,
+            audience,
+            state: ContentState::Published,
+            moderation: Moderation::Approved,
+            publish_at: None,
+            comments_enabled: true,
+        },
+    )
+    .await?;
+    sqlx::query!(
+        "INSERT INTO feed_posts (id, body_html, body_text) VALUES ($1, $2, $3)",
+        id.get(),
+        body.html,
+        body.text,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    una_media::attach(&mut tx, viewer.account_id, id, &input.media_ids).await?;
+    una_social::index_text(&mut tx, &state, id, author, &body.text).await?;
+    let posted = Posted {
+        object_id: id,
+        actor_id: author,
+        anonymous: false,
+        context_id: input.context_id,
+    };
+    record_posted(&mut tx, state.ids(), activity, &posted).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(one(&state, &ctx, activity).await?),
+    ))
+}
+
+/// A feed post, as its `posted` activity.
+#[utoipa::path(
+    get, path = "/feed-posts/{id}", tag = "timeline", operation_id = "getFeedPost", params(("id" = Id, Path)),
+    responses((status = 200, body = Activity), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_feed_post(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Activity>> {
+    let ctx = ViewerCtx::load(&state, &viewer).await?;
+    let (_, activity) = posted_activity(&state, &ctx, id).await?;
+    Ok(Json(one(&state, &ctx, activity).await?))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct FeedPostChanges {
+    pub body_html: String,
+}
+
+/// Edits one of your own feed posts.
+#[utoipa::path(
+    patch, path = "/feed-posts/{id}", tag = "timeline", operation_id = "updateFeedPost",
+    params(("id" = Id, Path)), request_body = FeedPostChanges,
+    responses((status = 200, body = Activity), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn update_feed_post(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(changes): Json<FeedPostChanges>,
+) -> ApiResult<Json<Activity>> {
+    let (_, ctx) = ctx_of(&state, &viewer).await?;
+    let (item, activity) = posted_activity(&state, &ctx, id).await?;
+    if !ctx.owns(item.author_id) {
+        return Err(Error::not_found("feed_post").into());
+    }
+    let has_media = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM media WHERE content_id = $1) AS "e!""#,
+        id.get()
+    )
+    .fetch_one(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    let body = validate_body(&changes.body_html, has_media)?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE feed_posts SET body_html = $2, body_text = $3, edited_at = now() WHERE id = $1",
+        id.get(),
+        body.html,
+        body.text,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE content SET updated_at = now() WHERE id = $1",
+        id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    una_social::index_text(&mut tx, &state, id, item.author_id, &body.text).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(one(&state, &ctx, activity).await?))
+}
+
+/// Staff with `timeline.moderate`, or a moderator of the group it's in.
+async fn moderates(state: &AppState, viewer: &Viewer, context: Option<Id>) -> Result<bool> {
+    if state
+        .ext::<Acl>()
+        .allows(&viewer.roles, permissions::MODERATE)
+    {
+        return Ok(true);
+    }
+    match (context, viewer.profile_id) {
+        (Some(context), Some(profile)) => {
+            state
+                .ext::<Contexts>()
+                .moderates(state, profile, context)
+                .await
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Deletes a feed post: its author, a moderator of its group, or staff.
+#[utoipa::path(
+    delete, path = "/feed-posts/{id}", tag = "timeline", operation_id = "deleteFeedPost", params(("id" = Id, Path)),
+    responses((status = 204), (status = 403, body = Problem, content_type = "application/problem+json"), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn delete_feed_post(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let (_, ctx) = ctx_of(&state, &viewer).await?;
+    let (item, _) = posted_activity(&state, &ctx, id).await?;
+    if !ctx.owns(item.author_id) && !moderates(&state, &viewer, item.context_id).await? {
+        return Err(Error::forbidden("permission_denied").into());
+    }
+    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    una_content::set_state(&mut conn, id, ContentState::Deleted).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// An activity and its object, if the viewer may see the object and the
+/// actor isn't blocked.
+struct Seen {
+    id: Id,
+    actor_id: Id,
+    owner_id: Option<Id>,
+    reposted: bool,
+    object: ContentMeta,
+}
+
+async fn seen(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<Seen> {
+    let row = sqlx::query!(
+        r#"SELECT actor_id AS "actor_id: Id", owner_id AS "owner_id: Id", object_id AS "object_id: Id",
+                  verb = 'reposted' AS "reposted!"
+           FROM activities WHERE id = $1"#,
+        id.get()
+    )
+    .fetch_optional(state.db().rw())
+    .await?
+    .ok_or(Error::not_found("activity"))?;
+    let object = una_content::visible(state.db(), ctx, row.object_id)
+        .await
+        .map_err(|_| Error::not_found("activity"))?;
+    if let Some(me) = ctx.acting {
+        let mut conn = state.db().ro().acquire().await?;
+        if una_graph::blocked_either(&mut conn, me, row.actor_id).await? {
+            return Err(Error::not_found("activity"));
+        }
+    }
+    Ok(Seen {
+        id,
+        actor_id: row.actor_id,
+        owner_id: row.owner_id,
+        reposted: row.reposted,
+        object,
+    })
+}
+
+#[utoipa::path(
+    get, path = "/activities/{id}", tag = "timeline", operation_id = "getActivity", params(("id" = Id, Path)),
+    responses((status = 200, body = Activity), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_activity(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Activity>> {
+    let ctx = ViewerCtx::load(&state, &viewer).await?;
+    seen(&state, &ctx, id).await?;
+    Ok(Json(one(&state, &ctx, id).await?))
+}
+
+/// Undoes one of your own reposts. A post is deleted through its own
+/// endpoint, which takes its activity with it.
+#[utoipa::path(
+    delete, path = "/activities/{id}", tag = "timeline", operation_id = "deleteActivity", params(("id" = Id, Path)),
+    responses(
+        (status = 204),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`not_a_repost`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn delete_activity(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let (_, ctx) = ctx_of(&state, &viewer).await?;
+    let activity = seen(&state, &ctx, id).await?;
+    if !activity.reposted {
+        return Err(Error::conflict("not_a_repost").into());
+    }
+    if !ctx.owns(activity.actor_id) {
+        return Err(Error::forbidden("permission_denied").into());
+    }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let deleted = sqlx::query!("DELETE FROM activities WHERE id = $1", id.get())
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    if deleted.rows_affected() == 1 {
+        sqlx::query!(
+            "UPDATE content_stats SET reposts = GREATEST(reposts - 1, 0) WHERE content_id = $1",
+            activity.object.id.get()
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Reposts an activity's item to the acting profile's timeline and
+/// followers. Only public and members-only items can be reposted; doing it
+/// again returns the existing repost.
+#[utoipa::path(
+    post, path = "/activities/{id}/repost", tag = "timeline", operation_id = "repost", params(("id" = Id, Path)),
+    responses(
+        (status = 201, body = Activity),
+        (status = 200, description = "Already reposted.", body = Activity),
+        (status = 403, description = "`not_repostable` or `permission_denied`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn repost(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<(StatusCode, Json<Activity>)> {
+    let me = viewer.require_profile()?;
+    let (_, ctx) = ctx_of(&state, &viewer).await?;
+    let source = seen(&state, &ctx, id).await?;
+    let object = source.object;
+    if !matches!(object.audience, Audience::Public | Audience::Members)
+        || object.state != ContentState::Published
+    {
+        return Err(Error::forbidden("not_repostable").into());
+    }
+    let existing = sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM activities WHERE verb = 'reposted' AND actor_id = $1 AND object_id = $2"#,
+        me.get(),
+        object.id.get()
+    )
+    .fetch_optional(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    if let Some(existing) = existing {
+        return Ok((StatusCode::OK, Json(one(&state, &ctx, existing).await?)));
+    }
+    state
+        .ext::<Acl>()
+        .consume(
+            state.db(),
+            viewer.account_id,
+            &viewer.roles,
+            permissions::REPOST,
+        )
+        .await?;
+    let activity = state.new_id();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let inserted = sqlx::query!(
+        "INSERT INTO activities (id, verb, actor_id, object_id, owner_id) VALUES ($1, 'reposted', $2, $3, $2)
+         ON CONFLICT (actor_id, object_id) WHERE verb = 'reposted' DO NOTHING",
+        activity.get(),
+        me.get(),
+        object.id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if inserted.rows_affected() == 0 {
+        // A concurrent request won.
+        tx.rollback().await.map_err(Error::from)?;
+        return Err(Error::conflict("already_reposted").into());
+    }
+    sqlx::query!(
+        "UPDATE content_stats SET reposts = reposts + 1 WHERE content_id = $1",
+        object.id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    publish(
+        &mut tx,
+        state.ids(),
+        &ActivityCreated {
+            activity_id: activity,
+        },
+    )
+    .await?;
+    let event = Reposted {
+        activity_id: activity,
+        object_id: object.id,
+        actor_id: me,
+    };
+    publish(&mut tx, state.ids(), &event).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(one(&state, &ctx, activity).await?),
+    ))
+}
+
+#[derive(Clone, Copy)]
+enum Mark {
+    Pinned,
+    Sticky,
+    Promoted,
+}
+
+/// Sets or clears a mark; repeating a request changes nothing.
+async fn set_mark(
+    state: &AppState,
+    viewer: &Viewer,
+    id: Id,
+    mark: Mark,
+    on: bool,
+) -> Result<Activity> {
+    let (_, ctx) = ctx_of(state, viewer).await?;
+    let activity = seen(state, &ctx, id).await?;
+    let staff = state
+        .ext::<Acl>()
+        .allows(&viewer.roles, permissions::MODERATE);
+    match mark {
+        // The timeline's owner pins: its profile, or a moderator of its group.
+        Mark::Pinned => {
+            let Some(owner) = activity.owner_id else {
+                return Err(Error::forbidden("permission_denied"));
+            };
+            let allowed = staff
+                || ctx.owns(owner)
+                || match viewer.profile_id {
+                    Some(profile) => {
+                        state
+                            .ext::<Contexts>()
+                            .moderates(state, profile, owner)
+                            .await?
+                    }
+                    None => false,
+                };
+            if !allowed {
+                return Err(Error::forbidden("permission_denied"));
+            }
+            if on {
+                let max = state.settings().get::<TimelineSettings>().max_pinned;
+                let pinned = sqlx::query_scalar!(
+                    r#"SELECT count(*) AS "n!" FROM activities WHERE owner_id = $1 AND pinned_at IS NOT NULL AND id <> $2"#,
+                    owner.get(),
+                    id.get()
+                )
+                .fetch_one(state.db().rw())
+                .await?;
+                if pinned >= i64::from(max) {
+                    return Err(Error::conflict("pin_limit"));
+                }
+            }
+        }
+        Mark::Sticky | Mark::Promoted => {
+            if !staff {
+                return Err(Error::forbidden("permission_denied"));
+            }
+        }
+    }
+    let query = match mark {
+        Mark::Pinned => sqlx::query!(
+            "UPDATE activities SET pinned_at = CASE WHEN $2 THEN COALESCE(pinned_at, now()) END WHERE id = $1",
+            activity.id.get(),
+            on
+        ),
+        Mark::Sticky => sqlx::query!(
+            "UPDATE activities SET sticky_at = CASE WHEN $2 THEN COALESCE(sticky_at, now()) END WHERE id = $1",
+            activity.id.get(),
+            on
+        ),
+        Mark::Promoted => sqlx::query!(
+            "UPDATE activities SET promoted_at = CASE WHEN $2 THEN COALESCE(promoted_at, now()) END WHERE id = $1",
+            activity.id.get(),
+            on
+        ),
+    };
+    query.execute(state.db().rw()).await?;
+    one(state, &ctx, id).await
+}
+
+macro_rules! mark_routes {
+    ($on:ident, $off:ident, $path:literal, $mark:expr, $on_id:literal, $off_id:literal, $doc:literal) => {
+        #[doc = $doc]
+        #[utoipa::path(
+            post, path = $path, tag = "timeline", operation_id = $on_id, params(("id" = Id, Path)),
+            responses(
+                (status = 200, body = Activity),
+                (status = 403, body = Problem, content_type = "application/problem+json"),
+                (status = 404, body = Problem, content_type = "application/problem+json"),
+            ),
+        )]
+        async fn $on(
+            State(state): State<AppState>,
+            viewer: Viewer,
+            Path(id): Path<Id>,
+        ) -> ApiResult<Json<Activity>> {
+            Ok(Json(set_mark(&state, &viewer, id, $mark, true).await?))
+        }
+
+        #[utoipa::path(
+            delete, path = $path, tag = "timeline", operation_id = $off_id, params(("id" = Id, Path)),
+            responses(
+                (status = 200, body = Activity),
+                (status = 403, body = Problem, content_type = "application/problem+json"),
+            ),
+        )]
+        async fn $off(
+            State(state): State<AppState>,
+            viewer: Viewer,
+            Path(id): Path<Id>,
+        ) -> ApiResult<Json<Activity>> {
+            Ok(Json(set_mark(&state, &viewer, id, $mark, false).await?))
+        }
+    };
+}
+
+mark_routes!(
+    pin,
+    unpin,
+    "/activities/{id}/pin",
+    Mark::Pinned,
+    "pinActivity",
+    "unpinActivity",
+    "Pins an activity to the top of its timeline: the timeline's profile, a moderator of its group, or staff. `409 pin_limit` past the site's limit."
+);
+mark_routes!(
+    stick,
+    unstick,
+    "/activities/{id}/stick",
+    Mark::Sticky,
+    "stickActivity",
+    "unstickActivity",
+    "Keeps an activity at the top of the public feed. Staff only."
+);
+mark_routes!(
+    promote,
+    unpromote,
+    "/activities/{id}/promote",
+    Mark::Promoted,
+    "promoteActivity",
+    "unpromoteActivity",
+    "Shows an activity at the top of everyone's home and For You feeds. Staff only."
+);

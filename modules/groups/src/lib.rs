@@ -234,6 +234,39 @@ impl ContextProvider for GroupContexts {
             Ok(role.is_some_and(|r| r.at_least(Role::Moderator)))
         })
     }
+
+    fn members<'a>(
+        &'a self,
+        state: &'a AppState,
+        context: Id,
+        after: Id,
+        limit: i64,
+    ) -> BoxFuture<'a, Result<Vec<Id>>> {
+        Box::pin(async move {
+            Ok(sqlx::query_scalar!(
+                r#"SELECT profile_id AS "id: Id" FROM group_members
+                   WHERE group_id = $1 AND status = 'active' AND profile_id > $2
+                   ORDER BY profile_id LIMIT $3"#,
+                context.get(),
+                after.get(),
+                limit,
+            )
+            .fetch_all(state.db().ro())
+            .await?)
+        })
+    }
+
+    fn member_count<'a>(&'a self, state: &'a AppState, context: Id) -> BoxFuture<'a, Result<i64>> {
+        Box::pin(async move {
+            let count = sqlx::query_scalar!(
+                "SELECT member_count FROM groups WHERE id = $1",
+                context.get()
+            )
+            .fetch_optional(state.db().ro())
+            .await?;
+            Ok(count.map_or(0, i64::from))
+        })
+    }
 }
 
 /// Content in a public group may be public or for members of the site;

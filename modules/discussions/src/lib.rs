@@ -21,12 +21,14 @@ mod categories;
 pub mod events;
 mod view;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
+use una_content::{Card, CardSource, Cards};
 use una_core::{Error, FieldError, Id, Result};
 use una_kernel::{
     AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
@@ -67,6 +69,9 @@ impl Module for DiscussionsModule {
             state
                 .ext::<CommentRegistry>()
                 .install(KIND, Arc::new(Replies));
+            state
+                .ext::<Cards>()
+                .install(KIND, Arc::new(DiscussionCards));
             Ok(DiscussionsInstalled)
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
@@ -112,8 +117,40 @@ impl Module for DiscussionsModule {
     }
 }
 
-/// Marker extension: the comment hooks are installed.
+/// Marker extension: the comment hooks and card source are installed.
 pub struct DiscussionsInstalled;
+
+/// Feeds show a discussion's title and the start of its body.
+struct DiscussionCards;
+
+impl CardSource for DiscussionCards {
+    fn cards<'a>(
+        &'a self,
+        state: &'a AppState,
+        ids: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Card>>> {
+        Box::pin(async move {
+            let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+            let rows = sqlx::query!(
+                r#"SELECT id AS "id: Id", title, left(body_text, 280) AS "text!" FROM discussions WHERE id = ANY($1)"#,
+                &raw
+            )
+            .fetch_all(state.db().ro())
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let card = Card {
+                        title: Some(r.title),
+                        text: r.text,
+                        body_html: None,
+                    };
+                    (r.id, card)
+                })
+                .collect())
+        })
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]

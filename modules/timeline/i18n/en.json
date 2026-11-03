@@ -1,0 +1,5 @@
+{
+  "problem.not_a_repost": "Only reposts are removed here; delete the post itself instead.",
+  "problem.not_repostable": "Only public and members-only items can be reposted.",
+  "problem.pin_limit": "Unpin something first."
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM feed_inbox WHERE profile_id = $1 AND actor_id = $2 AND (reason = 'followed' OR NOT $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d91d888e77cf9a9a63a597de57374ec701b3da9a11cc59127005da37aa75cd90"
+}

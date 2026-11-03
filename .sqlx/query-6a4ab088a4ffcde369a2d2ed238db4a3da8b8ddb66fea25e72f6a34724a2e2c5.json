@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE activities SET pull_context = true WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a4ab088a4ffcde369a2d2ed238db4a3da8b8ddb66fea25e72f6a34724a2e2c5"
+}

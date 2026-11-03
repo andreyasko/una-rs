@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT profile_id AS \"id: Id\" FROM group_members\n                   WHERE group_id = $1 AND status = 'active' AND profile_id > $2\n                   ORDER BY profile_id LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "group_members",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0c4588f618dd37413a82b0b4ff345fe80a0dd016c0fcb764a4c0e1ec3258353c"
+}

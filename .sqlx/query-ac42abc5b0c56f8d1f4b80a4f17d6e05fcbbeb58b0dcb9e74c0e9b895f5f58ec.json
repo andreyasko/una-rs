@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO feed_posts (id, body_html, body_text) VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ac42abc5b0c56f8d1f4b80a4f17d6e05fcbbeb58b0dcb9e74c0e9b895f5f58ec"
+}

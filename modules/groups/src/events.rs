@@ -53,3 +53,14 @@ pub struct MemberJoined {
 impl DomainEvent for MemberJoined {
     const TYPE: &'static str = "groups.member_joined";
 }
+
+/// An active member left, was removed or was banned.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemberLeft {
+    pub group_id: Id,
+    pub profile_id: Id,
+}
+
+impl DomainEvent for MemberLeft {
+    const TYPE: &'static str = "groups.member_left";
+}

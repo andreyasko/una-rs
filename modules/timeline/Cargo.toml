@@ -1,0 +1,44 @@
+[package]
+name = "una-timeline"
+description = "Timeline: activities, feed posts, reposts, home inboxes with fan-out, public, hot and For You feeds"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = { workspace = true }
+una-content = { workspace = true }
+una-core = { workspace = true }
+una-db = { workspace = true }
+una-discussions = { workspace = true }
+una-graph = { workspace = true }
+una-groups = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+una-media = { workspace = true }
+una-notify = { workspace = true }
+una-posts = { workspace = true }
+una-realtime = { workspace = true }
+una-social = { workspace = true }
+
+anyhow = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+una-testkit = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = "0.30.0"
+tokio-util = { workspace = true }
+
+[lints]
+workspace = true

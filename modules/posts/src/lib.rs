@@ -16,8 +16,13 @@ mod browse;
 pub mod events;
 mod view;
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use una_core::FieldError;
+use una_content::{Card, CardSource, Cards};
+use una_core::{FieldError, Id};
 use una_kernel::{
     AppState, Job, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, publish,
     roles,
@@ -51,6 +56,10 @@ impl Module for PostsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<PostsSettings>();
+        r.extension(|state: AppState| async move {
+            state.ext::<Cards>().install(KIND, Arc::new(PostCards));
+            Ok(PostsInstalled)
+        });
         let permission = |key, description, granted_to, quota| PermissionSpec {
             key,
             description,
@@ -98,6 +107,41 @@ impl Module for PostsModule {
                 .merge(browse::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+/// Marker extension: the card source is installed.
+pub struct PostsInstalled;
+
+/// Feeds show a post's title and summary.
+struct PostCards;
+
+impl CardSource for PostCards {
+    fn cards<'a>(
+        &'a self,
+        state: &'a AppState,
+        ids: &'a [Id],
+    ) -> BoxFuture<'a, una_core::Result<HashMap<Id, Card>>> {
+        Box::pin(async move {
+            let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+            let rows = sqlx::query!(
+                r#"SELECT id AS "id: Id", title, summary FROM posts WHERE id = ANY($1)"#,
+                &raw
+            )
+            .fetch_all(state.db().ro())
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let card = Card {
+                        title: Some(r.title),
+                        text: r.summary,
+                        body_html: None,
+                    };
+                    (r.id, card)
+                })
+                .collect())
+        })
     }
 }
 
@@ -159,10 +203,10 @@ impl Job for PublishDue {
         .await?;
         for post in due.iter().filter(|p| p.moderation == "approved") {
             let event = PostPublished {
-                post_id: una_core::Id::from_raw(post.id),
-                author_id: una_core::Id::from_raw(post.author_id),
+                post_id: Id::from_raw(post.id),
+                author_id: Id::from_raw(post.author_id),
                 anonymous: post.anonymous,
-                context_id: post.context_id.map(una_core::Id::from_raw),
+                context_id: post.context_id.map(Id::from_raw),
             };
             publish(&mut tx, state.ids(), &event).await?;
         }

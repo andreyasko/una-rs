@@ -59,7 +59,10 @@ impl Module for RealtimeModule {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Envelope {
-    profile: Id,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    profiles: Vec<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile: Option<Id>,
     #[serde(rename = "type")]
     kind: String,
     data: Value,
@@ -68,12 +71,41 @@ struct Envelope {
 /// Sends `{"type": kind, "data": data}` to every connection of `profile`
 /// once `conn`'s transaction commits. Oversized messages are dropped.
 pub async fn publish(conn: &mut PgConnection, profile: Id, kind: &str, data: Value) -> Result<()> {
-    let payload = serde_json::to_string(&Envelope {
-        profile,
+    let envelope = Envelope {
+        profiles: Vec::new(),
+        profile: Some(profile),
         kind: kind.to_owned(),
         data,
-    })
-    .map_err(anyhow::Error::from)?;
+    };
+    notify(conn, &envelope).await
+}
+
+/// Profiles per `NOTIFY` when one message goes to many.
+const PROFILES_PER_MESSAGE: usize = 250;
+
+/// Sends the same message to every connection of each of `profiles`, in
+/// as few `NOTIFY`s as fit the payload cap. For fan-outs such as feeds.
+pub async fn publish_many(
+    conn: &mut PgConnection,
+    profiles: &[Id],
+    kind: &str,
+    data: Value,
+) -> Result<()> {
+    for chunk in profiles.chunks(PROFILES_PER_MESSAGE) {
+        let envelope = Envelope {
+            profiles: chunk.to_vec(),
+            profile: None,
+            kind: kind.to_owned(),
+            data: data.clone(),
+        };
+        notify(conn, &envelope).await?;
+    }
+    Ok(())
+}
+
+async fn notify(conn: &mut PgConnection, envelope: &Envelope) -> Result<()> {
+    let kind = envelope.kind.as_str();
+    let payload = serde_json::to_string(envelope).map_err(anyhow::Error::from)?;
     if payload.len() > MAX_PAYLOAD {
         tracing::warn!(
             kind,
@@ -160,7 +192,9 @@ async fn relay(state: &AppState, shutdown: &CancellationToken) -> sqlx::Result<(
             Ok(envelope) => {
                 let text =
                     serde_json::json!({ "type": envelope.kind, "data": envelope.data }).to_string();
-                hub.deliver(envelope.profile, &text);
+                for profile in envelope.profile.iter().chain(&envelope.profiles) {
+                    hub.deliver(*profile, &text);
+                }
             }
             Err(e) => tracing::warn!(error = %e, "ignoring a malformed realtime message"),
         }

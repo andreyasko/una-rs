@@ -1,0 +1,464 @@
+//! Timeline: what people post and repost, gathered into feeds.
+//!
+//! - An activity records that an item was posted or reposted. Who may see
+//!   it is decided by the item's own row through the shared visibility
+//!   rule, so edits, group visibility changes and category limits apply to
+//!   feeds at once. UNA copied privacy into each event row.
+//! - Home feeds are written when an activity happens: it is copied into
+//!   the inbox of the actor's followers and the group's members. Accounts
+//!   and groups too large for that are read on demand instead, and merged
+//!   in. UNA built every home feed on read from a union of up to nine
+//!   queries with offset pagination.
+//! - Hot scores are recomputed in place. UNA truncated and rebuilt its hot
+//!   table, so the feed was empty while the job ran.
+//! - Anonymous items never show their author, never appear on the
+//!   author's timeline and never reach the author's followers.
+
+mod api;
+pub mod events;
+mod fanout;
+mod feeds;
+mod view;
+
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::PgConnection;
+use una_content::{Card, CardSource, Cards};
+use una_core::{FieldError, Id, IdGenerator, Result};
+use una_discussions::events::DiscussionStarted;
+use una_graph::events::{Blocked, Unfollowed};
+use una_groups::events::MemberLeft;
+use una_kernel::{
+    AppState, Envelope, Job, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup,
+    publish, roles,
+};
+use una_notify::Note;
+use una_posts::events::PostPublished;
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+
+use crate::events::{ActivityCreated, Reposted};
+
+pub use view::Activity;
+
+pub const KIND: &str = "feed_post";
+
+pub mod permissions {
+    pub const POST: &str = "timeline.post";
+    pub const REPOST: &str = "timeline.repost";
+    /// Stick and promote activities; delete any feed post.
+    pub const MODERATE: &str = "timeline.moderate";
+}
+
+pub struct TimelineModule;
+
+impl Module for TimelineModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "timeline",
+            version: env!("CARGO_PKG_VERSION"),
+            core: false,
+            depends_on: &["content", "social", "media", "notify", "realtime"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<TimelineSettings>();
+        r.extension(|state: AppState| async move {
+            state.ext::<Cards>().install(KIND, Arc::new(FeedPostCards));
+            Ok(ForYou::default())
+        });
+        let permission = |key, description, granted_to, quota| PermissionSpec {
+            key,
+            description,
+            granted_to,
+            quota,
+        };
+        r.permission(permission(
+            permissions::POST,
+            "Write feed posts.",
+            roles::MEMBERS,
+            Some(Quota {
+                count: 60,
+                period_secs: 3_600,
+            }),
+        ));
+        r.permission(permission(
+            permissions::REPOST,
+            "Repost.",
+            roles::MEMBERS,
+            Some(Quota {
+                count: 100,
+                period_secs: 3_600,
+            }),
+        ));
+        r.permission(permission(
+            permissions::MODERATE,
+            "Stick and promote activities, and delete any feed post.",
+            roles::STAFF,
+            None,
+        ));
+        r.on(
+            "record_post",
+            |state: AppState, e: Envelope<PostPublished>| async move {
+                let p = e.event;
+                let posted = Posted {
+                    object_id: p.post_id,
+                    actor_id: p.author_id,
+                    anonymous: p.anonymous,
+                    context_id: p.context_id,
+                };
+                record(&state, e.id, posted).await
+            },
+        );
+        r.on(
+            "record_discussion",
+            |state: AppState, e: Envelope<DiscussionStarted>| async move {
+                let d = e.event;
+                let posted = Posted {
+                    object_id: d.discussion_id,
+                    actor_id: d.author_id,
+                    anonymous: false,
+                    context_id: d.context_id,
+                };
+                record(&state, e.id, posted).await
+            },
+        );
+        r.on(
+            "fan_out",
+            |state: AppState, e: Envelope<ActivityCreated>| async move {
+                fanout::fan_out(&state, e.event.activity_id).await
+            },
+        );
+        r.on(
+            "unfollowed",
+            |state: AppState, e: Envelope<Unfollowed>| async move {
+                fanout::forget_actor(&state, e.event.follower_id, e.event.followee_id, true).await
+            },
+        );
+        r.on(
+            "blocked",
+            |state: AppState, e: Envelope<Blocked>| async move {
+                let Blocked {
+                    blocker_id,
+                    blocked_id,
+                } = e.event;
+                fanout::forget_actor(&state, blocker_id, blocked_id, false).await?;
+                fanout::forget_actor(&state, blocked_id, blocker_id, false).await
+            },
+        );
+        r.on(
+            "member_left",
+            |state: AppState, e: Envelope<MemberLeft>| async move {
+                fanout::forget_context(&state, e.event.profile_id, e.event.group_id).await
+            },
+        );
+        r.on(
+            "notify_repost",
+            |state: AppState, e: Envelope<Reposted>| async move {
+                let mut conn = state.db().rw().acquire().await?;
+                let Some(object) = una_content::load(&mut conn, e.event.object_id).await? else {
+                    return Ok(());
+                };
+                drop(conn);
+                if object.anonymous {
+                    return Ok(());
+                }
+                let note = Note {
+                    object_id: Some(object.id),
+                    data: json!({ "activity_id": e.event.activity_id }),
+                    ..Note::new(
+                        object.author_id,
+                        "timeline.reposted",
+                        e.event.actor_id,
+                        format!("timeline.reposted:{}", object.id),
+                    )
+                };
+                una_notify::deliver(&state, e.id, note).await
+            },
+        );
+        r.job::<RankHot>();
+        r.cron("timeline.rank_hot", "0 */5 * * * *", RankHot);
+        r.job::<TrimInboxes>();
+        r.cron("timeline.trim_inboxes", "0 10 4 * * *", TrimInboxes);
+        r.routes(
+            OpenApiRouter::new()
+                .merge(api::routes())
+                .merge(feeds::routes()),
+        );
+        r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct TimelineSettings {
+    /// Followers or members above which an activity isn't copied into
+    /// inboxes but read on demand.
+    pub fan_out_limit: u32,
+    /// Days home feeds reach back.
+    pub inbox_days: u32,
+    /// Hours a post can stay in the hot feed.
+    pub hot_window_hours: u32,
+    /// Reactions, replies and reposts a post needs to be hot.
+    pub hot_min_engagement: u32,
+    /// How fast hot posts cool down; higher is faster.
+    pub hot_gravity: f64,
+    /// Pinned activities per timeline.
+    pub max_pinned: u32,
+}
+
+impl Default for TimelineSettings {
+    fn default() -> Self {
+        Self {
+            fan_out_limit: 10_000,
+            inbox_days: 30,
+            hot_window_hours: 48,
+            hot_min_engagement: 2,
+            hot_gravity: 1.5,
+            max_pinned: 3,
+        }
+    }
+}
+
+impl SettingsGroup for TimelineSettings {
+    const KEY: &'static str = "timeline";
+
+    fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
+        let mut errors = Vec::new();
+        let mut check = |ok: bool, field: &'static str, message: &'static str| {
+            if !ok {
+                errors.push(FieldError::new(field, "out_of_range", message));
+            }
+        };
+        check(
+            (100..=1_000_000).contains(&self.fan_out_limit),
+            "fan_out_limit",
+            "Must be 100 to 1000000.",
+        );
+        check(
+            (1..=365).contains(&self.inbox_days),
+            "inbox_days",
+            "Must be 1 to 365.",
+        );
+        check(
+            (1..=720).contains(&self.hot_window_hours),
+            "hot_window_hours",
+            "Must be 1 to 720.",
+        );
+        check(
+            self.hot_min_engagement <= 10_000,
+            "hot_min_engagement",
+            "Must be 0 to 10000.",
+        );
+        check(
+            (0.5..=5.0).contains(&self.hot_gravity),
+            "hot_gravity",
+            "Must be 0.5 to 5.",
+        );
+        check(
+            (1..=20).contains(&self.max_pinned),
+            "max_pinned",
+            "Must be 1 to 20.",
+        );
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+/// An item someone made visible.
+pub(crate) struct Posted {
+    pub(crate) object_id: Id,
+    pub(crate) actor_id: Id,
+    pub(crate) anonymous: bool,
+    pub(crate) context_id: Option<Id>,
+}
+
+/// Records a `posted` activity and queues its fan-out; repeating it for
+/// the same item does nothing.
+pub(crate) async fn record_posted(
+    conn: &mut PgConnection,
+    ids: &IdGenerator,
+    id: Id,
+    posted: &Posted,
+) -> Result<bool> {
+    // On a timeline: the group's, else the author's unless anonymous.
+    let owner = posted
+        .context_id
+        .or((!posted.anonymous).then_some(posted.actor_id));
+    let inserted = sqlx::query!(
+        "INSERT INTO activities (id, verb, actor_id, actor_hidden, object_id, owner_id, context_id)
+         VALUES ($1, 'posted', $2, $3, $4, $5, $6)
+         ON CONFLICT (object_id) WHERE verb = 'posted' DO NOTHING",
+        id.get(),
+        posted.actor_id.get(),
+        posted.anonymous,
+        posted.object_id.get(),
+        owner.map(Id::get),
+        posted.context_id.map(Id::get),
+    )
+    .execute(&mut *conn)
+    .await?;
+    if inserted.rows_affected() == 0 {
+        return Ok(false);
+    }
+    publish(conn, ids, &ActivityCreated { activity_id: id }).await?;
+    Ok(true)
+}
+
+/// The activity takes the event's id, which was made when the item was
+/// published: feeds stay in publishing order however late the job runs.
+async fn record(state: &AppState, event: Id, posted: Posted) -> anyhow::Result<()> {
+    let mut tx = state.db().rw().begin().await?;
+    record_posted(&mut tx, state.ids(), event, &posted).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Feeds show a feed post's whole text.
+struct FeedPostCards;
+
+impl CardSource for FeedPostCards {
+    fn cards<'a>(
+        &'a self,
+        state: &'a AppState,
+        ids: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Card>>> {
+        Box::pin(async move {
+            let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+            let rows = sqlx::query!(
+                r#"SELECT id AS "id: Id", body_html, body_text FROM feed_posts WHERE id = ANY($1)"#,
+                &raw
+            )
+            .fetch_all(state.db().ro())
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let card = Card {
+                        title: None,
+                        text: r.body_text,
+                        body_html: Some(r.body_html),
+                    };
+                    (r.id, card)
+                })
+                .collect())
+        })
+    }
+}
+
+/// Orders a page of the For You feed. Sites can install their own.
+pub trait FeedRanker: Send + Sync + 'static {
+    /// One page from the viewer's home page and the hot page, each newest
+    /// or hottest first. Items already shown earlier in the page are
+    /// dropped by the caller.
+    fn rank(&self, home: Vec<Activity>, hot: Vec<Activity>) -> Vec<Activity>;
+}
+
+/// Two home items, then one hot item.
+pub struct Interleave;
+
+impl FeedRanker for Interleave {
+    fn rank(&self, home: Vec<Activity>, hot: Vec<Activity>) -> Vec<Activity> {
+        let mut home = home.into_iter();
+        let mut hot = hot.into_iter();
+        let mut out = Vec::new();
+        loop {
+            let a = home.next();
+            let b = home.next();
+            let c = hot.next();
+            if a.is_none() && b.is_none() && c.is_none() {
+                return out;
+            }
+            out.extend([a, b, c].into_iter().flatten());
+        }
+    }
+}
+
+/// The ranker the For You feed uses.
+pub struct ForYou(RwLock<Arc<dyn FeedRanker>>);
+
+impl Default for ForYou {
+    fn default() -> Self {
+        Self(RwLock::new(Arc::new(Interleave)))
+    }
+}
+
+impl ForYou {
+    pub fn install(&self, ranker: Arc<dyn FeedRanker>) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = ranker;
+    }
+
+    pub(crate) fn ranker(&self) -> Arc<dyn FeedRanker> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+/// Recomputes hot scores for recent posts in place, and drops posts that
+/// cooled down or left the window.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct RankHot;
+
+impl Job for RankHot {
+    const KIND: &'static str = "timeline.rank_hot";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let settings = state.settings().get::<TimelineSettings>();
+        let since =
+            state.clock().now() - chrono::Duration::hours(i64::from(settings.hot_window_hours));
+        let oldest = Id::min_at(since.timestamp_millis());
+        let mut tx = state.db().rw().begin().await?;
+        let started = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "t!""#)
+            .fetch_one(&mut *tx)
+            .await?;
+        sqlx::query!(
+            "INSERT INTO hot_scores (activity_id, score, computed_at)
+             SELECT a.id,
+                    (s.reactions + 2 * s.comments + 3 * s.reposts)::float8
+                        / power(GREATEST(EXTRACT(EPOCH FROM (now() - a.created_at))::float8 / 3600, 0) + 2, $3),
+                    clock_timestamp()
+             FROM activities a
+             JOIN content c ON c.id = a.object_id
+             JOIN content_stats s ON s.content_id = c.id
+             WHERE a.verb = 'posted' AND a.id >= $1 AND c.state = 'published' AND c.moderation = 'approved'
+               AND s.reactions + s.comments + s.reposts >= $2
+             ON CONFLICT (activity_id) DO UPDATE SET score = EXCLUDED.score, computed_at = EXCLUDED.computed_at",
+            oldest.get(),
+            i32::try_from(settings.hot_min_engagement).unwrap_or(i32::MAX),
+            settings.hot_gravity,
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM hot_scores WHERE computed_at < $1", started)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// Drops inbox rows older than home feeds reach.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct TrimInboxes;
+
+impl Job for TrimInboxes {
+    const KIND: &'static str = "timeline.trim_inboxes";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let horizon = feeds::horizon(&state);
+        sqlx::query!(
+            "DELETE FROM feed_inbox WHERE activity_id < $1",
+            horizon.get()
+        )
+        .execute(state.db().rw())
+        .await?;
+        Ok(())
+    }
+}

@@ -21,7 +21,7 @@ use utoipa_axum::routes;
 
 use crate::GroupsSettings;
 use crate::api::{Group, looker, to_group};
-use crate::events::{Invited, JoinApproved, JoinRequested, MemberJoined};
+use crate::events::{Invited, JoinApproved, JoinRequested, MemberJoined, MemberLeft};
 use crate::model::{
     GroupRow, JoinPolicy, Looker, Membership, Role, Status, Visibility, load_group, membership,
     visible_group,
@@ -236,6 +236,7 @@ async fn leave(
             .map_err(Error::from)?;
             if m.status == Status::Active {
                 adjust_count(&mut tx, id, -1).await?;
+                left(&state, &mut tx, id, profile).await?;
             }
         }
         None => {}
@@ -394,6 +395,7 @@ async fn remove_member(
     .map_err(Error::from)?;
     if target.status == Status::Active {
         adjust_count(&mut tx, id, -1).await?;
+        left(&state, &mut tx, id, profile).await?;
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
@@ -465,6 +467,7 @@ async fn ban(
     .map_err(Error::from)?;
     if current.is_some_and(|m| m.status == Status::Active) {
         adjust_count(&mut tx, id, -1).await?;
+        left(&state, &mut tx, id, profile).await?;
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
@@ -664,4 +667,13 @@ async fn revoke_invite_link(
     .await
     .map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn left(state: &AppState, conn: &mut PgConnection, group: Id, profile: Id) -> Result<()> {
+    let event = MemberLeft {
+        group_id: group,
+        profile_id: profile,
+    };
+    publish(conn, state.ids(), &event).await?;
+    Ok(())
 }

@@ -229,6 +229,23 @@ impl Job for PruneViewMarks {
     }
 }
 
+/// `profile`'s reaction to each of `ids` that it reacted to.
+pub async fn reactions_of(
+    state: &AppState,
+    profile: Id,
+    ids: &[Id],
+) -> Result<HashMap<Id, String>> {
+    let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let rows = sqlx::query!(
+        r#"SELECT target_id AS "id: Id", kind FROM reactions WHERE profile_id = $1 AND target_id = ANY($2)"#,
+        profile.get(),
+        &ids,
+    )
+    .fetch_all(state.db().ro())
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.kind)).collect())
+}
+
 /// An item the viewer may see. For a comment, the item it's on must be
 /// visible too, so a comment's id never exposes a hidden post.
 pub async fn visible_item(

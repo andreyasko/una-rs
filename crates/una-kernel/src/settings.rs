@@ -20,7 +20,9 @@ use una_db::Db;
 
 use crate::listener;
 
-pub trait SettingsGroup: Serialize + DeserializeOwned + Default + Send + Sync + 'static {
+pub trait SettingsGroup:
+    Serialize + DeserializeOwned + Default + utoipa::ToSchema + Send + Sync + 'static
+{
     /// Storage key, normally the owning module's name.
     const KEY: &'static str;
 
@@ -31,11 +33,31 @@ pub trait SettingsGroup: Serialize + DeserializeOwned + Default + Send + Sync + 
 
 type Erased = Arc<dyn Any + Send + Sync>;
 
+pub(crate) enum DecodeError {
+    Malformed(String),
+    Invalid(Vec<FieldError>),
+}
+
+impl DecodeError {
+    fn describe(&self) -> String {
+        match self {
+            Self::Malformed(e) => e.clone(),
+            Self::Invalid(errors) => errors
+                .iter()
+                .map(|e| format!("{}: {}", e.field, e.message))
+                .collect::<Vec<_>>()
+                .join("; "),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct SettingsEntry {
     key: &'static str,
-    decode: fn(Value) -> Result<Erased, String>,
+    decode: fn(Value) -> Result<(Erased, Value), DecodeError>,
     default: fn() -> Erased,
+    encode: fn(&Erased) -> Value,
+    schema: fn() -> Value,
 }
 
 impl SettingsEntry {
@@ -43,19 +65,37 @@ impl SettingsEntry {
         Self {
             key: S::KEY,
             decode: |value| {
-                let settings: S = serde_json::from_value(value).map_err(|e| e.to_string())?;
-                settings.validate().map_err(|errors| {
-                    errors
-                        .iter()
-                        .map(|e| format!("{}: {}", e.field, e.message))
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                })?;
-                Ok(Arc::new(settings))
+                let settings: S = serde_json::from_value(value)
+                    .map_err(|e| DecodeError::Malformed(e.to_string()))?;
+                settings.validate().map_err(DecodeError::Invalid)?;
+                // Normalized: every field present, defaults filled in.
+                let normalized = serde_json::to_value(&settings)
+                    .map_err(|e| DecodeError::Malformed(e.to_string()))?;
+                Ok((Arc::new(settings), normalized))
             },
             default: || Arc::new(S::default()),
+            encode: |value| {
+                value
+                    .clone()
+                    .downcast::<S>()
+                    .ok()
+                    .and_then(|s| serde_json::to_value(&*s).ok())
+                    .unwrap_or(Value::Null)
+            },
+            schema: || {
+                serde_json::to_value(<S as utoipa::PartialSchema>::schema()).unwrap_or(Value::Null)
+            },
         }
     }
+}
+
+/// One settings group as an administrator sees it.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SettingsGroupInfo {
+    pub key: &'static str,
+    /// JSON Schema of the group's value, for generating forms.
+    pub schema: Value,
+    pub value: Value,
 }
 
 #[derive(Clone)]
@@ -95,30 +135,61 @@ impl Settings {
 
     /// Validates, stores and broadcasts a new value for a group.
     pub async fn update<S: SettingsGroup>(&self, db: &Db, value: S) -> una_core::Result<()> {
-        if !self.0.entries.contains_key(S::KEY) {
-            return Err(Error::not_found("settings group"));
-        }
-        value.validate().map_err(Error::Invalid)?;
         let json = serde_json::to_value(&value).map_err(anyhow::Error::from)?;
+        self.update_json(db, S::KEY, json).await.map(|_| ())
+    }
+
+    /// Validates, stores and broadcasts a group's value given as JSON, as
+    /// an admin API receives it. Missing fields take their defaults.
+    /// Returns the normalized value.
+    pub async fn update_json(&self, db: &Db, key: &str, value: Value) -> una_core::Result<Value> {
+        let entry = *self
+            .0
+            .entries
+            .get(key)
+            .ok_or(Error::not_found("settings group"))?;
+        let (typed, normalized) = (entry.decode)(value).map_err(|e| match e {
+            DecodeError::Invalid(errors) => Error::Invalid(errors),
+            DecodeError::Malformed(message) => Error::invalid("value", "malformed", message),
+        })?;
 
         let mut tx = db.rw().begin().await?;
         sqlx::query!(
             "INSERT INTO settings (key, value) VALUES ($1, $2)
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
-            S::KEY,
-            json,
+            entry.key,
+            normalized,
         )
         .execute(&mut *tx)
         .await?;
         listener::notify_change(
             &mut tx,
-            &format!("{}{}", listener::SETTINGS_CHANGED, S::KEY),
+            &format!("{}{}", listener::SETTINGS_CHANGED, entry.key),
         )
         .await?;
         tx.commit().await?;
 
-        self.store(S::KEY, Arc::new(value));
-        Ok(())
+        self.store(entry.key, typed);
+        Ok(normalized)
+    }
+
+    /// Every group with its schema and current value, sorted by key.
+    pub fn groups(&self) -> Vec<SettingsGroupInfo> {
+        let values = self.0.values.load();
+        let mut groups: Vec<SettingsGroupInfo> = self
+            .0
+            .entries
+            .values()
+            .map(|entry| SettingsGroupInfo {
+                key: entry.key,
+                schema: (entry.schema)(),
+                value: values
+                    .get(entry.key)
+                    .map_or(Value::Null, |v| (entry.encode)(v)),
+            })
+            .collect();
+        groups.sort_by_key(|g| g.key);
+        groups
     }
 
     /// Replaces the snapshot with what is stored, falling back to defaults.
@@ -169,11 +240,11 @@ impl Settings {
 
 fn decode(entry: &SettingsEntry, value: Value) -> Option<Erased> {
     match (entry.decode)(value) {
-        Ok(v) => Some(v),
+        Ok((v, _)) => Some(v),
         Err(e) => {
             error!(
                 key = entry.key,
-                error = e,
+                error = e.describe(),
                 "stored settings are invalid; using defaults"
             );
             None

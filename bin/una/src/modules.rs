@@ -17,5 +17,7 @@ pub fn all() -> Vec<Arc<dyn Module>> {
         Arc::new(una_realtime::RealtimeModule),
         Arc::new(una_notify::NotifyModule),
         Arc::new(una_search::SearchModule),
+        Arc::new(una_admin::AdminModule),
+        Arc::new(una_posts::PostsModule),
     ]
 }

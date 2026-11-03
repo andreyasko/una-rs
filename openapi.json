@@ -9,6 +9,394 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin changes, newest first.",
+        "operationId": "listAudit",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AuditEntry"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/modules": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Installed modules, their dependencies and whether they're enabled.",
+        "operationId": "listModules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModuleState"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/modules/{name}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Enables or disables an optional module on every node. A module that\nenabled modules depend on can't be disabled, and a module can't be\nenabled while one of its dependencies is off.",
+        "operationId": "setModule",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleToggle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "409": {
+            "description": "`core_module`, `required_by` or `missing_dependency`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/permissions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every permission with its defaults and this site's overrides.",
+        "operationId": "listPermissions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PermissionInfo"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/posts/categories": {
+      "post": {
+        "tags": [
+          "posts"
+        ],
+        "operationId": "createPostCategory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/posts/categories/{id}": {
+      "put": {
+        "tags": [
+          "posts"
+        ],
+        "operationId": "updatePostCategory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "Deletes a category; its posts become uncategorized.",
+        "operationId": "deletePostCategory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/admin/roles/{role}/permissions/{permission}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Overrides one role's grant of one permission.",
+        "operationId": "setGrant",
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "permission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Restores a role's default grant of a permission.",
+        "operationId": "resetGrant",
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "permission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/admin/settings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every settings group, with the JSON Schema of its value.",
+        "operationId": "listSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SettingsGroupInfo"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/{key}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned.",
+        "operationId": "updateSettings",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsGroupInfo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/2fa/verify": {
       "post": {
         "tags": [
@@ -1315,6 +1703,55 @@
         }
       }
     },
+    "/api/v1/me/posts": {
+      "get": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "The acting profile's own posts in one state, newest first.",
+        "operationId": "listMyPosts",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Defaults to drafts.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ContentState"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/sessions": {
       "get": {
         "tags": [
@@ -1603,6 +2040,346 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UnreadCount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/posts": {
+      "get": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "Published posts the viewer may see.",
+        "operationId": "listPosts",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Sort"
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Post"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "Writes a post. It's published at once unless it's a draft, scheduled,\nor the site reviews new posts first.",
+        "operationId": "createPost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPost"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Post"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/posts/categories": {
+      "get": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "Post categories, in display order.",
+        "operationId": "listPostCategories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/posts/{id}": {
+      "get": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "A post the viewer may see, with its body.",
+        "operationId": "getPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Post"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "Deletes a post: its author, or staff with `posts.delete_any`.",
+        "operationId": "deletePost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "Edits a post: its author, or staff with `posts.edit_any`.",
+        "operationId": "updatePost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Post"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_published`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/posts/{id}/moderation": {
+      "post": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "Approves or rejects a post awaiting review.",
+        "operationId": "moderatePost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Post"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/posts/{id}/revisions": {
+      "get": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "Every saved version of a post, newest first. Its author and staff only.",
+        "operationId": "listPostRevisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Revision"
+                  }
                 }
               }
             }
@@ -2458,6 +3235,97 @@
           }
         }
       },
+      "Audience": {
+        "type": "string",
+        "enum": [
+          "public",
+          "members",
+          "followers",
+          "friends",
+          "context",
+          "private"
+        ]
+      },
+      "AuditEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "target",
+          "details",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "account_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "details": {},
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Category": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CategoryInput": {
+        "type": "object",
+        "required": [
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": [
@@ -2596,6 +3464,17 @@
           }
         }
       },
+      "ContentState": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "scheduled",
+          "processing",
+          "published",
+          "hidden",
+          "deleted"
+        ]
+      },
       "CreateProfileRequest": {
         "type": "object",
         "required": [
@@ -2616,6 +3495,13 @@
             ]
           }
         }
+      },
+      "Decision": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "reject"
+        ]
       },
       "EditComment": {
         "type": "object",
@@ -2699,6 +3585,48 @@
           "requested",
           "friends"
         ]
+      },
+      "GrantInfo": {
+        "type": "object",
+        "required": [
+          "allowed"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Quota"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "GrantRequest": {
+        "type": "object",
+        "required": [
+          "allowed"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Quota"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "Hit": {
         "type": "object",
@@ -2969,6 +3897,25 @@
           }
         }
       },
+      "Moderation": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "pending",
+          "rejected"
+        ]
+      },
+      "ModerationRequest": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          }
+        }
+      },
       "ModuleInfo": {
         "type": "object",
         "required": [
@@ -2993,6 +3940,47 @@
           }
         }
       },
+      "ModuleState": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "core",
+          "enabled",
+          "depends_on"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "core": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ModuleToggle": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
       "NewComment": {
         "type": "object",
         "required": [
@@ -3012,6 +4000,77 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "NewPost": {
+        "type": "object",
+        "required": [
+          "title",
+          "body_html"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plain text. Taken from the body when absent."
+          },
+          "body_html": {
+            "type": "string",
+            "description": "Rich text; sanitized to an allowlist of formatting tags."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "An uploaded image; attached along with `media_ids`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Uploads to attach, in display order."
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "comments_enabled": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "publish_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Required with `status: scheduled`."
           }
         }
       },
@@ -3121,6 +4180,66 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "Page_AuditEntry": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "action",
+                "target",
+                "details",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "account_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "action": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "details": {},
+                "ip": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -3451,6 +4570,155 @@
           }
         }
       },
+      "Page_Post": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "summary",
+                "anonymous",
+                "audience",
+                "state",
+                "moderation",
+                "media",
+                "reading_minutes",
+                "comments_enabled",
+                "featured",
+                "stats",
+                "revision",
+                "can_edit",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "body_html": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Sanitized HTML. Only on single-post responses."
+                },
+                "author": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile",
+                      "description": "Absent for anonymous posts, except to their author and staff."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "anonymous": {
+                  "type": "boolean"
+                },
+                "audience": {
+                  "$ref": "#/components/schemas/Audience"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/ContentState"
+                },
+                "moderation": {
+                  "$ref": "#/components/schemas/Moderation"
+                },
+                "category": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Category"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cover": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Media"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "media": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Media"
+                  }
+                },
+                "reading_minutes": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "comments_enabled": {
+                  "type": "boolean"
+                },
+                "featured": {
+                  "type": "boolean"
+                },
+                "stats": {
+                  "$ref": "#/components/schemas/PostStats"
+                },
+                "revision": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "can_edit": {
+                  "type": "boolean",
+                  "description": "The viewer may edit this post."
+                },
+                "published_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "publish_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Page_ReactedBy": {
         "type": "object",
         "description": "A page of results. `next_cursor` is absent on the last page.",
@@ -3519,6 +4787,289 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "PermissionInfo": {
+        "type": "object",
+        "required": [
+          "key",
+          "description",
+          "default_roles",
+          "overrides"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "default_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles granted it unless overridden."
+          },
+          "default_quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Quota"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overrides": {
+            "type": "object",
+            "description": "This site's overrides, by role.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GrantInfo"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Post": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "anonymous",
+          "audience",
+          "state",
+          "moderation",
+          "media",
+          "reading_minutes",
+          "comments_enabled",
+          "featured",
+          "stats",
+          "revision",
+          "can_edit",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sanitized HTML. Only on single-post responses."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "Absent for anonymous posts, except to their author and staff."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ContentState"
+          },
+          "moderation": {
+            "$ref": "#/components/schemas/Moderation"
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Category"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            }
+          },
+          "reading_minutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "comments_enabled": {
+            "type": "boolean"
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/PostStats"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "can_edit": {
+            "type": "boolean",
+            "description": "The viewer may edit this post."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "publish_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PostChanges": {
+        "type": "object",
+        "description": "Fields to change; omitted ones stay. Changing the title, summary or\nbody saves a new revision.",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "comments_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Status"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publish_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PostStats": {
+        "type": "object",
+        "required": [
+          "comments",
+          "reactions",
+          "views"
+        ],
+        "properties": {
+          "comments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reactions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -3619,6 +5170,26 @@
           "pending",
           "suspended"
         ]
+      },
+      "Quota": {
+        "type": "object",
+        "description": "At most `count` uses per `period_secs`.",
+        "required": [
+          "count",
+          "period_secs"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "period_secs": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       },
       "ReactRequest": {
         "type": "object",
@@ -3816,6 +5387,45 @@
           }
         }
       },
+      "Revision": {
+        "type": "object",
+        "required": [
+          "revision",
+          "title",
+          "summary",
+          "body_html",
+          "created_at"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "editor_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "body_html": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RoleSet": {
         "type": "array",
         "items": {
@@ -3908,6 +5518,24 @@
           }
         }
       },
+      "SettingsGroupInfo": {
+        "type": "object",
+        "description": "One settings group as an administrator sees it.",
+        "required": [
+          "key",
+          "schema",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "schema": {
+            "description": "JSON Schema of the group's value, for generating forms."
+          },
+          "value": {}
+        }
+      },
       "Stats": {
         "type": "object",
         "required": [
@@ -3966,6 +5594,16 @@
             }
           }
         }
+      },
+      "Status": {
+        "type": "string",
+        "description": "When a post becomes visible.",
+        "enum": [
+          "draft",
+          "scheduled",
+          "published",
+          "hidden"
+        ]
       },
       "Summary": {
         "type": "object",
@@ -4233,6 +5871,14 @@
     {
       "name": "search",
       "description": "Full-text search and profile lookup."
+    },
+    {
+      "name": "admin",
+      "description": "Settings, modules, permissions and the audit log, for Studio."
+    },
+    {
+      "name": "posts",
+      "description": "Posts with drafts, scheduling, revisions and categories."
     }
   ]
 }

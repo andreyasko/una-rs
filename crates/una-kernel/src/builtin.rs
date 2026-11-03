@@ -34,7 +34,7 @@ impl Module for KernelModule {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]
 pub struct KernelSettings {
     /// Days to keep dispatched outbox events.
@@ -132,7 +132,7 @@ impl Job for PruneDeadJobs {
 }
 
 /// Site-wide identity shown to people, for example in emails.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]
 pub struct SiteSettings {
     pub name: String,

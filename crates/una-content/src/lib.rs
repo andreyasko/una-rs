@@ -10,6 +10,8 @@
 //! Here those are separate typed columns, and list queries never re-check
 //! visibility in application code.
 
+pub mod html;
+
 use std::sync::{Arc, RwLock};
 
 use chrono::{DateTime, Utc};

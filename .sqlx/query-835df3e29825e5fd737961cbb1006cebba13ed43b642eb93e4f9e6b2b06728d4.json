@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET state = 'published', published_at = publish_at, updated_at = now()\n               WHERE id IN (\n                   SELECT id FROM content\n                   WHERE kind = 'post' AND state = 'scheduled' AND publish_at <= now()\n                   ORDER BY publish_at LIMIT 500 FOR UPDATE SKIP LOCKED\n               )\n               RETURNING id, author_id, anonymous, context_id, moderation::text AS \"moderation!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "author_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "anonymous",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "anonymous"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "context_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "context_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "moderation!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "835df3e29825e5fd737961cbb1006cebba13ed43b642eb93e4f9e6b2b06728d4"
+}

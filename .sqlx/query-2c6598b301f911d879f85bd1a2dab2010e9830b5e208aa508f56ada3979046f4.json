@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE posts SET title = $2, summary = $3, body_html = $4, body_text = $5, cover_media_id = $6,\n                          category_id = $7, reading_minutes = $8, revision = $9\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int2",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c6598b301f911d879f85bd1a2dab2010e9830b5e208aa508f56ada3979046f4"
+}

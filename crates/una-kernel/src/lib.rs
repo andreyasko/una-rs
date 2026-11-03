@@ -33,7 +33,7 @@ pub use jobs::{Enqueue, Job, JobStatus};
 pub use kernel::{Kernel, KernelOptions, Roles};
 pub use module::{Manifest, Module, Modules, Registrar, Registry};
 pub use permission::{PermissionSpec, Quota, roles};
-pub use settings::{Settings, SettingsGroup};
+pub use settings::{Settings, SettingsGroup, SettingsGroupInfo};
 pub use state::AppState;
 
 /// Re-exported so modules use the same versions as the kernel.

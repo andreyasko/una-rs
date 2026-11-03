@@ -106,7 +106,7 @@ impl Default for MediaConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]
 pub struct MediaSettings {
     pub max_image_mb: u32,
@@ -336,4 +336,44 @@ pub async fn for_content(state: &AppState, content_ids: &[Id]) -> Result<HashMap
         }
     }
     Ok(grouped)
+}
+
+/// Makes `media_ids`, in order, the attachments of `content_id`: uploads no
+/// longer listed are detached and expire; new ones must be the account's
+/// own unattached uploads.
+pub async fn replace_attachments(
+    conn: &mut PgConnection,
+    account_id: Id,
+    content_id: Id,
+    media_ids: &[Id],
+) -> Result<()> {
+    let keep: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
+    sqlx::query!(
+        "UPDATE media SET content_id = NULL, expires_at = now() + interval '1 hour'
+         WHERE content_id = $1 AND NOT (id = ANY($2))",
+        content_id.get(),
+        &keep,
+    )
+    .execute(&mut *conn)
+    .await?;
+    let attached: Vec<i64> = sqlx::query_scalar!(
+        "SELECT id FROM media WHERE content_id = $1",
+        content_id.get()
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let new: Vec<Id> = media_ids
+        .iter()
+        .copied()
+        .filter(|id| !attached.contains(&id.get()))
+        .collect();
+    attach(&mut *conn, account_id, content_id, &new).await?;
+    sqlx::query!(
+        "UPDATE media SET position = array_position($2::bigint[], id) - 1 WHERE content_id = $1",
+        content_id.get(),
+        &keep,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }

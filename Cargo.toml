@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["bin/una", "crates/*"]
+members = ["bin/una", "crates/*", "modules/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -25,6 +25,8 @@ una-core = { path = "crates/una-core" }
 una-db = { path = "crates/una-db" }
 una-kernel = { path = "crates/una-kernel" }
 una-acl = { path = "crates/una-acl" }
+una-admin = { path = "crates/una-admin" }
+una-posts = { path = "modules/posts" }
 una-identity = { path = "crates/una-identity" }
 una-graph = { path = "crates/una-graph" }
 una-content = { path = "crates/una-content" }
@@ -36,6 +38,7 @@ una-realtime = { path = "crates/una-realtime" }
 una-search = { path = "crates/una-search" }
 una-mail = { path = "crates/una-mail" }
 
+ammonia = "4.2.4"
 anyhow = "1.0.104"
 argon2 = "0.6.0"
 chacha20poly1305 = "0.11.0"

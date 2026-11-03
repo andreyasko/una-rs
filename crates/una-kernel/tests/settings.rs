@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use una_core::{Error, FieldError};
 use una_kernel::{KernelSettings, Manifest, Module, Registrar, Roles, SettingsGroup};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]
 struct Site {
     title: String,

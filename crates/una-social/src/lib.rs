@@ -103,7 +103,7 @@ impl Module for SocialModule {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]
 pub struct SocialSettings {
     /// Reaction kinds people can choose, in display order.

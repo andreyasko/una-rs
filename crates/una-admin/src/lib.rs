@@ -1,0 +1,426 @@
+//! The admin API Studio is built on: settings with their JSON Schemas,
+//! module toggles, role permissions and an audit log of every change.
+//!
+//! Every endpoint needs the `admin.manage` permission and, unless the site
+//! turns it off, an account with two-factor authentication on.
+
+use std::collections::BTreeMap;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use una_acl::{Acl, Grant};
+use una_core::{Error, Id, Page, PageRequest, Result};
+use una_identity::Viewer;
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::{
+    AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, SettingsGroupInfo,
+    roles,
+};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+pub const MANAGE: &str = "admin.manage";
+
+pub struct AdminModule;
+
+impl Module for AdminModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "admin",
+            version: env!("CARGO_PKG_VERSION"),
+            core: true,
+            depends_on: &["identity"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<AdminSettings>();
+        r.permission(PermissionSpec {
+            key: MANAGE,
+            description: "Change site settings, modules and permissions.",
+            granted_to: &[roles::ADMIN],
+            quota: None,
+        });
+        r.routes(
+            OpenApiRouter::new()
+                .routes(routes!(list_settings))
+                .routes(routes!(update_settings))
+                .routes(routes!(list_modules))
+                .routes(routes!(set_module))
+                .routes(routes!(list_permissions))
+                .routes(routes!(set_grant, reset_grant))
+                .routes(routes!(audit_log)),
+        );
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct AdminSettings {
+    /// Admins must have two-factor authentication on to use the admin API.
+    pub require_two_factor: bool,
+}
+
+impl Default for AdminSettings {
+    fn default() -> Self {
+        Self {
+            require_two_factor: true,
+        }
+    }
+}
+
+impl SettingsGroup for AdminSettings {
+    const KEY: &'static str = "admin";
+}
+
+/// The viewer's account, if it may use the admin API.
+async fn admin(state: &AppState, viewer: &Viewer) -> Result<Id> {
+    state.ext::<Acl>().check(&viewer.roles, MANAGE)?;
+    if state.settings().get::<AdminSettings>().require_two_factor {
+        let two_factor = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
+            viewer.account_id.get(),
+        )
+        .fetch_one(state.db().rw())
+        .await?;
+        if !two_factor {
+            return Err(Error::forbidden("two_factor_required"));
+        }
+    }
+    Ok(viewer.account_id)
+}
+
+async fn audit(
+    state: &AppState,
+    account: Id,
+    ip: ClientIp,
+    action: &str,
+    target: &str,
+    details: Value,
+) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO admin_audit (id, account_id, action, target, details, ip) VALUES ($1, $2, $3, $4, $5, $6)",
+        state.new_id().get(),
+        account.get(),
+        action,
+        target,
+        details,
+        ip.0.map(|ip| ip.to_string()),
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(())
+}
+
+const NEEDS_ADMIN: &str = "`permission_denied` or `two_factor_required`.";
+
+/// Every settings group, with the JSON Schema of its value.
+#[utoipa::path(
+    get, path = "/admin/settings", tag = "admin", operation_id = "listSettings",
+    responses((status = 200, body = Vec<SettingsGroupInfo>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+)]
+async fn list_settings(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<SettingsGroupInfo>>> {
+    admin(&state, &viewer).await?;
+    Ok(Json(state.settings().groups()))
+}
+
+/// Replaces a settings group. Omitted fields take their defaults; the
+/// stored value is returned.
+#[utoipa::path(
+    put, path = "/admin/settings/{key}", tag = "admin", operation_id = "updateSettings",
+    params(("key" = String, Path)), request_body = Object,
+    responses(
+        (status = 200, body = SettingsGroupInfo),
+        (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn update_settings(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(key): Path<String>,
+    Json(value): Json<Value>,
+) -> ApiResult<Json<SettingsGroupInfo>> {
+    let account = admin(&state, &viewer).await?;
+    let stored = state
+        .settings()
+        .update_json(state.db(), &key, value)
+        .await?;
+    audit(
+        &state,
+        account,
+        ip,
+        "settings.update",
+        &key,
+        json!({ "value": stored }),
+    )
+    .await?;
+    let info = state
+        .settings()
+        .groups()
+        .into_iter()
+        .find(|g| g.key == key)
+        .ok_or(Error::not_found("settings group"))?;
+    Ok(Json(info))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ModuleState {
+    pub name: &'static str,
+    pub version: &'static str,
+    pub core: bool,
+    pub enabled: bool,
+    pub depends_on: Vec<&'static str>,
+}
+
+/// Installed modules, their dependencies and whether they're enabled.
+#[utoipa::path(get, path = "/admin/modules", tag = "admin", operation_id = "listModules", responses((status = 200, body = Vec<ModuleState>)))]
+async fn list_modules(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<ModuleState>>> {
+    admin(&state, &viewer).await?;
+    let modules = state.modules();
+    Ok(Json(
+        modules
+            .manifests()
+            .iter()
+            .map(|m| ModuleState {
+                name: m.name,
+                version: m.version,
+                core: m.core,
+                enabled: modules.is_enabled(m.name),
+                depends_on: m.depends_on.to_vec(),
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ModuleToggle {
+    pub enabled: bool,
+}
+
+/// Enables or disables an optional module on every node. A module that
+/// enabled modules depend on can't be disabled, and a module can't be
+/// enabled while one of its dependencies is off.
+#[utoipa::path(
+    put, path = "/admin/modules/{name}", tag = "admin", operation_id = "setModule",
+    params(("name" = String, Path)), request_body = ModuleToggle,
+    responses((status = 204), (status = 409, description = "`core_module`, `required_by` or `missing_dependency`.", body = Problem, content_type = "application/problem+json")),
+)]
+async fn set_module(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(name): Path<String>,
+    Json(toggle): Json<ModuleToggle>,
+) -> ApiResult<StatusCode> {
+    let account = admin(&state, &viewer).await?;
+    let modules = state.modules();
+    let manifest = modules
+        .manifests()
+        .iter()
+        .find(|m| m.name == name)
+        .ok_or(Error::not_found("module"))?;
+    if toggle.enabled {
+        if manifest
+            .depends_on
+            .iter()
+            .any(|dep| !modules.is_enabled(dep))
+        {
+            return Err(Error::conflict("missing_dependency").into());
+        }
+    } else if modules
+        .manifests()
+        .iter()
+        .any(|m| m.depends_on.contains(&manifest.name) && modules.is_enabled(m.name))
+    {
+        return Err(Error::conflict("required_by").into());
+    }
+    modules
+        .set_enabled(state.db(), &name, toggle.enabled)
+        .await?;
+    audit(
+        &state,
+        account,
+        ip,
+        "module.set",
+        &name,
+        json!({ "enabled": toggle.enabled }),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GrantInfo {
+    pub allowed: bool,
+    pub quota: Option<Quota>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PermissionInfo {
+    pub key: &'static str,
+    pub description: &'static str,
+    /// Roles granted it unless overridden.
+    pub default_roles: Vec<&'static str>,
+    pub default_quota: Option<Quota>,
+    /// This site's overrides, by role.
+    pub overrides: BTreeMap<String, GrantInfo>,
+}
+
+/// Every permission with its defaults and this site's overrides.
+#[utoipa::path(get, path = "/admin/permissions", tag = "admin", operation_id = "listPermissions", responses((status = 200, body = Vec<PermissionInfo>)))]
+async fn list_permissions(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<PermissionInfo>>> {
+    admin(&state, &viewer).await?;
+    let acl = state.ext::<Acl>();
+    Ok(Json(
+        acl.specs()
+            .into_iter()
+            .map(|spec| PermissionInfo {
+                key: spec.key,
+                description: spec.description,
+                default_roles: spec.granted_to.to_vec(),
+                default_quota: spec.quota,
+                overrides: acl
+                    .overrides(spec.key)
+                    .into_iter()
+                    .map(|(role, g)| {
+                        (
+                            role,
+                            GrantInfo {
+                                allowed: g.allowed,
+                                quota: g.quota,
+                            },
+                        )
+                    })
+                    .collect(),
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct GrantRequest {
+    pub allowed: bool,
+    pub quota: Option<Quota>,
+}
+
+/// Overrides one role's grant of one permission.
+#[utoipa::path(
+    put, path = "/admin/roles/{role}/permissions/{permission}", tag = "admin", operation_id = "setGrant",
+    params(("role" = String, Path), ("permission" = String, Path)), request_body = GrantRequest,
+    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn set_grant(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path((role, permission)): Path<(String, String)>,
+    Json(request): Json<GrantRequest>,
+) -> ApiResult<StatusCode> {
+    let account = admin(&state, &viewer).await?;
+    if request
+        .quota
+        .is_some_and(|q| q.count == 0 || q.period_secs == 0)
+    {
+        return Err(Error::invalid(
+            "quota",
+            "invalid_quota",
+            "Count and period must be positive.",
+        )
+        .into());
+    }
+    let grant = Grant {
+        allowed: request.allowed,
+        quota: request.quota,
+    };
+    state
+        .ext::<Acl>()
+        .set_grant(state.db(), &role, &permission, Some(grant))
+        .await?;
+    let details = json!({ "role": role, "allowed": request.allowed, "quota": request.quota });
+    audit(&state, account, ip, "permission.set", &permission, details).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Restores a role's default grant of a permission.
+#[utoipa::path(
+    delete, path = "/admin/roles/{role}/permissions/{permission}", tag = "admin", operation_id = "resetGrant",
+    params(("role" = String, Path), ("permission" = String, Path)),
+    responses((status = 204)),
+)]
+async fn reset_grant(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path((role, permission)): Path<(String, String)>,
+) -> ApiResult<StatusCode> {
+    let account = admin(&state, &viewer).await?;
+    state
+        .ext::<Acl>()
+        .set_grant(state.db(), &role, &permission, None)
+        .await?;
+    audit(
+        &state,
+        account,
+        ip,
+        "permission.reset",
+        &permission,
+        json!({ "role": role }),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AuditEntry {
+    pub id: Id,
+    pub account_id: Option<Id>,
+    pub action: String,
+    pub target: String,
+    pub details: Value,
+    pub ip: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Cursor(Id);
+
+/// Admin changes, newest first.
+#[utoipa::path(get, path = "/admin/audit", tag = "admin", operation_id = "listAudit", params(PageRequest), responses((status = 200, body = Page<AuditEntry>)))]
+async fn audit_log(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<AuditEntry>>> {
+    admin(&state, &viewer).await?;
+    let after: Option<Cursor> = request.after()?;
+    let rows = sqlx::query_as!(
+        AuditEntry,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", action, target, details, ip, created_at
+           FROM admin_audit WHERE id < $1 ORDER BY id DESC LIMIT $2"#,
+        after.map_or(i64::MAX, |c| c.0.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    Ok(Json(Page::from_overfetch(
+        rows,
+        request.limit(),
+        |e: &AuditEntry| Cursor(e.id),
+    )))
+}

@@ -26,6 +26,8 @@ use utoipa::OpenApi;
         (name = "notifications", description = "In-app notifications."),
         (name = "realtime", description = "WebSocket push of the acting profile's events."),
         (name = "search", description = "Full-text search and profile lookup."),
+        (name = "admin", description = "Settings, modules, permissions and the audit log, for Studio."),
+        (name = "posts", description = "Posts with drafts, scheduling, revisions and categories."),
     ),
     components(schemas(Problem, FieldError)),
 )]

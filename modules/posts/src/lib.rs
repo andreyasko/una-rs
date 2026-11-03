@@ -1,0 +1,172 @@
+//! Posts: titled, rich-text content with a cover, attachments, a category,
+//! drafts, scheduled publishing, moderation, anonymous authorship and a
+//! full revision history.
+//!
+//! Deliberate differences from UNA:
+//! - UNA used one `awaiting` status for both "scheduled" and "video still
+//!   transcoding", so a scheduled post could publish before its video was
+//!   ready. Here state (draft, scheduled, published, hidden) and moderation
+//!   are separate.
+//! - Anonymous posts never reveal their author to anyone but the author and
+//!   staff, in any response.
+//! - Bodies are sanitized against an allowlist on write.
+
+mod api;
+mod browse;
+pub mod events;
+mod view;
+
+use serde::{Deserialize, Serialize};
+use una_core::FieldError;
+use una_kernel::{
+    AppState, Job, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, publish,
+    roles,
+};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+
+use crate::events::PostPublished;
+
+pub const KIND: &str = "post";
+
+pub mod permissions {
+    pub const CREATE: &str = "posts.create";
+    pub const EDIT_ANY: &str = "posts.edit_any";
+    pub const DELETE_ANY: &str = "posts.delete_any";
+    pub const MODERATE: &str = "posts.moderate";
+    pub const MANAGE_CATEGORIES: &str = "posts.manage_categories";
+}
+
+pub struct PostsModule;
+
+impl Module for PostsModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "posts",
+            version: env!("CARGO_PKG_VERSION"),
+            core: false,
+            depends_on: &["content", "social", "media"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<PostsSettings>();
+        let permission = |key, description, granted_to, quota| PermissionSpec {
+            key,
+            description,
+            granted_to,
+            quota,
+        };
+        r.permission(permission(
+            permissions::CREATE,
+            "Write posts.",
+            roles::MEMBERS,
+            Some(Quota {
+                count: 30,
+                period_secs: 3_600,
+            }),
+        ));
+        r.permission(permission(
+            permissions::EDIT_ANY,
+            "Edit anyone's posts.",
+            roles::STAFF,
+            None,
+        ));
+        r.permission(permission(
+            permissions::DELETE_ANY,
+            "Delete anyone's posts.",
+            roles::STAFF,
+            None,
+        ));
+        r.permission(permission(
+            permissions::MODERATE,
+            "Approve or reject posts awaiting review.",
+            roles::STAFF,
+            None,
+        ));
+        r.permission(permission(
+            permissions::MANAGE_CATEGORIES,
+            "Manage post categories.",
+            &[roles::ADMIN],
+            None,
+        ));
+        r.job::<PublishDue>();
+        r.cron("posts.publish_due", "0 * * * * *", PublishDue);
+        r.routes(
+            OpenApiRouter::new()
+                .merge(api::routes())
+                .merge(browse::routes()),
+        );
+        r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct PostsSettings {
+    /// Let authors hide their name on a post.
+    pub allow_anonymous: bool,
+    /// New posts wait for a moderator before others can see them.
+    pub moderate_new_posts: bool,
+    pub max_attachments: u32,
+}
+
+impl Default for PostsSettings {
+    fn default() -> Self {
+        Self {
+            allow_anonymous: true,
+            moderate_new_posts: false,
+            max_attachments: 20,
+        }
+    }
+}
+
+impl SettingsGroup for PostsSettings {
+    const KEY: &'static str = "posts";
+
+    fn validate(&self) -> Result<(), Vec<FieldError>> {
+        if (1..=100).contains(&self.max_attachments) {
+            Ok(())
+        } else {
+            Err(vec![FieldError::new(
+                "max_attachments",
+                "out_of_range",
+                "Must be 1 to 100.",
+            )])
+        }
+    }
+}
+
+/// Publishes scheduled posts whose time has come.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct PublishDue;
+
+impl Job for PublishDue {
+    const KIND: &'static str = "posts.publish_due";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let mut tx = state.db().rw().begin().await?;
+        let due = sqlx::query!(
+            r#"UPDATE content SET state = 'published', published_at = publish_at, updated_at = now()
+               WHERE id IN (
+                   SELECT id FROM content
+                   WHERE kind = 'post' AND state = 'scheduled' AND publish_at <= now()
+                   ORDER BY publish_at LIMIT 500 FOR UPDATE SKIP LOCKED
+               )
+               RETURNING id, author_id, anonymous, context_id, moderation::text AS "moderation!""#
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for post in due.iter().filter(|p| p.moderation == "approved") {
+            let event = PostPublished {
+                post_id: una_core::Id::from_raw(post.id),
+                author_id: una_core::Id::from_raw(post.author_id),
+                anonymous: post.anonymous,
+                context_id: post.context_id.map(una_core::Id::from_raw),
+            };
+            publish(&mut tx, state.ids(), &event).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}

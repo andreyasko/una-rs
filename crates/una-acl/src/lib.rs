@@ -240,6 +240,26 @@ impl Acl {
         }
     }
 
+    /// Declared permissions, sorted by key.
+    pub fn specs(&self) -> Vec<PermissionSpec> {
+        let mut specs: Vec<PermissionSpec> = self.specs.values().copied().collect();
+        specs.sort_by_key(|s| s.key);
+        specs
+    }
+
+    /// Site overrides of one permission, by role.
+    pub fn overrides(&self, permission: &str) -> Vec<(String, Grant)> {
+        let mut overrides: Vec<(String, Grant)> = self
+            .overrides
+            .load()
+            .iter()
+            .filter(|((_, p), _)| p == permission)
+            .map(|((role, _), grant)| (role.clone(), *grant))
+            .collect();
+        overrides.sort_by(|a, b| a.0.cmp(&b.0));
+        overrides
+    }
+
     /// Every declared permission `roles` hold, sorted.
     pub fn allowed(&self, roles: &RoleSet) -> BTreeSet<&'static str> {
         self.specs

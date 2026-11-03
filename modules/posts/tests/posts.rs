@@ -1,0 +1,526 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use una_core::Clock;
+use una_posts::PostsSettings;
+use una_testkit::{Auth, Member, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+            Arc::new(una_media::MediaModule),
+            Arc::new(una_posts::PostsModule),
+        ],
+    )
+    .await
+}
+
+async fn post(app: &TestApp, author: &Member, body: Value) -> Value {
+    let reply = app.post("/api/v1/posts", &author.auth, body).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    reply.body
+}
+
+fn simple(title: &str) -> Value {
+    json!({ "title": title, "body_html": format!("<p>About {title}</p>") })
+}
+
+fn titles(page: &Value) -> Vec<String> {
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["title"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn publishing_sanitizes_and_derives_text(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let body = format!(
+        "<h2>Intro</h2><p onclick=\"steal()\">{}</p><script>alert(1)</script><a href=\"javascript:x\">x</a>",
+        "word ".repeat(400)
+    );
+    let created = post(
+        &app,
+        &ana,
+        json!({ "title": "  Hello world  ", "body_html": body }),
+    )
+    .await;
+    assert_eq!(
+        (created["title"].as_str(), created["state"].as_str()),
+        (Some("Hello world"), Some("published"))
+    );
+    let html = created["body_html"].as_str().unwrap();
+    assert!(!html.contains("script") && !html.contains("onclick") && !html.contains("javascript"));
+    assert_eq!(created["reading_minutes"], 2);
+    assert!(
+        created["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("Intro\nword word")
+    );
+    assert_eq!(
+        (
+            created["author"]["handle"].as_str(),
+            created["can_edit"].as_bool()
+        ),
+        (Some("ana"), Some(true))
+    );
+
+    let id = created["id"].as_str().unwrap();
+    let as_guest = app
+        .get(&format!("/api/v1/posts/{id}"), &Auth::None)
+        .await
+        .body;
+    assert_eq!(as_guest["can_edit"], false);
+    let listed = app.get("/api/v1/posts", &Auth::None).await.body;
+    assert_eq!(titles(&listed), ["Hello world"]);
+    assert!(
+        listed["items"][0].get("body_html").is_none(),
+        "lists carry summaries, not bodies"
+    );
+
+    let invalid = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "", "body_html": "<script>x</script>" }),
+        )
+        .await;
+    let fields: Vec<&str> = invalid.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(fields, ["title", "body_html"]);
+    let grouped = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "x", "body_html": "y", "audience": "context" }),
+        )
+        .await;
+    assert_eq!(grouped.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn drafts_schedules_and_publishing(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let draft = post(
+        &app,
+        &ana,
+        json!({ "title": "Draft", "body_html": "<p>wip</p>", "status": "draft" }),
+    )
+    .await;
+    let draft_uri = format!("/api/v1/posts/{}", draft["id"].as_str().unwrap());
+    assert_eq!(
+        app.get(&draft_uri, &bob.auth).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        titles(&app.get("/api/v1/posts", &ana.auth).await.body),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        titles(&app.get("/api/v1/me/posts", &ana.auth).await.body),
+        ["Draft"]
+    );
+
+    let published = app
+        .patch(&draft_uri, &ana.auth, json!({ "status": "published" }))
+        .await;
+    assert_eq!(published.body["state"], "published");
+    assert!(published.body["published_at"].is_string());
+    let back = app
+        .patch(&draft_uri, &ana.auth, json!({ "status": "draft" }))
+        .await;
+    assert_eq!(
+        (back.status, back.code()),
+        (StatusCode::CONFLICT, Some("already_published"))
+    );
+
+    let at = (app.clock.now() + chrono::Duration::hours(1)).to_rfc3339();
+    let past = app.post("/api/v1/posts", &ana.auth, json!({ "title": "Late", "body_html": "<p>x</p>", "status": "scheduled", "publish_at": "2000-01-01T00:00:00Z" })).await;
+    assert_eq!(past.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let scheduled = post(&app, &ana, json!({ "title": "Later", "body_html": "<p>soon</p>", "status": "scheduled", "publish_at": at })).await;
+    assert_eq!(scheduled["state"], "scheduled");
+    assert_eq!(
+        titles(
+            &app.get("/api/v1/me/posts?state=scheduled", &ana.auth)
+                .await
+                .body
+        ),
+        ["Later"]
+    );
+
+    // The minute cron publishes what's due.
+    sqlx::query(
+        "UPDATE content SET publish_at = now() - interval '1 minute' WHERE state = 'scheduled'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'posts.publish_due', 'null')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(
+        titles(&app.get("/api/v1/posts", &bob.auth).await.body),
+        ["Draft", "Later"],
+        "ordered by publish time"
+    );
+    let events: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM outbox WHERE event_type = 'posts.published'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(events, 2);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn anonymous_authors_stay_hidden(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, boss) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("boss").await,
+    );
+    app.grant(&boss, "moderator").await;
+    let created = post(
+        &app,
+        &ana,
+        json!({ "title": "Secret", "body_html": "<p>shh</p>", "anonymous": true }),
+    )
+    .await;
+    let uri = format!("/api/v1/posts/{}", created["id"].as_str().unwrap());
+
+    assert_eq!(
+        created["author"]["handle"], "ana",
+        "the author sees themselves"
+    );
+    for viewer in [&bob.auth, &Auth::None] {
+        let seen = app.get(&uri, viewer).await.body;
+        assert_eq!(
+            (seen["author"].clone(), seen["anonymous"].as_bool()),
+            (Value::Null, Some(true))
+        );
+    }
+    assert_eq!(
+        app.get(&uri, &boss.auth).await.body["author"]["handle"],
+        "ana"
+    );
+    let by_ana = app
+        .get(
+            &format!("/api/v1/posts?author={}", ana.profile_id),
+            &bob.auth,
+        )
+        .await
+        .body;
+    assert_eq!(
+        titles(&by_ana),
+        Vec::<String>::new(),
+        "listing by author can't unmask it"
+    );
+
+    let settings = PostsSettings {
+        allow_anonymous: false,
+        ..PostsSettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+    let refused = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "x", "body_html": "y", "anonymous": true }),
+        )
+        .await;
+    assert_eq!(refused.code(), Some("anonymous_disabled"));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn moderation_edits_and_revisions(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, boss) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("boss").await,
+    );
+    app.grant(&boss, "moderator").await;
+    let settings = PostsSettings {
+        moderate_new_posts: true,
+        ..PostsSettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+
+    let created = post(&app, &ana, simple("Pending")).await;
+    assert_eq!(created["moderation"], "pending");
+    let uri = format!("/api/v1/posts/{}", created["id"].as_str().unwrap());
+    assert_eq!(app.get(&uri, &bob.auth).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        app.post(
+            &format!("{uri}/moderation"),
+            &ana.auth,
+            json!({ "decision": "approve" })
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    let approved = app
+        .post(
+            &format!("{uri}/moderation"),
+            &boss.auth,
+            json!({ "decision": "approve" }),
+        )
+        .await;
+    assert_eq!(approved.body["moderation"], "approved");
+    assert_eq!(app.get(&uri, &bob.auth).await.status, StatusCode::OK);
+
+    assert_eq!(
+        app.patch(&uri, &bob.auth, json!({ "title": "Mine" }))
+            .await
+            .code(),
+        Some("permission_denied")
+    );
+    let edited = app
+        .patch(
+            &uri,
+            &ana.auth,
+            json!({ "title": "Approved", "comments_enabled": false }),
+        )
+        .await
+        .body;
+    assert_eq!(
+        (
+            edited["title"].as_str(),
+            edited["revision"].as_i64(),
+            edited["comments_enabled"].as_bool()
+        ),
+        (Some("Approved"), Some(2), Some(false))
+    );
+    let staff_edit = app
+        .patch(
+            &uri,
+            &boss.auth,
+            json!({ "body_html": "<p>Fixed a typo</p>" }),
+        )
+        .await
+        .body;
+    assert_eq!(
+        (
+            staff_edit["revision"].as_i64(),
+            staff_edit["summary"].as_str()
+        ),
+        (Some(3), Some("Fixed a typo"))
+    );
+    let revisions = app.get(&format!("{uri}/revisions"), &ana.auth).await.body;
+    let history: Vec<(i64, &str)> = revisions
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["revision"].as_i64().unwrap(),
+                r["title"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(history, [(3, "Approved"), (2, "Approved"), (1, "Pending")]);
+    assert_eq!(
+        app.get(&format!("{uri}/revisions"), &bob.auth).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    let comment = app
+        .post(
+            &format!(
+                "/api/v1/content/{}/comments",
+                created["id"].as_str().unwrap()
+            ),
+            &bob.auth,
+            json!({ "body": "hi" }),
+        )
+        .await;
+    assert_eq!(comment.code(), Some("comments_closed"));
+    assert_eq!(
+        app.delete(&uri, &bob.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.delete(&uri, &ana.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(app.get(&uri, &ana.auth).await.status, StatusCode::NOT_FOUND);
+}
+
+fn jpeg() -> Vec<u8> {
+    let image = image::RgbImage::from_pixel(64, 64, image::Rgb([200, 100, 50]));
+    let mut bytes = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
+        .unwrap();
+    bytes
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn covers_attachments_categories_and_sorts(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, boss) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("boss").await,
+    );
+    app.grant(&boss, "admin").await;
+
+    let category = app
+        .post(
+            "/api/v1/admin/posts/categories",
+            &boss.auth,
+            json!({ "slug": "news", "name": "News" }),
+        )
+        .await;
+    assert_eq!(category.status, StatusCode::CREATED);
+    assert_eq!(
+        app.post(
+            "/api/v1/admin/posts/categories",
+            &ana.auth,
+            json!({ "slug": "x", "name": "X" })
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    let duplicate = app
+        .post(
+            "/api/v1/admin/posts/categories",
+            &boss.auth,
+            json!({ "slug": "news", "name": "Again" }),
+        )
+        .await;
+    assert_eq!(duplicate.code(), Some("slug_taken"));
+    let news = category.body["id"].clone();
+
+    let cover = app.upload(&ana.auth, "cover.jpg", &jpeg()).await.body["id"].clone();
+    let photo = app.upload(&ana.auth, "photo.jpg", &jpeg()).await.body["id"].clone();
+    let stolen = app.upload(&bob.auth, "bob.jpg", &jpeg()).await.body["id"].clone();
+    let rejected = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "x", "body_html": "y", "media_ids": [stolen] }),
+        )
+        .await;
+    assert_eq!(
+        rejected.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "can't attach someone else's upload"
+    );
+
+    let first = post(&app, &ana, json!({ "title": "First", "body_html": "<p>a</p>", "cover_media_id": cover, "media_ids": [photo], "category_id": news })).await;
+    assert_eq!(
+        (
+            first["cover"]["id"].clone(),
+            first["media"].as_array().unwrap().len()
+        ),
+        (cover.clone(), 1)
+    );
+    assert_eq!(first["category"]["slug"], "news");
+    for title in ["Second", "Third", "Fourth"] {
+        post(&app, &ana, simple(title)).await;
+    }
+    let all = app.get("/api/v1/posts?limit=3", &Auth::None).await.body;
+    assert_eq!(titles(&all), ["Fourth", "Third", "Second"]);
+    let rest = app
+        .get(
+            &format!(
+                "/api/v1/posts?limit=3&cursor={}",
+                all["next_cursor"].as_str().unwrap()
+            ),
+            &Auth::None,
+        )
+        .await
+        .body;
+    assert_eq!(titles(&rest), ["First"]);
+    assert_eq!(
+        titles(
+            &app.get(
+                &format!("/api/v1/posts?category={}", news.as_str().unwrap()),
+                &Auth::None
+            )
+            .await
+            .body
+        ),
+        ["First"]
+    );
+
+    let second = app.get("/api/v1/posts?limit=3", &Auth::None).await.body["items"][2]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    app.put(
+        &format!("/api/v1/content/{second}/reaction"),
+        &bob.auth,
+        json!({ "kind": "like" }),
+    )
+    .await;
+    app.put(
+        &format!("/api/v1/content/{second}/featured"),
+        &boss.auth,
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        titles(
+            &app.get("/api/v1/posts?sort=top&limit=1", &Auth::None)
+                .await
+                .body
+        ),
+        ["Second"]
+    );
+    assert_eq!(
+        titles(
+            &app.get("/api/v1/posts?sort=featured", &Auth::None)
+                .await
+                .body
+        ),
+        ["Second"]
+    );
+
+    let edited = app
+        .patch(
+            &format!("/api/v1/posts/{}", first["id"].as_str().unwrap()),
+            &ana.auth,
+            json!({ "media_ids": [], "cover_media_id": null }),
+        )
+        .await
+        .body;
+    assert_eq!(
+        (
+            edited["cover"].clone(),
+            edited["media"].as_array().unwrap().len()
+        ),
+        (Value::Null, 0)
+    );
+}

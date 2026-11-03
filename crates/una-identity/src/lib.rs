@@ -82,7 +82,7 @@ impl Module for IdentityModule {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]
 pub struct IdentitySettings {
     pub allow_registration: bool,

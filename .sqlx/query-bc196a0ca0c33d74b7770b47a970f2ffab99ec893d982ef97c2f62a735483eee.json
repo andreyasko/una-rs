@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state, expires_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(hours => $10))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "media_kind",
+            "kind": {
+              "Enum": [
+                "image",
+                "video",
+                "audio",
+                "file"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "media_state",
+            "kind": {
+              "Enum": [
+                "processing",
+                "ready",
+                "failed"
+              ]
+            }
+          }
+        },
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bc196a0ca0c33d74b7770b47a970f2ffab99ec893d982ef97c2f62a735483eee"
+}

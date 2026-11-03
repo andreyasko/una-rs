@@ -22,6 +22,7 @@ use utoipa::OpenApi;
         (name = "graph", description = "Follows, friendships, blocks and mutes."),
         (name = "social", description = "Comments, reactions, votes, favorites, views, reports and tags on any content."),
         (name = "moderation", description = "Report review for moderators."),
+        (name = "media", description = "Uploads and signed file URLs."),
     ),
     components(schemas(Problem, FieldError)),
 )]

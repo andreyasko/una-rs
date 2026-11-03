@@ -1,6 +1,6 @@
 //! The middleware stack, outermost first: panic recovery, request ids,
 //! header redaction, tracing, security headers, CORS, compression, timeout
-//! and body limit.
+//! and the default body limit, which upload routes raise for themselves.
 
 use std::any::Any;
 use std::collections::HashSet;
@@ -22,7 +22,6 @@ use tower_http::LatencyUnit;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
-use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::sensitive_headers::{
     SetSensitiveRequestHeadersLayer, SetSensitiveResponseHeadersLayer,
@@ -75,8 +74,7 @@ pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppSt
         .layer(TimeoutLayer::with_status_code(
             StatusCode::SERVICE_UNAVAILABLE,
             Duration::from_millis(http.request_timeout_ms),
-        ))
-        .layer(RequestBodyLimitLayer::new(http.body_limit_bytes));
+        ));
 
     let origins = Arc::new(trusted_origins(http));
     router

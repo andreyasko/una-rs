@@ -1,0 +1,339 @@
+//! Uploads and files.
+//!
+//! - The type of an upload is sniffed from its bytes; the client's name and
+//!   type are never trusted. SVG and other active formats are served as
+//!   downloads only.
+//! - Images are decoded with dimension and memory limits, then re-encoded
+//!   into variants, which drops EXIF and other metadata.
+//! - Files are served through short-lived signed URLs, so serving needs no
+//!   database work and a URL can't be widened to another file.
+//! - An upload belongs to its uploader until a module attaches it to
+//!   content. From then on it's visible exactly when that content is.
+//!   Unattached uploads expire.
+
+mod api;
+mod process;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use chrono::Utc;
+use hmac::{Hmac, KeyInit, Mac};
+use object_store::ObjectStore;
+use object_store::aws::AmazonS3Builder;
+use object_store::local::LocalFileSystem;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::PgConnection;
+use subtle::ConstantTimeEq;
+use una_core::{Error, FieldError, Id, Result};
+use una_kernel::{
+    AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+};
+use utoipa::ToSchema;
+
+pub use api::Media;
+
+pub const UPLOAD: &str = "media.upload";
+
+pub struct MediaModule;
+
+impl Module for MediaModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "media",
+            version: env!("CARGO_PKG_VERSION"),
+            core: true,
+            depends_on: &["identity", "content"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<MediaSettings>();
+        r.extension(|state: AppState| async move { Storage::new(&state) });
+        r.permission(PermissionSpec {
+            key: UPLOAD,
+            description: "Upload files.",
+            granted_to: roles::MEMBERS,
+            quota: Some(Quota {
+                count: 300,
+                period_secs: 3_600,
+            }),
+        });
+        r.job::<process::ProcessImage>();
+        r.job::<process::PruneUploads>();
+        r.cron(
+            "media.prune_uploads",
+            "0 */15 * * * *",
+            process::PruneUploads,
+        );
+        r.routes(api::routes());
+    }
+}
+
+/// The `[media]` configuration section.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaConfig {
+    /// `local` or `s3` (any S3-compatible service).
+    pub backend: String,
+    pub local_path: String,
+    pub s3_bucket: Option<String>,
+    /// For S3-compatible services other than AWS.
+    pub s3_endpoint: Option<String>,
+    pub s3_region: Option<String>,
+    /// Upper bound on any upload request, in megabytes.
+    pub max_upload_mb: u64,
+    /// How long signed file URLs stay valid.
+    pub url_ttl_secs: u64,
+}
+
+impl Default for MediaConfig {
+    fn default() -> Self {
+        Self {
+            backend: "local".into(),
+            local_path: "data/media".into(),
+            s3_bucket: None,
+            s3_endpoint: None,
+            s3_region: None,
+            max_upload_mb: 200,
+            url_ttl_secs: 3_600,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaSettings {
+    pub max_image_mb: u32,
+    pub max_video_mb: u32,
+    pub max_audio_mb: u32,
+    pub max_file_mb: u32,
+    /// Hours an unattached upload is kept.
+    pub unattached_hours: u32,
+}
+
+impl Default for MediaSettings {
+    fn default() -> Self {
+        Self {
+            max_image_mb: 20,
+            max_video_mb: 200,
+            max_audio_mb: 50,
+            max_file_mb: 50,
+            unattached_hours: 24,
+        }
+    }
+}
+
+impl SettingsGroup for MediaSettings {
+    const KEY: &'static str = "media";
+
+    fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
+        let limits = [
+            ("max_image_mb", self.max_image_mb),
+            ("max_video_mb", self.max_video_mb),
+            ("max_audio_mb", self.max_audio_mb),
+            ("max_file_mb", self.max_file_mb),
+        ];
+        let mut errors: Vec<FieldError> = limits
+            .into_iter()
+            .filter(|(_, mb)| !(1..=2_048).contains(mb))
+            .map(|(field, _)| FieldError::new(field, "out_of_range", "Must be 1 to 2048."))
+            .collect();
+        if !(1..=720).contains(&self.unattached_hours) {
+            errors.push(FieldError::new(
+                "unattached_hours",
+                "out_of_range",
+                "Must be 1 to 720.",
+            ));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "media_kind", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum MediaKind {
+    Image,
+    Video,
+    Audio,
+    File,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "media_state", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum MediaState {
+    Processing,
+    Ready,
+    Failed,
+}
+
+/// Classifies sniffed bytes. Anything not listed is refused.
+pub(crate) fn classify(mime: &str) -> Option<MediaKind> {
+    Some(match mime {
+        "image/jpeg" | "image/png" | "image/gif" | "image/webp" => MediaKind::Image,
+        "video/mp4" | "video/webm" | "video/quicktime" => MediaKind::Video,
+        "audio/mpeg" | "audio/ogg" | "audio/x-wav" | "audio/wav" | "audio/m4a" | "audio/x-flac"
+        | "audio/aac" => MediaKind::Audio,
+        "application/pdf"
+        | "application/zip"
+        | "application/gzip"
+        | "application/epub+zip"
+        | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        | "application/vnd.oasis.opendocument.text"
+        | "application/vnd.oasis.opendocument.spreadsheet" => MediaKind::File,
+        _ => return None,
+    })
+}
+
+/// Object storage plus the key that signs file URLs.
+pub struct Storage {
+    pub(crate) store: Arc<dyn ObjectStore>,
+    signing_key: [u8; 32],
+    pub(crate) config: MediaConfig,
+    public_url: String,
+}
+
+impl Storage {
+    fn new(state: &AppState) -> anyhow::Result<Self> {
+        let config: MediaConfig = state.config().section("media")?;
+        let store: Arc<dyn ObjectStore> = match config.backend.as_str() {
+            "local" => {
+                std::fs::create_dir_all(&config.local_path)
+                    .with_context(|| format!("creating {}", config.local_path))?;
+                Arc::new(LocalFileSystem::new_with_prefix(&config.local_path)?)
+            }
+            "s3" => {
+                let mut builder = AmazonS3Builder::from_env().with_bucket_name(
+                    config
+                        .s3_bucket
+                        .clone()
+                        .context("media.s3_bucket is required")?,
+                );
+                if let Some(endpoint) = &config.s3_endpoint {
+                    builder = builder.with_endpoint(endpoint);
+                }
+                if let Some(region) = &config.s3_region {
+                    builder = builder.with_region(region);
+                }
+                Arc::new(builder.build()?)
+            }
+            other => anyhow::bail!("unknown media.backend `{other}`"),
+        };
+        let mut hasher = Sha256::new();
+        hasher.update(b"una.media.v1\0");
+        hasher.update(state.config().secret_key.as_bytes());
+        Ok(Self {
+            store,
+            signing_key: hasher.finalize().into(),
+            public_url: state
+                .config()
+                .http
+                .public_url
+                .trim_end_matches('/')
+                .to_owned(),
+            config,
+        })
+    }
+
+    /// An absolute, expiring URL for one stored object.
+    pub fn signed_url(&self, key: &str, mime: &str, download: bool) -> String {
+        let expires = Utc::now().timestamp() + self.config.url_ttl_secs as i64;
+        let disposition = if download { "attachment" } else { "inline" };
+        let signature = self.sign(key, mime, disposition, expires);
+        format!(
+            "{}/api/v1/files/{key}?type={}&disposition={disposition}&expires={expires}&signature={signature}",
+            self.public_url,
+            mime.replace('/', "%2F").replace('+', "%2B"),
+        )
+    }
+
+    pub(crate) fn verify(
+        &self,
+        key: &str,
+        mime: &str,
+        disposition: &str,
+        expires: i64,
+        signature: &str,
+    ) -> bool {
+        if expires < Utc::now().timestamp() {
+            return false;
+        }
+        self.sign(key, mime, disposition, expires)
+            .as_bytes()
+            .ct_eq(signature.as_bytes())
+            .into()
+    }
+
+    fn sign(&self, key: &str, mime: &str, disposition: &str, expires: i64) -> String {
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&self.signing_key)
+            .unwrap_or_else(|_| unreachable!());
+        mac.update(format!("{key}\n{mime}\n{disposition}\n{expires}").as_bytes());
+        URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+    }
+
+    pub(crate) fn url_ttl(&self) -> Duration {
+        Duration::from_secs(self.config.url_ttl_secs)
+    }
+}
+
+/// Attaches the account's unattached uploads to `content_id`, in order.
+/// Fails without changes if any id isn't such an upload.
+pub async fn attach(
+    conn: &mut PgConnection,
+    account_id: Id,
+    content_id: Id,
+    media_ids: &[Id],
+) -> Result<()> {
+    if media_ids.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
+    let attached = sqlx::query!(
+        "UPDATE media SET content_id = $1, expires_at = NULL, position = array_position($3::bigint[], id) - 1
+         WHERE id = ANY($3) AND account_id = $2 AND content_id IS NULL AND state <> 'failed'",
+        content_id.get(),
+        account_id.get(),
+        &ids,
+    )
+    .execute(conn)
+    .await?;
+    if attached.rows_affected() as usize != media_ids.len() {
+        return Err(Error::invalid(
+            "media",
+            "unknown_media",
+            "One of the uploads doesn't exist or is already used.",
+        ));
+    }
+    Ok(())
+}
+
+/// Media attached to each of `content_ids`, in order. The caller has
+/// already checked that the viewer may see those items.
+pub async fn for_content(state: &AppState, content_ids: &[Id]) -> Result<HashMap<Id, Vec<Media>>> {
+    let ids: Vec<i64> = content_ids.iter().map(|id| id.get()).collect();
+    let rows = api::load_rows_for_content(state, &ids).await?;
+    let storage = state.ext::<Storage>();
+    let mut grouped: HashMap<Id, Vec<Media>> = HashMap::new();
+    for row in rows {
+        if let Some(content_id) = row.content_id {
+            grouped
+                .entry(Id::from_raw(content_id))
+                .or_default()
+                .push(api::to_media(&storage, row));
+        }
+    }
+    Ok(grouped)
+}

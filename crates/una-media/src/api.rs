@@ -1,0 +1,427 @@
+use std::collections::BTreeMap;
+
+use axum::body::Body;
+use axum::extract::multipart::MultipartRejection;
+use axum::extract::{DefaultBodyLimit, Multipart, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use bytes::BytesMut;
+use chrono::Utc;
+use futures::TryStreamExt;
+use object_store::path::Path as StorePath;
+use object_store::{ObjectStoreExt, WriteMultipart};
+use serde::{Deserialize, Serialize};
+use una_acl::Acl;
+use una_content::ViewerCtx;
+use una_core::{Error, Id, Result};
+use una_identity::{MaybeViewer, Viewer};
+use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem, Query};
+use una_kernel::{AppState, Enqueue};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::process::ProcessImage;
+use crate::{MediaKind, MediaSettings, MediaState, Storage, UPLOAD, classify};
+
+const SNIFF_BYTES: usize = 8 * 1024;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    // Uploads may be far larger than the API's default body limit.
+    let max_upload = crate::MediaConfig::default().max_upload_mb;
+    OpenApiRouter::new()
+        .routes(routes!(upload))
+        .layer(DefaultBodyLimit::max((max_upload * 1024 * 1024) as usize))
+        .routes(routes!(get_media, delete_media))
+        .routes(routes!(file))
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Variant {
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Media {
+    pub id: Id,
+    pub kind: MediaKind,
+    pub mime: String,
+    pub size: i64,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub state: MediaState,
+    pub original_name: String,
+    /// The original file. Signed; valid for a limited time.
+    pub url: String,
+    /// Resized images by name (`thumb`, `medium`, `large`), once processed.
+    pub variants: BTreeMap<String, Variant>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct StoredVariant {
+    pub(crate) key: String,
+    pub(crate) mime: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+pub(crate) struct MediaRow {
+    pub(crate) id: Id,
+    pub(crate) account_id: Id,
+    pub(crate) kind: MediaKind,
+    pub(crate) mime: String,
+    pub(crate) size: i64,
+    pub(crate) width: Option<i32>,
+    pub(crate) height: Option<i32>,
+    pub(crate) original_name: String,
+    pub(crate) storage_key: String,
+    pub(crate) state: MediaState,
+    pub(crate) variants: serde_json::Value,
+    pub(crate) content_id: Option<i64>,
+}
+
+pub(crate) fn to_media(storage: &Storage, row: MediaRow) -> Media {
+    let variants: BTreeMap<String, StoredVariant> =
+        serde_json::from_value(row.variants).unwrap_or_default();
+    Media {
+        id: row.id,
+        kind: row.kind,
+        url: storage.signed_url(&row.storage_key, &row.mime, row.kind == MediaKind::File),
+        mime: row.mime,
+        size: row.size,
+        width: row.width,
+        height: row.height,
+        state: row.state,
+        original_name: row.original_name,
+        variants: variants
+            .into_iter()
+            .map(|(name, v)| {
+                let url = storage.signed_url(&v.key, &v.mime, false);
+                (
+                    name,
+                    Variant {
+                        url,
+                        width: v.width,
+                        height: v.height,
+                    },
+                )
+            })
+            .collect(),
+    }
+}
+
+async fn load_row(state: &AppState, id: Id) -> Result<Option<MediaRow>> {
+    Ok(sqlx::query_as!(
+        MediaRow,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: MediaKind", mime, size, width, height,
+                  original_name, storage_key, state AS "state: MediaState", variants, content_id
+           FROM media WHERE id = $1"#,
+        id.get(),
+    )
+    .fetch_optional(state.db().rw())
+    .await?)
+}
+
+pub(crate) async fn load_rows_for_content(state: &AppState, ids: &[i64]) -> Result<Vec<MediaRow>> {
+    Ok(sqlx::query_as!(
+        MediaRow,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: MediaKind", mime, size, width, height,
+                  original_name, storage_key, state AS "state: MediaState", variants, content_id
+           FROM media WHERE content_id = ANY($1) ORDER BY content_id, position"#,
+        ids,
+    )
+    .fetch_all(state.db().ro())
+    .await?)
+}
+
+fn sanitize_name(name: &str) -> String {
+    name.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(255)
+        .collect()
+}
+
+fn bad_body(detail: String) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, "invalid_body").with_detail(detail)
+}
+
+#[derive(ToSchema)]
+#[allow(dead_code)]
+struct UploadForm {
+    #[schema(format = Binary, content_media_type = "application/octet-stream")]
+    file: String,
+}
+
+/// Uploads a file as multipart field `file`. Images are resized in the
+/// background; attach the upload to content within the site's time limit
+/// or it's deleted.
+#[utoipa::path(
+    post, path = "/uploads", tag = "media", operation_id = "upload",
+    request_body(content = UploadForm, content_type = "multipart/form-data"),
+    responses(
+        (status = 201, body = Media),
+        (status = 413, description = "`too_large`.", body = Problem, content_type = "application/problem+json"),
+        (status = 415, description = "`unsupported_type`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn upload(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    multipart: std::result::Result<Multipart, MultipartRejection>,
+) -> ApiResult<(StatusCode, Json<Media>)> {
+    let owner = viewer.require_profile()?;
+    state
+        .ext::<Acl>()
+        .consume(state.db(), viewer.account_id, &viewer.roles, UPLOAD)
+        .await?;
+    let mut multipart = multipart.map_err(|e| bad_body(e.body_text()))?;
+    let mut field = loop {
+        match multipart
+            .next_field()
+            .await
+            .map_err(|e| bad_body(e.body_text()))?
+        {
+            Some(field) if field.name() == Some("file") => break field,
+            Some(_) => continue,
+            None => {
+                return Err(Error::invalid(
+                    "file",
+                    "missing_file",
+                    "Send the file in a field named `file`.",
+                )
+                .into());
+            }
+        }
+    };
+    let original_name = field.file_name().map(sanitize_name).unwrap_or_default();
+
+    let mut head = BytesMut::new();
+    while head.len() < SNIFF_BYTES {
+        match field.chunk().await.map_err(|e| bad_body(e.body_text()))? {
+            Some(chunk) => head.extend_from_slice(&chunk),
+            None => break,
+        }
+    }
+    let unsupported = || ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_type");
+    let mime = infer::get(&head)
+        .map(|t| t.mime_type())
+        .ok_or_else(unsupported)?;
+    let kind = classify(mime).ok_or_else(unsupported)?;
+    let settings = state.settings().get::<MediaSettings>();
+    let limit_mb = match kind {
+        MediaKind::Image => settings.max_image_mb,
+        MediaKind::Video => settings.max_video_mb,
+        MediaKind::Audio => settings.max_audio_mb,
+        MediaKind::File => settings.max_file_mb,
+    };
+    let limit = u64::from(limit_mb) * 1024 * 1024;
+    let too_large = || {
+        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large")
+            .with_detail(format!("The limit is {limit_mb} MB."))
+    };
+
+    let id = state.new_id();
+    let key = format!("m/{id}/original");
+    let storage = state.ext::<Storage>();
+    let target = storage
+        .store
+        .put_multipart(&StorePath::from(key.as_str()))
+        .await
+        .map_err(anyhow::Error::from)?;
+    let mut writer = WriteMultipart::new(target);
+    let mut size = head.len() as u64;
+    let mut failure = None;
+    if size > limit {
+        failure = Some(too_large());
+    } else {
+        writer.write(&head);
+        loop {
+            match field.chunk().await {
+                Ok(Some(chunk)) => {
+                    size += chunk.len() as u64;
+                    if size > limit {
+                        failure = Some(too_large());
+                        break;
+                    }
+                    writer.write(&chunk);
+                    writer
+                        .wait_for_capacity(8)
+                        .await
+                        .map_err(anyhow::Error::from)?;
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    failure = Some(bad_body(e.body_text()));
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(failure) = failure {
+        let _ = writer.abort().await;
+        return Err(failure);
+    }
+    writer.finish().await.map_err(anyhow::Error::from)?;
+
+    let processing = kind == MediaKind::Image;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(hours => $10))",
+        id.get(),
+        viewer.account_id.get(),
+        owner.get(),
+        kind as MediaKind,
+        mime,
+        size as i64,
+        original_name,
+        key,
+        if processing { MediaState::Processing } else { MediaState::Ready } as MediaState,
+        settings.unattached_hours as i32,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if processing {
+        Enqueue::new(&ProcessImage { media_id: id })?
+            .send(&mut tx, state.ids())
+            .await
+            .map_err(Error::from)?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+
+    let row = load_row(&state, id)
+        .await?
+        .ok_or(Error::not_found("media"))?;
+    Ok((StatusCode::CREATED, Json(to_media(&storage, row))))
+}
+
+async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<MediaRow> {
+    let row = load_row(state, id)
+        .await?
+        .ok_or(Error::not_found("media"))?;
+    match row.content_id {
+        None if viewer.account_id() == Some(row.account_id) => Ok(row),
+        None => Err(Error::not_found("media")),
+        Some(content) => {
+            let ctx = ViewerCtx::load(state, viewer).await?;
+            una_content::visible(state.db(), &ctx, Id::from_raw(content)).await?;
+            Ok(row)
+        }
+    }
+}
+
+/// An upload, with fresh signed URLs. Visible to its uploader until it's
+/// attached, then to whoever may see the content it's attached to.
+#[utoipa::path(
+    get, path = "/media/{id}", tag = "media", operation_id = "getMedia",
+    params(("id" = Id, Path)),
+    responses((status = 200, body = Media), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_media(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Media>> {
+    let row = readable(&state, &viewer, id).await?;
+    Ok(Json(to_media(&state.ext::<Storage>(), row)))
+}
+
+/// Deletes one of your uploads that isn't attached to anything yet.
+#[utoipa::path(delete, path = "/media/{id}", tag = "media", operation_id = "deleteMedia", params(("id" = Id, Path)), responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")))]
+async fn delete_media(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let row = load_row(&state, id)
+        .await?
+        .filter(|r| r.account_id == viewer.account_id && r.content_id.is_none())
+        .ok_or(Error::not_found("media"))?;
+    crate::process::delete_objects(&state, &row.storage_key, &row.variants).await;
+    sqlx::query!("DELETE FROM media WHERE id = $1", id.get())
+        .execute(state.db().rw())
+        .await
+        .map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct Signed {
+    #[serde(rename = "type")]
+    #[param(rename = "type")]
+    pub mime: String,
+    pub disposition: String,
+    pub expires: i64,
+    pub signature: String,
+}
+
+/// Serves a stored file from a signed URL returned by another endpoint.
+#[utoipa::path(
+    get, path = "/files/m/{media}/{name}", tag = "media", operation_id = "getFile",
+    params(("media" = Id, Path), ("name" = String, Path), Signed),
+    responses((status = 200, description = "The file."), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn file(
+    State(state): State<AppState>,
+    Path((media, name)): Path<(Id, String)>,
+    Query(signed): Query<Signed>,
+) -> ApiResult<Response> {
+    let storage = state.ext::<Storage>();
+    let key = format!("m/{media}/{name}");
+    let inline = signed.disposition == "inline";
+    if !(inline || signed.disposition == "attachment")
+        || !storage.verify(
+            &key,
+            &signed.mime,
+            &signed.disposition,
+            signed.expires,
+            &signed.signature,
+        )
+    {
+        return Err(Error::not_found("file").into());
+    }
+    let object = storage
+        .store
+        .get(&StorePath::from(key.as_str()))
+        .await
+        .map_err(|_| Error::not_found("file"))?;
+    let length = object.meta.size;
+    let stream = object.into_stream().map_err(std::io::Error::other);
+    let remaining =
+        (signed.expires - Utc::now().timestamp()).clamp(0, storage.url_ttl().as_secs() as i64);
+    // Only types we classified are sent as such; signing already fixed the type.
+    let content_type = if classify(&signed.mime).is_some() || signed.mime.starts_with("image/") {
+        signed.mime.as_str()
+    } else {
+        "application/octet-stream"
+    };
+    let disposition = if inline {
+        "inline".to_owned()
+    } else {
+        format!("attachment; filename=\"{name}\"")
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type.to_owned()),
+            (header::CONTENT_LENGTH, length.to_string()),
+            (header::CONTENT_DISPOSITION, disposition),
+            (
+                header::CACHE_CONTROL,
+                format!("private, max-age={remaining}"),
+            ),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox".to_owned(),
+            ),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
+}

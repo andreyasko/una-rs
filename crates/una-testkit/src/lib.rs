@@ -72,6 +72,11 @@ impl TestApp {
             .sections
             .insert("mail".into(), json!({ "transport": "capture" }));
         config.http.app_url = Some("https://app.example".into());
+        let media_dir = std::env::temp_dir().join(format!("una-test-media-{}", rand_suffix()));
+        config.sections.insert(
+            "media".into(),
+            json!({ "local_path": media_dir.to_string_lossy() }),
+        );
         let mut all = core_modules();
         all.extend(modules);
         let clock = Arc::new(ManualClock::new(
@@ -128,6 +133,59 @@ impl TestApp {
         }
     }
 
+    /// Sends `bytes` as multipart field `file` to `/api/v1/uploads`.
+    pub async fn upload(&self, auth: &Auth, filename: &str, bytes: &[u8]) -> Reply {
+        let boundary = "una-test-boundary";
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let mut request = Request::post("/api/v1/uploads").header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        );
+        if let Auth::Bearer(token) = auth {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(Body::from(body)).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        Reply {
+            status,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
+
+    /// A GET returning the raw response, for downloads. `url` may be absolute.
+    pub async fn raw(&self, url: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let path = url.split_once("://").map_or(url, |(_, rest)| {
+            &rest[rest.find('/').unwrap_or(rest.len())..]
+        });
+        let response = self
+            .router
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec();
+        (status, headers, bytes)
+    }
+
     pub async fn get(&self, uri: &str, auth: &Auth) -> Reply {
         self.call(Method::GET, uri, auth, None).await
     }
@@ -182,4 +240,14 @@ impl TestApp {
             .await
             .unwrap();
     }
+}
+
+fn rand_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
 }

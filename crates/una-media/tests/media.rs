@@ -1,0 +1,277 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use image::{ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
+use sqlx::PgPool;
+use una_content::{Audience, ContentState, Moderation, NewContent};
+use una_core::Id;
+use una_media::MediaSettings;
+use una_testkit::{Auth, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_media::MediaModule),
+        ],
+    )
+    .await
+}
+
+fn jpeg(width: u32, height: u32) -> Vec<u8> {
+    let image = RgbImage::from_fn(width, height, |x, y| {
+        Rgb([(x % 256) as u8, (y % 256) as u8, 128])
+    });
+    let mut bytes = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Jpeg)
+        .unwrap();
+    bytes
+}
+
+fn png_with_alpha() -> Vec<u8> {
+    let image = RgbaImage::from_pixel(400, 300, Rgba([10, 20, 30, 100]));
+    let mut bytes = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
+        .unwrap();
+    bytes
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn images_get_variants_behind_signed_urls(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+
+    let uploaded = app
+        .upload(&ana.auth, "../../evil.jpg", &jpeg(1_600, 900))
+        .await;
+    assert_eq!(uploaded.status, StatusCode::CREATED, "{}", uploaded.body);
+    assert_eq!(
+        (
+            uploaded.body["kind"].as_str(),
+            uploaded.body["mime"].as_str()
+        ),
+        (Some("image"), Some("image/jpeg"))
+    );
+    assert_eq!(
+        (
+            uploaded.body["state"].as_str(),
+            uploaded.body["original_name"].as_str()
+        ),
+        (Some("processing"), Some("evil.jpg"))
+    );
+    let id = uploaded.body["id"].as_str().unwrap().to_owned();
+
+    app.kernel.run_pending().await.unwrap();
+    let media = app
+        .get(&format!("/api/v1/media/{id}"), &ana.auth)
+        .await
+        .body;
+    assert_eq!(
+        (media["state"].as_str(), media["width"].as_i64()),
+        (Some("ready"), Some(1_600))
+    );
+    assert_eq!(media["variants"]["thumb"]["width"], 320);
+    assert_eq!(media["variants"]["medium"]["width"], 1_280);
+    assert!(media["variants"].get("large").is_none(), "no upscaling");
+
+    let thumb = media["variants"]["thumb"]["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, headers, bytes) = app.raw(&thumb).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "image/jpeg");
+    assert_eq!(headers["content-disposition"], "inline");
+    assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 320);
+
+    let tampered = thumb.replace("thumb.jpg", "original");
+    assert_eq!(app.raw(&tampered).await.0, StatusCode::NOT_FOUND);
+    let retyped = thumb.replace("image%2Fjpeg", "text%2Fhtml");
+    assert_eq!(app.raw(&retyped).await.0, StatusCode::NOT_FOUND);
+
+    let alpha = app.upload(&ana.auth, "a.png", &png_with_alpha()).await.body;
+    app.kernel.run_pending().await.unwrap();
+    let alpha = app
+        .get(
+            &format!("/api/v1/media/{}", alpha["id"].as_str().unwrap()),
+            &ana.auth,
+        )
+        .await
+        .body;
+    assert!(
+        alpha["variants"]["thumb"]["url"]
+            .as_str()
+            .unwrap()
+            .contains("image%2Fpng")
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn uploads_are_sniffed_and_capped(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+    for (name, bytes) in [
+        ("x.svg", &svg[..]),
+        ("notes.txt", b"just some text"),
+        ("page.html", b"<html><body>hi</body></html>"),
+    ] {
+        let reply = app.upload(&ana.auth, name, bytes).await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, Some("unsupported_type")),
+            "{name}"
+        );
+    }
+    // A JPEG named like a PDF is still a JPEG.
+    let disguised = app.upload(&ana.auth, "report.pdf", &jpeg(10, 10)).await;
+    assert_eq!(disguised.body["mime"], "image/jpeg");
+
+    let pdf = b"%PDF-1.7\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF";
+    let file = app.upload(&ana.auth, "doc.pdf", pdf).await;
+    assert_eq!(
+        (file.body["kind"].as_str(), file.body["state"].as_str()),
+        (Some("file"), Some("ready"))
+    );
+    let (_, headers, _) = app.raw(file.body["url"].as_str().unwrap()).await;
+    assert_eq!(
+        headers["content-disposition"],
+        "attachment; filename=\"original\""
+    );
+
+    let settings = MediaSettings {
+        max_image_mb: 1,
+        ..MediaSettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+    let noise = RgbImage::from_fn(1_500, 1_500, |x, y| {
+        Rgb([(x * 7 + y * 13) as u8, (x * y) as u8, (x ^ y) as u8])
+    });
+    let mut big = Vec::new();
+    noise
+        .write_to(&mut Cursor::new(&mut big), ImageFormat::Png)
+        .unwrap();
+    assert!(big.len() > 1024 * 1024);
+    let reply = app.upload(&ana.auth, "big.png", &big).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::PAYLOAD_TOO_LARGE, Some("too_large"))
+    );
+    assert_eq!(
+        app.upload(&Auth::None, "a.jpg", &jpeg(10, 10)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn attached_media_follows_content_visibility(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let upload = app.upload(&ana.auth, "a.jpg", &jpeg(50, 50)).await.body;
+    let media_id: Id = serde_json::from_value(upload["id"].clone()).unwrap();
+    let uri = format!("/api/v1/media/{media_id}");
+
+    assert_eq!(
+        app.get(&uri, &bob.auth).await.status,
+        StatusCode::NOT_FOUND,
+        "unattached: uploader only"
+    );
+    assert_eq!(
+        app.delete(&uri, &bob.auth).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    let content = app.state().new_id();
+    let mut tx = app.state().db().rw().begin().await.unwrap();
+    let new = NewContent {
+        kind: "note",
+        author_id: ana.profile_id,
+        anonymous: false,
+        context_id: None,
+        audience: Audience::Private,
+        state: ContentState::Published,
+        moderation: Moderation::Approved,
+        publish_at: None,
+        comments_enabled: true,
+    };
+    una_content::insert(&mut tx, content, &new).await.unwrap();
+    assert!(
+        una_media::attach(&mut tx, bob.account_id, content, &[media_id])
+            .await
+            .is_err(),
+        "not bob's upload"
+    );
+    una_media::attach(&mut tx, ana.account_id, content, &[media_id])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(app.get(&uri, &bob.auth).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(app.get(&uri, &ana.auth).await.status, StatusCode::OK);
+    sqlx::query("UPDATE content SET audience = 'public'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(app.get(&uri, &Auth::None).await.status, StatusCode::OK);
+    let attached = una_media::for_content(app.state(), &[content])
+        .await
+        .unwrap();
+    assert_eq!(attached[&content][0].id, media_id);
+    assert_eq!(
+        app.delete(&uri, &ana.auth).await.status,
+        StatusCode::NOT_FOUND,
+        "attached media can't be deleted"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn unattached_uploads_expire(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let upload = app.upload(&ana.auth, "a.jpg", &jpeg(50, 50)).await.body;
+    app.kernel.run_pending().await.unwrap();
+    let url = app
+        .get(
+            &format!("/api/v1/media/{}", upload["id"].as_str().unwrap()),
+            &ana.auth,
+        )
+        .await
+        .body["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(app.raw(&url).await.0, StatusCode::OK);
+
+    sqlx::query("UPDATE media SET expires_at = now() - interval '1 minute'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'media.prune_uploads', 'null')")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM media")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(
+        app.raw(&url).await.0,
+        StatusCode::NOT_FOUND,
+        "the stored object is gone too"
+    );
+}

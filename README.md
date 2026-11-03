@@ -61,12 +61,30 @@ APP_ORIGIN=neo://app
 | `PORT`, `HOST`, `PROTO`, `HTTPS` | Self-hosted web server (`apps/next/pm2.config.js`). |
 | `NEO_EDGE` | Optional. What sits in front of the web server, so the proxy passes UNA only the visitor address and location headers it set: `vercel` (the default on Vercel), `cloudflare`, `cloudfront`, `proxy` (the default: a reverse proxy or load balancer that appends to `X-Forwarded-For`, such as nginx with `$proxy_add_x_forwarded_for`, Caddy or Railway) or `none` (browsers reach `next start` directly). |
 | `NEO_IMAGES_ALLOW_LOCAL_IP` | Local development only. `1` lets `next/image` load images from a UNA on your machine or network; see below. |
+| `NEO_BACKEND`, `UNA_RS_URL` | Preview. `NEO_BACKEND=una-rs` takes pages and lists from a [una-rs](#una-rs-preview) server at `UNA_RS_URL` instead of UNA. |
+| `NEXT_DIST_DIR` | Optional build folder for the web app (default `.next`), to run a second dev server from the same checkout. |
 
 Next.js refuses to optimize an image whose host resolves to a private IP address (`127.0.0.1`, `::1`, `10.x`, `192.168.x`, ...). Against a local UNA (`UNA_URL=http://localhost:8088`), the dev server then logs "upstream image ... hostname resolved to private IP" and `/_next/image` answers 400 for every UNA image. Set `NEO_IMAGES_ALLOW_LOCAL_IP=1` in `.env.local` and restart the dev server; it turns on Next's `images.dangerouslyAllowLocalIP`.
 
 Never set it on a deployed server. The check stops server-side request forgery (SSRF): `/_next/image` fetches any URL on the image allowlist, and the allowlist includes `localhost` on every port. With the flag on, anyone can make the server request its own internal services through the image optimizer.
 
 The native app resizes images through the optimizer at `config.native_app_images_url`, a deployed NEO site by default. That site can't reach your local UNA, so the request fails and the app loads UNA's image URL directly. If you point `native_app_images_url` at your local web dev server, the same flag applies there.
+
+### una-rs preview
+
+[una-rs](https://github.com/unacms/una-rs) is the Rust rewrite of UNA's server. With `NEO_BACKEND=una-rs`, the web app renders its pages from una-rs's `/api/v1/layout/resolve` and pages its lists through una-rs's cursor endpoints, translated into the UNA page data NEO's elements already render (`packages/app/lib/una-rs`). The browser reaches una-rs through `/api/v1/*` on NEO's own origin; `proxy.js` forwards it with the viewer's cookies.
+
+It covers pages, menus, lists of posts, discussions, groups, feeds, comments and notifications, post and discussion pages, and signing in and out. Forms, reactions, comments, posting, messaging, uploads and the native app still need UNA. Other `api.php` calls return nothing in this mode.
+
+To try it next to a NEO on UNA, give the una-rs server `UNA_HTTP__APP_URL` of this NEO so it accepts its requests, and run:
+
+```bash
+NEO_BACKEND=una-rs UNA_RS_URL=http://127.0.0.1:8092 APP_URL=http://localhost:3010 NEXT_PUBLIC_APP_URL=http://localhost:3010 NEXT_DIST_DIR=.next-una-rs yarn web2 -p 3010
+```
+
+Next rewrites `apps/next/next-env.d.ts`, `tsconfig.json` and `AGENTS.md` for the other build folder; don't commit those changes.
+
+`packages/una-rs-client` holds the API's types, generated from its OpenAPI document (`yarn workspace una-rs-client generate`).
 
 The web build on Vercel goes through Turborepo, which hides variables that `turbo.json` `globalEnv` doesn't list. Add new variables there.
 

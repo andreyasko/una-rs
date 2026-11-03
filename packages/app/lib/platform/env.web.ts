@@ -7,6 +7,10 @@ export function env(key: string) {
         return process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
     // Client bundle only inlines NEXT_PUBLIC_*. next.config.js copies
     // GOOGLE_WEB_CLIENT_ID → NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID so SSR/CSR match.
+    // The browser needs the backend switch; it reaches una-rs through the /api/v1 proxy,
+    // so UNA_RS_URL stays on the server.
+    if (key == 'NEO_BACKEND')
+        return process.env.NEXT_PUBLIC_NEO_BACKEND || process.env.NEO_BACKEND;
     if (key == 'UNA_PREVIEW_DOMAIN')
         return process.env.NEXT_PUBLIC_UNA_PREVIEW_DOMAIN || process.env.UNA_PREVIEW_DOMAIN;
     if (key == 'GOOGLE_WEB_CLIENT_ID')

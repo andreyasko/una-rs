@@ -25,8 +25,10 @@ export async function fetchUniListData({ pageParam, requestUrl, defaultParams }:
         return {
             data: payload.data,
             params: params,
-            cursor:
-                payload.unit != 'notifications'
+            // A backend that pages by cursor sends it (null on the last page).
+            cursor: 'cursor' in payload
+                ? payload.cursor
+                : payload.unit != 'notifications'
                     ? params.start + params.per_page
                     : params.start,
         }

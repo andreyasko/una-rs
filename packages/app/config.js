@@ -8,6 +8,9 @@ export const UNA_API_KEY = appSetting('config', 'una_api_key');
 export const PREVIEW_DOMAIN = String(appSetting('config', 'preview_domain') || '');
 export const PREVIEW_API_KEY = appSetting('config', 'preview_api_key');
 export const APP_ORIGIN = appSetting('config', 'app_origin');
+/** `una-rs` when pages come from a una-rs server rather than UNA (lib/una-rs). */
+export const NEO_BACKEND = appSetting('config', 'backend') || 'una';
+export const UNA_RS_URL = String(appSetting('config', 'una_rs_url') || '').replace(/\/+$/, '');
 
 /**
  * Join UNA origin + path without creating a double slash.

@@ -38,6 +38,7 @@
     "@vercel/speed-insights": "^1.2.0",
     "@vis.gl/react-google-maps": "^1.10.2",
     "app": "*",
+    "una-rs-client": "*",
     "blueimp-md5": "^2.19.0",
     "eslint-config-next": "16.4.4",
     "expo-auth-session": "~58.0.16",

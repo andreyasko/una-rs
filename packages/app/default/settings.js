@@ -14,6 +14,10 @@ import { ImageAllowlistHostnames } from 'app/settings/images-allowlist';
 export const settingsDefault = {
     config: {
         una_url: env('UNA_URL'),
+        // `una-rs` renders pages and lists from a una-rs server instead of UNA's api.php
+        // (a pilot: see lib/una-rs). `una_rs_url` is that server, for the web server and native.
+        backend: env('NEO_BACKEND') || 'una',
+        una_rs_url: env('UNA_RS_URL'),
         app_url: env('APP_URL'),
         una_api_key: env('UNA_API_KEY'),
         // CI previews: pr-<n>.<domain> is served by the backend at api-pr-<n>.<domain>,

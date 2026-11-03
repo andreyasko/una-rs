@@ -8,6 +8,7 @@ import { notFound, redirect } from 'next/navigation'
 import { headers } from "next/headers"
 import { resolveLangCode } from '../../lib/resolve-lang'
 import { cachedUnaPageJson, unaPageCacheKey } from '../../lib/una-page-cache'
+import { USES_UNA_RS, unaRsPage } from 'app/lib/una-rs'
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -166,6 +167,12 @@ const getData = cache(async (path: string, searchParamsKey: string): Promise<Una
     const hdrs = await headers();
     // The viewer's Cookie header exactly as the browser sent it — forwarded to UNA.
     const cookieString = hdrs.get('cookie') || '';
+
+    // Pilot: the page comes from una-rs (app/lib/una-rs), uncached.
+    if (USES_UNA_RS) {
+        const page = await unaRsPage(path, cookieString);
+        return { data: page.data as UnaPage, code: page.code };
+    }
     const tenantUnaUrl = trustTenantHeaders() ? hdrs.get('x-tenant-una-url') : null;
     const tenantUnaKey = trustTenantHeaders() ? hdrs.get('x-tenant-una-key') : null;
 

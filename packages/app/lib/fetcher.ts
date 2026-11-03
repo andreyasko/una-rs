@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import i18n from 'i18next';
 import { appSetting, UNA_URL, APP_URL, APP_ORIGIN, MULTITENANT } from 'app/config';
 import { xhrRequest } from 'app/lib/xhr-request';
+import { unaRsFetch } from 'app/lib/una-rs';
 
 /**
  * UNA request: an `/api.php?r=…` path, or a tuple
@@ -119,6 +120,10 @@ const FETCH_TIMEOUT_MS: number = appSetting('config', 'fetch_timeout_ms') || 150
  * proxy settings (web: same-origin `/api` when `use_proxy_web`; native: `APP_URL/api`).
  */
 export async function fetcher (mixed: FetcherRequest, useProxy = false, fetchOptions: FetchOptions = {}): Promise<any> {
+    // NEO_BACKEND=una-rs: pages and lists come from una-rs (app/lib/una-rs).
+    const fromUnaRs = await unaRsFetch(mixed);
+    if (fromUnaRs !== undefined) return fromUnaRs;
+
     let prefix = UNA_URL;
     if ((Platform.OS === 'web'  && USE_PROXY_WEB) || useProxy){
         const webBaseUrl = typeof window !== 'undefined' ? window.location.origin : APP_URL;

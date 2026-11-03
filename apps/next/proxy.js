@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { APP_URL, UNA_URL, UNA_API_KEY, MULTITENANT, PREVIEW_DOMAIN, PREVIEW_API_KEY, joinUnaUrl } from 'app/config';
+import { APP_URL, UNA_URL, UNA_API_KEY, MULTITENANT, PREVIEW_DOMAIN, PREVIEW_API_KEY, NEO_BACKEND, UNA_RS_URL, joinUnaUrl } from 'app/config';
 import { getDomainByHostname } from './lib/domains/domains';
 import { dropForeignClientHeaders, resolveEdge } from './lib/client-headers';
 import {
@@ -204,6 +204,17 @@ export async function proxy(request) {
         return NextResponse.next();
     }
 
+    // Pilot (NEO_BACKEND=una-rs): the browser's una-rs calls, with the viewer's cookies.
+    // una-rs needs no API key; its own session and CSRF cookies are on this origin.
+    if (NEO_BACKEND === 'una-rs' && pathname.startsWith('/api/v1/')) {
+        const rsHeaders = dropForeignClientHeaders(new Headers(request.headers), EDGE);
+        rsHeaders.delete('authorization');
+        rsHeaders.set('cookie', cookieHeaderFromRequest(request));
+        return NextResponse.rewrite(UNA_RS_URL + pathname + request.nextUrl.search, {
+            request: { headers: rsHeaders },
+        });
+    }
+
     const hostname = request.headers.get("host");
     const tenant = MULTITENANT ? await resolveTenant(hostname) : resolvePreviewBackend(hostname);
 
@@ -231,7 +242,10 @@ export async function proxy(request) {
             const pathname = request.nextUrl.pathname == '/' ? '/home' : request.nextUrl.pathname;
             const url = request.nextUrl.origin + pathname + request.nextUrl.search;
 
-            const { headers, setCookies } = await withSessionTouch(request, tenant, routeRequestHeaders(request, tenant));
+            // una-rs sessions slide on their own; UNA's touch_session isn't there to call.
+            const { headers, setCookies } = NEO_BACKEND === 'una-rs'
+                ? { headers: routeRequestHeaders(request, tenant), setCookies: [] }
+                : await withSessionTouch(request, tenant, routeRequestHeaders(request, tenant));
             const response = NextResponse.rewrite(new URL(url), {
                 request: { headers },
             });

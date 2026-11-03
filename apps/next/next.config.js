@@ -188,6 +188,8 @@ const nextConfig = {
     // Opt a file/component out with the 'use no memo' directive. Forks can
     // disable it via customization/config/next.config.js (`reactCompiler: false`).
     reactCompiler: true,
+    // A second dev server (another backend, see NEO_BACKEND) needs its own build folder.
+    distDir: process.env.NEXT_DIST_DIR || '.next',
     // Bridge non-public GOOGLE_WEB_CLIENT_ID into the client bundle so SSR and
     // hydration agree on whether Google auth (and the OR separator) render.
     // Prefer NEXT_PUBLIC_* when set; fall back to the server-only name used in .env.
@@ -198,6 +200,8 @@ const nextConfig = {
             process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
             process.env.GOOGLE_WEB_CLIENT_ID ||
             '',
+        // `una-rs` switches pages and lists to a una-rs server (app/lib/una-rs).
+        NEXT_PUBLIC_NEO_BACKEND: process.env.NEXT_PUBLIC_NEO_BACKEND || process.env.NEO_BACKEND || '',
         // Preview backends (see UNA_PREVIEW_DOMAIN in proxy.js); the browser needs it for
         // the image allowlist. Only the domain, never the key.
         NEXT_PUBLIC_UNA_PREVIEW_DOMAIN:
@@ -269,6 +273,7 @@ const nextConfig = {
       swcPlugins: [[require.resolve('./plugins/swc_plugin_reanimated.wasm')]],
     },*/
     transpilePackages: [
+        'una-rs-client',
 
         'react-native',
         'react-native-web',

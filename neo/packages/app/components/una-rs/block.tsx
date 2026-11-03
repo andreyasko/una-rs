@@ -118,6 +118,11 @@ function view<K extends BlockKind>(View: ComponentType<{ data: NonNullable<Block
     };
 }
 
+/** A feed post's own page: the whole card, comments below it. */
+function FeedPostView({ data }: { data: BlockData['timeline.feed_post'] }) {
+    return <ActivityCard item={data} full />;
+}
+
 const LISTS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'posts.list': list<'posts.list'>(PostCard, 'bx_posts', 'No posts yet.'),
     'discussions.list': list<'discussions.list'>(DiscussionCard, 'bx_forum', 'No discussions yet.'),
@@ -142,6 +147,7 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'layout.text': view<'layout.text'>(TextView),
     'layout.menu': view<'layout.menu'>(MenuView),
     'layout.form': FormBlock,
+    'timeline.feed_post': view<'timeline.feed_post'>(FeedPostView),
 };
 
 type ElementProps = { data: TypedBlock; blockWrapperProps?: Record<string, any> };

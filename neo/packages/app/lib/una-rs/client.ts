@@ -95,9 +95,10 @@ export const paths = {
     group: (id: string) => `/groups/${id}`,
     /** An item's edit page. */
     edit: (itemPath: string) => `${itemPath}/edit`,
-    /** The page of an item in a feed, by its kind; feed posts have none yet. */
+    feedPost: (id: string) => `/feed-posts/${id}`,
+    /** The page of an item in a feed, by its kind. */
     item: (kind: string, id: string) =>
-        kind === 'post' ? `/posts/${id}` : kind === 'discussion' ? `/discussions/${id}` : '',
+        kind === 'post' ? `/posts/${id}` : kind === 'discussion' ? `/discussions/${id}` : kind === 'feed_post' ? `/feed-posts/${id}` : '',
 };
 
 type Profile = Schema<'Profile'>;

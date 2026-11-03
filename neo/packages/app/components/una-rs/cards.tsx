@@ -16,7 +16,7 @@ import { paths, profileProps, rs, unix, type Schema } from 'app/lib/una-rs/clien
 import { useRsList } from 'app/lib/una-rs/use-list';
 import { CommentComposer, ItemActions, ReactButton } from './actions';
 import { RsLinks, RsPoll, RsVideos } from './attachments';
-import { RsAuthor, RsBadge, RsHtml, mediaUrl, useCount } from './common';
+import { RsAuthor, RsBadge, RsGallery, RsHtml, mediaUrl, useCount } from './common';
 
 export function PostCard({ item: post, index = 0 }: { item: Schema<'Post'>; index?: number }) {
     return (
@@ -73,7 +73,11 @@ export function DiscussionCard({ item: d }: { item: Schema<'Discussion'> }) {
  * A feed item: who posted or reposted it, the item as its card says, and what
  * the viewer can do with it. The text leads to the item's page, when it has one.
  */
-export function ActivityCard({ item: activity, index = 0 }: { item: Schema<'Activity'>; index?: number }) {
+/**
+ * One activity in a feed. `full` is the feed post's own page: everything it
+ * carries, and no link to itself.
+ */
+export function ActivityCard({ item: activity, index = 0, full = false }: { item: Schema<'Activity'>; index?: number; full?: boolean }) {
     const { t } = useTranslation();
     const qc = useQueryClient();
     const object = activity.object;
@@ -86,7 +90,7 @@ export function ActivityCard({ item: activity, index = 0 }: { item: Schema<'Acti
         setGone(true);
         removeCached(qc, object.id);
     };
-    const href = paths.item(object.kind, object.id);
+    const href = full ? '' : paths.item(object.kind, object.id);
     const image = object.media.find((m) => m.kind === 'image');
     const body = object.card.body_html ? (
         <RsHtml html={object.card.body_html} />
@@ -128,8 +132,9 @@ export function ActivityCard({ item: activity, index = 0 }: { item: Schema<'Acti
                         <Image src={mediaUrl(image)} alt="" view="cover" className="u-cover absolute" priority={index < 3} sizes="(max-width: 768px) 100vw, 640px" />
                     </View>
                 )}
-                {!image && <RsVideos media={object.media.slice(0, 1)} />}
-                {!image && <RsLinks links={object.links.slice(0, 1)} />}
+                {full && <RsGallery media={object.media.filter((m) => m.id !== image?.id)} />}
+                {(full || !image) && <RsVideos media={full ? object.media : object.media.slice(0, 1)} />}
+                {(full || !image) && <RsLinks links={full ? object.links : object.links.slice(0, 1)} />}
                 <ItemActions id={object.id} viewer={object.viewer} stats={object.stats} href={href || undefined} activity={activity} />
             </View>
         </UnitWrapper>

@@ -22,6 +22,7 @@ export interface BlockData {
     "posts.list": GetResponse<"/api/v1/posts">;
     "posts.view": GetResponse<"/api/v1/posts/{id}">;
     "social.comments": GetResponse<"/api/v1/content/{id}/comments">;
+    "timeline.feed_post": GetResponse<"/api/v1/feed-posts/{id}">;
     "timeline.for_you": GetResponse<"/api/v1/feeds/for-you">;
     "timeline.home": GetResponse<"/api/v1/feeds/home">;
     "timeline.hot": GetResponse<"/api/v1/feeds/hot">;
@@ -50,6 +51,7 @@ export const BLOCK_ENDPOINTS = {
     "posts.list": "/api/v1/posts",
     "posts.view": "/api/v1/posts/{id}",
     "social.comments": "/api/v1/content/{id}/comments",
+    "timeline.feed_post": "/api/v1/feed-posts/{id}",
     "timeline.for_you": "/api/v1/feeds/for-you",
     "timeline.home": "/api/v1/feeds/home",
     "timeline.hot": "/api/v1/feeds/hot",

@@ -76,6 +76,11 @@ una-rs/
       posts/  groups/  discussions/  timeline/
   migrations/  openapi.json (committed, CI-diffed)  docker-compose.yml (postgres, redis, minio, mailpit)
   parity/      # scenario harness comparing PHP api.php vs una-rs results
+  neo/         # the clients (yarn workspace, copied from UNA's neo/ with its history)
+    apps/next  apps/expo   # NEO web and native
+    apps/studio            # Studio, the admin app (M10)
+    packages/app           # NEO's shared code
+    packages/una-rs-client # API types generated from openapi.json
 ```
 
 Each module crate implements `trait Module`, which declares:
@@ -282,7 +287,7 @@ Each module crate implements `trait Module`, which declares:
   1. freeze writes on PHP;
   2. final delta import;
   3. verification report;
-  4. switch NEO's backend URL;
+  4. point the site at the una-rs deployment (API, NEO web, Studio);
   5. keep the PHP database read-only for rollback.
 
 ## Milestones
@@ -300,8 +305,11 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 | **M6 Timeline** | Activities from events of the other modules, feed posts, reposts, fan-out, all feed types, hot, For You, pin/stick/promote, mutes, live push |
 | **M7 Layout and admin** | Pages, blocks, menus, typed block registry, `/layout/resolve`, form schemas, admin APIs |
 | **M8 Migration and scale** | Importer, parity harness, `una seed` (synthetic data at 1M users and 50M activities), goose/k6 load tests, tuning |
-| **M9 NEO adapter** | In the UNA repo, `neo/`: generated client package (openapi-typescript + openapi-fetch), a layout-source adapter that maps typed blocks onto the existing element renderers, and a pilot site switch |
-| **M10 Studio** | A separate Next.js app in the NEO monorepo (`neo/apps/studio`), deployed on its own origin. Uses the generated API client and shared UI packages. Settings forms are generated from JSON Schema served by admin endpoints; also covers module toggles, roles and permissions, the moderation queue and the page, block and menu builder. Staff must use 2FA, re-enter the password for destructive changes, and every admin action is audit-logged. |
+| **M9 NEO pilot** | Done: generated client package (openapi-typescript + openapi-fetch) and an adapter that renders una-rs pages and lists through NEO's existing elements, behind `NEO_BACKEND=una-rs`. Proved the API carries NEO; superseded by M11. |
+| **M10 Studio** | A separate Next.js app in the una-rs monorepo (`neo/apps/studio`), deployed on its own origin. Uses the generated API client. Settings forms are generated from JSON Schema served by admin endpoints; also covers module toggles, roles and permissions, the moderation queue, and the page and menu builder. Staff must use 2FA and confirm their password (or code) again before changes, and every admin action is audit-logged. |
+| **M11 NEO on una-rs** | NEO reshaped to use una-rs natively (see Clients): a typed data layer over the generated client, components moved to it one by one, block kinds mapped to components directly, forms from `/forms/{name}`, bearer sessions on native, realtime over una-rs's WebSocket. Plus the una-rs gaps it needs: typed block data, viewer capabilities on every item, avatars and covers, translation bundles, a versioned client package. |
+| **M12 Deploy** | One-command deployment of una-rs, NEO web and Studio (images, compose, health checks, migrations as a release step), and a staging run on Linux with the M8 load tests. |
+| **Later: NEO on PHP UNA** | Only if sites need one NEO for both backends during a long transition: an adapter that maps `api.php` onto NEO's una-rs data layer, the reverse of the M9 pilot. |
 
 **Performance targets** (single Postgres primary plus a replica, at M8 data scale):
 - feed page p99 < 50 ms;
@@ -334,6 +342,16 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 - **Load:** `una seed` dataset plus goose scenarios (feed scroll, posting, reacting, commenting), checked against the targets above, with `EXPLAIN ANALYZE` checks for the main queries.
 - **End to end:** `docker compose up` (Postgres, Redis, MinIO, Mailpit), `una migrate`, `una serve`, `una worker`; exercise the flows through Scalar UI, then through NEO pointed at `una-rs` in M9.
 
+## Clients
+
+NEO is the client for una-rs, but reshaped for its API rather than translated into UNA's (the M9 pilot proved the API carries NEO; translating forever would hold una-rs to UNA's weakest contracts).
+
+- **Where:** a copy of UNA's `neo/` lives in this repo under `neo/`, imported with its history, so una-rs and its clients ship and deploy together without touching the public UNA repository. Fixes from upstream NEO can still be pulled with `git subtree pull` until the two diverge too far to be worth it.
+- **What stays:** NEO's shared web and native setup, design system, navigation, element and unit components, i18n, analytics, sounds, image pipeline, and the customization layer forks use. Server-driven pages stay too; una-rs keeps typed page and block descriptors for exactly this.
+- **What changes (M11):** the data layer. Today about 98 of NEO's 852 code files call `api.php` directly and about 91 read UNA-shaped data. They move to a typed data layer over the generated client (pages, cursor lists, items, actions, forms, session, realtime, uploads), one component at a time, highest traffic first. Block kinds map to components directly; forms render from `/forms/{name}`; the client shows only modules the backend has enabled.
+- **PHP UNA:** not a target. If a long transition needs one NEO for both backends, an adapter maps `api.php` onto the una-rs data layer, so it can be deleted once sites move.
+- **Studio:** its own app in the same workspace (`neo/apps/studio`), web only, on its own origin.
+
 ## Out of scope for this phase
 
 - The Studio UI until M10. Admin endpoints are added with each milestone.
@@ -360,3 +378,4 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 - **M7:** block types and forms are declared by modules on the `Registrar`, like settings; a block type is a GET endpoint plus a typed parameter struct, and a page row stores only the type name and parameters, checked against the struct on save (parameters named like the page's `{name}` segments come from the path). `/layout/resolve` fills blocks by calling those endpoints through the API router in-process with the already resolved viewer, at most 8 at a time, so a block shows exactly what its endpoint returns and a failing block carries its own error. The in-process router reaches handlers through a request extension, not `AppState`, because storing it in the state made a reference cycle that kept every state and its database pool alive. Form schemas are generated from the endpoint's own request type with utoipa, references moved to `$defs`. The plan's `GET /layout/menus/{name}` and `/forms/{name}` are as written; pages are edited by replacing a whole page or menu in one audited transaction. Pages and blocks are read from the database on each resolve; an in-memory cache with `LISTEN/NOTIFY` invalidation is still to do. The moderation queue lists pending items of every kind; decisions stay with each module's own endpoint so its events still fire.
 - **M8:** the importer derives each imported row's id from its legacy id and creation time, with node ids 480 and up reserved for imports (servers refuse `node_id >= 480`), so re-runs produce the same ids and every write is an upsert; `import_ids` maps legacy ids for references, redirects and full-run deletions. Incremental runs read rows changed since the last run (`changed`, or the highest id where a table has no `changed`); `--full` also removes what the source no longer has. Imported content announces nothing (mentions are indexed without events, no notifications or emails), and activities within the home-feed window are queued for fan-out. Privacy una-rs can't express (selected friends, relations, custom) imports as private and is counted in the report; posts on another person's timeline move to the author's. The source side uses runtime queries since UNA's schema can't be checked at compile time. Not imported yet: media files, notifications, pages and menus, votes, favorites. `una seed` generates skewed synthetic data with set-based SQL (50k people and 2M follows in about five minutes on an M1 Max, most of it writing inboxes). On macOS, Docker Desktop's port forwarding to Postgres limits throughput to a few thousand queries a second, so load numbers are taken with the server inside the compose network; see `load/results.md`. Hydration lookups now run concurrently and the home feed's three sources are one query.
 - **M9:** the NEO adapter translates rather than rewrites: una-rs pages and list pages become the UNA page JSON and units NEO's existing elements render, so NEO's layouts, list styles and caching work unchanged. It hooks in at three places (the page shell, `fetcher` and `proxy.js`), all switched off unless `NEO_BACKEND=una-rs`. Lists page by una-rs's cursor, which NEO's list helper now uses when a backend sends one. Sign-in goes through NEO's usual login form, answered by the adapter and submitted to `/api/v1/auth/login` with a cookie session; `proxy.js` forwards `/api/v1/*` on NEO's origin, so una-rs's session and CSRF cookies are first-party. una-rs must list NEO's origin as `http.app_url` (or in `cors_origins`) for its Origin check. Generating the TypeScript client exposed dangling `$ref`s in the OpenAPI document (fixed, with a test). Still on UNA in this mode: forms beyond sign-in, reactions, commenting and posting, messaging, uploads, and the native app; units for comments and notifications reuse the content card and want their own.
+- **After M9, the client plan:** NEO moves into this repo (`neo/`) and is reshaped for una-rs natively (M11) instead of being translated into UNA's API shapes; a PHP UNA adapter is optional later work. Studio (M10) comes first, in the same workspace. Nothing about una-rs goes into the public UNA repository.

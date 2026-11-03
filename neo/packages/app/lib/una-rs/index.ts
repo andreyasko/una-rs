@@ -13,7 +13,9 @@
  */
 import { NEO_BACKEND } from 'app/config';
 import type { Schema } from 'una-rs-client';
+import { Platform } from 'react-native';
 import { unaRsRequest } from './http';
+import { SESSION_CLIENT, saveSession } from './session';
 import { LOGIN_FORM_URL, loginFormItem, menuContent, unaRsPage } from './page';
 
 export { unaRsPage } from './page';
@@ -49,7 +51,7 @@ const MENU_TTL_MS = 60_000;
 function menuItems(name: string): Promise<Schema<'MenuItem'>[]> {
     const cached = menuCache.get(name);
     if (cached && Date.now() - cached.at < MENU_TTL_MS) return cached.items;
-    const items = unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${name}?platform=web`).then((response) =>
+    const items = unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${name}?platform=${Platform.OS === 'web' ? 'web' : 'native'}`).then((response) =>
         response.status === 200 ? (response.body?.items ?? []) : [],
     );
     menuCache.set(name, { at: Date.now(), items });
@@ -106,12 +108,17 @@ async function signIn(body: unknown) {
 
 /** The signed-in viewer's una-rs session, for sign-in and sign-out in pilot mode. */
 export async function unaRsSignIn(email: string, password: string) {
-    return unaRsRequest<Schema<'LoginResult'>>('/api/v1/auth/login', {
+    const result = await unaRsRequest<Schema<'LoginResult'>>('/api/v1/auth/login', {
         method: 'POST',
-        body: { email, password, client: 'web' },
+        body: { email, password, client: SESSION_CLIENT },
     });
+    const session = result.body?.status === 'signed_in' ? result.body.session : undefined;
+    if (session?.token) await saveSession(session.token);
+    return result;
 }
 
 export async function unaRsSignOut() {
-    return unaRsRequest('/api/v1/auth/logout', { method: 'POST', body: {} });
+    const result = await unaRsRequest('/api/v1/auth/logout', { method: 'POST', body: {} });
+    await saveSession(null);
+    return result;
 }

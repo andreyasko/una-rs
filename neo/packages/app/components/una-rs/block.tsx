@@ -15,6 +15,7 @@ import { layoutForList } from 'app/customization/functions';
 import type { BlockData, BlockKind, Page, TypedBlock } from 'app/lib/una-rs/client';
 import { CommentComposer, FeedComposer } from './actions';
 import { ActivityCard, CommentItem, DiscussionCard, GroupCard, NotificationItem, PostCard } from './cards';
+import { FormBlock } from './form';
 import { RsListBlock } from './list-block';
 import {
     CategoriesView,
@@ -127,6 +128,7 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'discussions.participants': view<'discussions.participants'>(ParticipantsView),
     'layout.text': view<'layout.text'>(TextView),
     'layout.menu': view<'layout.menu'>(MenuView),
+    'layout.form': FormBlock,
 };
 
 type ElementProps = { data: TypedBlock; blockWrapperProps?: Record<string, any> };

@@ -16,6 +16,7 @@ export interface BlockData {
     "groups.list": GetResponse<"/api/v1/groups">;
     "groups.view": GetResponse<"/api/v1/groups/{id}">;
     "identity.profile": GetResponse<"/api/v1/profiles/{id}">;
+    "layout.form": GetResponse<"/api/v1/forms/{name}">;
     "notify.list": GetResponse<"/api/v1/notifications">;
     "posts.list": GetResponse<"/api/v1/posts">;
     "posts.view": GetResponse<"/api/v1/posts/{id}">;
@@ -42,6 +43,7 @@ export const BLOCK_ENDPOINTS = {
     "groups.list": "/api/v1/groups",
     "groups.view": "/api/v1/groups/{id}",
     "identity.profile": "/api/v1/profiles/{id}",
+    "layout.form": "/api/v1/forms/{name}",
     "notify.list": "/api/v1/notifications",
     "posts.list": "/api/v1/posts",
     "posts.view": "/api/v1/posts/{id}",

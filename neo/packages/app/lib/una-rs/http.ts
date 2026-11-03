@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { UNA_RS_URL } from 'app/config';
+import { authHeaders } from './session';
 
 export type UnaRsResponse<T> = { status: number; body: T | null };
 
@@ -34,7 +35,7 @@ export type UnaRsRequestOptions = {
 /** A request to una-rs; `path` starts with `/api/v1`. Never throws for HTTP errors. */
 export async function unaRsRequest<T>(path: string, options: UnaRsRequestOptions = {}): Promise<UnaRsResponse<T>> {
     const { method = 'GET', body, cookie, signal } = options;
-    const headers: Record<string, string> = { accept: 'application/json' };
+    const headers: Record<string, string> = { accept: 'application/json', ...(await authHeaders()) };
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (cookie) headers.cookie = cookie;
     if (method !== 'GET') {

@@ -1,0 +1,445 @@
+/**
+ * Forms from una-rs (`/forms/{name}`): the request body's JSON Schema with a
+ * widget per field, drawn with NEO's own form fields and submitted to the
+ * form's action. Sign-in continues to the two-factor form when una-rs asks for
+ * a code; edit forms come with the item's values and send only what changed.
+ */
+import { useMemo, useState, type ComponentType } from 'react';
+import { Platform } from 'react-native';
+import { FormProvider, useForm } from 'react-hook-form';
+import { useQueries } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { components } from 'app/components/registry';
+import { useCurrentUser } from 'app/context/user';
+import { NeoButton } from 'app/design/controls';
+import { Text } from 'app/design/typography';
+import { View } from 'app/design/view';
+import { redirectTo, useLocalSearchParams, useRouter } from 'app/lib/hooks/router';
+import { playCue } from 'app/lib/sound';
+import { getPath, paths, type Schema, type TypedBlock } from 'app/lib/una-rs/client';
+import { unaRsRequest } from 'app/lib/una-rs/http';
+import { toUser } from 'app/lib/una-rs/page';
+import { SESSION_CLIENT, saveSession } from 'app/lib/una-rs/session';
+
+type FormDoc = Schema<'Form'>;
+type Widget = Schema<'Widget'>;
+type Problem = Schema<'Problem'>;
+
+type Prop = {
+    type?: string | string[];
+    enum?: string[];
+    format?: string;
+    $ref?: string;
+    oneOf?: Prop[];
+    anyOf?: Prop[];
+    maxLength?: number;
+    default?: unknown;
+};
+
+type FieldDesc = {
+    name: string;
+    widget: Widget | 'unsupported';
+    prop: Prop;
+    nullable: boolean;
+    required: boolean;
+    options?: string | null;
+};
+
+/** A property's schema with `$ref`s followed and `null` alternatives folded into `nullable`. */
+function resolveProp(schema: any, start: Prop): { prop: Prop; nullable: boolean } {
+    let prop = start ?? {};
+    // A default sits next to a `$ref`, not in the referenced type.
+    const fallback = prop.default;
+    let nullable = false;
+    for (let depth = 0; depth < 5; depth++) {
+        if (prop.$ref) {
+            prop = schema.$defs?.[prop.$ref.split('/').pop() ?? ''] ?? {};
+            continue;
+        }
+        const alternatives = prop.oneOf ?? prop.anyOf;
+        if (alternatives) {
+            const real = alternatives.filter((p) => p.type !== 'null');
+            nullable ||= real.length < alternatives.length;
+            prop = real[0] ?? {};
+            continue;
+        }
+        break;
+    }
+    if (Array.isArray(prop.type)) {
+        nullable ||= prop.type.includes('null');
+        prop = { ...prop, type: prop.type.find((t) => t !== 'null') };
+    }
+    if (prop.default === undefined && fallback !== undefined) prop = { ...prop, default: fallback };
+    return { prop, nullable };
+}
+
+function inferWidget(prop: Prop): FieldDesc['widget'] {
+    if (prop.enum) return 'select';
+    if (prop.type === 'boolean') return 'toggle';
+    if (prop.type === 'integer' || prop.type === 'number') return 'number';
+    if (prop.format === 'date-time') return 'date_time';
+    if (prop.type === 'string') return 'text';
+    return 'unsupported';
+}
+
+/** The form's fields in display order: hinted ones first, then the rest of the schema. */
+function describe(form: FormDoc): FieldDesc[] {
+    const schema = form.schema as any;
+    const properties: Record<string, Prop> = schema.properties ?? {};
+    const required = new Set<string>(schema.required ?? []);
+    const hinted = form.fields.map((h) => h.field);
+    const names = [...hinted, ...Object.keys(properties).filter((n) => !hinted.includes(n))];
+    return names
+        .filter((name) => properties[name])
+        .map((name) => {
+            const hint = form.fields.find((h) => h.field === name);
+            const { prop, nullable } = resolveProp(schema, properties[name]!);
+            return {
+                name,
+                widget: hint?.widget ?? inferWidget(prop),
+                prop,
+                nullable,
+                required: required.has(name),
+                options: hint?.options,
+            };
+        });
+}
+
+/** Fields drawn here; uploads and the group picker come with a later slice. */
+const SHOWN: ReadonlySet<FieldDesc['widget']> = new Set([
+    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'select',
+]);
+
+/** "body_html" → "Body", "category_id" → "Category". */
+function humanize(name: string): string {
+    const words = name.replace(/_(html|id|ids)$/, '').replace(/_/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** An ISO time as the "YYYY-MM-DD HH:MM" NEO's date picker keeps, in local time. */
+function toPickerTime(iso: unknown): string {
+    if (typeof iso !== 'string' || !iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** A field's value as NEO's field component takes it. */
+function toFieldValue(field: FieldDesc, value: unknown): unknown {
+    if (field.widget === 'toggle') return value ? 1 : 0;
+    if (field.widget === 'date_time') return toPickerTime(value);
+    if (value === null || value === undefined) return '';
+    return typeof value === 'number' ? String(value) : value;
+}
+
+/** A field's value as una-rs takes it; `undefined` leaves it out. */
+function toBodyValue(field: FieldDesc, value: unknown): unknown {
+    if (field.widget === 'toggle') return !!Number(value);
+    const empty = value === undefined || value === null || value === '';
+    if (empty) return field.nullable ? null : field.required ? '' : undefined;
+    if (field.widget === 'number') return Number(value);
+    if (field.widget === 'date_time') {
+        const d = new Date(String(value).replace(' ', 'T'));
+        return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+    }
+    return value;
+}
+
+/** Choices of a select: the enum in the schema, or the items its `options` endpoint lists. */
+function useChoices(fields: FieldDesc[]) {
+    const { t } = useTranslation();
+    const listed = fields.filter((f) => f.widget === 'select' && f.options);
+    const results = useQueries({
+        queries: listed.map((field) => ({
+            queryKey: ['una-rs', 'choices', field.options],
+            queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<any>('/api/v1' + field.options, signal),
+            staleTime: 5 * 60_000,
+        })),
+    });
+    return (field: FieldDesc): Record<string, string> => {
+        const optional = field.nullable || (!field.required && field.prop.default === undefined);
+        const none: Record<string, string> = optional ? { '': t('None') } : {};
+        if (field.prop.enum) {
+            return { ...none, ...Object.fromEntries(field.prop.enum.map((v) => [v, t(humanize(v))])) };
+        }
+        const body = results[listed.indexOf(field)]?.data;
+        const items: any[] = Array.isArray(body) ? body : (body?.items ?? []);
+        const choices: Record<string, string> = {};
+        for (const item of items) choices[String(item.id)] = String(item.name ?? item.title ?? item.display_name ?? item.id);
+        return { ...none, ...choices };
+    };
+}
+
+/** NEO's form field for a una-rs widget, and the props it takes. */
+function fieldElement(field: FieldDesc, base: Record<string, unknown>, choices: Record<string, string>, formName: string) {
+    const fields = components['form-field'] as Record<string, ComponentType<any>>;
+    switch (field.widget) {
+        case 'password':
+            return { Field: fields.password, props: { ...base, type: 'password' } };
+        case 'textarea':
+            return { Field: fields.textarea, props: { ...base, type: 'textarea', html: 0 } };
+        case 'rich_text':
+            return { Field: fields.textarea, props: { ...base, type: 'textarea', html: 1, form_name: formName } };
+        case 'toggle':
+            return { Field: fields.switcher, props: { ...base, type: 'switcher' } };
+        case 'select':
+            return { Field: fields.select, props: { ...base, type: 'select', values: choices } };
+        case 'date_time':
+            return { Field: fields.datetime, props: { ...base, type: 'datetime' } };
+        default: {
+            const type = field.widget === 'email' ? 'email' : field.widget === 'number' ? 'number' : 'text';
+            return { Field: fields.text, props: { ...base, type: 'text', attrs: { type, ...(field.prop.maxLength ? { maxLength: field.prop.maxLength } : {}) } } };
+        }
+    }
+}
+
+type Submitted = { status: number; body: any };
+
+/** English for the problem codes these forms meet; NEO translates them like any string. */
+const MESSAGES: Record<string, string> = {
+    invalid_credentials: 'The email or password is wrong.',
+    invalid_code: 'That code didn\'t work. Check it and try again.',
+    invalid_token: 'This sign-in took too long. Start again.',
+    account_suspended: 'This account is suspended.',
+    registration_closed: 'New accounts aren\'t open right now.',
+    email_taken: 'An account with this email already exists.',
+    handle_taken: 'This handle is taken.',
+    rate_limited: 'Too many attempts. Try again later.',
+};
+
+const ACCOUNT_FORMS = ['identity.login', 'identity.two_factor', 'identity.register'];
+
+/**
+ * One form: its fields, its submit button and the errors una-rs gave.
+ * `hidden` fills fields that aren't shown (the sign-in client, a challenge).
+ */
+export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
+    form: FormDoc;
+    hidden?: Record<string, unknown>;
+    submitLabel?: string;
+    onDone: (result: Submitted) => void | Promise<void>;
+}) {
+    const { t } = useTranslation();
+    const fields = useMemo(() => describe(form), [form]);
+    const shown = fields.filter((f) => SHOWN.has(f.widget));
+    const initial = useMemo(
+        () => Object.fromEntries(shown.map((f) => [f.name, toFieldValue(f, form.values ? form.values[f.name] : f.prop.default)])),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- the form's values, once
+        [form],
+    );
+    const methods = useForm({ mode: 'onChange', defaultValues: initial });
+    const choices = useChoices(shown);
+    const [formError, setFormError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const errors = methods.formState.errors;
+
+    const submit = methods.handleSubmit(async (data: Record<string, unknown>) => {
+        setFormError('');
+        const editing = form.method === 'PATCH';
+        const body: Record<string, unknown> = {};
+        for (const field of fields) {
+            if (field.name in hidden) {
+                body[field.name] = hidden[field.name];
+                continue;
+            }
+            if (!SHOWN.has(field.widget)) continue;
+            const value = toBodyValue(field, data[field.name]);
+            if (value === undefined) continue;
+            // An edit sends what changed, and a new item what was set: una-rs
+            // keeps or defaults the rest.
+            const untouched = JSON.stringify(value) === JSON.stringify(toBodyValue(field, initial[field.name]));
+            if (untouched && (editing || !field.required)) continue;
+            body[field.name] = value;
+        }
+        setBusy(true);
+        const result = await unaRsRequest<any>(form.action, { method: form.method, body });
+        setBusy(false);
+        if (result.status >= 200 && result.status < 300) {
+            await onDone(result);
+            return;
+        }
+        playCue('error');
+        const problem = result.body as Problem | null;
+        let placed = false;
+        for (const error of problem?.errors ?? []) {
+            const name = error.field.split(/[.[]/)[0] ?? '';
+            if (!shown.some((f) => f.name === name)) continue;
+            methods.setError(name, { type: error.code, message: t(MESSAGES[error.code] ?? error.message) });
+            placed = true;
+        }
+        // Conflicts that belong to one field.
+        const owner = { email_taken: 'email', handle_taken: 'handle' }[problem?.code ?? ''];
+        if (!placed && owner && shown.some((f) => f.name === owner)) {
+            methods.setError(owner, { type: problem!.code, message: t(MESSAGES[problem!.code]!) });
+            placed = true;
+        }
+        if (!placed) {
+            const code = result.status === 429 ? 'rate_limited' : (problem?.code ?? '');
+            setFormError(t(MESSAGES[code] ?? 'Something went wrong. Try again.'));
+        }
+    });
+
+    return (
+        <FormProvider {...methods}>
+            <View className="gap-4">
+                {shown.map((field) => {
+                    const base = {
+                        name: field.name,
+                        format: 'default',
+                        // Account forms float their labels in the field, like UNA's sign-in.
+                        use_caption_as_placeholder: ACCOUNT_FORMS.includes(form.name),
+                        caption: t(humanize(field.name)),
+                        required: field.required,
+                        value: initial[field.name],
+                        error: errors[field.name]?.message,
+                    };
+                    const { Field, props } = fieldElement(field, base, choices(field), form.name);
+                    return Field ? <Field key={field.name} {...props} /> : null;
+                })}
+                {formError ? (
+                    <Text accessibilityRole="alert" className="text-sm text-destructive">{formError}</Text>
+                ) : null}
+                <NeoButton
+                    style="borderedProminent"
+                    controlSize="large"
+                    label={submitLabel ?? t('Save')}
+                    loading={busy}
+                    disabled={busy}
+                    onPress={() => void submit()}
+                />
+            </View>
+        </FormProvider>
+    );
+}
+
+/** Where a module's items live, for going to the one a form made or edited. */
+function itemPath(formName: string, body: any): string {
+    const id = body?.id ? String(body.id) : '';
+    if (!id) return '/';
+    const module = formName.split('.')[0];
+    if (module === 'posts') return paths.post(id);
+    if (module === 'discussions') return paths.discussion(id);
+    if (module === 'groups') return paths.group(id);
+    if (module === 'identity') return paths.profile(id);
+    return '/';
+}
+
+/** The page's query (`?token=` from an emailed link), on web and native. */
+function useQueryValues(): Record<string, string> {
+    const params = useLocalSearchParams() as Record<string, unknown>;
+    if (Platform.OS === 'web') {
+        const href = typeof params.url === 'string' ? params.url : '';
+        return Object.fromEntries(new URL(href || '/', 'http://localhost').searchParams);
+    }
+    return Object.fromEntries(Object.entries(params).filter((e): e is [string, string] => typeof e[1] === 'string'));
+}
+
+/** What the page says once these forms went through. */
+const DONE: Record<string, string> = {
+    'identity.verify_email': 'Your email address is confirmed.',
+    'identity.forgot_password': 'If an account uses that address, we\'ve emailed it a link to set a new password.',
+    'identity.reset_password': 'Your password is changed. Sign in with the new one.',
+};
+
+const SUBMIT_LABELS: Record<string, string> = {
+    'identity.verify_email': 'Confirm email',
+    'identity.forgot_password': 'Send link',
+    'identity.reset_password': 'Set password',
+    'identity.login': 'Sign in',
+    'identity.two_factor': 'Continue',
+    'identity.register': 'Create account',
+    'posts.new': 'Publish',
+    'discussions.new': 'Start discussion',
+    'groups.new': 'Create group',
+};
+
+/** The `layout.form` block: a form on its own page (sign-in, sign-up, editors). */
+export function FormBlock({ block }: { block: TypedBlock<'layout.form'> }) {
+    const { t } = useTranslation();
+    const router = useRouter();
+    const { currentUser, setCurrentUser } = useCurrentUser();
+    const query = useQueryValues();
+    const [step, setStep] = useState<{ form: FormDoc; hidden: Record<string, unknown> } | null>(null);
+    const [done, setDone] = useState('');
+    const form = step?.form ?? block.data;
+    if (!form) return null;
+    if (done) {
+        return (
+            <View className="gap-4">
+                <Text accessibilityRole="alert" className="text-base text-foreground">{t(DONE[done] ?? '')}</Text>
+                <NeoButton
+                    style="borderedProminent"
+                    label={currentUser ? t('Continue') : t('Sign in')}
+                    onPress={() => (currentUser ? redirectTo(router, '/') : router.push('/login'))}
+                />
+            </View>
+        );
+    }
+    if (!form.allowed) {
+        return <Text className="text-sm text-muted-foreground">{t('You can\'t use this form.')}</Text>;
+    }
+
+    /** A session from sign-in or sign-up: the app now acts as that viewer. */
+    const signedIn = async (session: Schema<'SessionInfo'> | undefined) => {
+        playCue('success', { emphasis: 'subtle' });
+        if (Platform.OS === 'web') {
+            // A full navigation: every cached page and list was the guest's.
+            redirectTo(router, '/');
+            return;
+        }
+        await saveSession(session?.token ?? null);
+        const me = await unaRsRequest<Schema<'Me'>>('/api/v1/me');
+        setCurrentUser(me.status === 200 ? (toUser(me.body) ?? false) : false);
+        router.replace('/');
+    };
+
+    const onDone = async ({ body }: Submitted) => {
+        if (form.name === 'identity.login' || form.name === 'identity.two_factor') {
+            if (body?.status === 'two_factor_required') {
+                const next = await unaRsRequest<FormDoc>('/api/v1/forms/identity.two_factor');
+                if (next.body) setStep({ form: next.body, hidden: { challenge: body.challenge } });
+                return;
+            }
+            return signedIn(body?.session);
+        }
+        if (form.name === 'identity.register') return signedIn(body?.session);
+        playCue('success', { emphasis: 'subtle' });
+        if (DONE[form.name]) {
+            if (form.name === 'identity.verify_email' && currentUser) setCurrentUser({ confirmed: true });
+            setDone(form.name);
+            return;
+        }
+        router.push(itemPath(form.name, body));
+    };
+
+    // Hidden fields an emailed link carries (`token`), then the ones the app sets.
+    const fromLink = Object.fromEntries(
+        form.fields.filter((f) => f.widget === 'hidden' && query[f.field]).map((f) => [f.field, query[f.field]]),
+    );
+    const hidden: Record<string, unknown> = { ...fromLink, client: SESSION_CLIENT, ...(step?.hidden ?? {}) };
+    return (
+        <View className="gap-4">
+            {step && form.name === 'identity.two_factor' ? (
+                <Text className="text-sm text-muted-foreground">
+                    {t('Enter the code from your authenticator app, or a recovery code.')}
+                </Text>
+            ) : null}
+            <RsForm
+                key={form.name}
+                form={form}
+                hidden={hidden}
+                submitLabel={t(SUBMIT_LABELS[form.name] ?? 'Save')}
+                onDone={onDone}
+            />
+            {form.name === 'identity.login' ? (
+                <View className="items-start">
+                    <NeoButton style="link" label={t('Forgot your password?')} onPress={() => router.push('/forgot-password')} />
+                    <NeoButton style="link" label={t('Create an account')} onPress={() => router.push('/register')} />
+                </View>
+            ) : form.name === 'identity.register' ? (
+                <NeoButton style="link" label={t('I have an account')} onPress={() => router.push('/login')} />
+            ) : null}
+        </View>
+    );
+}

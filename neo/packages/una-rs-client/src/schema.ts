@@ -1968,6 +1968,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/profiles/{id}/editable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A profile the caller may edit (their own, or any with `edit_any`), for
+         *     edit forms; 404 or 403 otherwise.
+         */
+        get: operations["getEditableProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profiles/{id}/follow": {
         parameters: {
             query?: never;
@@ -2507,10 +2527,13 @@ export interface components {
              */
             fields: components["schemas"]["FieldHint"][];
             /**
-             * @description The viewer holds the permission the endpoint checks first. The
-             *     endpoint may still refuse, for example in a group they can't post to.
+             * @description The viewer holds the permission the endpoint checks first, and for
+             *     an edit form may edit the item. The endpoint may still refuse, for
+             *     example in a group they can't post to.
              */
             allowed: boolean;
+            /** @description The edited item's current values, for edit forms asked for with `id`. */
+            values?: Record<string, unknown> | null;
         };
         /** @enum {string} */
         FormMethod: "POST" | "PUT" | "PATCH";
@@ -2792,6 +2815,7 @@ export interface components {
             /**
              * @description With `context_id`, the group's visibility may narrow this to its
              *     members.
+             * @default public
              */
             audience?: components["schemas"]["Audience"];
             /** @description A question that can be marked resolved. */
@@ -2805,6 +2829,7 @@ export interface components {
             /**
              * @description With `context_id`, the group's visibility may narrow this to its
              *     members.
+             * @default public
              */
             audience?: components["schemas"]["Audience"];
             context_id?: components["schemas"]["Id"] | null;
@@ -2813,8 +2838,11 @@ export interface components {
             display_name: string;
             handle?: string | null;
             about?: string;
+            /** @default public */
             visibility?: components["schemas"]["Visibility"];
+            /** @default open */
             join_policy?: components["schemas"]["JoinPolicy"];
+            /** @default members */
             post_policy?: components["schemas"]["PostPolicy"];
         };
         NewPost: {
@@ -2826,6 +2854,7 @@ export interface components {
             /**
              * @description With `context_id`, the group's visibility may narrow this to its
              *     members.
+             * @default public
              */
             audience?: components["schemas"]["Audience"];
             context_id?: components["schemas"]["Id"] | null;
@@ -2834,7 +2863,9 @@ export interface components {
             /** @description Uploads to attach, in display order. */
             media_ids?: components["schemas"]["Id"][];
             anonymous?: boolean;
+            /** @default true */
             comments_enabled?: boolean;
+            /** @default published */
             status?: components["schemas"]["PostStatus"];
             /**
              * Format: date-time
@@ -6059,7 +6090,13 @@ export interface operations {
     };
     getForm: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description The edited item, for forms whose action has `{id}`: fills in the
+                 *     action and the current values.
+                 */
+                id?: components["schemas"]["Id"];
+            };
             header?: never;
             path: {
                 name: string;
@@ -6076,6 +6113,7 @@ export interface operations {
                     "application/json": components["schemas"]["Form"];
                 };
             };
+            /** @description No such form, or no such item to edit. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7896,6 +7934,43 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getEditableProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

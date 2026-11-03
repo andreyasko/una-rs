@@ -133,11 +133,27 @@ export function CommentsLink({ href, count }: { href: string; count: number }) {
  * The action row of an item: react, comments, repost (feed items) and save.
  * Guests see the counts.
  */
-export function ItemActions({ id, viewer, stats, href, activity }: {
+/** A link to an item's edit page, for viewers who may edit it. */
+export function EditLink({ href }: { href: string }) {
+    const { t } = useTranslation();
+    return (
+        <NeoButtonLink
+            href={href}
+            style="borderless"
+            controlSize="small"
+            image={<Icon icon="Pencil" size={16} className="text-muted-foreground" />}
+            accessibilityLabel={t('Edit')}
+        />
+    );
+}
+
+export function ItemActions({ id, viewer, stats, href, edit, activity }: {
     id: string;
     viewer: ItemViewer | null | undefined;
     stats: { reactions: number; comments: number; reposts?: number };
     href?: string;
+    /** The item's edit page, shown when the viewer may edit it. */
+    edit?: string;
     activity?: Schema<'Activity'>;
 }) {
     if (!viewer) return <RsStats reactions={stats.reactions} comments={stats.comments} reposts={stats.reposts} />;
@@ -151,6 +167,7 @@ export function ItemActions({ id, viewer, stats, href, activity }: {
             )}
             {activity && <RepostButton activity={activity} />}
             <View className="flex-1" />
+            {edit && viewer.can_edit && <EditLink href={edit} />}
             <FavoriteButton id={id} viewer={viewer} />
         </Row>
     );

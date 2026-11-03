@@ -7,7 +7,8 @@ import Image from 'app/ui/atoms/image';
 import Link from 'app/ui/atoms/link';
 import Profile from 'app/ui/molecules/profile/profile';
 import { imageUrl, paths, profileProps, type BlockData } from 'app/lib/una-rs/client';
-import { FollowBar, ItemActions, JoinButton, SubscribeButton } from './actions';
+import { useCurrentUser } from 'app/context/user';
+import { EditLink, FollowBar, ItemActions, JoinButton, SubscribeButton } from './actions';
 import { RsAuthor, RsBadge, RsHtml, mediaUrl, useCount } from './common';
 
 export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
@@ -30,7 +31,7 @@ export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
                 </Row>
             </Row>
             {!!post.body_html && <RsHtml html={post.body_html} />}
-            <ItemActions id={post.id} viewer={post.viewer} stats={post.stats} />
+            <ItemActions id={post.id} viewer={post.viewer} stats={post.stats} edit={paths.edit(paths.post(post.id))} />
         </View>
     );
 }
@@ -56,7 +57,12 @@ export function DiscussionView({ data: d }: { data: BlockData['discussions.view'
             {!!d.body_html && <RsHtml html={d.body_html} />}
             <Row className="items-center gap-2">
                 <View className="flex-1 min-w-0">
-                    <ItemActions id={d.id} viewer={d.viewer} stats={{ reactions: d.stats.reactions, comments: d.stats.replies }} />
+                    <ItemActions
+                        id={d.id}
+                        viewer={d.viewer}
+                        stats={{ reactions: d.stats.reactions, comments: d.stats.replies }}
+                        edit={paths.edit(paths.discussion(d.id))}
+                    />
                 </View>
                 {d.viewer && <SubscribeButton id={d.id} subscribed={d.viewer.subscribed} />}
             </Row>
@@ -65,6 +71,8 @@ export function DiscussionView({ data: d }: { data: BlockData['discussions.view'
 }
 
 export function ProfileView({ data: profile }: { data: BlockData['identity.profile'] }) {
+    const { currentUser } = useCurrentUser();
+    const mine = !!currentUser && String(currentUser.id) === profile.id;
     return (
         <View className="gap-4">
             {profile.cover && (
@@ -78,6 +86,7 @@ export function ProfileView({ data: profile }: { data: BlockData['identity.profi
                     <H1>{profile.display_name}</H1>
                     {!!profile.handle && <Text className="text-sm text-muted-foreground">@{profile.handle}</Text>}
                 </View>
+                {mine && <EditLink href={paths.edit(paths.profile(profile.id))} />}
             </Row>
             <FollowBar profileId={profile.id} />
             {!!profile.about && <Text className="text-base text-foreground">{profile.about}</Text>}

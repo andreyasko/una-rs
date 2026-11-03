@@ -3,9 +3,11 @@
  * block's first page of data; this turns it into `PageData` NEO's layouts already
  * render: blocks keyed by cell, each with content items of a registered element type.
  */
+import { Platform } from 'react-native';
 import type { Schema } from 'una-rs-client';
 import type { PageData, PageElement } from 'app/lib/util/page-data';
 import { unaRsRequest } from './http';
+import { saveSession } from './session';
 import { imageUrl } from './client';
 
 type ResolvedPage = Schema<'ResolvedPage'>;
@@ -121,6 +123,11 @@ function pageModule(page: ResolvedPage): string {
     return 'una_rs';
 }
 
+function onlyForms(page: ResolvedPage): boolean {
+    const blocks = page.cells.flatMap((cell) => cell.blocks);
+    return blocks.length > 0 && blocks.every((b) => b.kind === 'layout.form');
+}
+
 /** Whether the page shows one item (a post, a profile …), which draws its own heading. */
 function showsItem(page: ResolvedPage): boolean {
     return page.cells.some((cell) => cell.blocks.some((b) => ITEM_VIEWS.includes(b.kind)));
@@ -144,7 +151,7 @@ function pageTitle(page: ResolvedPage): string {
 }
 
 /** The signed-in viewer as UNA's `user`, or undefined for guests. */
-function toUser(me: Schema<'Me'> | null) {
+export function toUser(me: Schema<'Me'> | null) {
     if (!me) return undefined;
     const profile: any = me.profiles?.find((p: any) => p.id === me.active_profile_id) ?? me.profiles?.[0];
     if (!profile) return undefined;
@@ -156,12 +163,14 @@ function toUser(me: Schema<'Me'> | null) {
         // NEO reads both names.
         avatar: imageUrl(profile.avatar, 'thumb'),
         url_avatar: imageUrl(profile.avatar, 'thumb'),
-        confirmed: true,
+        email: (me.account as any)?.email ?? '',
+        // A site that requires confirmed emails gives the account only `unconfirmed` until then.
+        confirmed: !(me.roles ?? []).includes('unconfirmed'),
         confirm_pending: false,
         profile_required: false,
-        informer: '',
-        menu: '',
-        toolbar: '',
+        informer: [] as any[],
+        // No member toolbar list: the header shows its tools.
+        toolbar: undefined,
     };
 }
 
@@ -195,7 +204,7 @@ export function loginFormItem(error?: string, email = '') {
 
 export const LOGIN_FORM_URL = '/api.php?r=system/login_form/TemplServiceLogin';
 
-/** Pages NEO needs that una-rs doesn't describe: sign-in and sign-out. */
+/** Pages NEO needs that una-rs doesn't describe: sign-out. */
 async function builtInPage(path: string, cookie: string | undefined, user: any) {
     const page = (uri: string, source: string, item: any) => ({
         status: 200,
@@ -210,12 +219,10 @@ async function builtInPage(path: string, cookie: string | undefined, user: any) 
             user,
         } as PageData,
     });
-    if (path === 'login') {
-        return page('login', 'system:login_form', loginFormItem());
-    }
     if (path === 'logout') {
         // Ends the session at una-rs; NEO's logout element then clears the client.
         await unaRsRequest('/api/v1/auth/logout', { method: 'POST', body: {}, cookie });
+        await saveSession(null);
         const signedOut = page('logout', 'system:logout', { id: 1, type: 'logout', data: { uri: '/' } });
         signedOut.data.user = undefined;
         return signedOut;
@@ -226,7 +233,7 @@ async function builtInPage(path: string, cookie: string | undefined, user: any) 
 /** The UNA page envelope for `path`, built from una-rs. */
 export async function unaRsPage(path: string, cookie?: string): Promise<{ status: number; code?: number; data: PageData }> {
     const normalized = '/' + path.replace(/^\/+/, '').replace(/^home$/, '');
-    const query = new URLSearchParams({ path: normalized, platform: 'web' });
+    const query = new URLSearchParams({ path: normalized, platform: Platform.OS === 'web' ? 'web' : 'native' });
     const [resolved, me] = await Promise.all([
         unaRsRequest<ResolvedPage>(`/api/v1/layout/resolve?${query}`, { cookie }),
         unaRsRequest<Schema<'Me'>>('/api/v1/me', { cookie }),
@@ -268,7 +275,8 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
             url: normalized.replace(/^\//, '') || 'home',
             module: pageModule(page),
             type: 1,
-            layout: LAYOUTS[page.layout] ?? 'layout_bar_right',
+            // A page that is only a form (sign-in, an editor) takes a narrower column.
+            layout: onlyForms(page) ? 'layout_1_column_half' : (LAYOUTS[page.layout] ?? 'layout_bar_right'),
             layout_parsed: true,
             cover_block: '',
             // The cover shows the page's title on phones (and above the blocks on

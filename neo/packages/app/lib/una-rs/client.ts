@@ -6,6 +6,7 @@
 import { Platform } from 'react-native';
 import { unaRsClient, type Schema, type UnaRsClient } from 'una-rs-client';
 import { UNA_RS_URL } from 'app/config';
+import { authHeaders } from './session';
 
 export type { BlockData, BlockKind, Schema, TypedBlock } from 'una-rs-client';
 
@@ -36,7 +37,8 @@ function csrfToken(cookie?: string): string {
 export function rsClient(cookie?: string): UnaRsClient {
     const client = unaRsClient(apiOrigin(), { cache: 'no-store' });
     client.use({
-        onRequest({ request }) {
+        async onRequest({ request }) {
+            for (const [name, value] of Object.entries(await authHeaders())) request.headers.set(name, value);
             if (cookie) request.headers.set('cookie', cookie);
             if (request.method !== 'GET') {
                 const token = csrfToken(cookie);
@@ -62,7 +64,7 @@ export function rs(): UnaRsClient {
  */
 export async function getPath<T>(path: string, signal?: AbortSignal): Promise<T> {
     const response = await fetch(apiOrigin() + path, {
-        headers: { accept: 'application/json' },
+        headers: { accept: 'application/json', ...(await authHeaders()) },
         credentials: 'include',
         cache: 'no-store',
         signal,
@@ -91,6 +93,8 @@ export const paths = {
     post: (id: string) => `/posts/${id}`,
     discussion: (id: string) => `/discussions/${id}`,
     group: (id: string) => `/groups/${id}`,
+    /** An item's edit page. */
+    edit: (itemPath: string) => `${itemPath}/edit`,
     /** The page of an item in a feed, by its kind; feed posts have none yet. */
     item: (kind: string, id: string) =>
         kind === 'post' ? `/posts/${id}` : kind === 'discussion' ? `/discussions/${id}` : '',

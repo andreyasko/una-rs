@@ -20,6 +20,8 @@ import { FormModalHost } from 'app/ui/molecules/dialogs/form-modal';
 import { UnsavedFormConfirmHost } from 'app/ui/molecules/dialogs/unsaved-form-confirm-host';
 import { VersionIncompatible, VersionWarning } from 'app/ui/molecules/system/version-notice';
 import { applySoundConfig } from 'app/lib/sound';
+import { USES_UNA_RS } from 'app/lib/una-rs';
+import RsConfirmEmail from 'app/components/una-rs/confirm-email';
 
 function WindowSizeSync() {
     const { width, height } = useWindowDimensions();
@@ -171,7 +173,8 @@ function PageLayoutContent({ layout, data, skipProfileLock = false }) {
         return <ErrorPage type={data?.page_status} />;
     }
 
-    const ConfirmEmail = components['molecule']['confirm_email']
+    // una-rs confirms by an emailed link, not UNA's code.
+    const ConfirmEmail = USES_UNA_RS ? RsConfirmEmail : components['molecule']['confirm_email']
     // confirm_pending: email just confirmed, page data not refetched yet (sockets may already report a confirmed user)
     if (currentUser && (!currentUser.confirmed || currentUser.confirm_pending) && appSetting('layout', 'lock_unconfirmed')) {
         return <ConfirmEmail url={data.url} data={data} />;

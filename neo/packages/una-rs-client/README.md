@@ -12,8 +12,8 @@ const api = unaRsClient('https://site.example');
 const { data, error } = await api.GET('/api/v1/layout/resolve', { params: { query: { path: '/posts' } } });
 ```
 
-Regenerate after the API changes, from a una-rs checkout next to the UNA
-one or from a running server:
+Regenerate after the API changes, from the repository's `openapi.json` or from a
+running server:
 
 ```bash
 yarn workspace una-rs-client generate

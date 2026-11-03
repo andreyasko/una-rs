@@ -1,5 +1,7 @@
 # NEO: guide for coding agents and contributors
 
+> **This copy lives in una-rs** (`neo/`), imported from UNA's `neo/` with its history. It's the client for una-rs and is being reshaped for its API (milestone M11 in `../docs/rewrite-plan.md`). The upstream and fork workflows below describe NEO in the UNA repository: here, never push to unacms/UNA or unacms/neo, and nothing from una-rs goes there. Upstream fixes can be brought in with `git subtree pull --prefix=neo <una-repo> master` while the two are close enough. Studio, the admin app, is `apps/studio`.
+
 NEO is the web and native client for [UNA CMS](https://unacms.com). Shared code in `packages/app` runs as a Next.js site (`apps/next`) and as an Expo app for iOS and Android (`apps/expo`). This file covers how to change NEO; [README.md](README.md) covers setup, environment variables and deployment.
 
 Paths are relative to the NEO root: `neo/` in the UNA repo, or the repository root in a fork.

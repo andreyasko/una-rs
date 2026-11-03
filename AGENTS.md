@@ -21,6 +21,10 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
 - **IDs** are `una_core::Id`: time-ordered, generated with `state.new_id()`, sent as JSON strings.
 - **No HTML in JSON** except sanitized rich text in fields named `*_html`.
 
+## Clients
+
+`neo/` is a yarn workspace with NEO (web and native) and Studio (`neo/apps/studio`). It has its own notes in `neo/AGENTS.md`. After changing routes or schemas, regenerate `openapi.json` and then the client types with `yarn workspace una-rs-client generate` from `neo/`.
+
 ## Commands
 
 The toolchain is installed via Homebrew's keg-only rustup. Put it on `PATH` first:

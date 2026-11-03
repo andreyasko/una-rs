@@ -1,0 +1,566 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use una_admin::AdminSettings;
+use una_testkit::{Auth, Member, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    let app = TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_admin::AdminModule),
+            Arc::new(una_layout::LayoutModule),
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+            Arc::new(una_media::MediaModule),
+            Arc::new(una_realtime::RealtimeModule),
+            Arc::new(una_notify::NotifyModule),
+            Arc::new(una_groups::GroupsModule),
+            Arc::new(una_posts::PostsModule),
+            Arc::new(una_discussions::DiscussionsModule),
+            Arc::new(una_timeline::TimelineModule),
+        ],
+    )
+    .await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    app
+}
+
+async fn resolve(app: &TestApp, who: &Auth, path: &str) -> una_testkit::Reply {
+    app.kernel.run_pending().await.unwrap();
+    app.get(&format!("/api/v1/layout/resolve?path={path}"), who)
+        .await
+}
+
+/// `cell/kind` of every block, in order.
+fn blocks(page: &Value) -> Vec<String> {
+    page["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|cell| {
+            cell["blocks"].as_array().unwrap().iter().map(move |b| {
+                format!(
+                    "{}/{}",
+                    cell["name"].as_str().unwrap(),
+                    b["kind"].as_str().unwrap()
+                )
+            })
+        })
+        .collect()
+}
+
+fn block<'a>(page: &'a Value, kind: &str) -> &'a Value {
+    page["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|c| c["blocks"].as_array().unwrap())
+        .find(|b| b["kind"] == kind)
+        .unwrap_or_else(|| panic!("no {kind} block in {page}"))
+}
+
+async fn admin(app: &TestApp) -> Member {
+    let boss = app.member("boss").await;
+    app.grant(&boss, "admin").await;
+    boss
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pages_come_with_their_data(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let said = app
+        .post(
+            "/api/v1/feed-posts",
+            &ana.auth,
+            json!({ "body_html": "<p>Hello</p>" }),
+        )
+        .await;
+    assert_eq!(said.status, StatusCode::CREATED);
+
+    let home = resolve(&app, &Auth::None, "/").await;
+    assert_eq!(home.status, StatusCode::OK, "{}", home.body);
+    assert_eq!(home.body["layout"], "sidebar_right");
+    assert_eq!(
+        blocks(&home.body),
+        [
+            "main/timeline.for_you",
+            "side/timeline.hot",
+            "side/discussions.list"
+        ]
+    );
+    let explore = resolve(&app, &Auth::None, "/explore/").await.body;
+    let feed = block(&explore, "timeline.public");
+    assert_eq!(feed["endpoint"], "/api/v1/feeds/public?limit=20");
+    assert_eq!(feed["paged"], true);
+    assert_eq!(feed["data"]["items"][0]["object"]["card"]["text"], "Hello");
+
+    // A disabled module's blocks drop out.
+    app.state()
+        .modules()
+        .set_enabled(app.state().db(), "discussions", false)
+        .await
+        .unwrap();
+    let home = resolve(&app, &Auth::None, "/").await.body;
+    assert_eq!(
+        blocks(&home),
+        ["main/timeline.for_you", "side/timeline.hot"]
+    );
+
+    assert_eq!(
+        resolve(&app, &Auth::None, "/nowhere").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        resolve(&app, &Auth::None, "/posts/../admin").await.status,
+        StatusCode::NOT_FOUND
+    );
+    // Members-only pages don't exist for guests.
+    assert_eq!(
+        resolve(&app, &Auth::None, "/notifications").await.status,
+        StatusCode::NOT_FOUND
+    );
+    let mine = resolve(&app, &ana.auth, "/notifications").await;
+    assert_eq!(mine.status, StatusCode::OK);
+    assert!(block(&mine.body, "notify.list")["data"]["items"].is_array());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn blocks_take_the_path_and_the_viewer(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "Mine", "body_html": "<p>x</p>", "audience": "private" }),
+        )
+        .await
+        .body;
+    let id = post["id"].as_str().unwrap();
+    let path = format!("/posts/{id}");
+
+    let own = resolve(&app, &ana.auth, &path).await.body;
+    assert_eq!(own["params"]["id"], id);
+    let view = block(&own, "posts.view");
+    assert_eq!(view["data"]["title"], "Mine");
+    assert_eq!(view["endpoint"], format!("/api/v1/posts/{id}"));
+    assert_eq!(block(&own, "social.comments")["data"]["items"], json!([]));
+
+    // Another viewer gets the page, with each block's own error.
+    let other = resolve(&app, &bob.auth, &path).await;
+    assert_eq!(other.status, StatusCode::OK);
+    let view = block(&other.body, "posts.view");
+    assert!(view["data"].is_null());
+    assert_eq!(view["error"], json!({ "status": 404, "code": "not_found" }));
+    // A path value that doesn't fit the block's type is a missing item.
+    let odd = resolve(&app, &ana.auth, "/posts/not-a-number").await.body;
+    assert_eq!(block(&odd, "posts.view")["error"]["status"], 404);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn menus_follow_roles_and_platforms(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let labels = |menu: &Value| -> Vec<String> {
+        menu["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["label"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let guest = app
+        .get("/api/v1/layout/menus/account", &Auth::None)
+        .await
+        .body;
+    assert_eq!(labels(&guest), ["Sign in", "Sign up"]);
+    assert_eq!(
+        guest["items"][0]["target"],
+        json!({ "type": "action", "action": "sign_in" })
+    );
+    let member = app
+        .get("/api/v1/layout/menus/account", &ana.auth)
+        .await
+        .body;
+    assert_eq!(labels(&member), ["Notifications", "Sign out"]);
+    assert_eq!(
+        app.get("/api/v1/layout/menus/nope", &Auth::None)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    let boss = admin(&app).await;
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/footer",
+            &boss.auth,
+            json!({ "items": [
+                { "label": "About", "target": { "type": "route", "path": "/about" }, "children": [
+                    { "label": "Team", "target": { "type": "route", "path": "/about/team" } },
+                ] },
+                { "label": "App only", "target": { "type": "action", "action": "compose" }, "platforms": ["native"] },
+                { "label": "Blog", "target": { "type": "url", "href": "https://unacms.com/blog" } },
+            ] }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let web = app
+        .get("/api/v1/layout/menus/footer", &Auth::None)
+        .await
+        .body;
+    assert_eq!(labels(&web), ["About", "Blog"]);
+    assert_eq!(web["items"][0]["children"][0]["label"], "Team");
+    let native = app
+        .get("/api/v1/layout/menus/footer?platform=native", &Auth::None)
+        .await
+        .body;
+    assert_eq!(labels(&native), ["About", "App only", "Blog"]);
+
+    let hostile = app
+        .put(
+            "/api/v1/admin/layout/menus/footer",
+            &boss.auth,
+            json!({ "items": [
+                { "label": "x", "target": { "type": "url", "href": "javascript:alert(1)" } },
+                { "label": "y", "target": { "type": "route", "path": "//evil.example" } },
+            ] }),
+        )
+        .await;
+    assert_eq!(hostile.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let denied = app
+        .put(
+            "/api/v1/admin/layout/menus/footer",
+            &ana.auth,
+            json!({ "items": [] }),
+        )
+        .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        app.delete("/api/v1/admin/layout/menus/footer", &boss.auth)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.get("/api/v1/layout/menus/footer", &Auth::None)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pages_are_checked_when_saved(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, boss) = (app.member("ana").await, admin(&app).await);
+    let types = app
+        .get("/api/v1/admin/layout/blocks", &boss.auth)
+        .await
+        .body;
+    let kinds: Vec<&str> = types
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["kind"].as_str().unwrap())
+        .collect();
+    assert!(kinds.contains(&"layout.text") && kinds.contains(&"timeline.profile"));
+    let profile = types
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "timeline.profile")
+        .unwrap();
+    assert!(
+        profile["params"]["properties"]["id"].is_object(),
+        "{profile}"
+    );
+    assert_eq!(
+        app.get("/api/v1/admin/layout/blocks", &ana.auth)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    let page = json!({
+        "uri": "/about",
+        "layout": "sidebar_right",
+        "title": "About us",
+        "blocks": [
+            { "cell": "main", "kind": "layout.text", "params": { "body_html": "<h2>Hi</h2><script>x()</script>" } },
+            { "cell": "side", "kind": "layout.menu", "params": { "menu": "main" } },
+            { "cell": "main", "kind": "timeline.public", "params": { "limit": 3 }, "platforms": ["native"] },
+        ],
+    });
+    let created = app
+        .post("/api/v1/admin/layout/pages", &boss.auth, page.clone())
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    assert_eq!(
+        created.body["blocks"][0]["params"]["body_html"],
+        "<h2>Hi</h2>"
+    );
+    let id = created.body["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        app.post("/api/v1/admin/layout/pages", &boss.auth, page)
+            .await
+            .code(),
+        Some("uri_taken")
+    );
+
+    let about = resolve(&app, &Auth::None, "/about").await.body;
+    assert_eq!(blocks(&about), ["main/layout.text", "side/layout.menu"]);
+    assert_eq!(
+        block(&about, "layout.text")["data"]["body_html"],
+        "<h2>Hi</h2>"
+    );
+    assert_eq!(block(&about, "layout.menu")["data"][0]["label"], "Home");
+    let native = resolve(&app, &Auth::None, "/about&platform=native")
+        .await
+        .body;
+    assert_eq!(blocks(&native).len(), 3);
+
+    let invalid = |blocks: Value| json!({ "uri": "/bad", "layout": "single", "blocks": blocks });
+    for (body, field) in [
+        (
+            invalid(json!([{ "cell": "main", "kind": "nope.nope" }])),
+            "blocks[0].kind",
+        ),
+        (
+            invalid(json!([{ "cell": "side", "kind": "timeline.public" }])),
+            "blocks[0].cell",
+        ),
+        (
+            invalid(
+                json!([{ "cell": "main", "kind": "timeline.public", "params": { "limit": "lots" } }]),
+            ),
+            "blocks[0].params",
+        ),
+        (
+            invalid(
+                json!([{ "cell": "main", "kind": "timeline.public", "params": { "extra": 1 } }]),
+            ),
+            "blocks[0].params",
+        ),
+        // `/bad` has no `{id}` for the post to come from.
+        (
+            invalid(json!([{ "cell": "main", "kind": "posts.view" }])),
+            "blocks[0].params",
+        ),
+        (json!({ "uri": "about", "layout": "single" }), "uri"),
+    ] {
+        let reply = app
+            .post("/api/v1/admin/layout/pages", &boss.auth, body)
+            .await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        assert_eq!(reply.body["errors"][0]["field"], field, "{}", reply.body);
+    }
+    // With an `{id}` in the path, the post's id comes from it.
+    let with_id = app
+        .post(
+            "/api/v1/admin/layout/pages",
+            &boss.auth,
+            json!({ "uri": "/read/{id}", "layout": "single", "blocks": [{ "cell": "main", "kind": "posts.view" }] }),
+        )
+        .await;
+    assert_eq!(with_id.status, StatusCode::CREATED, "{}", with_id.body);
+    assert_eq!(with_id.body["blocks"][0]["params"], json!({}));
+
+    let replaced = app
+        .put(
+            &format!("/api/v1/admin/layout/pages/{id}"),
+            &boss.auth,
+            json!({ "uri": "/about", "layout": "single", "visible_to": ["member"], "blocks": [] }),
+        )
+        .await;
+    assert_eq!(replaced.status, StatusCode::OK, "{}", replaced.body);
+    assert_eq!(
+        resolve(&app, &Auth::None, "/about").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        resolve(&app, &ana.auth, "/about").await.body["cells"][0]["blocks"],
+        json!([])
+    );
+
+    assert_eq!(
+        app.delete(&format!("/api/v1/admin/layout/pages/{id}"), &boss.auth)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    let audit = app.get("/api/v1/admin/audit", &boss.auth).await.body;
+    let actions: Vec<&str> = audit["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["action"].as_str().unwrap())
+        .collect();
+    assert!(actions.contains(&"layout.page_created") && actions.contains(&"layout.page_deleted"));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn forms_describe_request_bodies(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let names: Vec<String> = app
+        .get("/api/v1/forms", &Auth::None)
+        .await
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap().to_owned())
+        .collect();
+    for name in [
+        "identity.login",
+        "posts.new",
+        "discussions.new",
+        "timeline.post",
+        "groups.new",
+        "social.comment",
+    ] {
+        assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    }
+
+    let form = app.get("/api/v1/forms/posts.new", &ana.auth).await.body;
+    assert_eq!(
+        (form["method"].as_str(), form["action"].as_str()),
+        (Some("POST"), Some("/api/v1/posts"))
+    );
+    assert_eq!(form["allowed"], true);
+    assert_eq!(form["schema"]["properties"]["title"]["type"], "string");
+    assert_eq!(
+        form["schema"]["properties"]["audience"]["$ref"],
+        "#/$defs/Audience"
+    );
+    assert!(
+        form["schema"]["$defs"]["Audience"]["enum"].is_array(),
+        "{}",
+        form["schema"]
+    );
+    assert_eq!(
+        form["fields"][2],
+        json!({ "field": "body_html", "widget": "rich_text" })
+    );
+    assert_eq!(
+        form["fields"][5],
+        json!({ "field": "category_id", "widget": "select", "options": "/posts/categories" })
+    );
+    assert_eq!(
+        app.get("/api/v1/forms/posts.new", &Auth::None).await.body["allowed"],
+        false
+    );
+    assert_eq!(
+        app.get("/api/v1/forms/identity.login", &Auth::None)
+            .await
+            .body["allowed"],
+        true
+    );
+
+    app.state()
+        .modules()
+        .set_enabled(app.state().db(), "posts", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        app.get("/api/v1/forms/posts.new", &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn moderators_see_everything_waiting(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, mod_) = (app.member("ana").await, app.member("mod").await);
+    app.grant(&mod_, "moderator").await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_posts::PostsSettings {
+                moderate_new_posts: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    app.post(
+        "/api/v1/posts",
+        &ana.auth,
+        json!({ "title": "Review me", "body_html": "<p>x</p>" }),
+    )
+    .await;
+    let queue = app.get("/api/v1/moderation/pending", &mod_.auth).await;
+    assert_eq!(queue.status, StatusCode::OK, "{}", queue.body);
+    let item = &queue.body["items"][0];
+    assert_eq!(
+        (
+            item["kind"].as_str(),
+            item["card"]["title"].as_str(),
+            item["author"]["handle"].as_str()
+        ),
+        (Some("post"), Some("Review me"), Some("ana"))
+    );
+    assert_eq!(
+        app.get("/api/v1/moderation/pending", &ana.auth)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_starting_site_uses_real_block_types(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
+    assert_eq!(pages.as_array().unwrap().len(), 10);
+    for page in pages.as_array().unwrap() {
+        let id = page["id"].as_str().unwrap();
+        let definition = app
+            .get(&format!("/api/v1/admin/layout/pages/{id}"), &boss.auth)
+            .await
+            .body;
+        // Saving it unchanged passes every check a Studio edit would.
+        let saved = app
+            .put(
+                &format!("/api/v1/admin/layout/pages/{id}"),
+                &boss.auth,
+                definition.clone(),
+            )
+            .await;
+        assert_eq!(
+            saved.status,
+            StatusCode::OK,
+            "{} {}",
+            page["uri"],
+            saved.body
+        );
+        assert_eq!(
+            saved.body["blocks"].as_array().unwrap().len(),
+            definition["blocks"].as_array().unwrap().len()
+        );
+    }
+}

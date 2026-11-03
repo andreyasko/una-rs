@@ -25,7 +25,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(unread_count))
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Sort {
     /// Most recently started or replied to first.
@@ -41,7 +41,7 @@ pub enum Sort {
     Featured,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Filter {
     /// Nobody has replied yet.
@@ -69,6 +69,18 @@ pub struct ListQuery {
     pub context: Option<Id>,
     pub author: Option<Id>,
     pub cursor: Option<String>,
+    pub limit: Option<u32>,
+}
+
+/// Parameters of the discussion list block.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListBlock {
+    pub sort: Option<Sort>,
+    pub filter: Option<Filter>,
+    pub category: Option<Id>,
+    pub context: Option<Id>,
+    pub author: Option<Id>,
     pub limit: Option<u32>,
 }
 

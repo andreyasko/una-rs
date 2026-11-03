@@ -31,6 +31,7 @@ use utoipa::OpenApi;
         (name = "groups", description = "Groups, membership, roles, invitations and group content."),
         (name = "discussions", description = "Forum threads: categories, replies, pinning, locking, resolving, subscriptions and unread tracking."),
         (name = "timeline", description = "Feed posts, reposts, and the home, public, hot, For You and profile feeds."),
+        (name = "layout", description = "Server-driven pages and menus, form schemas, and their editing for Studio."),
     ),
     components(schemas(Problem, FieldError)),
 )]

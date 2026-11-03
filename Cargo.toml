@@ -30,6 +30,7 @@ una-posts = { path = "modules/posts" }
 una-groups = { path = "modules/groups" }
 una-discussions = { path = "modules/discussions" }
 una-timeline = { path = "modules/timeline" }
+una-layout = { path = "crates/una-layout" }
 una-identity = { path = "crates/una-identity" }
 una-graph = { path = "crates/una-graph" }
 una-content = { path = "crates/una-content" }
@@ -63,6 +64,7 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 clap = { version = "4.6.7", features = ["derive", "env"] }
 cron = "0.17.0"
 figment = { version = "0.10.19", features = ["env", "toml"] }
+form_urlencoded = "1.2.2"
 futures = "0.3.34"
 http-body-util = "0.1.5"
 metrics = "0.24.6"

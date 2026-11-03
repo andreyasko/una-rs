@@ -18,8 +18,9 @@ A Rust rewrite of the [UNA](https://github.com/unacms/UNA) community platform se
 | M4 Groups | Done: public, closed and secret groups; open, approval and invite-only joining; owner, admin, moderator and member roles; bans; invitations and invite links; posting into groups checked on submit; group content filtered by the shared visibility rule |
 | M5 Discussions | Done: categories in a tree, each optionally limited to some roles; pinning, locking, resolving with an answer; last reply kept in step with replies; subscriptions that notify; read positions and unread counts; discussions in groups |
 | M6 Timeline | Done: activities from posts, discussions and feed posts; reposts; home inboxes written on post, with large accounts and groups read on demand; public, hot, For You and profile or group feeds; pinned, sticky and promoted activities; mutes and blocks applied; live hints over WebSocket |
-| M7 Layout and admin | Next |
-| M8–M10 | Planned; M10 is the Studio app |
+| M7 Layout and admin | Done: pages, blocks and menus with role and platform filters; block types and forms declared by modules; `/layout/resolve` returns each block's first page of data in one round trip; form schemas from the request types; page and menu editing for Studio, checked and audited; one moderation queue for every kind of content |
+| M8 Migration and scale | Next |
+| M9–M10 | Planned; M10 is the Studio app |
 
 ## Quick start
 

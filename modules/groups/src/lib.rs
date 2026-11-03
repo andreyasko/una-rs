@@ -25,7 +25,8 @@ use serde_json::json;
 use una_content::{Audience, ContextProvider, Contexts};
 use una_core::{Error, FieldError, Id, Result};
 use una_kernel::{
-    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+    AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemParams, ListParams,
+    Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
 };
 use una_notify::Note;
 use utoipa::ToSchema;
@@ -122,6 +123,35 @@ impl Module for GroupsModule {
                 una_notify::deliver(&state, e.id, note).await
             },
         );
+        r.block(BlockSpec::new::<ListParams>(
+            "groups.list",
+            "Groups people can find, largest first.",
+            "/groups",
+            true,
+        ));
+        r.block(BlockSpec::new::<ItemParams>(
+            "groups.view",
+            "One group's card.",
+            "/groups/{id}",
+            false,
+        ));
+        r.form(FormSpec::new::<api::NewGroup>(
+            "groups.new",
+            "Create a group.",
+            FormMethod::Post,
+            "/groups",
+            Some(permissions::CREATE),
+            const {
+                &[
+                    FieldHint::new("display_name", Widget::Text),
+                    FieldHint::new("handle", Widget::Text),
+                    FieldHint::new("about", Widget::Textarea),
+                    FieldHint::new("visibility", Widget::Select),
+                    FieldHint::new("join_policy", Widget::Select),
+                    FieldHint::new("post_policy", Widget::Select),
+                ]
+            },
+        ));
         r.routes(
             OpenApiRouter::new()
                 .merge(api::routes())

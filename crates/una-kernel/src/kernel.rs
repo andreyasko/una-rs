@@ -86,6 +86,8 @@ impl Kernel {
             modules,
             i18n,
             permissions: registry.permissions,
+            blocks: registry.blocks,
+            forms: registry.forms,
             extensions: Extensions::new(registry.change_hooks),
             metrics: options.metrics,
         });

@@ -19,6 +19,7 @@ use crate::cron::CronSpec;
 use crate::events::{DomainEvent, Envelope, Subscriber, subscriber_entry};
 use crate::extension::{ChangeHook, ExtensionInit};
 use crate::jobs::{Job, JobEntry};
+use crate::layout::{BlockSpec, FormSpec};
 use crate::listener;
 use crate::permission::PermissionSpec;
 use crate::settings::{SettingsEntry, SettingsGroup};
@@ -60,6 +61,8 @@ pub struct Registry {
     pub(crate) extensions: Vec<ExtensionInit>,
     pub(crate) change_hooks: HashMap<&'static str, Vec<ChangeHook>>,
     pub(crate) background: Vec<(&'static str, BackgroundTask)>,
+    pub(crate) blocks: Vec<BlockSpec>,
+    pub(crate) forms: Vec<FormSpec>,
     errors: Vec<String>,
 }
 
@@ -82,6 +85,8 @@ impl Registry {
             extensions: Vec::new(),
             change_hooks: HashMap::new(),
             background: Vec::new(),
+            blocks: Vec::new(),
+            forms: Vec::new(),
             errors: Vec::new(),
         };
 
@@ -268,6 +273,31 @@ impl Registrar<'_> {
             .entry(topic)
             .or_default()
             .push(hook);
+    }
+
+    /// Offers a block type for pages. Its endpoint must be one of this
+    /// module's GET routes.
+    pub fn block(&mut self, mut spec: BlockSpec) {
+        if self.registry.blocks.iter().any(|b| b.kind == spec.kind) {
+            self.registry
+                .errors
+                .push(format!("block type `{}` is registered twice", spec.kind));
+            return;
+        }
+        spec.module = self.module;
+        self.registry.blocks.push(spec);
+    }
+
+    /// Describes one of this module's mutation endpoints as a form.
+    pub fn form(&mut self, mut spec: FormSpec) {
+        if self.registry.forms.iter().any(|f| f.name == spec.name) {
+            self.registry
+                .errors
+                .push(format!("form `{}` is registered twice", spec.name));
+            return;
+        }
+        spec.module = self.module;
+        self.registry.forms.push(spec);
     }
 
     /// Runs `task` in every `una` process until shutdown is requested. It

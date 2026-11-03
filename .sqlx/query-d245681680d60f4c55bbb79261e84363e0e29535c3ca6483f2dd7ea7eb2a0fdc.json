@@ -1,0 +1,134 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", menu, parent_id AS \"parent_id: Id\", label, label_key, icon, target,\n                  visible_to, platforms, enabled\n           FROM menu_items ORDER BY menu, position, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "menu",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "menu"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "parent_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "label_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "label_key"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "icon",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "target",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "visible_to",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "visible_to"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "platforms",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "platforms"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "d245681680d60f4c55bbb79261e84363e0e29535c3ca6483f2dd7ea7eb2a0fdc"
+}

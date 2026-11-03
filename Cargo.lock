@@ -3821,6 +3821,7 @@ dependencies = [
  "una-groups",
  "una-identity",
  "una-kernel",
+ "una-layout",
  "una-mail",
  "una-media",
  "una-notify",
@@ -4072,6 +4073,39 @@ dependencies = [
  "tracing-subscriber",
  "una-core",
  "una-db",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "una-layout"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "form_urlencoded",
+ "futures",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tower",
+ "una-acl",
+ "una-admin",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-discussions",
+ "una-graph",
+ "una-groups",
+ "una-identity",
+ "una-kernel",
+ "una-media",
+ "una-notify",
+ "una-posts",
+ "una-realtime",
+ "una-social",
+ "una-testkit",
+ "una-timeline",
  "utoipa",
  "utoipa-axum",
 ]

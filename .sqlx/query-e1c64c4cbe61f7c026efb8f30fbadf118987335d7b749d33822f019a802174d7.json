@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", parent_id AS \"parent_id: Id\", label, label_key, icon, target,\n                  visible_to, platforms\n           FROM menu_items WHERE menu = $1 AND enabled ORDER BY position, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "parent_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "label_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "label_key"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "icon",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "target",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "visible_to",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "visible_to"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "platforms",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "platforms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "e1c64c4cbe61f7c026efb8f30fbadf118987335d7b749d33822f019a802174d7"
+}

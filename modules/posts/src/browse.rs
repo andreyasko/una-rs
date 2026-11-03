@@ -26,7 +26,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(my_posts))
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Sort {
     /// Newest first.
@@ -52,6 +52,17 @@ pub struct ListQuery {
     /// Only posts in this group.
     pub context: Option<Id>,
     pub cursor: Option<String>,
+    pub limit: Option<u32>,
+}
+
+/// Parameters of the post list block.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListBlock {
+    pub sort: Option<Sort>,
+    pub author: Option<Id>,
+    pub category: Option<Id>,
+    pub context: Option<Id>,
     pub limit: Option<u32>,
 }
 

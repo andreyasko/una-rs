@@ -78,6 +78,7 @@ impl Module for IdentityModule {
         r.job::<PruneSessions>();
         r.cron("identity.prune_sessions", "0 5 4 * * *", PruneSessions);
         r.routes(api::routes());
+        api::layout(r);
         r.translations("en", include_str!("../i18n/en.json"));
     }
 }

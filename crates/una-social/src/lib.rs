@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_core::{FieldError, Id, Result};
 use una_kernel::{
-    AppState, Job, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, Job, Manifest, Module,
+    PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
 };
 use utoipa_axum::router::OpenApiRouter;
 
@@ -93,6 +94,25 @@ impl Module for SocialModule {
         ));
         r.job::<PruneViewMarks>();
         r.cron("social.prune_view_marks", "0 20 2 * * *", PruneViewMarks);
+        r.block(BlockSpec::new::<ItemListParams>(
+            "social.comments",
+            "Comments on an item, oldest first.",
+            "/content/{id}/comments",
+            true,
+        ));
+        r.form(FormSpec::new::<comments::NewComment>(
+            "social.comment",
+            "Comment on an item, or reply to a comment.",
+            FormMethod::Post,
+            "/content/{id}/comments",
+            Some(permissions::COMMENT),
+            const {
+                &[
+                    FieldHint::new("body", Widget::Textarea),
+                    FieldHint::new("parent_id", Widget::Hidden),
+                ]
+            },
+        ));
         r.routes(
             OpenApiRouter::new()
                 .merge(comments::routes())

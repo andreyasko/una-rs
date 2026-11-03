@@ -7,6 +7,7 @@
 //! - [`settings`]: typed, validated, hot-reloaded site settings.
 //! - [`i18n`]: message catalogs.
 //! - [`http`]: problem-details errors and extractors for module handlers.
+//! - [`layout`]: block and form types for server-driven pages.
 
 mod builtin;
 pub mod config;
@@ -17,6 +18,7 @@ pub mod http;
 pub mod i18n;
 pub mod jobs;
 mod kernel;
+pub mod layout;
 mod listener;
 pub mod module;
 pub mod permission;
@@ -31,6 +33,10 @@ pub use events::{DomainEvent, Envelope, publish};
 pub use extension::notify;
 pub use jobs::{Enqueue, Job, JobStatus};
 pub use kernel::{Kernel, KernelOptions, Roles};
+pub use layout::{
+    BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams, ListParams, NoParams,
+    Widget,
+};
 pub use module::{Manifest, Module, Modules, Registrar, Registry};
 pub use permission::{PermissionSpec, Quota, roles};
 pub use settings::{Settings, SettingsGroup, SettingsGroupInfo};

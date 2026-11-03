@@ -77,8 +77,9 @@ impl SettingsGroup for AdminSettings {
     const KEY: &'static str = "admin";
 }
 
-/// The viewer's account, if it may use the admin API.
-async fn admin(state: &AppState, viewer: &Viewer) -> Result<Id> {
+/// The viewer's account, if it may use the admin API. Other modules'
+/// admin endpoints call this too.
+pub async fn require_admin(state: &AppState, viewer: &Viewer) -> Result<Id> {
     state.ext::<Acl>().check(&viewer.roles, MANAGE)?;
     if state.settings().get::<AdminSettings>().require_two_factor {
         let two_factor = sqlx::query_scalar!(
@@ -94,7 +95,8 @@ async fn admin(state: &AppState, viewer: &Viewer) -> Result<Id> {
     Ok(viewer.account_id)
 }
 
-async fn audit(
+/// Records an admin change in the audit log.
+pub async fn audit(
     state: &AppState,
     account: Id,
     ip: ClientIp,
@@ -116,7 +118,7 @@ async fn audit(
     Ok(())
 }
 
-const NEEDS_ADMIN: &str = "`permission_denied` or `two_factor_required`.";
+pub const NEEDS_ADMIN: &str = "`permission_denied` or `two_factor_required`.";
 
 /// Every settings group, with the JSON Schema of its value.
 #[utoipa::path(
@@ -127,7 +129,7 @@ async fn list_settings(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<SettingsGroupInfo>>> {
-    admin(&state, &viewer).await?;
+    require_admin(&state, &viewer).await?;
     Ok(Json(state.settings().groups()))
 }
 
@@ -149,7 +151,7 @@ async fn update_settings(
     Path(key): Path<String>,
     Json(value): Json<Value>,
 ) -> ApiResult<Json<SettingsGroupInfo>> {
-    let account = admin(&state, &viewer).await?;
+    let account = require_admin(&state, &viewer).await?;
     let stored = state
         .settings()
         .update_json(state.db(), &key, value)
@@ -187,7 +189,7 @@ async fn list_modules(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<ModuleState>>> {
-    admin(&state, &viewer).await?;
+    require_admin(&state, &viewer).await?;
     let modules = state.modules();
     Ok(Json(
         modules
@@ -224,7 +226,7 @@ async fn set_module(
     Path(name): Path<String>,
     Json(toggle): Json<ModuleToggle>,
 ) -> ApiResult<StatusCode> {
-    let account = admin(&state, &viewer).await?;
+    let account = require_admin(&state, &viewer).await?;
     let modules = state.modules();
     let manifest = modules
         .manifests()
@@ -284,7 +286,7 @@ async fn list_permissions(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<PermissionInfo>>> {
-    admin(&state, &viewer).await?;
+    require_admin(&state, &viewer).await?;
     let acl = state.ext::<Acl>();
     Ok(Json(
         acl.specs()
@@ -331,7 +333,7 @@ async fn set_grant(
     Path((role, permission)): Path<(String, String)>,
     Json(request): Json<GrantRequest>,
 ) -> ApiResult<StatusCode> {
-    let account = admin(&state, &viewer).await?;
+    let account = require_admin(&state, &viewer).await?;
     if request
         .quota
         .is_some_and(|q| q.count == 0 || q.period_secs == 0)
@@ -368,7 +370,7 @@ async fn reset_grant(
     ip: ClientIp,
     Path((role, permission)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    let account = admin(&state, &viewer).await?;
+    let account = require_admin(&state, &viewer).await?;
     state
         .ext::<Acl>()
         .set_grant(state.db(), &role, &permission, None)
@@ -406,7 +408,7 @@ async fn audit_log(
     viewer: Viewer,
     Query(request): Query<PageRequest>,
 ) -> ApiResult<Json<Page<AuditEntry>>> {
-    admin(&state, &viewer).await?;
+    require_admin(&state, &viewer).await?;
     let after: Option<Cursor> = request.after()?;
     let rows = sqlx::query_as!(
         AuditEntry,

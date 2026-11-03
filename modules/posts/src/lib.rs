@@ -24,8 +24,8 @@ use serde::{Deserialize, Serialize};
 use una_content::{Card, CardSource, Cards};
 use una_core::{FieldError, Id};
 use una_kernel::{
-    AppState, Job, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, publish,
-    roles,
+    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, Job, Manifest, Module,
+    PermissionSpec, Quota, Registrar, SettingsGroup, Widget, publish, roles,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -98,6 +98,62 @@ impl Module for PostsModule {
             "Manage post categories.",
             &[roles::ADMIN],
             None,
+        ));
+        r.block(BlockSpec::new::<browse::ListBlock>(
+            "posts.list",
+            "Published posts, by author, category or group, in an order.",
+            "/posts",
+            true,
+        ));
+        r.block(BlockSpec::new::<ItemParams>(
+            "posts.view",
+            "One post with its body.",
+            "/posts/{id}",
+            false,
+        ));
+        r.form(FormSpec::new::<api::NewPost>(
+            "posts.new",
+            "Write a post.",
+            FormMethod::Post,
+            "/posts",
+            Some(permissions::CREATE),
+            const {
+                &[
+                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("summary", Widget::Textarea),
+                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::new("cover_media_id", Widget::Media),
+                    FieldHint::new("media_ids", Widget::Media),
+                    FieldHint::select("category_id", "/posts/categories"),
+                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("audience", Widget::Select),
+                    FieldHint::new("status", Widget::Select),
+                    FieldHint::new("publish_at", Widget::DateTime),
+                    FieldHint::new("anonymous", Widget::Toggle),
+                    FieldHint::new("comments_enabled", Widget::Toggle),
+                ]
+            },
+        ));
+        r.form(FormSpec::new::<api::PostChanges>(
+            "posts.edit",
+            "Edit a post.",
+            FormMethod::Patch,
+            "/posts/{id}",
+            None,
+            const {
+                &[
+                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("summary", Widget::Textarea),
+                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::new("cover_media_id", Widget::Media),
+                    FieldHint::new("media_ids", Widget::Media),
+                    FieldHint::select("category_id", "/posts/categories"),
+                    FieldHint::new("audience", Widget::Select),
+                    FieldHint::new("status", Widget::Select),
+                    FieldHint::new("publish_at", Widget::DateTime),
+                    FieldHint::new("comments_enabled", Widget::Toggle),
+                ]
+            },
         ));
         r.job::<PublishDue>();
         r.cron("posts.publish_due", "0 * * * * *", PublishDue);

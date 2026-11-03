@@ -1,0 +1,427 @@
+//! Turning a path into a page whose blocks carry their first page of data,
+//! so a client renders it in one round trip.
+
+use std::collections::BTreeMap;
+
+use axum::Extension;
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{Method, Request, StatusCode};
+use futures::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tower::ServiceExt;
+use una_core::{Error, Id, Result};
+use una_identity::MaybeViewer;
+use una_kernel::AppState;
+use una_kernel::http::{ApiResult, ApiRouter, Json, Path, Problem, Query};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::model::{Layout, Pattern, Platform, Target, allows, endpoint_url, on_platform};
+use crate::{Kind, MenuParams, kind};
+
+/// Blocks of one page fetched at the same time.
+const CONCURRENT_BLOCKS: usize = 8;
+/// Largest block response read in-process.
+const MAX_BLOCK_BYTES: usize = 2 * 1024 * 1024;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(resolve))
+        .routes(routes!(menu))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ResolveQuery {
+    /// A path on the site, such as `/posts/123`.
+    pub path: String,
+    #[serde(default)]
+    pub platform: Platform,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BlockError {
+    pub status: u16,
+    /// The problem's `code`, when the endpoint gave one.
+    pub code: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ResolvedBlock {
+    pub id: Id,
+    pub kind: String,
+    pub title: String,
+    pub title_key: Option<String>,
+    /// Where the data came from, under `/api/v1`; for paged blocks, fetch
+    /// more by adding `cursor`.
+    pub endpoint: Option<String>,
+    pub paged: bool,
+    /// The endpoint's response body: the block's first page.
+    pub data: Option<Value>,
+    /// Set instead of `data` when the endpoint failed; the rest of the page
+    /// is unaffected.
+    pub error: Option<BlockError>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Cell {
+    pub name: String,
+    pub blocks: Vec<ResolvedBlock>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ResolvedPage {
+    pub id: Id,
+    /// The pattern that matched, such as `/posts/{id}`.
+    pub uri: String,
+    pub layout: Layout,
+    pub title: String,
+    pub title_key: Option<String>,
+    /// Values of the pattern's `{name}` segments.
+    pub params: BTreeMap<String, String>,
+    /// The layout's cells in reading order, empty ones included.
+    pub cells: Vec<Cell>,
+}
+
+struct PageRow {
+    id: Id,
+    uri: String,
+    layout: Layout,
+    title: String,
+    title_key: Option<String>,
+    visible_to: Option<Vec<String>>,
+}
+
+struct BlockRow {
+    id: Id,
+    cell: String,
+    kind: String,
+    params: Value,
+    title: String,
+    title_key: Option<String>,
+    visible_to: Option<Vec<String>>,
+    platforms: Option<Vec<String>>,
+}
+
+/// The segments of a requested path, or `None` if it can't name a page.
+fn segments(path: &str) -> Option<Vec<&str>> {
+    let path = path.strip_prefix('/')?;
+    if path.len() > 400 {
+        return None;
+    }
+    let path = path.strip_suffix('/').unwrap_or(path);
+    if path.is_empty() {
+        return Some(Vec::new());
+    }
+    let parts: Vec<&str> = path.split('/').collect();
+    let fine =
+        |p: &&str| !p.is_empty() && *p != "." && *p != ".." && !p.contains(['?', '#', '%', '\\']);
+    parts.iter().all(fine).then_some(parts)
+}
+
+/// The page for a path, with every block the viewer may see on this
+/// platform. Blocks from disabled modules are left out; a block whose data
+/// fails carries the error instead.
+#[utoipa::path(
+    get, path = "/layout/resolve", tag = "layout", operation_id = "resolvePage", params(ResolveQuery),
+    responses((status = 200, body = ResolvedPage), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn resolve(
+    State(state): State<AppState>,
+    Extension(api): Extension<ApiRouter>,
+    viewer: MaybeViewer,
+    Query(query): Query<ResolveQuery>,
+) -> ApiResult<Json<ResolvedPage>> {
+    let parts = segments(&query.path).ok_or(Error::not_found("page"))?;
+    let roles = viewer.roles();
+    let pages = sqlx::query_as!(
+        PageRow,
+        r#"SELECT id AS "id: Id", uri, layout AS "layout: Layout", title, title_key, visible_to FROM pages"#
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    let (page, params) = pages
+        .into_iter()
+        .filter_map(|p| {
+            let pattern = Pattern::parse(&p.uri).ok()?;
+            let captured = pattern.matches(&parts)?;
+            Some((pattern.specificity(), p, captured))
+        })
+        .max_by_key(|(rank, p, _)| (*rank, std::cmp::Reverse(p.id)))
+        .map(|(_, p, captured)| (p, captured))
+        .ok_or(Error::not_found("page"))?;
+    if !allows(page.visible_to.as_deref(), &roles) {
+        return Err(Error::not_found("page").into());
+    }
+
+    let blocks = sqlx::query_as!(
+        BlockRow,
+        r#"SELECT id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms
+           FROM page_blocks WHERE page_id = $1 AND enabled ORDER BY cell, position"#,
+        page.id.get()
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    let shown: Vec<BlockRow> = blocks
+        .into_iter()
+        .filter(|b| {
+            allows(b.visible_to.as_deref(), &roles)
+                && on_platform(b.platforms.as_deref(), query.platform)
+        })
+        .collect();
+    // Futures are lazy: at most `CONCURRENT_BLOCKS` of them run at once.
+    let pending: Vec<_> = shown
+        .iter()
+        .map(|b| fill(&state, &api, &viewer, b, &params, query.platform))
+        .collect();
+    let filled: Vec<Result<Option<ResolvedBlock>>> = futures::stream::iter(pending)
+        .buffered(CONCURRENT_BLOCKS)
+        .collect()
+        .await;
+
+    let mut cells: Vec<Cell> = page
+        .layout
+        .cells()
+        .iter()
+        .map(|name| Cell {
+            name: (*name).to_owned(),
+            blocks: Vec::new(),
+        })
+        .collect();
+    for (row, block) in shown.iter().zip(filled) {
+        if let Some(block) = block?
+            && let Some(cell) = cells.iter_mut().find(|c| c.name == row.cell)
+        {
+            cell.blocks.push(block);
+        }
+    }
+    Ok(Json(ResolvedPage {
+        id: page.id,
+        uri: page.uri,
+        layout: page.layout,
+        title: page.title,
+        title_key: page.title_key,
+        params,
+        cells,
+    }))
+}
+
+/// A block with its data, or `None` when its type is gone or its module
+/// is disabled.
+async fn fill(
+    state: &AppState,
+    api: &ApiRouter,
+    viewer: &MaybeViewer,
+    row: &BlockRow,
+    captured: &BTreeMap<String, String>,
+    platform: Platform,
+) -> Result<Option<ResolvedBlock>> {
+    let mut block = ResolvedBlock {
+        id: row.id,
+        kind: row.kind.clone(),
+        title: row.title.clone(),
+        title_key: row.title_key.clone(),
+        endpoint: None,
+        paged: false,
+        data: None,
+        error: None,
+    };
+    let failed = |status: StatusCode, code: &str| BlockError {
+        status: status.as_u16(),
+        code: Some(code.to_owned()),
+    };
+    match kind(state, &row.kind) {
+        None => return Ok(None),
+        Some(Kind::Text) => block.data = Some(row.params.clone()),
+        Some(Kind::Menu) => {
+            let menu = serde_json::from_value::<MenuParams>(row.params.clone())
+                .map_err(|e| Error::Internal(e.into()))?;
+            match load_menu(state, viewer, &menu.menu, platform).await {
+                Ok(items) => {
+                    block.data =
+                        Some(serde_json::to_value(items).map_err(|e| Error::Internal(e.into()))?)
+                }
+                Err(Error::NotFound { .. }) => {
+                    block.error = Some(failed(StatusCode::NOT_FOUND, "not_found"))
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Some(Kind::Data(spec)) => {
+            if !state.modules().is_enabled(spec.module()) {
+                return Ok(None);
+            }
+            block.paged = spec.paged;
+            let mut params = match &row.params {
+                Value::Object(map) => map.clone(),
+                _ => serde_json::Map::new(),
+            };
+            for (name, value) in captured {
+                params
+                    .entry(name.clone())
+                    .or_insert_with(|| Value::String(value.clone()));
+            }
+            let url = spec
+                .normalize(Value::Object(params))
+                .ok()
+                .and_then(|normalized| match normalized {
+                    Value::Object(map) => endpoint_url(spec.endpoint, &map).ok(),
+                    _ => None,
+                });
+            match url {
+                // A captured value that doesn't fit the type: no such item.
+                None => block.error = Some(failed(StatusCode::NOT_FOUND, "not_found")),
+                Some(url) => {
+                    let path = format!("/api/v1{url}");
+                    let (status, body) = get(api, viewer, &path).await?;
+                    block.endpoint = Some(path);
+                    if status == StatusCode::OK {
+                        block.data = Some(body);
+                    } else {
+                        block.error = Some(BlockError {
+                            status: status.as_u16(),
+                            code: body["code"].as_str().map(str::to_owned),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    Ok(Some(block))
+}
+
+/// A GET through the API routes in this process, as the same viewer.
+async fn get(api: &ApiRouter, viewer: &MaybeViewer, path: &str) -> Result<(StatusCode, Value)> {
+    let router = api.0.clone();
+    let mut request = Request::builder()
+        .method(Method::GET)
+        .uri(path)
+        .body(Body::empty())
+        .map_err(|e| Error::Internal(e.into()))?;
+    // The viewer is already resolved; the extractor reuses it.
+    request.extensions_mut().insert(viewer.clone());
+    let Ok(response) = router.oneshot(request).await;
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), MAX_BLOCK_BYTES)
+        .await
+        .map_err(|e| Error::Internal(e.into()))?;
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    Ok((status, body))
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MenuLink {
+    pub id: Id,
+    pub label: String,
+    pub label_key: Option<String>,
+    pub icon: Option<String>,
+    pub target: Target,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MenuItem {
+    #[serde(flatten)]
+    pub link: MenuLink,
+    pub children: Vec<MenuLink>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Menu {
+    pub name: String,
+    pub items: Vec<MenuItem>,
+}
+
+struct ItemRow {
+    id: Id,
+    parent_id: Option<Id>,
+    label: String,
+    label_key: Option<String>,
+    icon: Option<String>,
+    target: Value,
+    visible_to: Option<Vec<String>>,
+    platforms: Option<Vec<String>>,
+}
+
+/// A menu's items the viewer may see, two levels deep.
+pub(crate) async fn load_menu(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    name: &str,
+    platform: Platform,
+) -> Result<Vec<MenuItem>> {
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM menus WHERE name = $1) AS "e!""#,
+        name
+    )
+    .fetch_one(state.db().ro())
+    .await?;
+    if !exists {
+        return Err(Error::not_found("menu"));
+    }
+    let rows = sqlx::query_as!(
+        ItemRow,
+        r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", label, label_key, icon, target,
+                  visible_to, platforms
+           FROM menu_items WHERE menu = $1 AND enabled ORDER BY position, id"#,
+        name
+    )
+    .fetch_all(state.db().ro())
+    .await?;
+    let roles = viewer.roles();
+    let shown: Vec<ItemRow> = rows
+        .into_iter()
+        .filter(|r| {
+            allows(r.visible_to.as_deref(), &roles) && on_platform(r.platforms.as_deref(), platform)
+        })
+        .collect();
+    let link = |r: &ItemRow| -> Option<MenuLink> {
+        Some(MenuLink {
+            id: r.id,
+            label: r.label.clone(),
+            label_key: r.label_key.clone(),
+            icon: r.icon.clone(),
+            target: serde_json::from_value(r.target.clone()).ok()?,
+        })
+    };
+    Ok(shown
+        .iter()
+        .filter(|r| r.parent_id.is_none())
+        .filter_map(|top| {
+            Some(MenuItem {
+                link: link(top)?,
+                children: shown
+                    .iter()
+                    .filter(|c| c.parent_id == Some(top.id))
+                    .filter_map(link)
+                    .collect(),
+            })
+        })
+        .collect())
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MenuQuery {
+    #[serde(default)]
+    pub platform: Platform,
+}
+
+/// A menu's items the viewer may see on this platform.
+#[utoipa::path(
+    get, path = "/layout/menus/{name}", tag = "layout", operation_id = "getMenu", params(("name" = String, Path), MenuQuery),
+    responses((status = 200, body = Menu), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn menu(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(name): Path<String>,
+    Query(query): Query<MenuQuery>,
+) -> ApiResult<Json<Menu>> {
+    let items = load_menu(&state, &viewer, &name, query.platform).await?;
+    Ok(Json(Menu { name, items }))
+}

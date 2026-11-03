@@ -18,7 +18,7 @@ use una_core::{Error, Id, Page, Result};
 use una_graph::events::{Befriended, Followed, FriendRequested};
 use una_identity::{Profile, Viewer};
 use una_kernel::http::{ApiResult, Json, Query};
-use una_kernel::{AppState, Envelope, Job, Manifest, Module, Registrar};
+use una_kernel::{AppState, BlockSpec, Envelope, Job, ListParams, Manifest, Module, Registrar};
 use una_social::events::{CommentCreated, Mentioned, Reacted};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -120,6 +120,12 @@ impl Module for NotifyModule {
         );
         r.job::<PruneDeliveries>();
         r.cron("notify.prune_deliveries", "0 40 3 * * *", PruneDeliveries);
+        r.block(BlockSpec::new::<ListParams>(
+            "notify.list",
+            "The viewer's notifications, newest first.",
+            "/notifications",
+            true,
+        ));
         r.routes(
             OpenApiRouter::new()
                 .routes(routes!(list))

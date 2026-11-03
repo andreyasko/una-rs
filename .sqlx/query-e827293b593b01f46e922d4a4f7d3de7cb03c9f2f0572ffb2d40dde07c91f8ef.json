@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", cell, kind, params, title, title_key, visible_to, platforms, enabled\n           FROM page_blocks WHERE page_id = $1 ORDER BY cell, position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cell",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "cell"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "params",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "params"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "title_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "title_key"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "visible_to",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "visible_to"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "platforms",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "platforms"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "e827293b593b01f46e922d4a4f7d3de7cb03c9f2f0572ffb2d40dde07c91f8ef"
+}

@@ -1,0 +1,339 @@
+//! Page layouts, URI patterns, menu targets and the checks every saved
+//! page and menu passes.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use una_acl::RoleSet;
+use una_core::FieldError;
+use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "page_layout", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum Layout {
+    Single,
+    SidebarRight,
+    SidebarLeft,
+    ThreeColumns,
+}
+
+impl Layout {
+    /// Cells in reading order.
+    pub fn cells(self) -> &'static [&'static str] {
+        match self {
+            Self::Single => &["main"],
+            Self::SidebarRight => &["main", "side"],
+            Self::SidebarLeft => &["side", "main"],
+            Self::ThreeColumns => &["left", "main", "right"],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    #[default]
+    Web,
+    Native,
+}
+
+impl Platform {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Web => "web",
+            Self::Native => "native",
+        }
+    }
+}
+
+/// Something a client does when a menu item is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    SignIn,
+    SignUp,
+    SignOut,
+    SwitchProfile,
+    Compose,
+}
+
+/// Where a menu item leads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Target {
+    /// A page of this site, resolved with `/layout/resolve`.
+    Route {
+        path: String,
+    },
+    /// Another site; `http` or `https` only.
+    Url {
+        href: String,
+    },
+    Action {
+        action: Action,
+    },
+}
+
+impl Target {
+    pub(crate) fn check(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Route { path } => {
+                if path.starts_with('/') && !path.starts_with("//") && path.len() <= 200 {
+                    Ok(())
+                } else {
+                    Err("Use a path on this site, starting with /.")
+                }
+            }
+            Self::Url { href } => {
+                let lower = href.to_ascii_lowercase();
+                if (lower.starts_with("https://") || lower.starts_with("http://"))
+                    && href.len() <= 500
+                    && !href.chars().any(char::is_whitespace)
+                {
+                    Ok(())
+                } else {
+                    Err("Use an http or https address.")
+                }
+            }
+            Self::Action { .. } => Ok(()),
+        }
+    }
+}
+
+/// A role filter allows `roles` when it's absent or shares a role.
+pub(crate) fn allows(filter: Option<&[String]>, roles: &RoleSet) -> bool {
+    filter.is_none_or(|allowed| allowed.iter().any(|r| roles.contains(r)))
+}
+
+pub(crate) fn on_platform(filter: Option<&[String]>, platform: Platform) -> bool {
+    filter.is_none_or(|allowed| allowed.iter().any(|p| p == platform.as_str()))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Segment {
+    Literal(String),
+    Capture(String),
+}
+
+/// A page URI such as `/posts/{id}`.
+#[derive(Debug, Clone)]
+pub(crate) struct Pattern(Vec<Segment>);
+
+impl Pattern {
+    pub(crate) fn parse(uri: &str) -> Result<Self, &'static str> {
+        if uri == "/" {
+            return Ok(Self(Vec::new()));
+        }
+        let Some(rest) = uri.strip_prefix('/') else {
+            return Err("Start with /.");
+        };
+        if uri.len() > 200 {
+            return Err("Use at most 200 characters.");
+        }
+        let mut segments = Vec::new();
+        for part in rest.split('/') {
+            let literal = !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            let capture = part
+                .strip_prefix('{')
+                .and_then(|p| p.strip_suffix('}'))
+                .filter(|name| {
+                    !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                });
+            segments.push(match (literal, capture) {
+                (true, _) => Segment::Literal(part.to_owned()),
+                (_, Some(name)) => {
+                    if segments.contains(&Segment::Capture(name.to_owned())) {
+                        return Err("Use each {name} once.");
+                    }
+                    Segment::Capture(name.to_owned())
+                }
+                _ => return Err("Use lowercase letters, digits, dashes and {name} segments."),
+            });
+        }
+        if segments.len() > 10 {
+            return Err("Use at most 10 segments.");
+        }
+        Ok(Self(segments))
+    }
+
+    pub(crate) fn captures(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().filter_map(|s| match s {
+            Segment::Capture(name) => Some(name.as_str()),
+            Segment::Literal(_) => None,
+        })
+    }
+
+    /// The captured values if `path` (split into segments) fits.
+    pub(crate) fn matches(&self, path: &[&str]) -> Option<BTreeMap<String, String>> {
+        if path.len() != self.0.len() {
+            return None;
+        }
+        let mut captured = BTreeMap::new();
+        for (segment, part) in self.0.iter().zip(path) {
+            match segment {
+                Segment::Literal(literal) if literal == part => {}
+                Segment::Literal(_) => return None,
+                Segment::Capture(name) => {
+                    captured.insert(name.clone(), (*part).to_owned());
+                }
+            }
+        }
+        Some(captured)
+    }
+
+    /// More literal segments win over captures.
+    pub(crate) fn specificity(&self) -> usize {
+        self.0
+            .iter()
+            .filter(|s| matches!(s, Segment::Literal(_)))
+            .count()
+    }
+}
+
+/// Fills `{name}` segments of `endpoint` from `params`; the remaining
+/// scalar parameters become the query string.
+pub(crate) fn endpoint_url(endpoint: &str, params: &Map<String, Value>) -> Result<String, String> {
+    let scalar = |v: &Value| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    };
+    let mut path = String::new();
+    let mut used = Vec::new();
+    for part in endpoint.split('/').filter(|p| !p.is_empty()) {
+        path.push('/');
+        match part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
+            Some(name) => {
+                let value = params
+                    .get(name)
+                    .and_then(scalar)
+                    .filter(|v| !v.is_empty() && v != "." && v != "..")
+                    .ok_or_else(|| format!("missing `{name}`"))?;
+                path.extend(form_urlencoded::byte_serialize(value.as_bytes()));
+                used.push(name);
+            }
+            None => path.push_str(part),
+        }
+    }
+    let mut query = form_urlencoded::Serializer::new(String::new());
+    let mut any = false;
+    for (key, value) in params {
+        if used.contains(&key.as_str()) || value.is_null() {
+            continue;
+        }
+        let value = scalar(value).ok_or_else(|| format!("`{key}` isn't a single value"))?;
+        query.append_pair(key, &value);
+        any = true;
+    }
+    if any {
+        path.push('?');
+        path.push_str(&query.finish());
+    }
+    Ok(path)
+}
+
+/// Role names and message keys as the database accepts them.
+pub(crate) fn check_roles(field: String, roles: Option<&[String]>, errors: &mut Vec<FieldError>) {
+    let ok = |r: &String| {
+        (1..=32).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+    };
+    if let Some(roles) = roles
+        && (roles.len() > 16 || !roles.iter().all(ok))
+    {
+        errors.push(FieldError::new(
+            field,
+            "invalid_roles",
+            "Use up to 16 role names.",
+        ));
+    }
+}
+
+pub(crate) fn check_key(field: String, key: Option<&str>, errors: &mut Vec<FieldError>) {
+    let ok = |k: &str| {
+        (1..=100).contains(&k.len())
+            && k.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+    };
+    if key.is_some_and(|k| !ok(k)) {
+        errors.push(FieldError::new(
+            field,
+            "invalid_key",
+            "Use lowercase letters, digits, dots and underscores.",
+        ));
+    }
+}
+
+pub(crate) fn check_title(field: String, title: &str, errors: &mut Vec<FieldError>) {
+    if title.chars().count() > 200 {
+        errors.push(FieldError::new(
+            field,
+            "too_long",
+            "Use at most 200 characters.",
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn patterns_match_and_rank() {
+        let post = Pattern::parse("/posts/{id}").unwrap();
+        let fixed = Pattern::parse("/posts/new").unwrap();
+        assert_eq!(
+            post.matches(&["posts", "42"])
+                .unwrap()
+                .get("id")
+                .map(String::as_str),
+            Some("42")
+        );
+        assert!(post.matches(&["posts"]).is_none());
+        assert!(fixed.specificity() > post.specificity());
+        assert!(Pattern::parse("/").unwrap().matches(&[]).is_some());
+        for bad in [
+            "posts",
+            "/Posts",
+            "/a//b",
+            "/{id}/{id}",
+            "/x/{ID}",
+            "/a/b?c",
+        ] {
+            assert!(Pattern::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn endpoints_fill_paths_and_queries() {
+        let params = json!({ "id": "7", "limit": 5, "sort": "top", "none": null });
+        assert_eq!(
+            endpoint_url("/profiles/{id}/timeline", params.as_object().unwrap()).unwrap(),
+            "/profiles/7/timeline?limit=5&sort=top"
+        );
+        let hostile = json!({ "id": "../admin?x=1" });
+        assert_eq!(
+            endpoint_url("/posts/{id}", hostile.as_object().unwrap()).unwrap(),
+            "/posts/..%2Fadmin%3Fx%3D1"
+        );
+        assert!(endpoint_url("/posts/{id}", &Map::new()).is_err());
+        let dots = json!({ "id": ".." });
+        assert!(endpoint_url("/posts/{id}", dots.as_object().unwrap()).is_err());
+    }
+
+    #[test]
+    fn targets_stay_safe() {
+        let route = |p: &str| Target::Route { path: p.into() }.check().is_ok();
+        let url = |h: &str| Target::Url { href: h.into() }.check().is_ok();
+        assert!(route("/explore") && !route("//evil.example") && !route("explore"));
+        assert!(
+            url("https://unacms.com") && !url("javascript:alert(1)") && !url("data:text/html,x")
+        );
+    }
+}

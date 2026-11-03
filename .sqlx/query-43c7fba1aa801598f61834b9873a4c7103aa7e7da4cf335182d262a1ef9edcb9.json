@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT uri, layout AS \"layout: Layout\", title, title_key, visible_to FROM pages WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uri",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "uri"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "layout: Layout",
+        "type_info": {
+          "Custom": {
+            "name": "page_layout",
+            "kind": {
+              "Enum": [
+                "single",
+                "sidebar_right",
+                "sidebar_left",
+                "three_columns"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "layout"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "title_key"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "visible_to",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "visible_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "43c7fba1aa801598f61834b9873a4c7103aa7e7da4cf335182d262a1ef9edcb9"
+}

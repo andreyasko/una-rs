@@ -31,7 +31,8 @@ use sqlx::PgConnection;
 use una_content::{Card, CardSource, Cards};
 use una_core::{Error, FieldError, Id, Result};
 use una_kernel::{
-    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+    AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemParams, Manifest, Module,
+    NoParams, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
 };
 use una_notify::Note;
 use una_social::events::CommentCreated;
@@ -100,6 +101,63 @@ impl Module for DiscussionsModule {
             "Manage discussion categories.",
             &[roles::ADMIN],
             None,
+        ));
+        r.block(BlockSpec::new::<browse::ListBlock>(
+            "discussions.list",
+            "Discussions, by category, group or author, in an order or filter.",
+            "/discussions",
+            true,
+        ));
+        r.block(BlockSpec::new::<ItemParams>(
+            "discussions.view",
+            "One discussion with its body.",
+            "/discussions/{id}",
+            false,
+        ));
+        r.block(BlockSpec::new::<NoParams>(
+            "discussions.categories",
+            "The categories the viewer may see.",
+            "/discussions/categories",
+            false,
+        ));
+        r.block(BlockSpec::new::<ItemParams>(
+            "discussions.participants",
+            "The people replying most to a discussion.",
+            "/discussions/{id}/participants",
+            false,
+        ));
+        r.form(FormSpec::new::<api::NewDiscussion>(
+            "discussions.new",
+            "Start a discussion.",
+            FormMethod::Post,
+            "/discussions",
+            Some(permissions::CREATE),
+            const {
+                &[
+                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::select("category_id", "/discussions/categories"),
+                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("audience", Widget::Select),
+                    FieldHint::new("resolvable", Widget::Toggle),
+                ]
+            },
+        ));
+        r.form(FormSpec::new::<api::DiscussionChanges>(
+            "discussions.edit",
+            "Edit a discussion.",
+            FormMethod::Patch,
+            "/discussions/{id}",
+            None,
+            const {
+                &[
+                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::select("category_id", "/discussions/categories"),
+                    FieldHint::new("audience", Widget::Select),
+                    FieldHint::new("resolvable", Widget::Toggle),
+                ]
+            },
         ));
         r.on(
             "reply_subscribers",

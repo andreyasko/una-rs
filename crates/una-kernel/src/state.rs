@@ -8,6 +8,7 @@ use una_db::Db;
 use crate::config::Config;
 use crate::extension::Extensions;
 use crate::i18n::I18n;
+use crate::layout::{BlockSpec, FormSpec};
 use crate::module::Modules;
 use crate::permission::PermissionSpec;
 use crate::settings::Settings;
@@ -25,6 +26,8 @@ pub(crate) struct Inner {
     pub(crate) modules: Modules,
     pub(crate) i18n: I18n,
     pub(crate) permissions: Vec<PermissionSpec>,
+    pub(crate) blocks: Vec<BlockSpec>,
+    pub(crate) forms: Vec<FormSpec>,
     pub(crate) extensions: Extensions,
     pub(crate) metrics: Option<PrometheusHandle>,
 }
@@ -69,6 +72,16 @@ impl AppState {
     /// Every permission the compiled-in modules declare.
     pub fn permissions(&self) -> &[PermissionSpec] {
         &self.0.permissions
+    }
+
+    /// Every block type the compiled-in modules offer.
+    pub fn blocks(&self) -> &[BlockSpec] {
+        &self.0.blocks
+    }
+
+    /// Every form the compiled-in modules describe.
+    pub fn forms(&self) -> &[FormSpec] {
+        &self.0.forms
     }
 
     pub fn metrics(&self) -> Option<&PrometheusHandle> {

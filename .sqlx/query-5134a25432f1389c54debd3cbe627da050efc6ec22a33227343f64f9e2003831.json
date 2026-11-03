@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO pages (id, uri, layout, title, title_key, visible_to) VALUES ($1, $2, $3, $4, $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        {
+          "Custom": {
+            "name": "page_layout",
+            "kind": {
+              "Enum": [
+                "single",
+                "sidebar_right",
+                "sidebar_left",
+                "three_columns"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5134a25432f1389c54debd3cbe627da050efc6ec22a33227343f64f9e2003831"
+}

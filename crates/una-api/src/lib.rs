@@ -12,7 +12,7 @@ use axum::Router;
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::get;
-use una_kernel::http::ApiError;
+use una_kernel::http::{ApiError, ApiRouter};
 use una_kernel::{AppState, Kernel, Registry};
 use utoipa::OpenApi;
 use utoipa::openapi::OpenApi as OpenApiDoc;
@@ -29,6 +29,7 @@ pub fn app(kernel: &mut Kernel) -> Router {
     let state = kernel.state().clone();
     let config = state.config().clone();
     let (api, doc) = document(kernel.take_routes()).split_for_parts();
+    let internal = ApiRouter(api.clone().with_state(state.clone()));
     let doc_json: Arc<[u8]> = serde_json::to_vec(&doc).unwrap_or_default().into();
 
     let mut router = Router::new()
@@ -47,7 +48,9 @@ pub fn app(kernel: &mut Kernel) -> Router {
     }
 
     let router = layers::with_metrics(router).fallback(fallback);
-    layers::apply(router, &config.http).with_state(state)
+    layers::apply(router, &config.http)
+        .layer(axum::Extension(internal))
+        .with_state(state)
 }
 
 /// Internal listener: Prometheus metrics and a liveness probe.

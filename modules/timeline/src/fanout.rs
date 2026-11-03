@@ -28,6 +28,13 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
         return Ok(());
     };
     let limit = i64::from(state.settings().get::<TimelineSettings>().fan_out_limit);
+    // Read the group's members before the transaction: holding a
+    // connection while waiting for another can stall a busy pool.
+    let members = match a.context_id.filter(|_| a.audience != Audience::Private) {
+        Some(context) => Some(group_members(state, context, limit).await?),
+        None => None,
+    };
+
     let mut tx = state.db().rw().begin().await?;
     let mut reached: Vec<Id> = sqlx::query_scalar!(
         r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
@@ -73,23 +80,18 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
         }
     }
 
-    if let Some(context) = a.context_id.filter(|_| a.audience != Audience::Private) {
-        let contexts = state.ext::<Contexts>();
-        if contexts.member_count(state, context).await? > limit {
+    match (a.context_id, members) {
+        (Some(_), Some(None)) => {
             sqlx::query!(
                 "UPDATE activities SET pull_context = true WHERE id = $1",
                 activity.get()
             )
             .execute(&mut *tx)
             .await?;
-        } else {
-            let mut after = Id::from_raw(0);
-            loop {
-                let members = contexts.members(state, context, after, BATCH).await?;
-                let Some(last) = members.last().copied() else {
-                    break;
-                };
-                let raw: Vec<i64> = members.iter().map(|m| m.get()).collect();
+        }
+        (Some(context), Some(Some(members))) => {
+            for chunk in members.chunks(BATCH as usize) {
+                let raw: Vec<i64> = chunk.iter().map(|m| m.get()).collect();
                 reached.extend(
                     sqlx::query_scalar!(
                         r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
@@ -103,12 +105,9 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
                     .fetch_all(&mut *tx)
                     .await?,
                 );
-                if (members.len() as i64) < BATCH {
-                    break;
-                }
-                after = last;
             }
         }
+        _ => {}
     }
 
     // A hint without the activity: an inbox row doesn't mean the
@@ -116,6 +115,34 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
     una_realtime::publish_many(&mut tx, &reached, "feed.new", json!({ "feed": "home" })).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// A group's active members, or `None` when there are more than `limit`
+/// and its activity is read on demand instead.
+async fn group_members(
+    state: &AppState,
+    context: Id,
+    limit: i64,
+) -> anyhow::Result<Option<Vec<Id>>> {
+    let contexts = state.ext::<Contexts>();
+    if contexts.member_count(state, context).await? > limit {
+        return Ok(None);
+    }
+    let mut all = Vec::new();
+    let mut after = Id::from_raw(0);
+    loop {
+        let page = contexts.members(state, context, after, BATCH).await?;
+        let Some(last) = page.last().copied() else {
+            break;
+        };
+        let full = page.len() as i64 == BATCH;
+        all.extend(page);
+        if !full || all.len() as i64 > limit {
+            break;
+        }
+        after = last;
+    }
+    Ok(Some(all))
 }
 
 /// Takes `actor`'s activities out of `profile`'s inbox: only those that

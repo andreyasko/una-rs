@@ -1,0 +1,812 @@
+//! Editing pages and menus, for Studio. A save replaces the whole page or
+//! menu in one transaction, after checking every block's parameters
+//! against its type, so a page is never left half edited or holding a
+//! block that can't render.
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sqlx::PgConnection;
+use una_admin::{NEEDS_ADMIN, audit, require_admin};
+use una_content::html::sanitize;
+use una_core::{Error, FieldError, Id, Result};
+use una_identity::Viewer;
+use una_kernel::AppState;
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::model::{Layout, Pattern, Platform, Target, check_key, check_roles, check_title};
+use crate::{Kind, MENU, MenuParams, TEXT, TextParams, kind};
+
+const MAX_BLOCKS: usize = 40;
+const MAX_ITEMS: usize = 100;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(block_types))
+        .routes(routes!(list_pages, create_page))
+        .routes(routes!(get_page, update_page, delete_page))
+        .routes(routes!(list_menus))
+        .routes(routes!(put_menu, delete_menu))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BlockType {
+    pub kind: &'static str,
+    pub module: &'static str,
+    pub description: &'static str,
+    /// The GET route it reads, under `/api/v1`; absent for built-in types.
+    pub endpoint: Option<&'static str>,
+    pub paged: bool,
+    /// JSON Schema of its parameters. Parameters named like a page's
+    /// `{name}` segments are filled from the path when left out.
+    #[schema(value_type = Object)]
+    pub params: Value,
+}
+
+/// Every block type pages can use, with its parameters' schema.
+#[utoipa::path(
+    get, path = "/admin/layout/blocks", tag = "layout", operation_id = "listBlockTypes",
+    responses((status = 200, body = Vec<BlockType>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+)]
+async fn block_types(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<BlockType>>> {
+    require_admin(&state, &viewer).await?;
+    let builtin = |kind, description, params| BlockType {
+        kind,
+        module: "layout",
+        description,
+        endpoint: None,
+        paged: false,
+        params,
+    };
+    let mut types = vec![
+        builtin(
+            TEXT,
+            "Text or HTML written in Studio.",
+            serde_json::to_value(<TextParams as utoipa::PartialSchema>::schema())
+                .unwrap_or_default(),
+        ),
+        builtin(
+            MENU,
+            "One of the site's menus.",
+            serde_json::to_value(<MenuParams as utoipa::PartialSchema>::schema())
+                .unwrap_or_default(),
+        ),
+    ];
+    types.extend(state.blocks().iter().map(|b| BlockType {
+        kind: b.kind,
+        module: b.module(),
+        description: b.description,
+        endpoint: Some(b.endpoint),
+        paged: b.paged,
+        params: b.schema(),
+    }));
+    types.sort_by_key(|t| t.kind);
+    Ok(Json(types))
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct BlockInput {
+    pub cell: String,
+    pub kind: String,
+    #[serde(default = "empty")]
+    #[schema(value_type = Object)]
+    pub params: Value,
+    #[serde(default)]
+    pub title: String,
+    pub title_key: Option<String>,
+    /// Roles that see it; absent for everyone.
+    pub visible_to: Option<Vec<String>>,
+    /// Absent for every platform.
+    pub platforms: Option<Vec<Platform>>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn empty() -> Value {
+    json!({})
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A whole page. Blocks are placed in their cell in the order given.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PageInput {
+    pub uri: String,
+    pub layout: Layout,
+    #[serde(default)]
+    pub title: String,
+    pub title_key: Option<String>,
+    /// Roles that may open it; absent for everyone.
+    pub visible_to: Option<Vec<String>>,
+    #[serde(default)]
+    pub blocks: Vec<BlockInput>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BlockDefinition {
+    pub id: Id,
+    #[serde(flatten)]
+    pub block: BlockInput,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PageDefinition {
+    pub id: Id,
+    pub uri: String,
+    pub layout: Layout,
+    pub title: String,
+    pub title_key: Option<String>,
+    pub visible_to: Option<Vec<String>>,
+    pub blocks: Vec<BlockDefinition>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PageSummary {
+    pub id: Id,
+    pub uri: String,
+    pub layout: Layout,
+    pub title: String,
+    pub title_key: Option<String>,
+    pub visible_to: Option<Vec<String>>,
+}
+
+/// Checks a page and returns its blocks' stored parameters: normalized by
+/// their type, with text sanitized.
+fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<Value>> {
+    let mut errors = Vec::new();
+    let pattern = match Pattern::parse(&input.uri) {
+        Ok(p) => Some(p),
+        Err(message) => {
+            errors.push(FieldError::new("uri", "invalid_uri", message));
+            None
+        }
+    };
+    check_title("title".into(), &input.title, &mut errors);
+    check_key("title_key".into(), input.title_key.as_deref(), &mut errors);
+    check_roles(
+        "visible_to".into(),
+        input.visible_to.as_deref(),
+        &mut errors,
+    );
+    if input.blocks.len() > MAX_BLOCKS {
+        errors.push(FieldError::new(
+            "blocks",
+            "too_many",
+            format!("Use at most {MAX_BLOCKS} blocks."),
+        ));
+    }
+    let captures: Vec<String> = pattern
+        .as_ref()
+        .map(|p| p.captures().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let mut stored = Vec::with_capacity(input.blocks.len());
+    for (i, block) in input.blocks.iter().enumerate() {
+        let at = |field: &str| format!("blocks[{i}].{field}");
+        if !input.layout.cells().contains(&block.cell.as_str()) {
+            errors.push(FieldError::new(
+                at("cell"),
+                "unknown_cell",
+                format!("Use one of: {}.", input.layout.cells().join(", ")),
+            ));
+        }
+        check_title(at("title"), &block.title, &mut errors);
+        check_key(at("title_key"), block.title_key.as_deref(), &mut errors);
+        check_roles(at("visible_to"), block.visible_to.as_deref(), &mut errors);
+        let params = match kind(state, &block.kind) {
+            None => {
+                errors.push(FieldError::new(
+                    at("kind"),
+                    "unknown_kind",
+                    "No such block type.",
+                ));
+                Value::Null
+            }
+            Some(Kind::Text) => match serde_json::from_value::<TextParams>(block.params.clone()) {
+                Ok(text) => json!({ "body_html": sanitize(&text.body_html).html }),
+                Err(e) => {
+                    errors.push(FieldError::new(
+                        at("params"),
+                        "invalid_params",
+                        e.to_string(),
+                    ));
+                    Value::Null
+                }
+            },
+            Some(Kind::Menu) => match serde_json::from_value::<MenuParams>(block.params.clone()) {
+                Ok(menu) if valid_menu_name(&menu.menu) => json!({ "menu": menu.menu }),
+                Ok(_) => {
+                    errors.push(FieldError::new(
+                        at("params"),
+                        "invalid_params",
+                        "Name a menu.",
+                    ));
+                    Value::Null
+                }
+                Err(e) => {
+                    errors.push(FieldError::new(
+                        at("params"),
+                        "invalid_params",
+                        e.to_string(),
+                    ));
+                    Value::Null
+                }
+            },
+            Some(Kind::Data(spec)) => {
+                let Value::Object(mut params) = block.params.clone() else {
+                    errors.push(FieldError::new(
+                        at("params"),
+                        "invalid_params",
+                        "Use an object.",
+                    ));
+                    stored.push(Value::Null);
+                    continue;
+                };
+                // Values from the path are only known when the page is
+                // opened; check the rest with a stand-in.
+                let filled: Vec<String> = captures
+                    .iter()
+                    .filter(|c| !params.contains_key(*c))
+                    .cloned()
+                    .collect();
+                for name in &filled {
+                    params.insert(name.clone(), Value::String("1".into()));
+                }
+                match spec.normalize(Value::Object(params)) {
+                    Ok(Value::Object(mut normalized)) => {
+                        normalized.retain(|k, v| !v.is_null() && !filled.contains(k));
+                        Value::Object(normalized)
+                    }
+                    Ok(_) => Value::Object(Map::new()),
+                    Err(e) => {
+                        errors.push(FieldError::new(at("params"), "invalid_params", e));
+                        Value::Null
+                    }
+                }
+            }
+        };
+        stored.push(params);
+    }
+    if errors.is_empty() {
+        Ok(stored)
+    } else {
+        Err(Error::Invalid(errors))
+    }
+}
+
+fn valid_menu_name(name: &str) -> bool {
+    (1..=48).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn uri_conflict(e: sqlx::Error) -> Error {
+    match &e {
+        sqlx::Error::Database(db) if db.is_unique_violation() => Error::conflict("uri_taken"),
+        _ => e.into(),
+    }
+}
+
+async fn write_blocks(
+    conn: &mut PgConnection,
+    state: &AppState,
+    page: Id,
+    input: &PageInput,
+    params: Vec<Value>,
+) -> Result<()> {
+    sqlx::query!("DELETE FROM page_blocks WHERE page_id = $1", page.get())
+        .execute(&mut *conn)
+        .await?;
+    let mut positions: std::collections::HashMap<&str, i32> = Default::default();
+    for (block, params) in input.blocks.iter().zip(params) {
+        let position = positions.entry(block.cell.as_str()).or_insert(0);
+        let platforms: Option<Vec<String>> = block
+            .platforms
+            .as_ref()
+            .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect());
+        sqlx::query!(
+            "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, title, title_key, visible_to, platforms, enabled)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            state.new_id().get(),
+            page.get(),
+            block.cell,
+            *position,
+            block.kind,
+            params,
+            block.title.trim(),
+            block.title_key,
+            block.visible_to.as_deref() as Option<&[String]>,
+            platforms.as_deref() as Option<&[String]>,
+            block.enabled,
+        )
+        .execute(&mut *conn)
+        .await?;
+        *position += 1;
+    }
+    Ok(())
+}
+
+async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
+    let page = sqlx::query!(
+        r#"SELECT uri, layout AS "layout: Layout", title, title_key, visible_to FROM pages WHERE id = $1"#,
+        id.get()
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(Error::not_found("page"))?;
+    let blocks = sqlx::query!(
+        r#"SELECT id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms, enabled
+           FROM page_blocks WHERE page_id = $1 ORDER BY cell, position"#,
+        id.get()
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(PageDefinition {
+        id,
+        uri: page.uri,
+        layout: page.layout,
+        title: page.title,
+        title_key: page.title_key,
+        visible_to: page.visible_to,
+        blocks: blocks
+            .into_iter()
+            .map(|b| BlockDefinition {
+                id: b.id,
+                block: BlockInput {
+                    cell: b.cell,
+                    kind: b.kind,
+                    params: b.params,
+                    title: b.title,
+                    title_key: b.title_key,
+                    visible_to: b.visible_to,
+                    platforms: b.platforms.map(|p| {
+                        p.iter()
+                            .filter_map(|p| serde_json::from_value(Value::String(p.clone())).ok())
+                            .collect()
+                    }),
+                    enabled: b.enabled,
+                },
+            })
+            .collect(),
+    })
+}
+
+#[utoipa::path(
+    get, path = "/admin/layout/pages", tag = "layout", operation_id = "listPages",
+    responses((status = 200, body = Vec<PageSummary>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+)]
+async fn list_pages(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<PageSummary>>> {
+    require_admin(&state, &viewer).await?;
+    Ok(Json(
+        sqlx::query_as!(
+            PageSummary,
+            r#"SELECT id AS "id: Id", uri, layout AS "layout: Layout", title, title_key, visible_to
+               FROM pages ORDER BY uri LIMIT 1000"#
+        )
+        .fetch_all(state.db().ro())
+        .await
+        .map_err(Error::from)?,
+    ))
+}
+
+#[utoipa::path(
+    get, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "getPageDefinition", params(("id" = Id, Path)),
+    responses((status = 200, body = PageDefinition), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_page(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<PageDefinition>> {
+    require_admin(&state, &viewer).await?;
+    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    Ok(Json(load_page(&mut conn, id).await?))
+}
+
+#[utoipa::path(
+    post, path = "/admin/layout/pages", tag = "layout", operation_id = "createPage", request_body = PageInput,
+    responses(
+        (status = 201, body = PageDefinition),
+        (status = 409, description = "`uri_taken`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn create_page(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Json(input): Json<PageInput>,
+) -> ApiResult<(StatusCode, Json<PageDefinition>)> {
+    let account = require_admin(&state, &viewer).await?;
+    let params = validate_page(&state, &input)?;
+    let id = state.new_id();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "INSERT INTO pages (id, uri, layout, title, title_key, visible_to) VALUES ($1, $2, $3, $4, $5, $6)",
+        id.get(),
+        input.uri,
+        input.layout as Layout,
+        input.title.trim(),
+        input.title_key,
+        input.visible_to.as_deref() as Option<&[String]>,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(uri_conflict)?;
+    write_blocks(&mut tx, &state, id, &input, params).await?;
+    let page = load_page(&mut tx, id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    audit(
+        &state,
+        account,
+        ip,
+        "layout.page_created",
+        &input.uri,
+        json!({ "id": id }),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(page)))
+}
+
+/// Replaces a page and all its blocks.
+#[utoipa::path(
+    put, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "updatePage",
+    params(("id" = Id, Path)), request_body = PageInput,
+    responses(
+        (status = 200, body = PageDefinition),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn update_page(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(id): Path<Id>,
+    Json(input): Json<PageInput>,
+) -> ApiResult<Json<PageDefinition>> {
+    let account = require_admin(&state, &viewer).await?;
+    let params = validate_page(&state, &input)?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let updated = sqlx::query!(
+        "UPDATE pages SET uri = $2, layout = $3, title = $4, title_key = $5, visible_to = $6, updated_at = now()
+         WHERE id = $1",
+        id.get(),
+        input.uri,
+        input.layout as Layout,
+        input.title.trim(),
+        input.title_key,
+        input.visible_to.as_deref() as Option<&[String]>,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(uri_conflict)?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found("page").into());
+    }
+    write_blocks(&mut tx, &state, id, &input, params).await?;
+    let page = load_page(&mut tx, id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    audit(
+        &state,
+        account,
+        ip,
+        "layout.page_updated",
+        &input.uri,
+        json!({ "id": id }),
+    )
+    .await?;
+    Ok(Json(page))
+}
+
+#[utoipa::path(
+    delete, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "deletePage", params(("id" = Id, Path)),
+    responses((status = 204), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+)]
+async fn delete_page(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let account = require_admin(&state, &viewer).await?;
+    let uri = sqlx::query_scalar!("DELETE FROM pages WHERE id = $1 RETURNING uri", id.get())
+        .fetch_optional(state.db().rw())
+        .await
+        .map_err(Error::from)?;
+    if let Some(uri) = uri {
+        audit(
+            &state,
+            account,
+            ip,
+            "layout.page_deleted",
+            &uri,
+            json!({ "id": id }),
+        )
+        .await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LinkInput {
+    pub label: String,
+    pub label_key: Option<String>,
+    pub icon: Option<String>,
+    pub target: Target,
+    pub visible_to: Option<Vec<String>>,
+    pub platforms: Option<Vec<Platform>>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct ItemInput {
+    #[serde(flatten)]
+    pub link: LinkInput,
+    /// One level of sub-items.
+    #[serde(default)]
+    pub children: Vec<LinkInput>,
+}
+
+/// A whole menu, in display order.
+#[derive(Debug, Deserialize, Serialize, ToSchema)]
+pub struct MenuInput {
+    pub items: Vec<ItemInput>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MenuDefinition {
+    pub name: String,
+    pub items: Vec<ItemInput>,
+}
+
+fn check_link(at: &str, link: &LinkInput, errors: &mut Vec<FieldError>) {
+    if !(1..=100).contains(&link.label.trim().chars().count()) {
+        errors.push(FieldError::new(
+            format!("{at}.label"),
+            "invalid_length",
+            "Use 1 to 100 characters.",
+        ));
+    }
+    check_key(format!("{at}.label_key"), link.label_key.as_deref(), errors);
+    check_roles(
+        format!("{at}.visible_to"),
+        link.visible_to.as_deref(),
+        errors,
+    );
+    if link.icon.as_deref().is_some_and(|i| {
+        !(1..=40).contains(&i.len())
+            || !i
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    }) {
+        errors.push(FieldError::new(
+            format!("{at}.icon"),
+            "invalid_icon",
+            "Use an icon name.",
+        ));
+    }
+    if let Err(message) = link.target.check() {
+        errors.push(FieldError::new(
+            format!("{at}.target"),
+            "invalid_target",
+            message,
+        ));
+    }
+}
+
+async fn insert_link(
+    conn: &mut PgConnection,
+    id: Id,
+    menu: &str,
+    parent: Option<Id>,
+    position: usize,
+    link: &LinkInput,
+) -> Result<()> {
+    let platforms: Option<Vec<String>> = link
+        .platforms
+        .as_ref()
+        .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect());
+    sqlx::query!(
+        "INSERT INTO menu_items (id, menu, parent_id, position, label, label_key, icon, target, visible_to, platforms, enabled)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        id.get(),
+        menu,
+        parent.map(Id::get),
+        i32::try_from(position).unwrap_or(i32::MAX),
+        link.label.trim(),
+        link.label_key,
+        link.icon,
+        serde_json::to_value(&link.target).map_err(|e| Error::Internal(e.into()))?,
+        link.visible_to.as_deref() as Option<&[String]>,
+        platforms.as_deref() as Option<&[String]>,
+        link.enabled,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Every menu with all its items, hidden ones included.
+#[utoipa::path(
+    get, path = "/admin/layout/menus", tag = "layout", operation_id = "listMenus",
+    responses((status = 200, body = Vec<MenuDefinition>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+)]
+async fn list_menus(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<MenuDefinition>>> {
+    require_admin(&state, &viewer).await?;
+    let names = sqlx::query_scalar!("SELECT name FROM menus ORDER BY name")
+        .fetch_all(state.db().ro())
+        .await
+        .map_err(Error::from)?;
+    let rows = sqlx::query_as!(
+        MenuRow,
+        r#"SELECT id AS "id: Id", menu, parent_id AS "parent_id: Id", label, label_key, icon, target,
+                  visible_to, platforms, enabled
+           FROM menu_items ORDER BY menu, position, id"#
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    Ok(Json(
+        names
+            .into_iter()
+            .map(|name| MenuDefinition {
+                items: rows
+                    .iter()
+                    .filter(|r| r.menu == name && r.parent_id.is_none())
+                    .filter_map(|top| {
+                        Some(ItemInput {
+                            link: link_of(top)?,
+                            children: rows
+                                .iter()
+                                .filter(|c| c.parent_id == Some(top.id))
+                                .filter_map(link_of)
+                                .collect(),
+                        })
+                    })
+                    .collect(),
+                name,
+            })
+            .collect(),
+    ))
+}
+
+struct MenuRow {
+    id: Id,
+    menu: String,
+    parent_id: Option<Id>,
+    label: String,
+    label_key: Option<String>,
+    icon: Option<String>,
+    target: Value,
+    visible_to: Option<Vec<String>>,
+    platforms: Option<Vec<String>>,
+    enabled: bool,
+}
+
+fn link_of(r: &MenuRow) -> Option<LinkInput> {
+    Some(LinkInput {
+        label: r.label.clone(),
+        label_key: r.label_key.clone(),
+        icon: r.icon.clone(),
+        target: serde_json::from_value(r.target.clone()).ok()?,
+        visible_to: r.visible_to.clone(),
+        platforms: r.platforms.as_ref().map(|p| {
+            p.iter()
+                .filter_map(|p| serde_json::from_value(Value::String(p.clone())).ok())
+                .collect()
+        }),
+        enabled: r.enabled,
+    })
+}
+
+/// Creates or replaces a menu with all its items.
+#[utoipa::path(
+    put, path = "/admin/layout/menus/{name}", tag = "layout", operation_id = "putMenu",
+    params(("name" = String, Path)), request_body = MenuInput,
+    responses((status = 200, body = MenuDefinition), (status = 422, body = Problem, content_type = "application/problem+json")),
+)]
+async fn put_menu(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(name): Path<String>,
+    Json(input): Json<MenuInput>,
+) -> ApiResult<Json<MenuDefinition>> {
+    let account = require_admin(&state, &viewer).await?;
+    let mut errors = Vec::new();
+    if !valid_menu_name(&name) {
+        errors.push(FieldError::new(
+            "name",
+            "invalid_name",
+            "Use lowercase letters, digits and underscores.",
+        ));
+    }
+    let count: usize = input.items.iter().map(|i| 1 + i.children.len()).sum();
+    if count > MAX_ITEMS {
+        errors.push(FieldError::new(
+            "items",
+            "too_many",
+            format!("Use at most {MAX_ITEMS} items."),
+        ));
+    }
+    for (i, item) in input.items.iter().enumerate() {
+        check_link(&format!("items[{i}]"), &item.link, &mut errors);
+        for (j, child) in item.children.iter().enumerate() {
+            check_link(&format!("items[{i}].children[{j}]"), child, &mut errors);
+        }
+    }
+    if !errors.is_empty() {
+        return Err(Error::Invalid(errors).into());
+    }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "INSERT INTO menus (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET updated_at = now()",
+        name
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    sqlx::query!("DELETE FROM menu_items WHERE menu = $1", name)
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    for (i, item) in input.items.iter().enumerate() {
+        let id = state.new_id();
+        insert_link(&mut tx, id, &name, None, i, &item.link).await?;
+        for (j, child) in item.children.iter().enumerate() {
+            insert_link(&mut tx, state.new_id(), &name, Some(id), j, child).await?;
+        }
+    }
+    tx.commit().await.map_err(Error::from)?;
+    audit(
+        &state,
+        account,
+        ip,
+        "layout.menu_saved",
+        &name,
+        json!({ "items": count }),
+    )
+    .await?;
+    Ok(Json(MenuDefinition {
+        name,
+        items: input.items,
+    }))
+}
+
+#[utoipa::path(
+    delete, path = "/admin/layout/menus/{name}", tag = "layout", operation_id = "deleteMenu", params(("name" = String, Path)),
+    responses((status = 204), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+)]
+async fn delete_menu(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(name): Path<String>,
+) -> ApiResult<StatusCode> {
+    let account = require_admin(&state, &viewer).await?;
+    let deleted = sqlx::query!("DELETE FROM menus WHERE name = $1", name)
+        .execute(state.db().rw())
+        .await
+        .map_err(Error::from)?;
+    if deleted.rows_affected() == 1 {
+        audit(&state, account, ip, "layout.menu_deleted", &name, json!({})).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}

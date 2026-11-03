@@ -33,8 +33,9 @@ use una_discussions::events::DiscussionStarted;
 use una_graph::events::{Blocked, Unfollowed};
 use una_groups::events::MemberLeft;
 use una_kernel::{
-    AppState, Envelope, Job, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup,
-    publish, roles,
+    AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemListParams, Job,
+    ListParams, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, publish,
+    roles,
 };
 use una_notify::Note;
 use una_posts::events::PostPublished;
@@ -181,6 +182,52 @@ impl Module for TimelineModule {
                 una_notify::deliver(&state, e.id, note).await
             },
         );
+        for (kind, description, endpoint) in [
+            ("timeline.home", "The viewer's home feed.", "/feeds/home"),
+            (
+                "timeline.public",
+                "Public posts as they're posted.",
+                "/feeds/public",
+            ),
+            (
+                "timeline.hot",
+                "Recent posts with the most engagement.",
+                "/feeds/hot",
+            ),
+            (
+                "timeline.for_you",
+                "Home and hot posts mixed.",
+                "/feeds/for-you",
+            ),
+        ] {
+            r.block(BlockSpec::new::<ListParams>(
+                kind,
+                description,
+                endpoint,
+                true,
+            ));
+        }
+        r.block(BlockSpec::new::<ItemListParams>(
+            "timeline.profile",
+            "A profile's or group's timeline.",
+            "/profiles/{id}/timeline",
+            true,
+        ));
+        r.form(FormSpec::new::<api::NewFeedPost>(
+            "timeline.post",
+            "Write a short post.",
+            FormMethod::Post,
+            "/feed-posts",
+            Some(permissions::POST),
+            const {
+                &[
+                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::new("media_ids", Widget::Media),
+                    FieldHint::new("audience", Widget::Select),
+                    FieldHint::new("context_id", Widget::Context),
+                ]
+            },
+        ));
         r.job::<RankHot>();
         r.cron("timeline.rank_hot", "0 */5 * * * *", RankHot);
         r.job::<TrimInboxes>();

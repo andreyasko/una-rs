@@ -566,6 +566,351 @@
         }
       }
     },
+    "/api/v1/admin/layout/blocks": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Every block type pages can use, with its parameters' schema.",
+        "operationId": "listBlockTypes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BlockType"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/layout/menus": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Every menu with all its items, hidden ones included.",
+        "operationId": "listMenus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MenuDefinition"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/layout/menus/{name}": {
+      "put": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Creates or replaces a menu with all its items.",
+        "operationId": "putMenu",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuDefinition"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "layout"
+        ],
+        "operationId": "deleteMenu",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/layout/pages": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "operationId": "listPages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageSummary"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "layout"
+        ],
+        "operationId": "createPage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDefinition"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`uri_taken`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/layout/pages/{id}": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "operationId": "getPageDefinition",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDefinition"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Replaces a page and all its blocks.",
+        "operationId": "updatePage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDefinition"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "layout"
+        ],
+        "operationId": "deletePage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/modules": {
       "get": {
         "tags": [
@@ -2890,6 +3235,67 @@
         }
       }
     },
+    "/api/v1/forms": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Every form of an enabled module.",
+        "operationId": "listForms",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FormSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/forms/{name}": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "operationId": "getForm",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Form"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/groups": {
       "get": {
         "tags": [
@@ -3658,6 +4064,101 @@
         }
       }
     },
+    "/api/v1/layout/menus/{name}": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "A menu's items the viewer may see on this platform.",
+        "operationId": "getMenu",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Menu"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/layout/resolve": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "The page for a path, with every block the viewer may see on this\nplatform. Blocks from disabled modules are left out; a block whose data\nfails carries the error instead.",
+        "operationId": "resolvePage",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "A path on the site, such as `/posts/123`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -4164,6 +4665,49 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moderation/pending": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Items of every kind waiting for a moderator, oldest first. Moderators\nonly.",
+        "operationId": "listPendingContent",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PendingItem"
                 }
               }
             }
@@ -5578,6 +6122,17 @@
           }
         }
       },
+      "Action": {
+        "type": "string",
+        "description": "Something a client does when a menu item is chosen.",
+        "enum": [
+          "sign_in",
+          "sign_up",
+          "sign_out",
+          "switch_profile",
+          "compose"
+        ]
+      },
       "ActiveProfileRequest": {
         "type": "object",
         "required": [
@@ -5729,6 +6284,129 @@
           }
         }
       },
+      "BlockDefinition": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BlockInput"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              }
+            }
+          }
+        ]
+      },
+      "BlockError": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The problem's `code`, when the endpoint gave one."
+          }
+        }
+      },
+      "BlockInput": {
+        "type": "object",
+        "required": [
+          "cell",
+          "kind"
+        ],
+        "properties": {
+          "cell": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object"
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visible_to": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles that see it; absent for everyone."
+          },
+          "platforms": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Platform"
+            },
+            "description": "Absent for every platform."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BlockType": {
+        "type": "object",
+        "required": [
+          "kind",
+          "module",
+          "description",
+          "paged",
+          "params"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The GET route it reads, under `/api/v1`; absent for built-in types."
+          },
+          "paged": {
+            "type": "boolean"
+          },
+          "params": {
+            "type": "object",
+            "description": "JSON Schema of its parameters. Parameters named like a page's\n`{name}` segments are filled from the path when left out."
+          }
+        }
+      },
       "Card": {
         "type": "object",
         "description": "What a feed shows of an item, beyond the shared columns.",
@@ -5809,6 +6487,24 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "Cell": {
+        "type": "object",
+        "required": [
+          "name",
+          "blocks"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedBlock"
+            }
           }
         }
       },
@@ -6271,6 +6967,28 @@
           }
         }
       },
+      "FieldHint": {
+        "type": "object",
+        "required": [
+          "field",
+          "widget"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "widget": {
+            "$ref": "#/components/schemas/Widget"
+          },
+          "options": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A GET endpoint under `/api/v1` listing the choices."
+          }
+        }
+      },
       "ForgotPasswordRequest": {
         "type": "object",
         "required": [
@@ -6278,6 +6996,75 @@
         ],
         "properties": {
           "email": {
+            "type": "string"
+          }
+        }
+      },
+      "Form": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "method",
+          "action",
+          "schema",
+          "fields",
+          "allowed"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "method": {
+            "$ref": "#/components/schemas/FormMethod"
+          },
+          "action": {
+            "type": "string",
+            "description": "Where to submit, under `/api/v1`; replace `{id}` with the edited item."
+          },
+          "schema": {
+            "type": "object",
+            "description": "JSON Schema of the request body; referenced types are in `$defs`."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldHint"
+            },
+            "description": "Fields in display order with their widgets. Fields left out render\nfrom their schema."
+          },
+          "allowed": {
+            "type": "boolean",
+            "description": "The viewer holds the permission the endpoint checks first. The\nendpoint may still refuse, for example in a group they can't post to."
+          }
+        }
+      },
+      "FormMethod": {
+        "type": "string",
+        "enum": [
+          "POST",
+          "PUT",
+          "PATCH"
+        ]
+      },
+      "FormSummary": {
+        "type": "object",
+        "required": [
+          "name",
+          "module",
+          "description"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "description": {
             "type": "string"
           }
         }
@@ -6599,6 +7386,25 @@
           }
         }
       },
+      "ItemInput": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LinkInput"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LinkInput"
+                },
+                "description": "One level of sub-items."
+              }
+            }
+          }
+        ]
+      },
       "ItemStats": {
         "type": "object",
         "required": [
@@ -6675,6 +7481,63 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "Layout": {
+        "type": "string",
+        "enum": [
+          "single",
+          "sidebar_right",
+          "sidebar_left",
+          "three_columns"
+        ]
+      },
+      "LinkInput": {
+        "type": "object",
+        "required": [
+          "label",
+          "target"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "label_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "visible_to": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "platforms": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
           }
         }
       },
@@ -6900,6 +7763,109 @@
           "since": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "Menu": {
+        "type": "object",
+        "required": [
+          "name",
+          "items"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MenuItem"
+            }
+          }
+        }
+      },
+      "MenuDefinition": {
+        "type": "object",
+        "required": [
+          "name",
+          "items"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemInput"
+            }
+          }
+        }
+      },
+      "MenuInput": {
+        "type": "object",
+        "description": "A whole menu, in display order.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemInput"
+            }
+          }
+        }
+      },
+      "MenuItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MenuLink"
+          },
+          {
+            "type": "object",
+            "required": [
+              "children"
+            ],
+            "properties": {
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MenuLink"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "MenuLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "target"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "label": {
+            "type": "string"
+          },
+          "label_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
           }
         }
       },
@@ -7351,6 +8317,130 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PageDefinition": {
+        "type": "object",
+        "required": [
+          "id",
+          "uri",
+          "layout",
+          "title",
+          "blocks"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/Layout"
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visible_to": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockDefinition"
+            }
+          }
+        }
+      },
+      "PageInput": {
+        "type": "object",
+        "description": "A whole page. Blocks are placed in their cell in the order given.",
+        "required": [
+          "uri",
+          "layout"
+        ],
+        "properties": {
+          "uri": {
+            "type": "string"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/Layout"
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visible_to": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles that may open it; absent for everyone."
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockInput"
+            }
+          }
+        }
+      },
+      "PageSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "uri",
+          "layout",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/Layout"
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visible_to": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -8132,6 +9222,63 @@
           }
         }
       },
+      "Page_PendingItem": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "card",
+                "state",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "`post`, `discussion`, …; approve or reject it through its module."
+                },
+                "author": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "card": {
+                  "$ref": "#/components/schemas/Card"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/ContentState"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Page_Post": {
         "type": "object",
         "description": "A page of results. `next_cursor` is absent on the last page.",
@@ -8368,6 +9515,45 @@
           }
         }
       },
+      "PendingItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "card",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`post`, `discussion`, …; approve or reject it through its module."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "card": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ContentState"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "PermissionInfo": {
         "type": "object",
         "required": [
@@ -8411,6 +9597,13 @@
             }
           }
         }
+      },
+      "Platform": {
+        "type": "string",
+        "enum": [
+          "web",
+          "native"
+        ]
       },
       "Post": {
         "type": "object",
@@ -8988,6 +10181,105 @@
           }
         }
       },
+      "ResolvedBlock": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "paged"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the data came from, under `/api/v1`; for paged blocks, fetch\nmore by adding `cursor`."
+          },
+          "paged": {
+            "type": "boolean"
+          },
+          "data": {
+            "description": "The endpoint's response body: the block's first page."
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockError",
+                "description": "Set instead of `data` when the endpoint failed; the rest of the page\nis unaffected."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ResolvedPage": {
+        "type": "object",
+        "required": [
+          "id",
+          "uri",
+          "layout",
+          "title",
+          "params",
+          "cells"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "uri": {
+            "type": "string",
+            "description": "The pattern that matched, such as `/posts/{id}`."
+          },
+          "layout": {
+            "$ref": "#/components/schemas/Layout"
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "description": "Values of the pattern's `{name}` segments.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Cell"
+            },
+            "description": "The layout's cells in reading order, empty ones included."
+          }
+        }
+      },
       "Revision": {
         "type": "object",
         "required": [
@@ -9295,6 +10587,67 @@
           }
         }
       },
+      "Target": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A page of this site, resolved with `/layout/resolve`.",
+            "required": [
+              "path",
+              "type"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "route"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Another site; `http` or `https` only.",
+            "required": [
+              "href",
+              "type"
+            ],
+            "properties": {
+              "href": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "url"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "type"
+            ],
+            "properties": {
+              "action": {
+                "$ref": "#/components/schemas/Action"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "action"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Where a menu item leads."
+      },
       "TokenRequest": {
         "type": "object",
         "required": [
@@ -9519,6 +10872,24 @@
             "description": "1 to vote up, -1 to vote down."
           }
         }
+      },
+      "Widget": {
+        "type": "string",
+        "description": "How a client should render one field.",
+        "enum": [
+          "text",
+          "textarea",
+          "rich_text",
+          "email",
+          "password",
+          "number",
+          "toggle",
+          "date_time",
+          "select",
+          "media",
+          "context",
+          "hidden"
+        ]
       }
     }
   },
@@ -9586,6 +10957,10 @@
     {
       "name": "timeline",
       "description": "Feed posts, reposts, and the home, public, hot, For You and profile feeds."
+    },
+    {
+      "name": "layout",
+      "description": "Server-driven pages and menus, form schemas, and their editing for Studio."
     }
   ]
 }

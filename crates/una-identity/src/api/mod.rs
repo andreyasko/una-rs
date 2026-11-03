@@ -8,8 +8,10 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use una_core::Id;
-use una_kernel::AppState;
 use una_kernel::http::{ClientIp, Json};
+use una_kernel::{
+    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, Registrar, Widget,
+};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -18,6 +20,47 @@ use crate::Identity;
 use crate::model::SessionKind;
 use crate::service::{ClientInfo, NewSession};
 use crate::viewer::session_cookies;
+
+/// Forms and blocks pages can use.
+pub(crate) fn layout(r: &mut Registrar<'_>) {
+    r.form(FormSpec::new::<auth::RegisterRequest>(
+        "identity.register",
+        "Create an account.",
+        FormMethod::Post,
+        "/auth/register",
+        None,
+        const {
+            &[
+                FieldHint::new("display_name", Widget::Text),
+                FieldHint::new("handle", Widget::Text),
+                FieldHint::new("email", Widget::Email),
+                FieldHint::new("password", Widget::Password),
+                FieldHint::new("locale", Widget::Hidden),
+                FieldHint::new("client", Widget::Hidden),
+            ]
+        },
+    ));
+    r.form(FormSpec::new::<auth::LoginRequest>(
+        "identity.login",
+        "Sign in.",
+        FormMethod::Post,
+        "/auth/login",
+        None,
+        const {
+            &[
+                FieldHint::new("email", Widget::Email),
+                FieldHint::new("password", Widget::Password),
+                FieldHint::new("client", Widget::Hidden),
+            ]
+        },
+    ));
+    r.block(BlockSpec::new::<ItemParams>(
+        "identity.profile",
+        "A profile's card.",
+        "/profiles/{id}",
+        false,
+    ));
+}
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()

@@ -196,6 +196,13 @@ pub struct Path<T>(pub T);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientIp(pub Option<IpAddr>);
 
+/// The API routes without the outer HTTP layers, for in-process requests
+/// such as filling page blocks. The HTTP app puts it in every request's
+/// extensions; keeping it out of `AppState` avoids a reference cycle that
+/// would keep the state, and its database pool, alive forever.
+#[derive(Clone)]
+pub struct ApiRouter(pub axum::Router);
+
 impl FromRequestParts<AppState> for ClientIp {
     type Rejection = std::convert::Infallible;
 

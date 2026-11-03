@@ -5,9 +5,9 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use una_acl::Acl;
-use una_content::{ContentState, Moderation, ViewerCtx};
+use una_content::{Card, Cards, ContentState, Moderation, ViewerCtx};
 use una_core::{Error, Id, Page, PageRequest};
-use una_identity::{MaybeViewer, Viewer};
+use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
@@ -21,6 +21,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(report))
         .routes(routes!(open_reports))
+        .routes(routes!(pending))
         .routes(routes!(resolve))
 }
 
@@ -237,4 +238,60 @@ async fn resolve(
     .map_err(Error::from)?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PendingItem {
+    pub id: Id,
+    /// `post`, `discussion`, …; approve or reject it through its module.
+    pub kind: String,
+    pub author: Option<Profile>,
+    pub card: Card,
+    pub state: ContentState,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Items of every kind waiting for a moderator, oldest first. Moderators
+/// only.
+#[utoipa::path(get, path = "/moderation/pending", tag = "moderation", operation_id = "listPendingContent", params(PageRequest), responses((status = 200, body = Page<PendingItem>)))]
+async fn pending(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<PendingItem>>> {
+    state
+        .ext::<Acl>()
+        .check(&viewer.roles, permissions::MODERATE)?;
+    let after: Option<Cursor> = request.after()?;
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Id", kind, author_id AS "author_id: Id", state AS "state: ContentState", created_at
+           FROM content
+           WHERE moderation = 'pending' AND state <> 'deleted' AND id > $1
+           ORDER BY id LIMIT $2"#,
+        after.map_or(0, |c| c.0.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.id));
+    let items: Vec<(Id, String)> = page.items.iter().map(|r| (r.id, r.kind.clone())).collect();
+    let mut cards = state.ext::<Cards>().load(&state, &items).await?;
+    let authors: Vec<Id> = page.items.iter().map(|r| r.author_id).collect();
+    let profiles = una_identity::load_profiles_by_ids(state.db(), &authors).await?;
+    Ok(Json(Page {
+        items: page
+            .items
+            .into_iter()
+            .map(|r| PendingItem {
+                author: profiles.iter().find(|p| p.id == r.author_id).cloned(),
+                card: cards.remove(&r.id).unwrap_or_default(),
+                id: r.id,
+                kind: r.kind,
+                state: r.state,
+                created_at: r.created_at,
+            })
+            .collect(),
+        next_cursor: page.next_cursor,
+    }))
 }

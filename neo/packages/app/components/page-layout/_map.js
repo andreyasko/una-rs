@@ -1,5 +1,8 @@
 import dynamic from 'next/dynamic';
 import { DynamicFallback } from 'app/lib/dynamic-fallback';
+// Eager: most pages use it, and as a dynamic() chunk the page's content streamed in
+// as a Suspense boundary of its own, revealed after the page frame (late paint, layout shift).
+import PageUniversal from 'app/components/page-layout/universal';
 
 // Each page layout is its own chunk: fetched when a page uses it, and preloaded
 // in the HTML when it was rendered during SSR (see lib/dynamic-fallback.js).
@@ -14,7 +17,6 @@ const PageCustomHome = dynamic(() => import('app/components/page-layout/home'), 
 const PageCustomNotif = dynamic(() => import('app/components/page-layout/notif'), { loading: DynamicFallback });
 const PageCustomCreateAccount = dynamic(() => import('app/components/page-layout/create-account'), { loading: DynamicFallback });
 const PageCustomLogin = dynamic(() => import('app/components/page-layout/login'), { loading: DynamicFallback });
-const PageUniversal = dynamic(() => import('app/components/page-layout/universal'), { loading: DynamicFallback });
 const PageLayoutPlay = dynamic(() => import('./play'), { loading: DynamicFallback });
 const PageCustomChat = dynamic(() => import('app/components/page-layout/chat'), { loading: DynamicFallback });
 const PageWiki = dynamic(() => import('app/components/page-layout/wiki'), { loading: DynamicFallback });

@@ -9,6 +9,10 @@ import { entityTextCheckEmpty } from './entity-text-check';
 import DataTable from './table';
 import Static from './static';
 import Mockup from './mockup';
+// A block of a una-rs page, drawn by its kind (NEO_BACKEND=una-rs). Eager: as a
+// dynamic() chunk every block streamed in as a Suspense boundary of its own,
+// revealed hundreds of milliseconds apart (late paint, layout shift).
+import UnaRsBlock from 'app/components/una-rs/block';
 
 // Everything else is its own chunk: fetched when a page renders it, and
 // preloaded in the HTML when it was rendered during SSR (see lib/dynamic-fallback.js).
@@ -28,8 +32,7 @@ const EntityActions = dynamic(() => import('./entity-actions'), { loading: Dynam
 const EntityInfo = dynamic(() => import('./entity-info'), { loading: DynamicFallback });
 const EntityCover = dynamic(() => import('./entity-cover'), { loading: DynamicFallback });
 const ProfileMenu = dynamic(() => import('./profile-menu'), { loading: DynamicFallback });
-// A block of a una-rs page, drawn by its kind (NEO_BACKEND=una-rs).
-const UnaRsBlock = dynamic(() => import('app/components/una-rs/block'), { loading: DynamicFallback });
+
 const CategoriesList = dynamic(() => import('./categories-list'), { loading: DynamicFallback });
 const FeedItem = dynamic(() => import('./feed-item'), { loading: DynamicFallback });
 const ProfileSwitcher = dynamic(() => import('./profile-switcher'), { loading: DynamicFallback });

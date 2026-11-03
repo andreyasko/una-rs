@@ -20,8 +20,8 @@ A Rust rewrite of the [UNA](https://github.com/unacms/UNA) community platform se
 | M6 Timeline | Done: activities from posts, discussions and feed posts; reposts; home inboxes written on post, with large accounts and groups read on demand; public, hot, For You and profile or group feeds; pinned, sticky and promoted activities; mutes and blocks applied; live hints over WebSocket |
 | M7 Layout and admin | Done: pages, blocks and menus with role and platform filters; block types and forms declared by modules; `/layout/resolve` returns each block's first page of data in one round trip; form schemas from the request types; page and menu editing for Studio, checked and audited; one moderation queue for every kind of content |
 | M8 Migration and scale | Done: `una import` brings over a UNA site's accounts (with their passwords), profiles, roles, follows, friends, groups and members, categories, posts, discussions, comments, reactions and timeline activity, re-runnably and with a report that accounts for every row; `una seed` generates skewed synthetic data; k6 scenarios and an ab check; measurements in `load/results.md` |
-| M9 NEO adapter | Next |
-| M10 | Planned: the Studio app |
+| M9 NEO adapter | Pilot done, in the UNA repo (branch `neo-una-rs-pilot`): NEO web with `NEO_BACKEND=una-rs` renders una-rs pages, lists with cursor paging, post and discussion pages, and signs in and out; a generated TypeScript client (`neo/packages/una-rs-client`). Forms, actions and the native app still go to UNA |
+| M10 Studio | Next |
 
 ## Quick start
 

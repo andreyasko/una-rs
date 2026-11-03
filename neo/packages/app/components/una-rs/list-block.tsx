@@ -40,6 +40,8 @@ export function RsListBlock<T extends { id: string }>({ endpoint, first, title, 
                     data={list.items}
                     layout={layout}
                     mode={single ? 'simple' : ''}
+                    // The page's scroll view already leaves room for the page header.
+                    skipHeaderOffset
                     renderItem={({ item, index }: { item: T; index: number }) => <Card item={item} index={index} />}
                     // react-virtuoso draws nothing on the server unless told how many
                     // rows to start with: the first page renders with the page.

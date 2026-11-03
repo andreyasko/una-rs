@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use una_acl::{Acl, RoleSet};
 use una_core::{Error, Id};
 use una_kernel::http::{ApiResult, Json, Path, Problem};
-use una_kernel::{AppState, SiteSettings};
+use una_kernel::{AppState, SiteSettings, rate};
 use utoipa::ToSchema;
 
 use crate::crypto::{self, PasswordCheck};
@@ -19,6 +19,9 @@ use crate::viewer::Viewer;
 use crate::{Identity, IdentitySettings, totp};
 
 const RECOVERY_CODES: usize = 10;
+
+/// How long a confirmation lets a session make sensitive changes.
+pub const CONFIRM_WINDOW_SECS: i64 = 600;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Account {
@@ -426,4 +429,91 @@ pub(crate) async fn disable_totp(
     .map_err(Error::from)?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ConfirmRequest {
+    pub password: String,
+    /// A code from the authenticator app, or a recovery code. Required when
+    /// two-factor is on.
+    pub code: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Confirmed {
+    /// Sensitive changes are allowed from this session until then.
+    pub until: DateTime<Utc>,
+}
+
+/// Confirms it's still the account's owner at the keyboard: the password,
+/// and a code when two-factor is on. For the next ten minutes this session
+/// may make admin changes.
+#[utoipa::path(
+    post, path = "/me/confirm", tag = "account", operation_id = "confirmIdentity", request_body = ConfirmRequest,
+    responses(
+        (status = 200, body = Confirmed),
+        (status = 401, description = "`invalid_credentials` or `invalid_code`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`code_required`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn confirm(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<ConfirmRequest>,
+) -> ApiResult<Json<Confirmed>> {
+    rate::hit(
+        state.db(),
+        &format!("confirm:account:{}", viewer.account_id),
+        10,
+        std::time::Duration::from_secs(600),
+    )
+    .await?;
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    confirm_password(&state, &request.password, account.password_hash).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let two_factor = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
+        account.id.get(),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if two_factor {
+        let Some(code) = request.code.as_deref().filter(|c| !c.trim().is_empty()) else {
+            return Err(Error::invalid(
+                "code",
+                "code_required",
+                "Enter the code from your authenticator app.",
+            )
+            .into());
+        };
+        if !super::auth::check_second_factor(&mut tx, &state, account.id, code).await? {
+            tx.commit().await.map_err(Error::from)?;
+            return Err(Error::unauthenticated_because("invalid_code").into());
+        }
+    }
+    let until = sqlx::query_scalar!(
+        r#"UPDATE sessions SET confirmed_at = now() WHERE id = $1
+           RETURNING confirmed_at + make_interval(secs => $2) AS "until!""#,
+        viewer.session_id.get(),
+        CONFIRM_WINDOW_SECS as f64,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(Confirmed { until }))
+}
+
+/// Whether the session's owner confirmed it's them in the last ten minutes.
+pub async fn recently_confirmed(state: &AppState, session: Id) -> una_core::Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT coalesce(confirmed_at > now() - make_interval(secs => $2), false) AS "recent!"
+           FROM sessions WHERE id = $1"#,
+        session.get(),
+        CONFIRM_WINDOW_SECS as f64,
+    )
+    .fetch_optional(state.db().rw())
+    .await?
+    .unwrap_or(false))
 }

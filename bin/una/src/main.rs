@@ -355,4 +355,79 @@ mod tests {
             .collect();
         assert!(missing.is_empty(), "undefined schemas: {missing:?}");
     }
+
+    /// No two `ToSchema` types share a schema name. utoipa keeps one of
+    /// them silently, so the other's routes are documented with the wrong
+    /// shape. Rename one with `#[schema(as = …)]`.
+    #[test]
+    fn schema_names_are_unique() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut seen: std::collections::HashMap<String, String> = Default::default();
+        let mut clashes = Vec::new();
+        for dir in ["crates", "modules", "bin"] {
+            for file in rust_files(&root.join(dir)) {
+                let text = std::fs::read_to_string(&file).unwrap();
+                for name in schema_names(&text) {
+                    let at = file.strip_prefix(&root).unwrap().display().to_string();
+                    if let Some(first) = seen.insert(name.clone(), at.clone()) {
+                        clashes.push(format!("{name}: {first} and {at}"));
+                    }
+                }
+            }
+        }
+        assert!(clashes.is_empty(), "schema names used twice: {clashes:#?}");
+    }
+
+    fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path
+                    .file_name()
+                    .is_some_and(|n| n != "target" && n != "tests")
+                {
+                    out.extend(rust_files(&path));
+                }
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+        out
+    }
+
+    /// The schema name of each type deriving `ToSchema` in `text`: its
+    /// `#[schema(as = …)]` name, or the type's own.
+    fn schema_names(text: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut pending = false;
+        let mut renamed = None;
+        for line in text.lines().map(str::trim) {
+            if line.starts_with("#[derive(") && line.contains("ToSchema") {
+                pending = true;
+                renamed = None;
+            } else if pending && line.starts_with("#[schema(as = ") {
+                renamed = line["#[schema(as = ".len()..]
+                    .split(')')
+                    .next()
+                    .map(str::to_owned);
+            } else if pending && !line.starts_with("#[") && !line.starts_with("///") {
+                let item = line
+                    .trim_start_matches("pub ")
+                    .trim_start_matches("pub(crate) ");
+                let ident = item
+                    .strip_prefix("struct ")
+                    .or_else(|| item.strip_prefix("enum "))
+                    .and_then(|rest| {
+                        rest.split(|c: char| !c.is_alphanumeric() && c != '_')
+                            .next()
+                    });
+                if let Some(ident) = ident {
+                    names.push(renamed.take().unwrap_or_else(|| ident.to_owned()));
+                }
+                pending = false;
+            }
+        }
+        names
+    }
 }

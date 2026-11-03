@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions SET confirmed_at = now() WHERE id = $1\n           RETURNING confirmed_at + make_interval(secs => $2) AS \"until!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "until!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "adfa8b0a9bb94b571c35e5bbec3f48b1ee048fe5ed5f69d3ad75648396fa1224"
+}

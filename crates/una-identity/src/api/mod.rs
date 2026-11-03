@@ -1,4 +1,6 @@
 mod account;
+
+pub use account::{CONFIRM_WINDOW_SECS, recently_confirmed};
 mod auth;
 mod profiles;
 
@@ -80,6 +82,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(account::start_totp))
         .routes(routes!(account::confirm_totp))
         .routes(routes!(account::disable_totp))
+        .routes(routes!(account::confirm))
         .routes(routes!(profiles::create_profile))
         .routes(routes!(profiles::get_profile, profiles::update_profile))
         .routes(routes!(profiles::get_profile_by_handle))

@@ -31,6 +31,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = DiscussionCategory)]
 pub struct Category {
     pub id: Id,
     pub parent_id: Option<Id>,
@@ -174,6 +175,7 @@ async fn list_categories(
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = DiscussionCategoryInput)]
 pub struct CategoryInput {
     pub slug: String,
     pub name: String,

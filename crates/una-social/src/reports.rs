@@ -167,6 +167,7 @@ async fn open_reports(
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
+#[schema(as = ReportResolution)]
 pub enum Resolution {
     /// Nothing wrong; close the reports.
     Dismiss,

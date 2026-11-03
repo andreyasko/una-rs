@@ -77,6 +77,7 @@ fn block<'a>(page: &'a Value, kind: &str) -> &'a Value {
 async fn admin(app: &TestApp) -> Member {
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.confirm(&boss).await;
     boss
 }
 

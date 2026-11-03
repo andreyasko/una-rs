@@ -450,7 +450,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CategoryInput"
+                "$ref": "#/components/schemas/DiscussionCategoryInput"
               }
             }
           },
@@ -461,7 +461,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Category"
+                  "$ref": "#/components/schemas/DiscussionCategory"
                 }
               }
             }
@@ -500,7 +500,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CategoryInput"
+                "$ref": "#/components/schemas/DiscussionCategoryInput"
               }
             }
           },
@@ -511,7 +511,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Category"
+                  "$ref": "#/components/schemas/DiscussionCategory"
                 }
               }
             }
@@ -1009,7 +1009,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CategoryInput"
+                "$ref": "#/components/schemas/PostCategoryInput"
               }
             }
           },
@@ -1020,7 +1020,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Category"
+                  "$ref": "#/components/schemas/PostCategory"
                 }
               }
             }
@@ -1048,7 +1048,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CategoryInput"
+                "$ref": "#/components/schemas/PostCategoryInput"
               }
             }
           },
@@ -1059,7 +1059,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Category"
+                  "$ref": "#/components/schemas/PostCategory"
                 }
               }
             }
@@ -2314,7 +2314,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Category"
+                    "$ref": "#/components/schemas/DiscussionCategory"
                   }
                 }
               }
@@ -3690,7 +3690,7 @@
             "description": "Defaults to active members. Other statuses need a moderator.",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Status"
+              "$ref": "#/components/schemas/MemberStatus"
             }
           },
           {
@@ -4346,6 +4346,56 @@
         }
       }
     },
+    "/api/v1/me/confirm": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Confirms it's still the account's owner at the keyboard: the password,\nand a code when two-factor is on. For the next ten minutes this session\nmay make admin changes.",
+        "operationId": "confirmIdentity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Confirmed"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_credentials` or `invalid_code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`code_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/discussions/unread-count": {
       "get": {
         "tags": [
@@ -4358,7 +4408,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnreadCount"
+                  "$ref": "#/components/schemas/DiscussionUnreadCount"
                 }
               }
             }
@@ -5043,7 +5093,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Category"
+                    "$ref": "#/components/schemas/PostCategory"
                   }
                 }
               }
@@ -6455,44 +6505,6 @@
           }
         }
       },
-      "Category": {
-        "type": "object",
-        "required": [
-          "id",
-          "slug",
-          "name"
-        ],
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        }
-      },
-      "CategoryInput": {
-        "type": "object",
-        "required": [
-          "slug",
-          "name"
-        ],
-        "properties": {
-          "slug": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "position": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
       "CategoryRef": {
         "type": "object",
         "required": [
@@ -6615,6 +6627,37 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "ConfirmRequest": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A code from the authenticator app, or a recovery code. Required when\ntwo-factor is on."
+          }
+        }
+      },
+      "Confirmed": {
+        "type": "object",
+        "required": [
+          "until"
+        ],
+        "properties": {
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Sensitive changes are allowed from this session until then."
           }
         }
       },
@@ -6856,6 +6899,96 @@
           }
         }
       },
+      "DiscussionCategory": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "position"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "visible_to": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles that see it and its discussions; absent for everyone."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "DiscussionCategoryInput": {
+        "type": "object",
+        "required": [
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visible_to": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles that see it; omit for everyone. An empty list leaves it to\nstaff."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "DiscussionChanges": {
         "type": "object",
         "description": "Fields to change; omitted ones stay.",
@@ -6921,6 +7054,19 @@
           "views": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "DiscussionUnreadCount": {
+        "type": "object",
+        "required": [
+          "discussions"
+        ],
+        "properties": {
+          "discussions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Subscribed or previously read discussions with new replies, up to 1000."
           }
         }
       },
@@ -7481,7 +7627,7 @@
         ],
         "properties": {
           "status": {
-            "$ref": "#/components/schemas/Status"
+            "$ref": "#/components/schemas/MemberStatus"
           }
         }
       },
@@ -7780,13 +7926,22 @@
             "$ref": "#/components/schemas/Role"
           },
           "status": {
-            "$ref": "#/components/schemas/Status"
+            "$ref": "#/components/schemas/MemberStatus"
           },
           "since": {
             "type": "string",
             "format": "date-time"
           }
         }
+      },
+      "MemberStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "pending",
+          "invited",
+          "banned"
+        ]
       },
       "Menu": {
         "type": "object",
@@ -8221,7 +8376,7 @@
             "type": "boolean"
           },
           "status": {
-            "$ref": "#/components/schemas/Status"
+            "$ref": "#/components/schemas/PostStatus"
           },
           "publish_at": {
             "type": [
@@ -9089,7 +9244,7 @@
                   "$ref": "#/components/schemas/Role"
                 },
                 "status": {
-                  "$ref": "#/components/schemas/Status"
+                  "$ref": "#/components/schemas/MemberStatus"
                 },
                 "since": {
                   "type": "string",
@@ -9373,7 +9528,7 @@
                 "category": {
                   "oneOf": [
                     {
-                      "$ref": "#/components/schemas/Category"
+                      "$ref": "#/components/schemas/PostCategory"
                     },
                     {
                       "type": "null"
@@ -9690,7 +9845,7 @@
           "category": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Category"
+                "$ref": "#/components/schemas/PostCategory"
               },
               {
                 "type": "null"
@@ -9755,6 +9910,44 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PostCategory": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PostCategoryInput": {
+        "type": "object",
+        "required": [
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -9828,7 +10021,7 @@
           "status": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Status"
+                "$ref": "#/components/schemas/PostStatus"
               },
               {
                 "type": "null"
@@ -9872,6 +10065,16 @@
             "format": "int64"
           }
         }
+      },
+      "PostStatus": {
+        "type": "string",
+        "description": "When a post becomes visible.",
+        "enum": [
+          "draft",
+          "scheduled",
+          "published",
+          "hidden"
+        ]
       },
       "Problem": {
         "type": "object",
@@ -10169,6 +10372,14 @@
           }
         }
       },
+      "ReportResolution": {
+        "type": "string",
+        "enum": [
+          "dismiss",
+          "reject",
+          "delete"
+        ]
+      },
       "ResetPasswordRequest": {
         "type": "object",
         "required": [
@@ -10185,12 +10396,20 @@
         }
       },
       "Resolution": {
-        "type": "string",
-        "enum": [
-          "dismiss",
-          "reject",
-          "delete"
-        ]
+        "type": "object",
+        "properties": {
+          "answer_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The reply that answered it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ResolveRequest": {
         "type": "object",
@@ -10199,7 +10418,7 @@
         ],
         "properties": {
           "action": {
-            "$ref": "#/components/schemas/Resolution"
+            "$ref": "#/components/schemas/ReportResolution"
           }
         }
       },
@@ -10532,15 +10751,6 @@
           }
         }
       },
-      "Status": {
-        "type": "string",
-        "enum": [
-          "active",
-          "pending",
-          "invited",
-          "banned"
-        ]
-      },
       "Summary": {
         "type": "object",
         "required": [
@@ -10835,7 +11045,7 @@
         ],
         "properties": {
           "status": {
-            "$ref": "#/components/schemas/Status"
+            "$ref": "#/components/schemas/MemberStatus"
           },
           "role": {
             "$ref": "#/components/schemas/Role"

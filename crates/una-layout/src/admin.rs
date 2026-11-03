@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::PgConnection;
-use una_admin::{NEEDS_ADMIN, audit, require_admin};
+use una_admin::{NEEDS_ADMIN, audit, require_admin, require_admin_change};
 use una_content::html::sanitize;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::Viewer;
@@ -429,7 +429,7 @@ async fn create_page(
     ip: ClientIp,
     Json(input): Json<PageInput>,
 ) -> ApiResult<(StatusCode, Json<PageDefinition>)> {
-    let account = require_admin(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer).await?;
     let params = validate_page(&state, &input)?;
     let id = state.new_id();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
@@ -477,7 +477,7 @@ async fn update_page(
     Path(id): Path<Id>,
     Json(input): Json<PageInput>,
 ) -> ApiResult<Json<PageDefinition>> {
-    let account = require_admin(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer).await?;
     let params = validate_page(&state, &input)?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let updated = sqlx::query!(
@@ -521,7 +521,7 @@ async fn delete_page(
     ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer).await?;
     let uri = sqlx::query_scalar!("DELETE FROM pages WHERE id = $1 RETURNING uri", id.get())
         .fetch_optional(state.db().rw())
         .await
@@ -729,7 +729,7 @@ async fn put_menu(
     Path(name): Path<String>,
     Json(input): Json<MenuInput>,
 ) -> ApiResult<Json<MenuDefinition>> {
-    let account = require_admin(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer).await?;
     let mut errors = Vec::new();
     if !valid_menu_name(&name) {
         errors.push(FieldError::new(
@@ -800,7 +800,7 @@ async fn delete_menu(
     ip: ClientIp,
     Path(name): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer).await?;
     let deleted = sqlx::query!("DELETE FROM menus WHERE name = $1", name)
         .execute(state.db().rw())
         .await

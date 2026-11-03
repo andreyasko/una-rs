@@ -34,6 +34,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 /// When a post becomes visible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
+#[schema(as = PostStatus)]
 pub enum Status {
     Draft,
     /// At `publish_at`.
@@ -729,6 +730,7 @@ async fn categories(State(state): State<AppState>) -> ApiResult<Json<Vec<Categor
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = PostCategoryInput)]
 pub struct CategoryInput {
     pub slug: String,
     pub name: String,

@@ -234,6 +234,19 @@ impl TestApp {
         }
     }
 
+    /// Confirms it's the member (their test password), so the session may
+    /// make admin changes for the next ten minutes.
+    pub async fn confirm(&self, member: &Member) {
+        let reply = self
+            .post(
+                "/api/v1/me/confirm",
+                &member.auth,
+                json!({ "password": "a long passphrase" }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    }
+
     /// Gives a member's account a role, such as `moderator`.
     pub async fn grant(&self, member: &Member, role: &str) {
         una_acl::assign_role(self.state().db(), member.account_id, role, None, None)

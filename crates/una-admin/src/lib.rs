@@ -95,6 +95,16 @@ pub async fn require_admin(state: &AppState, viewer: &Viewer) -> Result<Id> {
     Ok(viewer.account_id)
 }
 
+/// The viewer's account, if it may make admin changes: an admin who
+/// confirmed it's them (`POST /me/confirm`) in the last ten minutes.
+pub async fn require_admin_change(state: &AppState, viewer: &Viewer) -> Result<Id> {
+    let account = require_admin(state, viewer).await?;
+    if !una_identity::recently_confirmed(state, viewer.session_id).await? {
+        return Err(Error::forbidden("confirmation_required"));
+    }
+    Ok(account)
+}
+
 /// Records an admin change in the audit log.
 pub async fn audit(
     state: &AppState,
@@ -151,7 +161,7 @@ async fn update_settings(
     Path(key): Path<String>,
     Json(value): Json<Value>,
 ) -> ApiResult<Json<SettingsGroupInfo>> {
-    let account = require_admin(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer).await?;
     let stored = state
         .settings()
         .update_json(state.db(), &key, value)
@@ -226,7 +236,7 @@ async fn set_module(
     Path(name): Path<String>,
     Json(toggle): Json<ModuleToggle>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer).await?;
     let modules = state.modules();
     let manifest = modules
         .manifests()
@@ -333,7 +343,7 @@ async fn set_grant(
     Path((role, permission)): Path<(String, String)>,
     Json(request): Json<GrantRequest>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer).await?;
     if request
         .quota
         .is_some_and(|q| q.count == 0 || q.period_secs == 0)
@@ -370,7 +380,7 @@ async fn reset_grant(
     ip: ClientIp,
     Path((role, permission)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin(&state, &viewer).await?;
+    let account = require_admin_change(&state, &viewer).await?;
     state
         .ext::<Acl>()
         .set_grant(state.db(), &role, &permission, None)

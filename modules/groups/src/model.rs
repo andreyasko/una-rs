@@ -63,6 +63,7 @@ impl Role {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "membership_status", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
+#[schema(as = MemberStatus)]
 pub enum Status {
     Active,
     /// Asked to join; waiting for a moderator.

@@ -79,6 +79,7 @@ pub struct ListQuery {
 /// Parameters of the discussion list block.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = DiscussionListBlock)]
 pub struct ListBlock {
     pub sort: Option<Sort>,
     pub filter: Option<Filter>,
@@ -281,6 +282,7 @@ async fn list_discussions(
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = DiscussionUnreadCount)]
 pub struct UnreadCount {
     /// Subscribed or previously read discussions with new replies, up to 1000.
     pub discussions: i64,

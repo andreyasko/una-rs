@@ -1447,6 +1447,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirms it's still the account's owner at the keyboard: the password,
+         *     and a code when two-factor is on. For the next ten minutes this session
+         *     may make admin changes.
+         */
+        post: operations["confirmIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/discussions/unread-count": {
         parameters: {
             query?: never;
@@ -2193,7 +2214,7 @@ export interface components {
         BlockInput: {
             cell: string;
             kind: string;
-            params?: Record<string, never>;
+            params?: Record<string, unknown>;
             title?: string;
             title_key?: string | null;
             /** @description Roles that see it; absent for everyone. */
@@ -2213,7 +2234,7 @@ export interface components {
              * @description JSON Schema of its parameters. Parameters named like a page's
              *     `{name}` segments are filled from the path when left out.
              */
-            params: Record<string, never>;
+            params: Record<string, unknown>;
         };
         /** @description What a feed shows of an item, beyond the shared columns. */
         Card: {
@@ -2222,17 +2243,6 @@ export interface components {
             text: string;
             /** @description Sanitized HTML, for kinds whose whole body belongs in a feed. */
             body_html?: string | null;
-        };
-        Category: {
-            id: components["schemas"]["Id"];
-            slug: string;
-            name: string;
-        };
-        CategoryInput: {
-            slug: string;
-            name: string;
-            /** Format: int32 */
-            position?: number;
         };
         CategoryRef: {
             id: components["schemas"]["Id"];
@@ -2267,6 +2277,21 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             edited_at?: string | null;
+        };
+        ConfirmRequest: {
+            password: string;
+            /**
+             * @description A code from the authenticator app, or a recovery code. Required when
+             *     two-factor is on.
+             */
+            code?: string | null;
+        };
+        Confirmed: {
+            /**
+             * Format: date-time
+             * @description Sensitive changes are allowed from this session until then.
+             */
+            until: string;
         };
         /** @description A connected profile and when the connection was made. */
         Connected: {
@@ -2326,6 +2351,30 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        DiscussionCategory: {
+            id: components["schemas"]["Id"];
+            parent_id?: components["schemas"]["Id"] | null;
+            slug: string;
+            name: string;
+            description: string;
+            /** @description Roles that see it and its discussions; absent for everyone. */
+            visible_to?: string[] | null;
+            /** Format: int32 */
+            position: number;
+        };
+        DiscussionCategoryInput: {
+            slug: string;
+            name: string;
+            description?: string;
+            parent_id?: components["schemas"]["Id"] | null;
+            /**
+             * @description Roles that see it; omit for everyone. An empty list leaves it to
+             *     staff.
+             */
+            visible_to?: string[] | null;
+            /** Format: int32 */
+            position?: number;
+        };
         /** @description Fields to change; omitted ones stay. */
         DiscussionChanges: {
             title?: string | null;
@@ -2345,6 +2394,13 @@ export interface components {
             reactions: number;
             /** Format: int64 */
             views: number;
+        };
+        DiscussionUnreadCount: {
+            /**
+             * Format: int64
+             * @description Subscribed or previously read discussions with new replies, up to 1000.
+             */
+            discussions: number;
         };
         EditComment: {
             body: string;
@@ -2383,7 +2439,7 @@ export interface components {
             /** @description Where to submit, under `/api/v1`; replace `{id}` with the edited item. */
             action: string;
             /** @description JSON Schema of the request body; referenced types are in `$defs`. */
-            schema: Record<string, never>;
+            schema: Record<string, unknown>;
             /**
              * @description Fields in display order with their widgets. Fields left out render
              *     from their schema.
@@ -2503,7 +2559,7 @@ export interface components {
             token?: string | null;
         };
         JoinResult: {
-            status: components["schemas"]["Status"];
+            status: components["schemas"]["MemberStatus"];
         };
         LastReply: {
             id: components["schemas"]["Id"];
@@ -2574,10 +2630,12 @@ export interface components {
         Member: {
             profile: components["schemas"]["Profile"];
             role: components["schemas"]["Role"];
-            status: components["schemas"]["Status"];
+            status: components["schemas"]["MemberStatus"];
             /** Format: date-time */
             since: string;
         };
+        /** @enum {string} */
+        MemberStatus: "active" | "pending" | "invited" | "banned";
         Menu: {
             name: string;
             items: components["schemas"]["MenuItem"][];
@@ -2695,7 +2753,7 @@ export interface components {
             media_ids?: components["schemas"]["Id"][];
             anonymous?: boolean;
             comments_enabled?: boolean;
-            status?: components["schemas"]["Status"];
+            status?: components["schemas"]["PostStatus"];
             /**
              * Format: date-time
              * @description Required with `status: scheduled`.
@@ -2908,7 +2966,7 @@ export interface components {
             items: {
                 profile: components["schemas"]["Profile"];
                 role: components["schemas"]["Role"];
-                status: components["schemas"]["Status"];
+                status: components["schemas"]["MemberStatus"];
                 /** Format: date-time */
                 since: string;
             }[];
@@ -2982,7 +3040,7 @@ export interface components {
                 audience: components["schemas"]["Audience"];
                 state: components["schemas"]["ContentState"];
                 moderation: components["schemas"]["Moderation"];
-                category?: components["schemas"]["Category"] | null;
+                category?: components["schemas"]["PostCategory"] | null;
                 cover?: components["schemas"]["Media"] | null;
                 media: components["schemas"]["Media"][];
                 /** Format: int32 */
@@ -3062,7 +3120,7 @@ export interface components {
             audience: components["schemas"]["Audience"];
             state: components["schemas"]["ContentState"];
             moderation: components["schemas"]["Moderation"];
-            category?: components["schemas"]["Category"] | null;
+            category?: components["schemas"]["PostCategory"] | null;
             cover?: components["schemas"]["Media"] | null;
             media: components["schemas"]["Media"][];
             /** Format: int32 */
@@ -3083,6 +3141,17 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        PostCategory: {
+            id: components["schemas"]["Id"];
+            slug: string;
+            name: string;
+        };
+        PostCategoryInput: {
+            slug: string;
+            name: string;
+            /** Format: int32 */
+            position?: number;
+        };
         /**
          * @description Fields to change; omitted ones stay. Changing the title, summary or
          *     body saves a new revision.
@@ -3096,7 +3165,7 @@ export interface components {
             cover_media_id?: components["schemas"]["Id"] | null;
             media_ids?: components["schemas"]["Id"][] | null;
             comments_enabled?: boolean | null;
-            status?: components["schemas"]["Status"] | null;
+            status?: components["schemas"]["PostStatus"] | null;
             /** Format: date-time */
             publish_at?: string | null;
         };
@@ -3110,6 +3179,11 @@ export interface components {
             /** Format: int64 */
             views: number;
         };
+        /**
+         * @description When a post becomes visible.
+         * @enum {string}
+         */
+        PostStatus: "draft" | "scheduled" | "published" | "hidden";
         /** @description An error response body (RFC 9457). */
         Problem: {
             /** @description URI of the problem type, `urn:una:problem:<code>`. */
@@ -3192,14 +3266,17 @@ export interface components {
             reason: components["schemas"]["ReportReason"];
             note?: string;
         };
+        /** @enum {string} */
+        ReportResolution: "dismiss" | "reject" | "delete";
         ResetPasswordRequest: {
             token: string;
             password: string;
         };
-        /** @enum {string} */
-        Resolution: "dismiss" | "reject" | "delete";
+        Resolution: {
+            answer_id?: components["schemas"]["Id"] | null;
+        };
         ResolveRequest: {
-            action: components["schemas"]["Resolution"];
+            action: components["schemas"]["ReportResolution"];
         };
         ResolvedBlock: {
             id: components["schemas"]["Id"];
@@ -3309,8 +3386,6 @@ export interface components {
                 [key: string]: number;
             };
         };
-        /** @enum {string} */
-        Status: "active" | "pending" | "invited" | "banned";
         Summary: {
             stats: components["schemas"]["Stats"];
             mine?: components["schemas"]["Mine"] | null;
@@ -3392,7 +3467,7 @@ export interface components {
         /** @enum {string} */
         Verb: "posted" | "reposted";
         ViewerMembership: {
-            status: components["schemas"]["Status"];
+            status: components["schemas"]["MemberStatus"];
             role: components["schemas"]["Role"];
         };
         /** @description What the signed-in viewer has to do with a discussion. */
@@ -3775,7 +3850,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CategoryInput"];
+                "application/json": components["schemas"]["DiscussionCategoryInput"];
             };
         };
         responses: {
@@ -3784,7 +3859,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Category"];
+                    "application/json": components["schemas"]["DiscussionCategory"];
                 };
             };
             /** @description `slug_taken`. */
@@ -3809,7 +3884,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CategoryInput"];
+                "application/json": components["schemas"]["DiscussionCategoryInput"];
             };
         };
         responses: {
@@ -3818,7 +3893,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Category"];
+                    "application/json": components["schemas"]["DiscussionCategory"];
                 };
             };
             404: {
@@ -4227,7 +4302,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CategoryInput"];
+                "application/json": components["schemas"]["PostCategoryInput"];
             };
         };
         responses: {
@@ -4236,7 +4311,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Category"];
+                    "application/json": components["schemas"]["PostCategory"];
                 };
             };
         };
@@ -4252,7 +4327,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CategoryInput"];
+                "application/json": components["schemas"]["PostCategoryInput"];
             };
         };
         responses: {
@@ -4261,7 +4336,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Category"];
+                    "application/json": components["schemas"]["PostCategory"];
                 };
             };
         };
@@ -4376,7 +4451,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": Record<string, unknown>;
             };
         };
         responses: {
@@ -5204,7 +5279,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Category"][];
+                    "application/json": components["schemas"]["DiscussionCategory"][];
                 };
             };
         };
@@ -6168,7 +6243,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Defaults to active members. Other statuses need a moderator. */
-                status?: components["schemas"]["Status"];
+                status?: components["schemas"]["MemberStatus"];
                 cursor?: string;
                 limit?: number;
             };
@@ -6661,6 +6736,47 @@ export interface operations {
             };
         };
     };
+    confirmIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Confirmed"];
+                };
+            };
+            /** @description `invalid_credentials` or `invalid_code`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `code_required`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     countUnreadDiscussions: {
         parameters: {
             query?: never;
@@ -6675,7 +6791,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UnreadCount"];
+                    "application/json": components["schemas"]["DiscussionUnreadCount"];
                 };
             };
         };
@@ -7133,7 +7249,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Category"][];
+                    "application/json": components["schemas"]["PostCategory"][];
                 };
             };
         };

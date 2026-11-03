@@ -60,6 +60,7 @@ pub struct ListQuery {
 /// Parameters of the post list block.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = PostListBlock)]
 pub struct ListBlock {
     pub sort: Option<Sort>,
     pub author: Option<Id>,

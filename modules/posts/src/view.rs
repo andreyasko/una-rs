@@ -13,6 +13,7 @@ use una_media::Media;
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = PostCategory)]
 pub struct Category {
     pub id: Id,
     pub slug: String,

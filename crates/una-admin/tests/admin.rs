@@ -12,6 +12,7 @@ async fn app(pool: &PgPool) -> (TestApp, Member) {
     let app = TestApp::new(pool, vec![Arc::new(una_admin::AdminModule)]).await;
     let boss = app.member("boss").await;
     app.grant(&boss, "admin").await;
+    app.confirm(&boss).await;
     (app, boss)
 }
 
@@ -222,4 +223,53 @@ async fn modules_and_permissions(pool: PgPool) {
         )
         .await;
     assert_eq!(bad.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn changes_need_a_recent_confirmation(pool: PgPool) {
+    let (app, _) = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    let ana = app.member("ana").await;
+    app.grant(&ana, "admin").await;
+    // Reading needs no confirmation; changing does.
+    assert_eq!(
+        app.get("/api/v1/admin/settings", &ana.auth).await.status,
+        StatusCode::OK
+    );
+    let change = || {
+        app.put(
+            "/api/v1/admin/modules/posts",
+            &ana.auth,
+            json!({ "enabled": true }),
+        )
+    };
+    assert_eq!(change().await.code(), Some("confirmation_required"));
+    let wrong = app
+        .post(
+            "/api/v1/me/confirm",
+            &ana.auth,
+            json!({ "password": "not it" }),
+        )
+        .await;
+    assert_eq!(wrong.code(), Some("invalid_credentials"));
+    assert_eq!(change().await.code(), Some("confirmation_required"));
+    let confirmed = app
+        .post(
+            "/api/v1/me/confirm",
+            &ana.auth,
+            json!({ "password": "a long passphrase" }),
+        )
+        .await;
+    assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.body);
+    assert!(confirmed.body["until"].is_string());
+    assert_ne!(change().await.code(), Some("confirmation_required"));
 }

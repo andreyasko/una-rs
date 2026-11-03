@@ -29,6 +29,7 @@ use una_kernel::{
     AppState, Job, Manifest, Module, PermissionSpec, Registrar, SettingsGroup, roles,
 };
 
+pub use api::{CONFIRM_WINDOW_SECS, recently_confirmed};
 pub use crypto::hash_password;
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
 pub use service::{

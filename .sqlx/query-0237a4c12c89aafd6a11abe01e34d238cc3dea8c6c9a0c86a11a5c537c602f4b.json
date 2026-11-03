@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content_stats SET reports = reports + 1 WHERE content_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0237a4c12c89aafd6a11abe01e34d238cc3dea8c6c9a0c86a11a5c537c602f4b"
+}

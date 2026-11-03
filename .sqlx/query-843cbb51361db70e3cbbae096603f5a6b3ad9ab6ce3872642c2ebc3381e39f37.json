@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT value FROM votes WHERE target_id = $1 AND profile_id = $2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "value",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "votes",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "843cbb51361db70e3cbbae096603f5a6b3ad9ab6ce3872642c2ebc3381e39f37"
+}

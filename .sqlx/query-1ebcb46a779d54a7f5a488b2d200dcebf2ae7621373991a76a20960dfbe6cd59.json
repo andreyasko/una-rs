@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH wanted AS (\n               SELECT p.id FROM profiles p\n               WHERE p.handle = ANY($2::text[]::citext[]) AND p.status = 'active' AND p.kind <> 'group'\n           ),\n           gone AS (\n               DELETE FROM content_mentions WHERE content_id = $1 AND profile_id NOT IN (SELECT id FROM wanted)\n           )\n           INSERT INTO content_mentions (content_id, profile_id)\n           SELECT $1, id FROM wanted\n           ON CONFLICT DO NOTHING\n           RETURNING profile_id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content_mentions",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1ebcb46a779d54a7f5a488b2d200dcebf2ae7621373991a76a20960dfbe6cd59"
+}

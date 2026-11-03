@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reports (id, target_id, reporter_id, reason, note) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "report_reason",
+            "kind": {
+              "Enum": [
+                "spam",
+                "abuse",
+                "harassment",
+                "sexual",
+                "violence",
+                "illegal",
+                "misinformation",
+                "other"
+              ]
+            }
+          }
+        },
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9ad68c87bd08834ab545ce120397a10f508a90cc6fc548da0fbb6b0015eb76ad"
+}

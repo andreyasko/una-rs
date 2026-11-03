@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH new AS (\n                   INSERT INTO tags (id, name) VALUES ($1, $2::text) ON CONFLICT (name) DO NOTHING RETURNING id\n               )\n               SELECT id AS \"id!\" FROM new UNION ALL SELECT id FROM tags WHERE name = ($2::text)::citext LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1b1c7004254d04f11ee4fb83a1739b86b6ca6b87f667df61c703f741d22ecb2b"
+}

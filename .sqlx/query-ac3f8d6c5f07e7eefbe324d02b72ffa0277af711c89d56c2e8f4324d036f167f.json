@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET moderation = $2, updated_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        {
+          "Custom": {
+            "name": "moderation_state",
+            "kind": {
+              "Enum": [
+                "approved",
+                "pending",
+                "rejected"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ac3f8d6c5f07e7eefbe324d02b72ffa0277af711c89d56c2e8f4324d036f167f"
+}

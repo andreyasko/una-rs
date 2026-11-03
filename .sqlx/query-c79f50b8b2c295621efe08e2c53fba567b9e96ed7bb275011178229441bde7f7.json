@@ -1,0 +1,107 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.comments, s.reactions, s.reposts, s.views, s.favorites, s.score_up, s.score_down,\n                  c.featured_at IS NOT NULL AS \"featured!\"\n           FROM content_stats s JOIN content c ON c.id = s.content_id WHERE s.content_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "comments",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "comments"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reactions",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "reactions"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reposts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "reposts"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "views",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "views"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "favorites",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "favorites"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "score_up",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "score_up"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "score_down",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "score_down"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "c79f50b8b2c295621efe08e2c53fba567b9e96ed7bb275011178229441bde7f7"
+}

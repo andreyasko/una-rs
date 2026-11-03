@@ -282,6 +282,625 @@
         }
       }
     },
+    "/api/v1/comments/{id}": {
+      "delete": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Deletes a comment: its author, the author of the item it's on, or a moderator.",
+        "operationId": "deleteComment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Edits one of your own comments.",
+        "operationId": "editComment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditComment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/comments/{id}/replies": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Replies to a comment, oldest first.",
+        "operationId": "listReplies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Comment"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content/{id}/comments": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Top-level comments on an item, oldest first.",
+        "operationId": "listComments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Comment"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Comments on an item, or replies to one of its comments.",
+        "operationId": "createComment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewComment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`comments_closed` or `permission_denied`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content/{id}/favorite": {
+      "put": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Saves an item to the profile's favorites.",
+        "operationId": "favorite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      },
+      "delete": {
+        "tags": [
+          "social"
+        ],
+        "operationId": "unfavorite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/content/{id}/featured": {
+      "put": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Features an item. Staff only.",
+        "operationId": "feature",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "social"
+        ],
+        "operationId": "unfeature",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/content/{id}/reaction": {
+      "put": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Reacts to an item, replacing any earlier reaction by the same profile.",
+        "operationId": "react",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "description": "`unknown_reaction`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Removes the profile's reaction.",
+        "operationId": "unreact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/content/{id}/reactions": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Who reacted, newest first. Profiles the viewer can't interact with\n(blocked either way) are left out.",
+        "operationId": "listReactions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only this reaction kind.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ReactedBy"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content/{id}/report": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Reports an item to moderators. Once per profile per item.",
+        "operationId": "report",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {},
+          "409": {
+            "description": "`already_reported`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content/{id}/social": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Counters for an item and the viewer's own reaction, vote and favorite.",
+        "operationId": "getSocialSummary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content/{id}/view": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Counts a view. Each viewer (account, or address for guests) counts once a day.",
+        "operationId": "recordView",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/content/{id}/vote": {
+      "put": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Votes an item up or down, replacing any earlier vote.",
+        "operationId": "vote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {}
+        }
+      },
+      "delete": {
+        "tags": [
+          "social"
+        ],
+        "operationId": "unvote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
     "/api/v1/i18n/{locale}": {
       "get": {
         "tags": [
@@ -495,6 +1114,49 @@
         }
       }
     },
+    "/api/v1/me/favorites": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "The acting profile's favorites that it can still see, newest first.",
+        "operationId": "listFavorites",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FavoriteItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/friend-requests": {
       "get": {
         "tags": [
@@ -619,6 +1281,90 @@
             }
           }
         ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moderation/reports": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Open reports, oldest first. Moderators only.",
+        "operationId": "listOpenReports",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_OpenReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moderation/reports/{id}/resolve": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Resolves a report, and every other open report on the same item.",
+        "operationId": "resolveReport",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {},
           "404": {
@@ -1232,6 +1978,57 @@
           }
         }
       }
+    },
+    "/api/v1/tags/{tag}/content": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Visible items carrying a tag, newest first.",
+        "operationId": "listTagged",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_TaggedItem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1296,6 +2093,71 @@
           "web",
           "native"
         ]
+      },
+      "Comment": {
+        "type": "object",
+        "required": [
+          "id",
+          "target_id",
+          "depth",
+          "body",
+          "replies",
+          "pinned",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "target_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "depth": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
       },
       "Connected": {
         "type": "object",
@@ -1365,6 +2227,37 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "EditComment": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "FavoriteItem": {
+        "type": "object",
+        "required": [
+          "content_id",
+          "kind",
+          "favorited_at"
+        ],
+        "properties": {
+          "content_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "favorited_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -1555,6 +2448,31 @@
           }
         }
       },
+      "Mine": {
+        "type": "object",
+        "required": [
+          "favorite"
+        ],
+        "properties": {
+          "reaction": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vote": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1, -1 or absent."
+          },
+          "favorite": {
+            "type": "boolean"
+          }
+        }
+      },
       "ModuleInfo": {
         "type": "object",
         "required": [
@@ -1579,12 +2497,159 @@
           }
         }
       },
+      "NewComment": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "Reply to this comment instead of commenting on the item."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NewProfileKind": {
         "type": "string",
         "enum": [
           "person",
           "organization"
         ]
+      },
+      "OpenReport": {
+        "type": "object",
+        "required": [
+          "id",
+          "target_id",
+          "target_kind",
+          "reporter_id",
+          "reason",
+          "note",
+          "reports_on_target",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "target_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "target_kind": {
+            "type": "string"
+          },
+          "reporter_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "note": {
+            "type": "string"
+          },
+          "reports_on_target": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open reports on the same item."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Page_Comment": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "target_id",
+                "depth",
+                "body",
+                "replies",
+                "pinned",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "target_id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "parent_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "depth": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "author": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "body": {
+                  "type": "string"
+                },
+                "replies": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "edited_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "Page_Connected": {
         "type": "object",
@@ -1609,6 +2674,175 @@
                 "since": {
                   "type": "string",
                   "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_FavoriteItem": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "content_id",
+                "kind",
+                "favorited_at"
+              ],
+              "properties": {
+                "content_id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "favorited_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_OpenReport": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "target_id",
+                "target_kind",
+                "reporter_id",
+                "reason",
+                "note",
+                "reports_on_target",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "target_id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "target_kind": {
+                  "type": "string"
+                },
+                "reporter_id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "reason": {
+                  "$ref": "#/components/schemas/ReportReason"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "reports_on_target": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Open reports on the same item."
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_ReactedBy": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "profile",
+                "kind",
+                "at"
+              ],
+              "properties": {
+                "profile": {
+                  "$ref": "#/components/schemas/Profile"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_TaggedItem": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "content_id",
+                "kind"
+              ],
+              "properties": {
+                "content_id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "kind": {
+                  "type": "string"
                 }
               }
             }
@@ -1719,6 +2953,38 @@
           "suspended"
         ]
       },
+      "ReactRequest": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "One of the site's reaction kinds, for example `like`."
+          }
+        }
+      },
+      "ReactedBy": {
+        "type": "object",
+        "required": [
+          "profile",
+          "kind",
+          "at"
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RecoveryCodes": {
         "type": "object",
         "required": [
@@ -1822,6 +3088,33 @@
           }
         }
       },
+      "ReportReason": {
+        "type": "string",
+        "enum": [
+          "spam",
+          "abuse",
+          "harassment",
+          "sexual",
+          "violence",
+          "illegal",
+          "misinformation",
+          "other"
+        ]
+      },
+      "ReportRequest": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
       "ResetPasswordRequest": {
         "type": "object",
         "required": [
@@ -1834,6 +3127,25 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "Resolution": {
+        "type": "string",
+        "enum": [
+          "dismiss",
+          "reject",
+          "delete"
+        ]
+      },
+      "ResolveRequest": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Resolution"
           }
         }
       },
@@ -1929,6 +3241,99 @@
           }
         }
       },
+      "Stats": {
+        "type": "object",
+        "required": [
+          "comments",
+          "reactions",
+          "reposts",
+          "views",
+          "favorites",
+          "score",
+          "score_up",
+          "score_down",
+          "reaction_counts"
+        ],
+        "properties": {
+          "comments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reactions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reposts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "favorites": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "score_up": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "score_down": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reaction_counts": {
+            "type": "object",
+            "description": "Reaction kind to count, only kinds with at least one reaction.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Summary": {
+        "type": "object",
+        "required": [
+          "stats",
+          "featured",
+          "available_reactions"
+        ],
+        "properties": {
+          "stats": {
+            "$ref": "#/components/schemas/Stats"
+          },
+          "mine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Mine",
+                "description": "The acting profile's own interactions; absent for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "available_reactions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Reaction kinds this site offers."
+          }
+        }
+      },
       "SystemInfo": {
         "type": "object",
         "required": [
@@ -1945,6 +3350,21 @@
             "items": {
               "$ref": "#/components/schemas/ModuleInfo"
             }
+          }
+        }
+      },
+      "TaggedItem": {
+        "type": "object",
+        "required": [
+          "content_id",
+          "kind"
+        ],
+        "properties": {
+          "content_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string"
           }
         }
       },
@@ -2038,6 +3458,19 @@
             ]
           }
         }
+      },
+      "VoteRequest": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "value": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 to vote up, -1 to vote down."
+          }
+        }
       }
     }
   },
@@ -2061,6 +3494,14 @@
     {
       "name": "graph",
       "description": "Follows, friendships, blocks and mutes."
+    },
+    {
+      "name": "social",
+      "description": "Comments, reactions, votes, favorites, views, reports and tags on any content."
+    },
+    {
+      "name": "moderation",
+      "description": "Report review for moderators."
     }
   ]
 }

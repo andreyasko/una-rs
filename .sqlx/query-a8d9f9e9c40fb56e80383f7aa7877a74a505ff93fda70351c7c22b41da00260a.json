@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM view_marks WHERE day < current_date - 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a8d9f9e9c40fb56e80383f7aa7877a74a505ff93fda70351c7c22b41da00260a"
+}

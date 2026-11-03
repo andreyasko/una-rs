@@ -20,6 +20,8 @@ use utoipa::OpenApi;
         (name = "account", description = "The signed-in account: profiles, sessions, password and two-factor setup."),
         (name = "profiles", description = "Person and organization profiles."),
         (name = "graph", description = "Follows, friendships, blocks and mutes."),
+        (name = "social", description = "Comments, reactions, votes, favorites, views, reports and tags on any content."),
+        (name = "moderation", description = "Report review for moderators."),
     ),
     components(schemas(Problem, FieldError)),
 )]

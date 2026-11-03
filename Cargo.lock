@@ -2956,6 +2956,7 @@ dependencies = [
  "una-identity",
  "una-kernel",
  "una-mail",
+ "una-social",
 ]
 
 [[package]]
@@ -3134,6 +3135,29 @@ dependencies = [
  "tracing",
  "una-core",
  "una-kernel",
+]
+
+[[package]]
+name = "una-social"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-graph",
+ "una-identity",
+ "una-kernel",
+ "una-testkit",
+ "utoipa",
+ "utoipa-axum",
 ]
 
 [[package]]

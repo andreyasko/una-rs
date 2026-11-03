@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content_stats SET comments = GREATEST(comments - 1, 0) WHERE content_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cff2d95b35d65b4c4fcc7fc2d63bf5604142854cbda0bf878956a3b557c52cb0"
+}

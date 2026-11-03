@@ -1,0 +1,428 @@
+//! Threaded comments on any visible content.
+
+use std::collections::HashMap;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::QueryBuilder;
+use una_acl::Acl;
+use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx, push_visible};
+use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
+use una_identity::{MaybeViewer, Profile, Viewer};
+use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::{AppState, publish};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::events::CommentCreated;
+use crate::{CommentGates, SocialSettings, permissions, tags};
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list_comments, create_comment))
+        .routes(routes!(list_replies))
+        .routes(routes!(edit_comment, delete_comment))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Comment {
+    pub id: Id,
+    pub target_id: Id,
+    pub parent_id: Option<Id>,
+    pub depth: i16,
+    pub author: Option<Profile>,
+    pub body: String,
+    pub replies: i32,
+    pub pinned: bool,
+    pub created_at: DateTime<Utc>,
+    pub edited_at: Option<DateTime<Utc>>,
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    target_id: i64,
+    parent_id: Option<i64>,
+    depth: i16,
+    author_id: i64,
+    body: String,
+    replies: i32,
+    pinned_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+    edited_at: Option<DateTime<Utc>>,
+}
+
+const SELECT: &str = "SELECT cm.id, cm.target_id, cm.parent_id, cm.depth, c.author_id, cm.body, cm.replies, \
+                      cm.pinned_at, c.created_at, cm.edited_at \
+                      FROM comments cm JOIN content c ON c.id = cm.id WHERE ";
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Cursor(Id);
+
+async fn page(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    scope: Scope,
+    request: &PageRequest,
+) -> Result<Page<Comment>> {
+    let after: Option<Cursor> = request.after()?;
+    let mut query = QueryBuilder::new(SELECT);
+    match scope {
+        Scope::Target(target) => query
+            .push("cm.target_id = ")
+            .push_bind(target.get())
+            .push(" AND cm.parent_id IS NULL"),
+        Scope::Replies(parent) => query.push("cm.parent_id = ").push_bind(parent.get()),
+    };
+    query.push(" AND ");
+    push_visible(&mut query, "c", ctx);
+    if let Some(Cursor(last)) = after {
+        query.push(" AND cm.id > ").push_bind(last.get());
+    }
+    query
+        .push(" ORDER BY cm.id LIMIT ")
+        .push_bind(request.fetch_limit());
+    let rows: Vec<Row> = query.build_query_as().fetch_all(state.db().ro()).await?;
+    let comments = hydrate(state, rows).await?;
+    Ok(Page::from_overfetch(
+        comments,
+        request.limit(),
+        |c: &Comment| Cursor(c.id),
+    ))
+}
+
+enum Scope {
+    Target(Id),
+    Replies(Id),
+}
+
+async fn hydrate(state: &AppState, rows: Vec<Row>) -> Result<Vec<Comment>> {
+    let author_ids: Vec<Id> = rows.iter().map(|r| Id::from_raw(r.author_id)).collect();
+    let authors: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state.db(), &author_ids)
+        .await?
+        .into_iter()
+        .map(|p| (p.id, p))
+        .collect();
+    Ok(rows
+        .into_iter()
+        .map(|r| Comment {
+            id: Id::from_raw(r.id),
+            target_id: Id::from_raw(r.target_id),
+            parent_id: r.parent_id.map(Id::from_raw),
+            depth: r.depth,
+            author: authors.get(&Id::from_raw(r.author_id)).cloned(),
+            body: r.body,
+            replies: r.replies,
+            pinned: r.pinned_at.is_some(),
+            created_at: r.created_at,
+            edited_at: r.edited_at,
+        })
+        .collect())
+}
+
+/// Top-level comments on an item, oldest first.
+#[utoipa::path(
+    get, path = "/content/{id}/comments", tag = "social", operation_id = "listComments",
+    params(("id" = Id, Path), PageRequest),
+    responses((status = 200, body = Page<Comment>), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn list_comments(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<Comment>>> {
+    let ctx = ViewerCtx::load(&state, &viewer).await?;
+    una_content::visible(state.db(), &ctx, id).await?;
+    Ok(Json(page(&state, &ctx, Scope::Target(id), &request).await?))
+}
+
+/// Replies to a comment, oldest first.
+#[utoipa::path(
+    get, path = "/comments/{id}/replies", tag = "social", operation_id = "listReplies",
+    params(("id" = Id, Path), PageRequest),
+    responses((status = 200, body = Page<Comment>), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn list_replies(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<Comment>>> {
+    let ctx = ViewerCtx::load(&state, &viewer).await?;
+    let comment = crate::visible_item(&state, &ctx, id).await?;
+    Ok(Json(
+        page(&state, &ctx, Scope::Replies(comment.id), &request).await?,
+    ))
+}
+
+async fn comment_target(state: &AppState, comment: Id) -> Result<Id> {
+    sqlx::query_scalar!(
+        r#"SELECT target_id AS "id: Id" FROM comments WHERE id = $1"#,
+        comment.get()
+    )
+    .fetch_optional(state.db().ro())
+    .await?
+    .ok_or(Error::not_found("comment"))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewComment {
+    pub body: String,
+    /// Reply to this comment instead of commenting on the item.
+    pub parent_id: Option<Id>,
+}
+
+fn validate_body(body: &str) -> Result<String> {
+    let body = body.trim();
+    match body.chars().count() {
+        0 => Err(Error::Invalid(vec![FieldError::new(
+            "body",
+            "empty",
+            "Write something first.",
+        )])),
+        1..=10_000 => Ok(body.to_owned()),
+        _ => Err(Error::Invalid(vec![FieldError::new(
+            "body",
+            "too_long",
+            "Use at most 10000 characters.",
+        )])),
+    }
+}
+
+/// Comments on an item, or replies to one of its comments.
+#[utoipa::path(
+    post, path = "/content/{id}/comments", tag = "social", operation_id = "createComment",
+    params(("id" = Id, Path)), request_body = NewComment,
+    responses(
+        (status = 201, body = Comment),
+        (status = 403, description = "`comments_closed` or `permission_denied`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn create_comment(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(request): Json<NewComment>,
+) -> ApiResult<(StatusCode, Json<Comment>)> {
+    let author = viewer.require_profile()?;
+    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
+    let target = una_content::visible(state.db(), &ctx, id).await?;
+    if target.kind == "comment" {
+        return Err(Error::not_found("content").into());
+    }
+    if !target.comments_enabled {
+        return Err(Error::forbidden("comments_closed").into());
+    }
+    state
+        .ext::<CommentGates>()
+        .check(&state, &target.kind, target.id)
+        .await?;
+    let body = validate_body(&request.body)?;
+    state
+        .ext::<Acl>()
+        .consume(
+            state.db(),
+            viewer.account_id,
+            &viewer.roles,
+            permissions::COMMENT,
+        )
+        .await?;
+
+    let max_depth = i16::from(state.settings().get::<SocialSettings>().max_comment_depth);
+    let parent = match request.parent_id {
+        None => None,
+        Some(parent_id) => {
+            una_content::visible(state.db(), &ctx, parent_id).await?;
+            let parent = sqlx::query!(
+                r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", depth FROM comments WHERE id = $1 AND target_id = $2"#,
+                parent_id.get(),
+                target.id.get(),
+            )
+            .fetch_optional(state.db().ro())
+            .await
+            .map_err(Error::from)?
+            .ok_or(Error::not_found("comment"))?;
+            // Too deep: attach to the same parent as the comment replied to.
+            Some(if parent.depth >= max_depth {
+                (parent.parent_id.unwrap_or(parent.id), parent.depth)
+            } else {
+                (parent.id, parent.depth + 1)
+            })
+        }
+    };
+
+    let comment_id = state.new_id();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    una_content::insert(
+        &mut tx,
+        comment_id,
+        &NewContent {
+            kind: "comment",
+            author_id: author,
+            anonymous: false,
+            context_id: target.context_id,
+            // Who can see a comment follows from its target.
+            audience: Audience::Public,
+            state: ContentState::Published,
+            moderation: Moderation::Approved,
+            publish_at: None,
+            comments_enabled: false,
+        },
+    )
+    .await?;
+    let (parent_id, depth) = parent.map_or((None, 0), |(id, depth)| (Some(id), depth));
+    sqlx::query!(
+        "INSERT INTO comments (id, target_id, parent_id, depth, body) VALUES ($1, $2, $3, $4, $5)",
+        comment_id.get(),
+        target.id.get(),
+        parent_id.map(Id::get),
+        depth,
+        body,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if let Some(parent_id) = parent_id {
+        sqlx::query!(
+            "UPDATE comments SET replies = replies + 1 WHERE id = $1",
+            parent_id.get()
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    }
+    sqlx::query!(
+        "UPDATE content_stats SET comments = comments + 1 WHERE content_id = $1",
+        target.id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tags::index_text(&mut tx, &state, comment_id, author, &body).await?;
+    publish(
+        &mut tx,
+        state.ids(),
+        &CommentCreated {
+            comment_id,
+            target_id: target.id,
+            parent_id,
+            author_id: author,
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+
+    let row = load_row(&state, comment_id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(hydrate(&state, vec![row]).await?.remove(0)),
+    ))
+}
+
+async fn load_row(state: &AppState, id: Id) -> Result<Row> {
+    let mut query = QueryBuilder::new(SELECT);
+    query.push("cm.id = ").push_bind(id.get());
+    query
+        .build_query_as()
+        .fetch_optional(state.db().rw())
+        .await?
+        .ok_or(Error::not_found("comment"))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct EditComment {
+    pub body: String,
+}
+
+/// Edits one of your own comments.
+#[utoipa::path(
+    patch, path = "/comments/{id}", tag = "social", operation_id = "editComment",
+    params(("id" = Id, Path)), request_body = EditComment,
+    responses((status = 200, body = Comment), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn edit_comment(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(request): Json<EditComment>,
+) -> ApiResult<Json<Comment>> {
+    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
+    let comment = crate::visible_item(&state, &ctx, id).await?;
+    if comment.kind != "comment" || !ctx.owns(comment.author_id) {
+        return Err(Error::not_found("comment").into());
+    }
+    let body = validate_body(&request.body)?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE comments SET body = $2, edited_at = now() WHERE id = $1",
+        id.get(),
+        body
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tags::index_text(&mut tx, &state, id, comment.author_id, &body).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let row = load_row(&state, id).await?;
+    Ok(Json(hydrate(&state, vec![row]).await?.remove(0)))
+}
+
+/// Deletes a comment: its author, the author of the item it's on, or a moderator.
+#[utoipa::path(
+    delete, path = "/comments/{id}", tag = "social", operation_id = "deleteComment",
+    params(("id" = Id, Path)),
+    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn delete_comment(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
+    let comment = crate::visible_item(&state, &ctx, id).await?;
+    if comment.kind != "comment" {
+        return Err(Error::not_found("comment").into());
+    }
+    let target_id = comment_target(&state, id).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let target = una_content::load(&mut tx, target_id)
+        .await?
+        .ok_or(Error::not_found("content"))?;
+    let moderator = state
+        .ext::<Acl>()
+        .allows(&viewer.roles, permissions::MODERATE);
+    if !(ctx.owns(comment.author_id) || ctx.owns(target.author_id) || moderator) {
+        return Err(Error::forbidden("permission_denied").into());
+    }
+    una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
+    let parent = sqlx::query_scalar!(
+        r#"SELECT parent_id AS "id: Id" FROM comments WHERE id = $1"#,
+        id.get()
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if let Some(parent) = parent {
+        sqlx::query!(
+            "UPDATE comments SET replies = GREATEST(replies - 1, 0) WHERE id = $1",
+            parent.get()
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    }
+    sqlx::query!(
+        "UPDATE content_stats SET comments = GREATEST(comments - 1, 0) WHERE content_id = $1",
+        target_id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}

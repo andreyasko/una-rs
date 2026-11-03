@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO view_marks (content_id, viewer, day) VALUES ($1, $2, current_date) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f6d9db08280004099f879f206b2c88a7f89fb79bd2f21e3c35bc2869a570823c"
+}

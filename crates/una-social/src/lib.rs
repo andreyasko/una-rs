@@ -1,0 +1,224 @@
+//! Interactions shared by every kind of content: comments, reactions,
+//! votes, favorites, reports, views, featuring, tags and mentions.
+//!
+//! Every endpoint first checks that the viewer may see the item (through
+//! the shared visibility policy), so none of them can probe hidden content.
+//! Counters change in the same transaction as the interaction, and each
+//! profile can react, vote or report once per item, enforced by primary keys.
+
+mod comments;
+pub mod events;
+mod interactions;
+mod reports;
+mod tags;
+
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use una_core::{FieldError, Id, Result};
+use una_kernel::{
+    AppState, Job, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+};
+use utoipa_axum::router::OpenApiRouter;
+
+pub use tags::{extract_mentions, extract_tags, index_text};
+
+pub mod permissions {
+    pub const COMMENT: &str = "social.comment";
+    pub const REACT: &str = "social.react";
+    pub const REPORT: &str = "social.report";
+    pub const MODERATE: &str = "social.moderate";
+    pub const FEATURE: &str = "social.feature";
+}
+
+pub struct SocialModule;
+
+impl Module for SocialModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "social",
+            version: env!("CARGO_PKG_VERSION"),
+            core: true,
+            depends_on: &["content"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<SocialSettings>();
+        r.extension(|_state: AppState| async { Ok(CommentGates::default()) });
+        let permission = |key, description, granted_to, quota| PermissionSpec {
+            key,
+            description,
+            granted_to,
+            quota,
+        };
+        r.permission(permission(
+            permissions::COMMENT,
+            "Comment and reply.",
+            roles::MEMBERS,
+            Some(Quota {
+                count: 120,
+                period_secs: 3_600,
+            }),
+        ));
+        r.permission(permission(
+            permissions::REACT,
+            "React, vote and favorite.",
+            roles::MEMBERS,
+            None,
+        ));
+        r.permission(permission(
+            permissions::REPORT,
+            "Report content to moderators.",
+            roles::MEMBERS,
+            Some(Quota {
+                count: 30,
+                period_secs: 86_400,
+            }),
+        ));
+        r.permission(permission(
+            permissions::MODERATE,
+            "Review reports and hide or delete content.",
+            roles::STAFF,
+            None,
+        ));
+        r.permission(permission(
+            permissions::FEATURE,
+            "Feature content.",
+            roles::STAFF,
+            None,
+        ));
+        r.job::<PruneViewMarks>();
+        r.cron("social.prune_view_marks", "0 20 2 * * *", PruneViewMarks);
+        r.routes(
+            OpenApiRouter::new()
+                .merge(comments::routes())
+                .merge(interactions::routes())
+                .merge(reports::routes())
+                .merge(tags::routes()),
+        );
+        r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SocialSettings {
+    /// Reaction kinds people can choose, in display order.
+    pub reactions: Vec<String>,
+    /// Deepest reply level; replies below it attach to the deepest level.
+    pub max_comment_depth: u8,
+}
+
+impl Default for SocialSettings {
+    fn default() -> Self {
+        Self {
+            reactions: ["like", "love", "laugh", "wow", "sad", "angry"]
+                .map(String::from)
+                .to_vec(),
+            max_comment_depth: 4,
+        }
+    }
+}
+
+impl SettingsGroup for SocialSettings {
+    const KEY: &'static str = "social";
+
+    fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
+        let mut errors = Vec::new();
+        let valid = |k: &String| {
+            (1..=24).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        };
+        if self.reactions.is_empty()
+            || self.reactions.len() > 12
+            || !self.reactions.iter().all(valid)
+        {
+            errors.push(FieldError::new(
+                "reactions",
+                "invalid",
+                "Use 1 to 12 lowercase names.",
+            ));
+        }
+        if self.max_comment_depth > 8 {
+            errors.push(FieldError::new(
+                "max_comment_depth",
+                "out_of_range",
+                "Must be 0 to 8.",
+            ));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+/// Lets the module that owns a content kind refuse new comments, for
+/// example on a locked discussion.
+pub trait CommentGate: Send + Sync + 'static {
+    /// `Err` with a `Forbidden` reason closes comments on `target`.
+    fn check<'a>(&'a self, state: &'a AppState, target: Id) -> BoxFuture<'a, Result<()>>;
+}
+
+#[derive(Default)]
+pub struct CommentGates(RwLock<HashMap<String, Arc<dyn CommentGate>>>);
+
+impl CommentGates {
+    pub fn install(&self, kind: &str, gate: Arc<dyn CommentGate>) {
+        self.0
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(kind.to_owned(), gate);
+    }
+
+    pub(crate) async fn check(&self, state: &AppState, kind: &str, target: Id) -> Result<()> {
+        let gate = self
+            .0
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(kind)
+            .cloned();
+        match gate {
+            Some(gate) => gate.check(state, target).await,
+            None => Ok(()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct PruneViewMarks;
+
+impl Job for PruneViewMarks {
+    const KIND: &'static str = "social.prune_view_marks";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        sqlx::query!("DELETE FROM view_marks WHERE day < current_date - 1")
+            .execute(state.db().rw())
+            .await?;
+        Ok(())
+    }
+}
+
+/// An item the viewer may see. For a comment, the item it's on must be
+/// visible too, so a comment's id never exposes a hidden post.
+pub async fn visible_item(
+    state: &AppState,
+    ctx: &una_content::ViewerCtx,
+    id: Id,
+) -> Result<una_content::ContentMeta> {
+    let item = una_content::visible(state.db(), ctx, id).await?;
+    if item.kind == "comment" {
+        let target = sqlx::query_scalar!(
+            r#"SELECT target_id AS "id: Id" FROM comments WHERE id = $1"#,
+            id.get()
+        )
+        .fetch_optional(state.db().ro())
+        .await?
+        .ok_or(una_core::Error::not_found("content"))?;
+        una_content::visible(state.db(), ctx, target).await?;
+    }
+    Ok(item)
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE reports SET status = $2::text::report_status, handled_by = $3, handled_at = now()\n         WHERE target_id = $1 AND status = 'open'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3055aa6c47021c6fb38bd08c4ce42566c5a72a5dce3b6ac291a2c2f068c665ac"
+}

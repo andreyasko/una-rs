@@ -1,0 +1,416 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde_json::json;
+use sqlx::PgPool;
+use una_content::{Audience, ContentState, Moderation, NewContent};
+use una_core::Id;
+use una_testkit::{Auth, Member, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+        ],
+    )
+    .await
+}
+
+async fn item(app: &TestApp, author: &Member, audience: Audience) -> Id {
+    let id = app.state().new_id();
+    let mut conn = app.state().db().rw().acquire().await.unwrap();
+    let new = NewContent {
+        kind: "note",
+        author_id: author.profile_id,
+        anonymous: false,
+        context_id: None,
+        audience,
+        state: ContentState::Published,
+        moderation: Moderation::Approved,
+        publish_at: None,
+        comments_enabled: true,
+    };
+    una_content::insert(&mut conn, id, &new).await.unwrap();
+    id
+}
+
+async fn befriend(app: &TestApp, a: &Member, b: &Member) {
+    app.post(
+        &format!("/api/v1/profiles/{}/friend", b.profile_id),
+        &a.auth,
+        json!({}),
+    )
+    .await;
+    app.post(
+        &format!("/api/v1/profiles/{}/friend", a.profile_id),
+        &b.auth,
+        json!({}),
+    )
+    .await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn comments_follow_the_items_visibility(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cy) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    befriend(&app, &ana, &cy).await;
+    let private = item(&app, &ana, Audience::Friends).await;
+    let comments = format!("/api/v1/content/{private}/comments");
+
+    for auth in [&bob.auth, &Auth::None] {
+        assert_eq!(app.get(&comments, auth).await.status, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(
+        app.post(&comments, &bob.auth, json!({ "body": "hi" }))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    let first = app
+        .post(
+            &comments,
+            &cy.auth,
+            json!({ "body": "  Nice one @ana #rust  " }),
+        )
+        .await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    assert_eq!(
+        (
+            first.body["body"].as_str(),
+            first.body["author"]["handle"].as_str()
+        ),
+        (Some("Nice one @ana #rust"), Some("cyd"))
+    );
+    let first_id = first.body["id"].as_str().unwrap().to_owned();
+    let reply = app
+        .post(
+            &comments,
+            &ana.auth,
+            json!({ "body": "Thanks!", "parent_id": first_id }),
+        )
+        .await;
+    assert_eq!(
+        (reply.status, reply.body["depth"].as_i64()),
+        (StatusCode::CREATED, Some(1))
+    );
+
+    let listed = app.get(&comments, &cy.auth).await.body;
+    assert_eq!(
+        listed["items"].as_array().unwrap().len(),
+        1,
+        "only top-level comments"
+    );
+    assert_eq!(listed["items"][0]["replies"], 1);
+    let replies = app
+        .get(&format!("/api/v1/comments/{first_id}/replies"), &cy.auth)
+        .await
+        .body;
+    assert_eq!(replies["items"][0]["body"], "Thanks!");
+    assert_eq!(
+        app.get(&format!("/api/v1/content/{private}/social"), &ana.auth)
+            .await
+            .body["stats"]["comments"],
+        2
+    );
+
+    // A comment's id doesn't open the private item it's on.
+    for path in [
+        format!("/api/v1/content/{first_id}/social"),
+        format!("/api/v1/comments/{first_id}/replies"),
+    ] {
+        assert_eq!(
+            app.get(&path, &bob.auth).await.status,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    assert_eq!(
+        app.post(
+            &format!("/api/v1/content/{first_id}/report"),
+            &bob.auth,
+            json!({ "reason": "spam" })
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+
+    let mentioned: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM content_mentions WHERE profile_id = $1")
+            .bind(ana.profile_id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(mentioned, 1);
+
+    // Only the author edits; the item's author may delete others' comments.
+    let edit = format!("/api/v1/comments/{first_id}");
+    assert_eq!(
+        app.patch(&edit, &ana.auth, json!({ "body": "hijack" }))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let edited = app
+        .patch(&edit, &cy.auth, json!({ "body": "Nice one" }))
+        .await;
+    assert!(edited.body["edited_at"].is_string());
+    assert_eq!(
+        app.delete(&edit, &ana.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(app.get(&comments, &cy.auth).await.body["items"], json!([]));
+    assert_eq!(
+        app.get(&format!("/api/v1/content/{private}/social"), &ana.auth)
+            .await
+            .body["stats"]["comments"],
+        1
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn reactions_votes_and_favorites(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = item(&app, &ana, Audience::Public).await;
+    let base = format!("/api/v1/content/{post}");
+
+    assert_eq!(
+        app.put(
+            &format!("{base}/reaction"),
+            &bob.auth,
+            json!({ "kind": "like" })
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    app.put(
+        &format!("{base}/reaction"),
+        &bob.auth,
+        json!({ "kind": "love" }),
+    )
+    .await;
+    app.put(
+        &format!("{base}/reaction"),
+        &ana.auth,
+        json!({ "kind": "love" }),
+    )
+    .await;
+    let bad = app
+        .put(
+            &format!("{base}/reaction"),
+            &bob.auth,
+            json!({ "kind": "shrug" }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    app.put(&format!("{base}/vote"), &bob.auth, json!({ "value": 1 }))
+        .await;
+    app.put(&format!("{base}/vote"), &bob.auth, json!({ "value": -1 }))
+        .await;
+    app.put(&format!("{base}/favorite"), &bob.auth, json!({}))
+        .await;
+    app.put(&format!("{base}/favorite"), &bob.auth, json!({}))
+        .await;
+
+    let summary = app.get(&format!("{base}/social"), &bob.auth).await.body;
+    assert_eq!(summary["stats"]["reactions"], 2);
+    assert_eq!(summary["stats"]["reaction_counts"], json!({ "love": 2 }));
+    assert_eq!(
+        (
+            summary["stats"]["score_up"].as_i64(),
+            summary["stats"]["score_down"].as_i64()
+        ),
+        (Some(0), Some(1))
+    );
+    assert_eq!(summary["stats"]["favorites"], 1);
+    assert_eq!(
+        summary["mine"],
+        json!({ "reaction": "love", "vote": -1, "favorite": true })
+    );
+    assert!(
+        app.get(&format!("{base}/social"), &Auth::None)
+            .await
+            .body
+            .get("mine")
+            .is_none()
+    );
+
+    let people = app
+        .get(&format!("{base}/reactions?kind=love"), &Auth::None)
+        .await
+        .body;
+    assert_eq!(people["items"].as_array().unwrap().len(), 2);
+    let favorites = app.get("/api/v1/me/favorites", &bob.auth).await.body;
+    assert_eq!(favorites["items"][0]["content_id"], post.to_string());
+
+    app.delete(&format!("{base}/reaction"), &bob.auth).await;
+    app.delete(&format!("{base}/vote"), &bob.auth).await;
+    app.delete(&format!("{base}/favorite"), &bob.auth).await;
+    let summary = app.get(&format!("{base}/social"), &bob.auth).await.body;
+    assert_eq!(
+        (
+            summary["stats"]["reactions"].as_i64(),
+            summary["stats"]["score_down"].as_i64()
+        ),
+        (Some(1), Some(0))
+    );
+    assert_eq!(
+        summary["mine"],
+        json!({ "reaction": null, "vote": null, "favorite": false })
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn reports_reach_moderators(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let post = item(&app, &ana, Audience::Public).await;
+    let report = format!("/api/v1/content/{post}/report");
+
+    assert_eq!(
+        app.post(&report, &ana.auth, json!({ "reason": "spam" }))
+            .await
+            .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        app.post(
+            &report,
+            &bob.auth,
+            json!({ "reason": "spam", "note": "ads" })
+        )
+        .await
+        .status,
+        StatusCode::ACCEPTED
+    );
+    let again = app
+        .post(&report, &bob.auth, json!({ "reason": "abuse" }))
+        .await;
+    assert_eq!(
+        (again.status, again.code()),
+        (StatusCode::CONFLICT, Some("already_reported"))
+    );
+
+    assert_eq!(
+        app.get("/api/v1/moderation/reports", &bob.auth)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let open = app.get("/api/v1/moderation/reports", &mod_.auth).await.body;
+    assert_eq!(open["items"][0]["reason"], "spam");
+    let report_id = open["items"][0]["id"].as_str().unwrap().to_owned();
+    let resolve = app
+        .post(
+            &format!("/api/v1/moderation/reports/{report_id}/resolve"),
+            &mod_.auth,
+            json!({ "action": "reject" }),
+        )
+        .await;
+    assert_eq!(resolve.status, StatusCode::NO_CONTENT);
+
+    assert_eq!(
+        app.get(&format!("/api/v1/content/{post}/social"), &bob.auth)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.get(&format!("/api/v1/content/{post}/social"), &ana.auth)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.get("/api/v1/moderation/reports", &mod_.auth).await.body["items"],
+        json!([])
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn views_tags_and_featuring(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, admin) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("boss").await,
+    );
+    app.grant(&admin, "admin").await;
+    let post = item(&app, &ana, Audience::Members).await;
+    let base = format!("/api/v1/content/{post}");
+
+    for _ in 0..3 {
+        assert_eq!(
+            app.post(&format!("{base}/view"), &bob.auth, json!({}))
+                .await
+                .status,
+            StatusCode::NO_CONTENT
+        );
+    }
+    assert_eq!(
+        app.post(&format!("{base}/view"), &Auth::None, json!({}))
+            .await
+            .status,
+        StatusCode::NOT_FOUND,
+        "members only"
+    );
+    app.post(&format!("{base}/view"), &ana.auth, json!({}))
+        .await;
+    assert_eq!(
+        app.get(&format!("{base}/social"), &bob.auth).await.body["stats"]["views"],
+        2
+    );
+
+    let mut tx = app.state().db().rw().begin().await.unwrap();
+    una_social::index_text(
+        &mut tx,
+        app.state(),
+        post,
+        ana.profile_id,
+        "Learning #Rust with #tokio",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let tagged = app.get("/api/v1/tags/rust/content", &bob.auth).await.body;
+    assert_eq!(tagged["items"][0]["content_id"], post.to_string());
+    assert_eq!(
+        app.get("/api/v1/tags/rust/content", &Auth::None).await.body["items"],
+        json!([])
+    );
+
+    assert_eq!(
+        app.put(&format!("{base}/featured"), &bob.auth, json!({}))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.put(&format!("{base}/featured"), &admin.auth, json!({}))
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.get(&format!("{base}/social"), &bob.auth).await.body["featured"],
+        true
+    );
+}

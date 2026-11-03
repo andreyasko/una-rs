@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT kind FROM reactions WHERE target_id = $1 AND profile_id = $2) AS reaction,\n                          (SELECT value FROM votes WHERE target_id = $1 AND profile_id = $2) AS vote,\n                          EXISTS (SELECT 1 FROM favorites WHERE content_id = $1 AND profile_id = $2) AS \"favorite!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reaction",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "vote",
+        "type_info": "Int2",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "favorite!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "965ed3f4bc1b6f0c89cdcd5848cc5f90627fa69509c16eefbfc8a44eb84fcc91"
+}

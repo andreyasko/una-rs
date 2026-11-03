@@ -79,7 +79,8 @@ async fn images_get_variants_behind_signed_urls(pool: PgPool) {
     );
     assert_eq!(media["variants"]["thumb"]["width"], 320);
     assert_eq!(media["variants"]["medium"]["width"], 1_280);
-    assert!(media["variants"].get("large").is_none(), "no upscaling");
+    // The first size the image fits in is the image itself, re-encoded.
+    assert_eq!(media["variants"]["large"]["width"], 1_600, "no upscaling");
 
     let thumb = media["variants"]["thumb"]["url"]
         .as_str()
@@ -344,6 +345,10 @@ async fn profiles_claim_uploads_as_public_avatars(pool: PgPool) {
             .starts_with("public")
     );
     assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 320);
+    // Sizes larger than the picture are the picture at its own size.
+    let (status, _, bytes) = app.raw(&format!("{path}?size=large")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 800);
     let expires: Option<chrono::DateTime<chrono::Utc>> =
         sqlx::query_scalar("SELECT expires_at FROM media WHERE id = $1")
             .bind(picture.parse::<i64>().unwrap())

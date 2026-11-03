@@ -102,8 +102,10 @@ impl Job for ProcessImage {
 
 type Rendered = Vec<(String, Vec<u8>, &'static str, u32, u32)>;
 
-/// Decodes with limits, then encodes each variant smaller than the
-/// original. Re-encoding drops EXIF and other metadata.
+/// Decodes with limits, then encodes each variant: resized down to its edge,
+/// or, for the first edge the image fits in, at its own size, which also
+/// stands in for the larger ones. Never upscales. Re-encoding drops EXIF and
+/// other metadata, so even a small image gets a copy clients can show.
 fn render(original: &[u8]) -> anyhow::Result<(u32, u32, Rendered)> {
     let mut reader = ImageReader::new(Cursor::new(original)).with_guessed_format()?;
     let mut limits = Limits::default();
@@ -115,13 +117,11 @@ fn render(original: &[u8]) -> anyhow::Result<(u32, u32, Rendered)> {
     let (width, height) = (image.width(), image.height());
     let mut out = Vec::new();
     for (name, edge) in VARIANTS {
-        if width.max(height) <= *edge && *name != "thumb" {
-            continue;
-        }
-        let resized = if width.max(height) > *edge {
-            image.resize(*edge, *edge, FilterType::Lanczos3)
-        } else {
+        let fits = width.max(height) <= *edge;
+        let resized = if fits {
             image.clone()
+        } else {
+            image.resize(*edge, *edge, FilterType::Lanczos3)
         };
         let (bytes, mime) = encode(&resized)?;
         out.push((
@@ -131,6 +131,9 @@ fn render(original: &[u8]) -> anyhow::Result<(u32, u32, Rendered)> {
             resized.width(),
             resized.height(),
         ));
+        if fits {
+            break;
+        }
     }
     Ok((width, height, out))
 }

@@ -231,8 +231,18 @@ async fn image(
         ImageSize::Large => Some("large"),
         ImageSize::Original => None,
     };
+    // A size that wasn't made is larger than the image: the largest copy
+    // made up to it is the image at its own size. The original only serves
+    // while nothing is made yet.
+    const SIZES: [&str; 3] = ["thumb", "medium", "large"];
     let variant = name
-        .and_then(|n| row.variants.get(n).cloned())
+        .and_then(|n| {
+            let upto = SIZES.iter().position(|s| *s == n)?;
+            SIZES[..=upto]
+                .iter()
+                .rev()
+                .find_map(|s| row.variants.get(*s).cloned())
+        })
         .and_then(|v| serde_json::from_value::<StoredVariant>(v).ok());
     let (key, mime) = match variant {
         Some(v) => (v.key, v.mime),

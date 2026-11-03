@@ -42,6 +42,8 @@ impl Module for LayoutModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        // Titles and labels of the starting site's pages, blocks and menus.
+        r.translations("en", include_str!("../i18n/en.json"));
         r.block(BlockSpec::new::<FormBlock>(
             "layout.form",
             "A form, filled with the item's values on edit pages.",

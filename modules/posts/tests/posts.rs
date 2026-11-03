@@ -73,9 +73,13 @@ async fn publishing_sanitizes_and_derives_text(pool: PgPool) {
     assert_eq!(
         (
             created["author"]["handle"].as_str(),
-            created["can_edit"].as_bool()
+            created["viewer"]["can_edit"].as_bool()
         ),
         (Some("ana"), Some(true))
+    );
+    assert_eq!(
+        created["viewer"],
+        json!({ "reaction": null, "favorited": false, "can_react": true, "can_comment": true, "can_edit": true, "can_delete": true })
     );
 
     let id = created["id"].as_str().unwrap();
@@ -83,7 +87,7 @@ async fn publishing_sanitizes_and_derives_text(pool: PgPool) {
         .get(&format!("/api/v1/posts/{id}"), &Auth::None)
         .await
         .body;
-    assert_eq!(as_guest["can_edit"], false);
+    assert!(as_guest["viewer"].is_null());
     let listed = app.get("/api/v1/posts", &Auth::None).await.body;
     assert_eq!(titles(&listed), ["Hello world"]);
     assert!(

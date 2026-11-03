@@ -2241,10 +2241,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description What the signed-in viewer has done with the item. */
+        /**
+         * @description What the signed-in viewer did with the activity. Their reaction is the
+         *     item's: `object.viewer`.
+         */
         ActivityViewer: {
-            reaction?: string | null;
             reposted: boolean;
+            /** @description Public and members-only items can be reposted. */
+            can_repost: boolean;
         };
         /** @enum {string} */
         Audience: "public" | "members" | "followers" | "friends" | "context" | "private";
@@ -2333,6 +2337,7 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             edited_at?: string | null;
+            viewer?: components["schemas"]["ItemViewer"] | null;
         };
         ConfirmRequest: {
             password: string;
@@ -2599,6 +2604,7 @@ export interface components {
             stats: components["schemas"]["ItemStats"];
             /** Format: date-time */
             published_at?: string | null;
+            viewer?: components["schemas"]["ItemViewer"] | null;
         };
         ItemInput: components["schemas"]["LinkInput"] & {
             /** @description One level of sub-items. */
@@ -2613,6 +2619,20 @@ export interface components {
             reposts: number;
             /** Format: int64 */
             views: number;
+        };
+        /**
+         * @description What the signed-in viewer has done with an item and may do with it.
+         *     Clients show actions by it; every action is still checked when made.
+         */
+        ItemViewer: {
+            /** @description Their reaction, if any. */
+            reaction?: string | null;
+            favorited: boolean;
+            can_react: boolean;
+            /** @description The item takes comments and the viewer may comment. */
+            can_comment: boolean;
+            can_edit: boolean;
+            can_delete: boolean;
         };
         /** @enum {string} */
         JoinPolicy: "open" | "approval" | "invite";
@@ -2932,6 +2952,7 @@ export interface components {
                 created_at: string;
                 /** Format: date-time */
                 edited_at?: string | null;
+                viewer?: components["schemas"]["ItemViewer"] | null;
             }[];
             next_cursor?: string | null;
         };
@@ -3112,8 +3133,7 @@ export interface components {
                 stats: components["schemas"]["PostStats"];
                 /** Format: int32 */
                 revision: number;
-                /** @description The viewer may edit this post. */
-                can_edit: boolean;
+                viewer?: components["schemas"]["ItemViewer"] | null;
                 /** Format: date-time */
                 published_at?: string | null;
                 /** Format: date-time */
@@ -3194,8 +3214,7 @@ export interface components {
             stats: components["schemas"]["PostStats"];
             /** Format: int32 */
             revision: number;
-            /** @description The viewer may edit this post. */
-            can_edit: boolean;
+            viewer?: components["schemas"]["ItemViewer"] | null;
             /** Format: date-time */
             published_at?: string | null;
             /** Format: date-time */
@@ -3542,8 +3561,12 @@ export interface components {
             status: components["schemas"]["MemberStatus"];
             role: components["schemas"]["Role"];
         };
-        /** @description What the signed-in viewer has to do with a discussion. */
-        ViewerState: {
+        /**
+         * @description What the signed-in viewer has to do with a discussion: what every item
+         *     says (`ItemViewer`), and reading state. `can_comment` is whether they may
+         *     reply.
+         */
+        ViewerState: components["schemas"]["ItemViewer"] & {
             subscribed: boolean;
             /** @description The viewer has opened it before. */
             seen: boolean;
@@ -3552,7 +3575,6 @@ export interface components {
              * @description Replies since the viewer last read it, up to 1000; 0 when unseen.
              */
             unread_replies: number;
-            can_edit: boolean;
             /** @description Lock, pin and delete: staff, or a moderator of its group. */
             can_moderate: boolean;
         };

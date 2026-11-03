@@ -10,6 +10,7 @@ use una_core::{Id, Result};
 use una_identity::Profile;
 use una_kernel::AppState;
 use una_media::Media;
+use una_social::{ItemViewer, ViewerMarks};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -49,8 +50,8 @@ pub struct Post {
     pub featured: bool,
     pub stats: PostStats,
     pub revision: i32,
-    /// The viewer may edit this post.
-    pub can_edit: bool,
+    /// What the viewer did with it and may do; absent for guests.
+    pub viewer: Option<ItemViewer>,
     pub published_at: Option<DateTime<Utc>>,
     pub publish_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
@@ -134,7 +135,14 @@ pub(crate) async fn hydrate(
     .map(|c| (c.id, c))
     .collect();
     let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let mut media = una_media::for_content(state, &ids).await?;
+    let (mut media, marks) = futures::try_join!(
+        una_media::for_content(state, &ids),
+        ViewerMarks::load(state, ctx, &ids),
+    )?;
+    let delete_any = state.ext::<una_acl::Acl>().allows(
+        &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
+        crate::permissions::DELETE_ANY,
+    );
 
     Ok(rows
         .into_iter()
@@ -174,7 +182,12 @@ pub(crate) async fn hydrate(
                     views: r.views,
                 },
                 revision: r.revision,
-                can_edit: owner || can_edit_any,
+                viewer: marks.viewer(
+                    r.id,
+                    r.comments_enabled,
+                    owner || can_edit_any,
+                    owner || delete_any,
+                ),
                 published_at: r.published_at,
                 publish_at: r.publish_at,
                 created_at: r.created_at,

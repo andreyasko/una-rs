@@ -6545,19 +6545,18 @@
       },
       "ActivityViewer": {
         "type": "object",
-        "description": "What the signed-in viewer has done with the item.",
+        "description": "What the signed-in viewer did with the activity. Their reaction is the\nitem's: `object.viewer`.",
         "required": [
-          "reposted"
+          "reposted",
+          "can_repost"
         ],
         "properties": {
-          "reaction": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "reposted": {
             "type": "boolean"
+          },
+          "can_repost": {
+            "type": "boolean",
+            "description": "Public and members-only items can be reposted."
           }
         }
       },
@@ -6885,6 +6884,17 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemViewer",
+                "description": "Absent for guests. `can_comment` is whether the viewer may reply."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -7814,6 +7824,17 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemViewer",
+                "description": "What the viewer did with the item and may do; absent for guests.\nEditing here is for feed posts; other kinds are edited in their module."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -7860,6 +7881,42 @@
           "views": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ItemViewer": {
+        "type": "object",
+        "description": "What the signed-in viewer has done with an item and may do with it.\nClients show actions by it; every action is still checked when made.",
+        "required": [
+          "favorited",
+          "can_react",
+          "can_comment",
+          "can_edit",
+          "can_delete"
+        ],
+        "properties": {
+          "reaction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their reaction, if any."
+          },
+          "favorited": {
+            "type": "boolean"
+          },
+          "can_react": {
+            "type": "boolean"
+          },
+          "can_comment": {
+            "type": "boolean",
+            "description": "The item takes comments and the viewer may comment."
+          },
+          "can_edit": {
+            "type": "boolean"
+          },
+          "can_delete": {
+            "type": "boolean"
           }
         }
       },
@@ -9102,6 +9159,17 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "viewer": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ItemViewer",
+                      "description": "Absent for guests. `can_comment` is whether the viewer may reply."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               }
             }
@@ -9744,7 +9812,6 @@
                 "featured",
                 "stats",
                 "revision",
-                "can_edit",
                 "created_at",
                 "updated_at"
               ],
@@ -9831,9 +9898,16 @@
                   "type": "integer",
                   "format": "int32"
                 },
-                "can_edit": {
-                  "type": "boolean",
-                  "description": "The viewer may edit this post."
+                "viewer": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ItemViewer",
+                      "description": "What the viewer did with it and may do; absent for guests."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "published_at": {
                   "type": [
@@ -10066,7 +10140,6 @@
           "featured",
           "stats",
           "revision",
-          "can_edit",
           "created_at",
           "updated_at"
         ],
@@ -10153,9 +10226,16 @@
             "type": "integer",
             "format": "int32"
           },
-          "can_edit": {
-            "type": "boolean",
-            "description": "The viewer may edit this post."
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemViewer",
+                "description": "What the viewer did with it and may do; absent for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "published_at": {
             "type": [
@@ -11360,36 +11440,39 @@
         }
       },
       "ViewerState": {
-        "type": "object",
-        "description": "What the signed-in viewer has to do with a discussion.",
-        "required": [
-          "subscribed",
-          "seen",
-          "unread_replies",
-          "can_edit",
-          "can_moderate"
-        ],
-        "properties": {
-          "subscribed": {
-            "type": "boolean"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ItemViewer"
           },
-          "seen": {
-            "type": "boolean",
-            "description": "The viewer has opened it before."
-          },
-          "unread_replies": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Replies since the viewer last read it, up to 1000; 0 when unseen."
-          },
-          "can_edit": {
-            "type": "boolean"
-          },
-          "can_moderate": {
-            "type": "boolean",
-            "description": "Lock, pin and delete: staff, or a moderator of its group."
+          {
+            "type": "object",
+            "required": [
+              "subscribed",
+              "seen",
+              "unread_replies",
+              "can_moderate"
+            ],
+            "properties": {
+              "subscribed": {
+                "type": "boolean"
+              },
+              "seen": {
+                "type": "boolean",
+                "description": "The viewer has opened it before."
+              },
+              "unread_replies": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Replies since the viewer last read it, up to 1000; 0 when unseen."
+              },
+              "can_moderate": {
+                "type": "boolean",
+                "description": "Lock, pin and delete: staff, or a moderator of its group."
+              }
+            }
           }
-        }
+        ],
+        "description": "What the signed-in viewer has to do with a discussion: what every item\nsays (`ItemViewer`), and reading state. `can_comment` is whether they may\nreply."
       },
       "Visibility": {
         "type": "string",

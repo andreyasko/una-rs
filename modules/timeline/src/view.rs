@@ -10,6 +10,7 @@ use una_core::{Id, Result};
 use una_identity::Profile;
 use una_kernel::AppState;
 use una_media::Media;
+use una_social::{ItemViewer, ViewerMarks};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type, ToSchema)]
@@ -43,13 +44,18 @@ pub struct Item {
     pub media: Vec<Media>,
     pub stats: ItemStats,
     pub published_at: Option<DateTime<Utc>>,
+    /// What the viewer did with the item and may do; absent for guests.
+    /// Editing here is for feed posts; other kinds are edited in their module.
+    pub viewer: Option<ItemViewer>,
 }
 
-/// What the signed-in viewer has done with the item.
+/// What the signed-in viewer did with the activity. Their reaction is the
+/// item's: `object.viewer`.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ActivityViewer {
-    pub reaction: Option<String>,
     pub reposted: bool,
+    /// Public and members-only items can be reposted.
+    pub can_repost: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -86,6 +92,7 @@ struct Row {
     audience: Audience,
     context_id: Option<Id>,
     published_at: Option<DateTime<Utc>>,
+    comments_enabled: bool,
     comments: i32,
     reactions: i32,
     reposts: i32,
@@ -106,7 +113,7 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
                   a.pinned_at IS NOT NULL AS "pinned!", a.sticky_at IS NOT NULL AS "sticky!",
                   a.promoted_at IS NOT NULL AS "promoted!", a.created_at,
                   c.kind, c.author_id AS "author_id: Id", c.anonymous, c.audience AS "audience: Audience",
-                  c.context_id AS "context_id: Id", c.published_at,
+                  c.context_id AS "context_id: Id", c.published_at, c.comments_enabled,
                   s.comments, s.reactions, s.reposts, s.views
            FROM activities a JOIN content c ON c.id = a.object_id JOIN content_stats s ON s.content_id = c.id
            WHERE a.id = ANY($1)"#,
@@ -126,11 +133,12 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
     // Independent lookups run at once: a page costs one round trip of
     // latency for them, not five.
     let card_sources = state.ext::<Cards>();
-    let (profiles, cards, media, (reactions, reposted)) = futures::try_join!(
+    let (profiles, cards, media, marks, reposted) = futures::try_join!(
         una_identity::load_profiles_by_ids(state.db(), &profile_ids),
         card_sources.load(state, &objects),
         una_media::for_content(state, &object_ids),
-        viewer_marks(state, ctx, &object_ids),
+        ViewerMarks::load(state, ctx, &object_ids),
+        reposts_of(state, ctx, &object_ids),
     )?;
     let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
 
@@ -144,6 +152,9 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
                     None
                 }
             };
+            // Feed posts are edited here; other kinds in their own module.
+            let feed_post = r.kind == crate::KIND;
+            let own = ctx.owns(r.author_id);
             Activity {
                 id: r.id,
                 verb: r.verb,
@@ -166,13 +177,19 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
                         views: r.views,
                     },
                     published_at: r.published_at,
+                    viewer: marks.viewer(
+                        r.object_id,
+                        r.comments_enabled,
+                        feed_post && own,
+                        feed_post && (own || ctx.staff),
+                    ),
                 },
                 pinned: r.pinned,
                 sticky: r.sticky,
                 promoted: r.promoted,
                 viewer: ctx.acting.map(|_| ActivityViewer {
-                    reaction: reactions.get(&r.object_id).cloned(),
                     reposted: reposted.contains(&r.object_id),
+                    can_repost: matches!(r.audience, Audience::Public | Audience::Members),
                 }),
                 created_at: r.created_at,
             }
@@ -180,29 +197,20 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
         .collect())
 }
 
-/// The viewer's reactions to and reposts of `objects`.
-async fn viewer_marks(
-    state: &AppState,
-    ctx: &ViewerCtx,
-    objects: &[Id],
-) -> Result<(HashMap<Id, String>, HashSet<Id>)> {
+/// Which of `objects` the viewer reposted.
+async fn reposts_of(state: &AppState, ctx: &ViewerCtx, objects: &[Id]) -> Result<HashSet<Id>> {
     let Some(me) = ctx.acting else {
-        return Ok((HashMap::new(), HashSet::new()));
+        return Ok(HashSet::new());
     };
     let raw: Vec<i64> = objects.iter().map(|id| id.get()).collect();
-    let reposts = async {
-        Ok::<_, una_core::Error>(
-            sqlx::query_scalar!(
-                r#"SELECT object_id AS "id: Id" FROM activities
-                   WHERE verb = 'reposted' AND actor_id = $1 AND object_id = ANY($2)"#,
-                me.get(),
-                &raw,
-            )
-            .fetch_all(state.db().ro())
-            .await?
-            .into_iter()
-            .collect(),
-        )
-    };
-    futures::try_join!(una_social::reactions_of(state, me, objects), reposts)
+    Ok(sqlx::query_scalar!(
+        r#"SELECT object_id AS "id: Id" FROM activities
+           WHERE verb = 'reposted' AND actor_id = $1 AND object_id = ANY($2)"#,
+        me.get(),
+        &raw,
+    )
+    .fetch_all(state.db().ro())
+    .await?
+    .into_iter()
+    .collect())
 }

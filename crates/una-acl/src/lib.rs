@@ -48,6 +48,11 @@ impl Module for AclModule {
 pub struct RoleSet(Vec<String>);
 
 impl RoleSet {
+    /// Roles already resolved for a request, such as `ViewerCtx::roles`.
+    pub fn from_names(names: impl IntoIterator<Item = String>) -> Self {
+        Self(names.into_iter().collect())
+    }
+
     pub fn guest() -> Self {
         Self(vec![roles::GUEST.to_owned()])
     }

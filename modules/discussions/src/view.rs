@@ -10,6 +10,7 @@ use una_content::{Audience, Contexts, ViewerCtx};
 use una_core::{Id, Result};
 use una_identity::{MaybeViewer, Profile};
 use una_kernel::AppState;
+use una_social::{ItemViewer, ViewerMarks};
 use utoipa::ToSchema;
 
 use crate::categories::Tree;
@@ -36,15 +37,18 @@ pub struct LastReply {
     pub author: Option<Profile>,
 }
 
-/// What the signed-in viewer has to do with a discussion.
+/// What the signed-in viewer has to do with a discussion: what every item
+/// says (`ItemViewer`), and reading state. `can_comment` is whether they may
+/// reply.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ViewerState {
+    #[serde(flatten)]
+    pub item: ItemViewer,
     pub subscribed: bool,
     /// The viewer has opened it before.
     pub seen: bool,
     /// Replies since the viewer last read it, up to 1000; 0 when unseen.
     pub unread_replies: i64,
-    pub can_edit: bool,
     /// Lock, pin and delete: staff, or a moderator of its group.
     pub can_moderate: bool,
 }
@@ -197,6 +201,8 @@ pub(crate) async fn hydrate(
     drop(conn);
 
     let signed_in = viewer.0.as_ref().and_then(|v| v.profile_id.map(|p| (v, p)));
+    let item_ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
+    let marks = ViewerMarks::load(state, ctx, &item_ids).await?;
     let mut personal_state = HashMap::new();
     let mut moderated: HashMap<Id, bool> = HashMap::new();
     let mut staff = false;
@@ -226,16 +232,19 @@ pub(crate) async fn hydrate(
             let can_moderate = staff
                 || r.context_id
                     .is_some_and(|c| moderated.get(&c) == Some(&true));
-            let viewer_state = signed_in.map(|_| {
-                let mine = personal_state.remove(&r.id);
-                ViewerState {
-                    subscribed: mine.as_ref().is_some_and(|m| m.subscribed),
-                    seen: mine.as_ref().is_some_and(|m| m.seen),
-                    unread_replies: mine.map_or(0, |m| m.unread),
-                    can_edit: ctx.owns(r.author_id) || staff,
-                    can_moderate,
-                }
-            });
+            let own = ctx.owns(r.author_id);
+            let viewer_state = signed_in
+                .zip(marks.viewer(r.id, !r.locked, own || staff, own || can_moderate))
+                .map(|(_, item)| {
+                    let mine = personal_state.remove(&r.id);
+                    ViewerState {
+                        item,
+                        subscribed: mine.as_ref().is_some_and(|m| m.subscribed),
+                        seen: mine.as_ref().is_some_and(|m| m.seen),
+                        unread_replies: mine.map_or(0, |m| m.unread),
+                        can_moderate,
+                    }
+                });
             Discussion {
                 id: r.id,
                 title: r.title,

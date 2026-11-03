@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id AS \"id: Id\", a.verb AS \"verb: Verb\", a.actor_id AS \"actor_id: Id\", a.actor_hidden,\n                  a.object_id AS \"object_id: Id\", a.owner_id AS \"owner_id: Id\",\n                  a.pinned_at IS NOT NULL AS \"pinned!\", a.sticky_at IS NOT NULL AS \"sticky!\",\n                  a.promoted_at IS NOT NULL AS \"promoted!\", a.created_at,\n                  c.kind, c.author_id AS \"author_id: Id\", c.anonymous, c.audience AS \"audience: Audience\",\n                  c.context_id AS \"context_id: Id\", c.published_at,\n                  s.comments, s.reactions, s.reposts, s.views\n           FROM activities a JOIN content c ON c.id = a.object_id JOIN content_stats s ON s.content_id = c.id\n           WHERE a.id = ANY($1)",
+  "query": "SELECT a.id AS \"id: Id\", a.verb AS \"verb: Verb\", a.actor_id AS \"actor_id: Id\", a.actor_hidden,\n                  a.object_id AS \"object_id: Id\", a.owner_id AS \"owner_id: Id\",\n                  a.pinned_at IS NOT NULL AS \"pinned!\", a.sticky_at IS NOT NULL AS \"sticky!\",\n                  a.promoted_at IS NOT NULL AS \"promoted!\", a.created_at,\n                  c.kind, c.author_id AS \"author_id: Id\", c.anonymous, c.audience AS \"audience: Audience\",\n                  c.context_id AS \"context_id: Id\", c.published_at, c.comments_enabled,\n                  s.comments, s.reactions, s.reposts, s.views\n           FROM activities a JOIN content c ON c.id = a.object_id JOIN content_stats s ON s.content_id = c.id\n           WHERE a.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -190,6 +190,17 @@
       },
       {
         "ordinal": 16,
+        "name": "comments_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "comments_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
         "name": "comments",
         "type_info": "Int4",
         "origin": {
@@ -200,7 +211,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "reactions",
         "type_info": "Int4",
         "origin": {
@@ -211,7 +222,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "reposts",
         "type_info": "Int4",
         "origin": {
@@ -222,7 +233,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "views",
         "type_info": "Int8",
         "origin": {
@@ -258,8 +269,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "b510aec22ff4c31f3bfc0df1c12a2fe87befa7f0497089f96916fecfb3e7bb78"
+  "hash": "f731b879ac8357cb8487fcfe6d6d9bd36096f08b437ad71c78d676189bac6edd"
 }

@@ -464,6 +464,13 @@ async fn reposts(pool: PgPool) {
     assert_eq!(shared.body["actor"]["handle"], "bob");
     assert_eq!(shared.body["object"]["stats"]["reposts"], 1);
     assert_eq!(shared.body["viewer"]["reposted"], true);
+    assert_eq!(shared.body["viewer"]["can_repost"], true);
+    // The item says what Bob may do with Ana's feed post: react and comment, not edit.
+    let item = &shared.body["object"]["viewer"];
+    assert_eq!(
+        (&item["can_react"], &item["can_comment"], &item["can_edit"]),
+        (&json!(true), &json!(true), &json!(false))
+    );
     let again = app
         .post(
             &format!("/api/v1/activities/{id}/repost"),
@@ -554,6 +561,36 @@ async fn reposts(pool: PgPool) {
         )
         .await;
     assert_eq!(unseen.status, StatusCode::NOT_FOUND);
+
+    // Reactions show on the item, for the one who reacted.
+    let liked = app
+        .put(
+            &format!(
+                "/api/v1/content/{}/reaction",
+                shared.body["object"]["id"].as_str().unwrap()
+            ),
+            &bob.auth,
+            json!({ "kind": "like" }),
+        )
+        .await;
+    assert_eq!(liked.status, StatusCode::NO_CONTENT);
+    let post = original["object"]["id"].as_str().unwrap();
+    let mine = app
+        .get(&format!("/api/v1/feed-posts/{post}"), &ana.auth)
+        .await
+        .body;
+    assert_eq!(
+        (
+            &mine["object"]["viewer"]["can_edit"],
+            &mine["object"]["viewer"]["reaction"]
+        ),
+        (&json!(true), &json!(null))
+    );
+    let bobs = app
+        .get(&format!("/api/v1/feed-posts/{post}"), &bob.auth)
+        .await
+        .body;
+    assert_eq!(bobs["object"]["viewer"]["reaction"], "like");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

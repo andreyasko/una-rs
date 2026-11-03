@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
-use una_acl::Acl;
+use una_acl::{Acl, RoleSet};
 use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx, push_visible};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Profile, Viewer};
@@ -18,7 +18,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::CommentCreated;
-use crate::{CommentChange, CommentRegistry, SocialSettings, permissions, tags};
+use crate::{
+    CommentChange, CommentRegistry, ItemViewer, SocialSettings, ViewerMarks, permissions, tags,
+};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -39,6 +41,8 @@ pub struct Comment {
     pub pinned: bool,
     pub created_at: DateTime<Utc>,
     pub edited_at: Option<DateTime<Utc>>,
+    /// Absent for guests. `can_comment` is whether the viewer may reply.
+    pub viewer: Option<ItemViewer>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -86,7 +90,7 @@ async fn page(
         .push(" ORDER BY cm.id LIMIT ")
         .push_bind(request.fetch_limit());
     let rows: Vec<Row> = query.build_query_as().fetch_all(state.db().ro()).await?;
-    let comments = hydrate(state, rows).await?;
+    let comments = hydrate(state, ctx, rows).await?;
     Ok(Page::from_overfetch(
         comments,
         request.limit(),
@@ -99,13 +103,27 @@ enum Scope {
     Replies(Id),
 }
 
-async fn hydrate(state: &AppState, rows: Vec<Row>) -> Result<Vec<Comment>> {
+/// Comments with their authors and the viewer's state. Every row is on the
+/// same item, as `page` and the single-comment endpoints load them.
+async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Vec<Comment>> {
     let author_ids: Vec<Id> = rows.iter().map(|r| Id::from_raw(r.author_id)).collect();
-    let authors: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state.db(), &author_ids)
-        .await?
-        .into_iter()
-        .map(|p| (p.id, p))
-        .collect();
+    let ids: Vec<Id> = rows.iter().map(|r| Id::from_raw(r.id)).collect();
+    let (authors, marks) = futures::try_join!(
+        una_identity::load_profiles_by_ids(state.db(), &author_ids),
+        ViewerMarks::load(state, ctx, &ids),
+    )?;
+    let authors: HashMap<Id, Profile> = authors.into_iter().map(|p| (p.id, p)).collect();
+    // Who may delete, and whether replies are open, depend on the item.
+    let (target_author, open) = match rows.first().filter(|_| ctx.signed_in) {
+        Some(first) => target_rules(state, Id::from_raw(first.target_id)).await?,
+        None => (None, false),
+    };
+    let moderator = ctx.signed_in
+        && state.ext::<Acl>().allows(
+            &RoleSet::from_names(ctx.roles.iter().cloned()),
+            permissions::MODERATE,
+        );
+    let max_depth = i16::from(state.settings().get::<SocialSettings>().max_comment_depth);
     Ok(rows
         .into_iter()
         .map(|r| Comment {
@@ -119,8 +137,33 @@ async fn hydrate(state: &AppState, rows: Vec<Row>) -> Result<Vec<Comment>> {
             pinned: r.pinned_at.is_some(),
             created_at: r.created_at,
             edited_at: r.edited_at,
+            viewer: {
+                let own = ctx.owns(Id::from_raw(r.author_id));
+                let item_owner = target_author.is_some_and(|a| ctx.owns(a));
+                marks.viewer(
+                    Id::from_raw(r.id),
+                    open && r.depth < max_depth,
+                    own,
+                    own || item_owner || moderator,
+                )
+            },
         })
         .collect())
+}
+
+/// The item's author and whether it takes comments now (its own switch
+/// and its module's hook, which closes a locked discussion, say).
+async fn target_rules(state: &AppState, target: Id) -> Result<(Option<Id>, bool)> {
+    let mut conn = state.db().ro().acquire().await?;
+    let Some(item) = una_content::load(&mut conn, target).await? else {
+        return Ok((None, false));
+    };
+    drop(conn);
+    let mut open = item.comments_enabled;
+    if open && let Some(hooks) = state.ext::<CommentRegistry>().hooks(&item.kind) {
+        open = hooks.check(state, target).await.is_ok();
+    }
+    Ok((Some(item.author_id), open))
 }
 
 /// Top-level comments on an item, oldest first.
@@ -329,7 +372,7 @@ async fn create_comment(
     let row = load_row(&state, comment_id).await?;
     Ok((
         StatusCode::CREATED,
-        Json(hydrate(&state, vec![row]).await?.remove(0)),
+        Json(hydrate(&state, &ctx, vec![row]).await?.remove(0)),
     ))
 }
 
@@ -378,7 +421,7 @@ async fn edit_comment(
     tags::index_text(&mut tx, &state, id, comment.author_id, &body).await?;
     tx.commit().await.map_err(Error::from)?;
     let row = load_row(&state, id).await?;
-    Ok(Json(hydrate(&state, vec![row]).await?.remove(0)))
+    Ok(Json(hydrate(&state, &ctx, vec![row]).await?.remove(0)))
 }
 
 /// Deletes a comment: its author, the author of the item it's on, or a moderator.

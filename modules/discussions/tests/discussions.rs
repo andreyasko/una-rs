@@ -109,7 +109,10 @@ async fn starting_and_editing(pool: PgPool) {
     assert_eq!(seen["author"]["handle"], "ana");
     assert_eq!(
         seen["viewer"],
-        json!({ "subscribed": true, "seen": true, "unread_replies": 0, "can_edit": true, "can_moderate": false })
+        json!({
+            "reaction": null, "favorited": false, "can_react": true, "can_comment": true, "can_edit": true, "can_delete": true,
+            "subscribed": true, "seen": true, "unread_replies": 0, "can_moderate": false,
+        })
     );
     assert!(get(&app, &Auth::None, &id).await.body["viewer"].is_null());
 
@@ -847,4 +850,97 @@ async fn subscribers_who_lose_access_hear_nothing(pool: PgPool) {
         .await
         .body;
     assert_eq!(unread["items"], json!([]));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn viewers_see_what_they_did_and_may_do(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let id = start(&app, &ana, simple("Shapes")).await;
+    replied(&app, &bob, &id, "Circles").await;
+
+    // Bob reacts and saves; he may reply but not edit or delete Ana's discussion.
+    let react = app
+        .put(
+            &format!("/api/v1/content/{id}/reaction"),
+            &bob.auth,
+            json!({ "kind": "like" }),
+        )
+        .await;
+    assert_eq!(react.status, StatusCode::NO_CONTENT, "{}", react.body);
+    app.put(
+        &format!("/api/v1/content/{id}/favorite"),
+        &bob.auth,
+        json!({}),
+    )
+    .await;
+    let as_bob = get(&app, &bob.auth, &id).await.body["viewer"].clone();
+    assert_eq!(
+        (
+            &as_bob["reaction"],
+            &as_bob["favorited"],
+            &as_bob["can_comment"],
+            &as_bob["can_edit"],
+            &as_bob["can_delete"]
+        ),
+        (
+            &json!("like"),
+            &json!(true),
+            &json!(true),
+            &json!(false),
+            &json!(false)
+        )
+    );
+
+    // A reply: its author edits and deletes it; the discussion's author may
+    // delete it; someone else may do neither.
+    let replies = |who: Auth| {
+        let app = &app;
+        let id = id.clone();
+        async move {
+            app.get(&format!("/api/v1/content/{id}/comments"), &who)
+                .await
+                .body["items"][0]["viewer"]
+                .clone()
+        }
+    };
+    let by_bob = replies(bob.auth.clone()).await;
+    assert_eq!(
+        (&by_bob["can_edit"], &by_bob["can_delete"]),
+        (&json!(true), &json!(true))
+    );
+    let by_ana = replies(ana.auth.clone()).await;
+    assert_eq!(
+        (&by_ana["can_edit"], &by_ana["can_delete"]),
+        (&json!(false), &json!(true))
+    );
+    let carl = app.member("carl").await;
+    let by_carl = replies(carl.auth.clone()).await;
+    assert_eq!(
+        (
+            &by_carl["can_edit"],
+            &by_carl["can_delete"],
+            &by_carl["can_comment"]
+        ),
+        (&json!(false), &json!(false), &json!(true))
+    );
+    assert!(replies(Auth::None).await.is_null());
+
+    // Locked: nobody may reply, to the discussion or to its replies.
+    app.post(
+        &format!("/api/v1/discussions/{id}/lock"),
+        &mod_.auth,
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        get(&app, &bob.auth, &id).await.body["viewer"]["can_comment"],
+        false
+    );
+    assert_eq!(replies(carl.auth.clone()).await["can_comment"], false);
 }

@@ -11,6 +11,7 @@ pub mod events;
 mod interactions;
 mod reports;
 mod tags;
+mod viewer;
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -26,6 +27,7 @@ use una_kernel::{
 use utoipa_axum::router::OpenApiRouter;
 
 pub use tags::{extract_mentions, extract_tags, index_imported_text, index_text};
+pub use viewer::{ItemViewer, ViewerMarks};
 
 pub mod permissions {
     pub const COMMENT: &str = "social.comment";

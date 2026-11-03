@@ -1,0 +1,247 @@
+import { View } from 'app/design/view'
+import Html from 'app/ui/atoms/html'
+import { stripTags, appSetting, isUrl } from 'app/lib/util';
+import { useState } from 'react';
+import { Block as PageBlock, BlockContent, BlockName, BlockActions, BlockHeader, BlockTitle, BlockDescription, BlockIcon } from 'app/ui/molecules/page/page-block'
+import { useTranslation } from 'react-i18next'
+import { Modal, NeoButton, NeoButtonLink } from 'app/design/controls'
+import { Icon } from 'app/ui/atoms/icon'
+import { components } from 'app/components/registry'
+import { usePathname } from 'app/lib/hooks/router'
+import { normalizeTiers, responsiveClasses } from 'app/lib/responsive-classes'
+import { usePageChrome } from 'app/ui/molecules/page/page-chrome'
+
+function pathComparable(path) {
+    return String(path || '').replace(/^\/+/, '').split(/[?#]/)[0]
+}
+
+/**
+ * Default corners from the page's `inset` (PageChromeProvider): rounded where its padding keeps
+ * the block off the screen edge, square where the block meets it. Unknown (`null`) leaves the
+ * theme's `u-block-rounded-default`.
+ */
+function roundedFromInset(inset) {
+    if (inset == null) return undefined
+    return inset === false ? [] : inset
+}
+
+function BlockHeaderMenu({ menu, pathname }) {
+    const MenuItemBlockmenu = components['menu-item']['blockmenu']
+    const current = pathComparable(pathname)
+    const items = menu?.items
+
+    if (!items?.length || !MenuItemBlockmenu) return null
+
+    return (
+        <View className="flex-row items-center gap-2">
+            {items.map((item) => {
+                const href = item.link || item.url || ''
+                const onPress = typeof item.onPress === 'function' ? item.onPress : undefined
+                const pressed = typeof item.pressed === 'boolean'
+                    ? item.pressed
+                    : Boolean(pathComparable(href) && pathComparable(href) === current)
+
+                return (
+                    <MenuItemBlockmenu
+                        key={item.id || item.name}
+                        title={item.title}
+                        href={onPress ? undefined : href}
+                        pressed={pressed}
+                        disabled={item.disabled}
+                        onPress={onPress}
+                    />
+                )
+            })}
+        </View>
+    )
+}
+
+// `clip` is opt-in: tile/card shadows paint outside the content box, so blocks
+// never hide overflow by default. Inner scrollers own their own overflow.
+//
+// `overlayHeader`: for content that scrolls edge to edge under its own chrome (the AI
+// agent chat). The block drops its padding and clips to its own corners, and the
+// header is not laid out above the content: `children` is called as
+// `children({ header, surface })` with the usual header — icon, title, description,
+// actions — unpadded (null where the design box hides the title), for the content to
+// float over
+// itself, and the colour it sits on — 'card' where the block has its background,
+// 'background' (the page) where it has none — for fades over the content to start
+// from. Its gutters are then the content's to keep, inside the scroller.
+export function BlockWrapper({ config, block, wrapperClassses, showTitle, showBg, fullWidth, contentOnly, list, showPadding, extraProps, fill, clip = false, overlayHeader = false, children }) {
+    const { t } = useTranslation()
+    const [showHelp, setShowHelp] = useState(false)
+    const pathname = usePathname()
+    const { inset, designbox: pageDesignbox } = usePageChrome()
+
+    const blockMenu = block?.menu?.items?.length ? block.menu : null
+
+    const renderChildren = (header = null, surface = 'background') => (typeof children === 'function' ? children({ header, surface }) : children)
+
+    if (block?.designbox_id == null)
+        return renderChildren();
+
+    block.designbox_id = Number(block.designbox_id);
+    const aNoTitle = [0, 10, 13, 3];
+    const aNoBg = [0, 10, 14, 4];
+    const aNoPad = [0, 4, 1, 5, 3];
+    let bIsShowTitle = true;
+    if (aNoTitle.indexOf(block.designbox_id) != -1) {
+        bIsShowTitle = false;
+    }
+
+    let bIsShowBg = true;
+    if (aNoBg.indexOf(block.designbox_id) != -1) {
+        bIsShowBg = false;
+    }
+
+    let bIsShowPadding = true;
+    if (aNoPad.indexOf(block.designbox_id) != -1) {
+        bIsShowPadding = false;
+    }
+
+    // The block's App config (Studio: "Config (for App in JSON format)") can set
+    // the design box per breakpoint, e.g. {"designbox": {"bg": ["tablet", "desktop"]}}.
+    // Each key (bg, padding, title, rounded) lists the tiers where that part shows;
+    // a missing key takes the page config's `designbox`, then designbox_id. Props from
+    // code still win below.
+    const blockDesignbox = config?.designbox || {};
+    const designbox = { ...pageDesignbox, ...blockDesignbox };
+    if (designbox.bg != null) bIsShowBg = normalizeTiers(designbox.bg);
+    if (designbox.padding != null) bIsShowPadding = normalizeTiers(designbox.padding);
+    if (designbox.title != null) bIsShowTitle = normalizeTiers(designbox.title);
+    const roundedSetting = blockDesignbox.rounded ?? config?.rounded ?? pageDesignbox?.rounded;
+    // `false` is square everywhere; responsiveClasses would read it as unset.
+    const rounded = roundedSetting === false ? [] : roundedSetting ?? roundedFromInset(inset);
+
+    if (typeof showBg !== 'undefined') {
+        bIsShowBg = showBg;
+    }
+    if (typeof showTitle !== 'undefined') {
+        bIsShowTitle = showTitle;
+    }
+
+    if (typeof showPadding !== 'undefined') {
+        bIsShowPadding = showPadding;
+    }
+    if (overlayHeader) bIsShowPadding = false;
+
+    const cssClasses = extraProps?.cssClasses || "";
+    // Streamlined logic: avoid unnecessary fragment, ensure BlockContent is not wrapping elements twice
+
+    const content_type = config?.content_type || block?.content?.[0]?.type
+    if ((content_type == 'browse' || content_type == 'browse_list'))
+        contentOnly = true;
+
+    if (contentOnly) {
+        return (<View className={wrapperClassses}>
+            {renderChildren()}
+        </View>)
+    }
+    const pureHelp = stripTags(block.help);
+    if (pureHelp) {
+        bIsShowTitle = true;
+    }
+
+    if (blockMenu) {
+        bIsShowTitle = true;
+    }
+
+    const isHelpLink = isUrl(pureHelp)
+    const isHelp = !!block.help
+    const hasHeaderActions = !!(config?.header_more_url || blockMenu)
+    const fillClass = fill ? 'flex h-full min-h-0 flex-1 flex-col' : ''
+    // Title on some tiers only: hidden where it's off.
+    const titleTiersClass = Array.isArray(bIsShowTitle) ? responsiveClasses('title', bIsShowTitle) : ''
+
+    const headerName = (
+        <BlockName>
+            <View className="flex-row items-center gap-2">
+                {!!block.icon && <BlockIcon>
+                    <Icon icon={block.icon} size={appSetting('theme', 'blocks')['u-block-icon-size']}/>
+                </BlockIcon>}
+                <BlockTitle>{stripTags(block.title)}</BlockTitle></View>
+            {!!block.description && <BlockDescription>{block.description}</BlockDescription>}
+        </BlockName>
+    )
+    const headerActions = (
+        <>
+            {hasHeaderActions && (<BlockActions>
+                {blockMenu ? (
+                    <BlockHeaderMenu menu={blockMenu} pathname={pathname} />
+                ) : null}
+                {config?.header_more_url ? (
+                    <NeoButtonLink
+                        href={config?.header_more_url}
+                        label={t(config?.header_more_text || 'See all')}
+                        style="link"
+                        borderShape="capsule"
+                        controlSize="small"
+                        classNames={{ root: appSetting('theme', 'blocks')['u-block-more-link'] }}
+                    />
+                ) : null}
+            </BlockActions>)}
+            {(isHelp && isHelpLink) && <NeoButtonLink href={pureHelp} target="_blank" style="borderless" image="LifeBuoy" label={t('Help')} />}
+            {(isHelp && !isHelpLink) && <NeoButton style="borderless" image="LifeBuoy" label={t('Help')} onPress={() => setShowHelp(true)} />}
+        </>
+    )
+
+    // Plain text, like any block header: the content's fade is its chrome. (A pill is
+    // for interactive elements.) The content positions and pads it.
+    const overlayHeaderNode = overlayHeader && bIsShowTitle ? (
+        <BlockHeader className={titleTiersClass || undefined} pointerEvents="box-none">
+            {headerName}
+            {headerActions}
+        </BlockHeader>
+    ) : null
+
+    return (
+        <View className={`${wrapperClassses || 'w-full'} ${fillClass}`}>
+            {(isHelp && !isHelpLink) && <Modal title={t('Help')} onVisible={!!showHelp} onClose={() => { setShowHelp(false) }} transparent={false}>
+                <Html data={pureHelp} />
+            </Modal>}
+            <View className={`@container/block w-full ${fillClass}`}>
+                <PageBlock
+                    key={block.id}
+                    isBg={bIsShowBg}
+                    isPad={bIsShowPadding}
+                    rounded={rounded}
+                    className={[
+                        "w-full mx-auto",
+                        fill ? "flex h-full min-h-0 flex-1 flex-col" : "",
+                        // Content runs to the block's edges: keep it inside the rounded corners.
+                        overlayHeader ? "overflow-hidden" : "",
+                        (!fullWidth && !cssClasses.includes("max-w-") ? appSetting('layout', 'max_width_block') : ""),
+                        cssClasses,
+                    ].filter(Boolean).join(" ")}
+
+                >
+                    {bIsShowTitle && !overlayHeader && (
+                        <BlockHeader
+                            isPad={bIsShowPadding}
+                            className={[
+                                fill ? 'shrink-0' : '',
+                                fill && !bIsShowPadding ? 'px-4 pt-4' : '',
+                                titleTiersClass,
+                            ].filter(Boolean).join(' ') || undefined}
+                        >
+                            {headerName}
+                            {headerActions}
+                        </BlockHeader>
+                    )}
+                    <BlockContent
+                        isPad={bIsShowPadding}
+                        className={
+                            fill
+                                ? `flex min-h-0 flex-1 flex-col ${clip ? 'overflow-hidden' : ''}`
+                                : undefined
+                        }
+                    >
+                        {/* Background on some tiers only counts as a card: it is where it shows most. */}
+                        {renderChildren(overlayHeaderNode, bIsShowBg ? 'card' : 'background')}
+                    </BlockContent>
+                </PageBlock>
+            </View>
+        </View>
+    );
+}

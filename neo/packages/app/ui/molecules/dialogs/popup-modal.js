@@ -5,6 +5,8 @@ import React from 'react'
 import BlockByUrl from 'app/ui/molecules/page/block'
 import AuthPanel from 'app/ui/molecules/auth/auth'
 import { useTranslation } from 'react-i18next'
+import { USES_UNA_RS } from 'app/lib/una-rs'
+import { RsSignInForm } from 'app/components/una-rs/form'
 
 export default function () {
     const { t } = useTranslation()
@@ -20,7 +22,7 @@ export default function () {
                     {t('login_modal_subheading')}
                 </Text>
             </View>
-            <BlockByUrl url="/api.php?r=system/login_form/TemplServiceLogin" formProps={{ auto_focus: true, hide_errors: true, button_full_width: true }} />
+            {USES_UNA_RS ? <RsSignInForm /> : <BlockByUrl url="/api.php?r=system/login_form/TemplServiceLogin" formProps={{ auto_focus: true, hide_errors: true, button_full_width: true }} />}
             <View className="flex-row items-center justify-center w-full">
                 <View className="flex-1 h-px w-full bg-secondary dark:bg-muted-foreground" />
                 <Text className="mx-4 text-xs text-muted-foreground  font-normal">{t('OR')}</Text>

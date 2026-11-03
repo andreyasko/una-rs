@@ -2,7 +2,8 @@
 import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'app/design/typography';
-import { Row } from 'app/design/view';
+import { Row, View } from 'app/design/view';
+import Image from 'app/ui/atoms/image';
 import Html from 'app/ui/atoms/html';
 import { Icon } from 'app/ui/atoms/icon';
 import ElementTime from 'app/ui/atoms/time';
@@ -69,6 +70,22 @@ export function RsStats({ comments = 0, reactions = 0, reposts = 0 }: { comments
                 </Row>
             ))}
         </Row>
+    );
+}
+
+/** An item's attached images, in a grid; other kinds of files are left out for now. */
+export function RsGallery({ media }: { media: Media[] | null | undefined }) {
+    const images = (media ?? []).filter((m) => m.kind === 'image');
+    if (!images.length) return null;
+    const single = images.length === 1;
+    return (
+        <View className="flex-row flex-wrap justify-between gap-y-2">
+            {images.map((m) => (
+                <View key={m.id} className={`${single ? 'w-full aspect-video' : 'w-[49%] aspect-square'} overflow-hidden rounded-xl bg-muted`}>
+                    <Image src={mediaUrl(m, single ? 'large' : 'medium')} alt="" view="cover" className="absolute h-full w-full" sizes={single ? '(max-width: 768px) 100vw, 768px' : '(max-width: 768px) 50vw, 384px'} />
+                </View>
+            ))}
+        </View>
     );
 }
 

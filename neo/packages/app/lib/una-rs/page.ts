@@ -8,6 +8,7 @@ import type { Schema } from 'una-rs-client';
 import type { PageData, PageElement } from 'app/lib/util/page-data';
 import { unaRsRequest } from './http';
 import { saveSession } from './session';
+import { catalog, type Messages } from './i18n';
 import { imageUrl } from './client';
 
 type ResolvedPage = Schema<'ResolvedPage'>;
@@ -60,18 +61,19 @@ function itemName(item: { label: string; label_key?: string | null }): string {
 }
 
 /** A una-rs menu as the `menu` element's content. */
-export function menuContent(items: Schema<'MenuItem'>[]) {
+export function menuContent(items: Schema<'MenuItem'>[], messages: Messages = {}) {
+    const label = (item: any) => (item.label_key && messages[item.label_key]) || item.label;
     return {
         items: items.map((item: any) => ({
             id: item.id,
             name: itemName(item),
-            title: item.label,
+            title: label(item),
             link: linkOf(item.target),
             icon: lucide(item.icon),
             subitems: (item.children ?? []).map((child: any) => ({
                 id: child.id,
                 name: itemName(child),
-                title: child.label,
+                title: label(child),
                 link: linkOf(child.target),
                 icon: lucide(child.icon),
             })),
@@ -134,11 +136,10 @@ function showsItem(page: ResolvedPage): boolean {
 }
 
 /**
- * The title of the page: its own, else the item it shows, else one made from
- * its translation key (`page.posts` → "Posts") until NEO has una-rs's
- * translations.
+ * The title of the page: its own, else the item it shows, else its key's text
+ * in una-rs's catalog, else one made from the key (`page.posts` → "Posts").
  */
-function pageTitle(page: ResolvedPage): string {
+function pageTitle(page: ResolvedPage, messages: Messages): string {
     if (page.title) return page.title;
     for (const cell of page.cells) {
         for (const block of cell.blocks) {
@@ -146,6 +147,7 @@ function pageTitle(page: ResolvedPage): string {
             if (ITEM_VIEWS.includes(block.kind) && data) return data.title ?? data.display_name ?? '';
         }
     }
+    if (page.title_key && messages[page.title_key]) return messages[page.title_key]!;
     const key = page.title_key?.split('.').pop() ?? '';
     return key ? key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, ' ') : '';
 }
@@ -174,35 +176,6 @@ export function toUser(me: Schema<'Me'> | null) {
     };
 }
 
-/** The login form block NEO's login layout and dialogs render. */
-export function loginFormItem(error?: string, email = '') {
-    const input = (name: string, type: string, caption: string) => ({
-        type,
-        name,
-        caption,
-        value: '',
-        required: type !== 'hidden' && type !== 'submit',
-        attrs: [],
-        tr_attrs: { id: `bx-form-element-${name}` },
-        ...(name === 'ID' ? { value: email, ...(error ? { error } : {}) } : {}),
-    });
-    return {
-        id: 1,
-        type: 'form',
-        request: { url: LOGIN_FORM_URL, immutable: true },
-        data: {
-            attrs: { name: 'sys_login', id: 'sys-form-login', method: 'post' },
-            params: { module: 'system', object: 'sys_login', display: 'sys_login', db: { submit_name: ['login'] } },
-            inputs: {
-                ID: input('ID', 'text', 'Email'),
-                Password: input('Password', 'password', 'Password'),
-                login: { ...input('login', 'submit', ''), value: 'Log in' },
-            },
-        },
-    };
-}
-
-export const LOGIN_FORM_URL = '/api.php?r=system/login_form/TemplServiceLogin';
 
 /** Pages NEO needs that una-rs doesn't describe: sign-out. */
 async function builtInPage(path: string, cookie: string | undefined, user: any) {
@@ -234,11 +207,15 @@ async function builtInPage(path: string, cookie: string | undefined, user: any) 
 export async function unaRsPage(path: string, cookie?: string): Promise<{ status: number; code?: number; data: PageData }> {
     const normalized = '/' + path.replace(/^\/+/, '').replace(/^home$/, '');
     const query = new URLSearchParams({ path: normalized, platform: Platform.OS === 'web' ? 'web' : 'native' });
-    const [resolved, me] = await Promise.all([
+    const [resolved, me, unread] = await Promise.all([
         unaRsRequest<ResolvedPage>(`/api/v1/layout/resolve?${query}`, { cookie }),
         unaRsRequest<Schema<'Me'>>('/api/v1/me', { cookie }),
+        unaRsRequest<Schema<'UnreadCount'>>('/api/v1/notifications/unread-count', { cookie }),
     ]);
-    const user = me.status === 200 ? toUser(me.body) : undefined;
+    const viewer = me.status === 200 ? toUser(me.body) : undefined;
+    const messages = await catalog(me.body?.account?.locale ?? 'en');
+    // The header's badge; realtime keeps it current (components/una-rs/realtime.tsx).
+    const user = viewer && { ...viewer, notifications: unread.status === 200 ? (unread.body?.unread ?? 0) : 0 };
     const builtIn = await builtInPage(normalized.replace(/^\//, ''), cookie, user);
     if (builtIn) return builtIn;
     const page = resolved.body;
@@ -252,9 +229,13 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
     if (missing) {
         return { status: 404, code: 404, data: { title: '', page_status: 404, user, elements: {} } };
     }
+    // Block titles from una-rs's catalog where a block has none of its own.
+    for (const cell of page.cells) {
+        for (const block of cell.blocks) block.title ||= (block.title_key && messages[block.title_key]) || '';
+    }
     const cells = CELLS[page.layout] ?? {};
     const isHome = normalized === '/';
-    const title = pageTitle(page);
+    const title = pageTitle(page, messages);
     const elements: Record<string, any> = {};
     for (const cell of page.cells) {
         const key = cells[cell.name] ?? 'cell_center';

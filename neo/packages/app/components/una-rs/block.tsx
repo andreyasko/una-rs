@@ -2,7 +2,7 @@
  * The `una_rs_block` element: one block of a una-rs page, drawn by the
  * component for its kind. Data is typed per kind by the generated client.
  */
-import type { ComponentType } from 'react';
+import { useEffect, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { BlockWrapper as JsBlockWrapper } from 'app/components/block-wrapper';
@@ -12,7 +12,7 @@ import { View } from 'app/design/view';
 import Link from 'app/ui/atoms/link';
 import { refreshLists } from 'app/lib/una-rs/actions';
 import { layoutForList } from 'app/customization/functions';
-import type { BlockData, BlockKind, Page, TypedBlock } from 'app/lib/una-rs/client';
+import { rs, type BlockData, type BlockKind, type Page, type TypedBlock } from 'app/lib/una-rs/client';
 import { CommentComposer, FeedComposer } from './actions';
 import { ActivityCard, CommentItem, DiscussionCard, GroupCard, NotificationItem, PostCard } from './cards';
 import { FormBlock } from './form';
@@ -79,6 +79,18 @@ function CommentsBlock({ block }: { block: TypedBlock<'social.comments'> }) {
 
 const COMMENTS_LIST = list<'social.comments'>(CommentItem, 'w-full', 'No comments yet.');
 
+const NOTIFICATIONS_LIST = list<'notify.list'>(NotificationItem, 'w-full', 'No notifications.');
+
+/** The viewer's notifications; seeing them marks them read, which clears the header's count. */
+function NotificationsBlock({ block }: { block: TypedBlock<'notify.list'> }) {
+    const Notifications = NOTIFICATIONS_LIST;
+    const unread = (block.data?.items ?? []).some((n) => !n.read);
+    useEffect(() => {
+        if (unread) void rs().POST('/api/v1/notifications/read', { body: {} });
+    }, [unread]);
+    return <Notifications block={block} />;
+}
+
 /**
  * A feed with the post box above it: on the viewer's own feeds, and on their
  * own profile's timeline.
@@ -116,7 +128,7 @@ const LISTS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'timeline.for_you': feed<'timeline.for_you'>('Follow people or join groups to fill your feed.'),
     'timeline.profile': feed<'timeline.profile'>(),
     'social.comments': CommentsBlock,
-    'notify.list': list<'notify.list'>(NotificationItem, 'w-full', 'No notifications.'),
+    'notify.list': NotificationsBlock,
 };
 
 const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {

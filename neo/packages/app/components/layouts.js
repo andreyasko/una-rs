@@ -22,6 +22,7 @@ import { VersionIncompatible, VersionWarning } from 'app/ui/molecules/system/ver
 import { applySoundConfig } from 'app/lib/sound';
 import { USES_UNA_RS } from 'app/lib/una-rs';
 import RsConfirmEmail from 'app/components/una-rs/confirm-email';
+import RsRealtime from 'app/components/una-rs/realtime';
 
 function WindowSizeSync() {
     const { width, height } = useWindowDimensions();
@@ -219,6 +220,7 @@ function PageLayoutContent({ layout, data, skipProfileLock = false }) {
 
     return (
         <PageChromeProvider designbox={pageConfig?.designbox ?? null}>
+            {USES_UNA_RS && <RsRealtime />}
             <Component key={componentKey} layoutName={layoutName} columnLayout={columnLayout} data={data} pageClasses={pageClasses}>
                 {cells}
             </Component>

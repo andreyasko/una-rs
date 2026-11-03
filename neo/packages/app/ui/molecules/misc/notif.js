@@ -8,6 +8,7 @@ import DropdownPopup from 'app/ui/atoms/dropdown-popup'
 import { useTranslation } from 'react-i18next'
 import Browse from 'app/components/elements/browse'
 import { useIsDesktop, useWindowHeight } from 'app/context/measure';
+import { USES_UNA_RS } from 'app/lib/una-rs';
 
 export default function ({ buttonProps, children, tooltip, fullWidth, uri }) {
     const { currentUser, setCurrentUser } = useCurrentUser()
@@ -63,6 +64,11 @@ export default function ({ buttonProps, children, tooltip, fullWidth, uri }) {
             },
         })
         setNtfsOpen(bOpen)
+    }
+
+    // una-rs: the bell opens the notifications page, which marks them read.
+    if (USES_UNA_RS) {
+        return <NeoButtonLink {...renderButtonProps} href="/notifications" selected={uri === 'rs-notifications'} />
     }
 
     const dropdown = (

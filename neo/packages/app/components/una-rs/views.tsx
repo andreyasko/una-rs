@@ -1,4 +1,5 @@
 /** Full views of one una-rs item, and the layout module's own blocks. */
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { H1, Text } from 'app/design/typography';
 import { Row, View } from 'app/design/view';
@@ -9,7 +10,7 @@ import Profile from 'app/ui/molecules/profile/profile';
 import { imageUrl, paths, profileProps, type BlockData } from 'app/lib/una-rs/client';
 import { useCurrentUser } from 'app/context/user';
 import { EditLink, FollowBar, ItemActions, JoinButton, SubscribeButton } from './actions';
-import { RsAuthor, RsBadge, RsHtml, mediaUrl, useCount } from './common';
+import { RsAuthor, RsBadge, RsGallery, RsHtml, mediaUrl, useCount } from './common';
 
 export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
     const { t } = useTranslation();
@@ -31,6 +32,7 @@ export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
                 </Row>
             </Row>
             {!!post.body_html && <RsHtml html={post.body_html} />}
+            <RsGallery media={post.media} />
             <ItemActions id={post.id} viewer={post.viewer} stats={post.stats} edit={paths.edit(paths.post(post.id))} />
         </View>
     );
@@ -97,6 +99,11 @@ export function ProfileView({ data: profile }: { data: BlockData['identity.profi
 export function GroupView({ data: group }: { data: BlockData['groups.view'] }) {
     const { t } = useTranslation();
     const count = useCount();
+    // Members joined or left here since the page loaded; only active members count.
+    const [joined, setJoined] = useState(0);
+    const members = group.member_count + joined;
+    const onMembership = (before: string | null, after: string | null) =>
+        setJoined((n) => n + (after === 'active' ? 1 : 0) - (before === 'active' ? 1 : 0));
     return (
         <View className="gap-3">
             <Row className="items-center gap-4">
@@ -104,13 +111,13 @@ export function GroupView({ data: group }: { data: BlockData['groups.view'] }) {
                 <View className="flex-1 min-w-0 gap-1">
                     <H1>{group.display_name}</H1>
                     <Row className="items-center gap-2 flex-wrap">
-                        <Text className="text-sm text-muted-foreground">{count(group.member_count, '{{count}} member', '{{count}} members')}</Text>
+                        <Text className="text-sm text-muted-foreground">{count(members, '{{count}} member', '{{count}} members')}</Text>
                         <RsBadge>{t(group.visibility)}</RsBadge>
                         {group.viewer?.status === 'active' && <RsBadge>{t('Member')}</RsBadge>}
                     </Row>
                 </View>
             </Row>
-            <JoinButton group={group} />
+            <JoinButton group={group} onChange={onMembership} />
             {!!group.about && <Text className="text-base text-foreground">{group.about}</Text>}
         </View>
     );

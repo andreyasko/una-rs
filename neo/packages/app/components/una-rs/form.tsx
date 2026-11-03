@@ -4,10 +4,10 @@
  * form's action. Sign-in continues to the two-factor form when una-rs asks for
  * a code; edit forms come with the item's values and send only what changed.
  */
-import { useMemo, useState, type ComponentType } from 'react';
+import { createElement, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { FormProvider, useForm } from 'react-hook-form';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { components } from 'app/components/registry';
 import { useCurrentUser } from 'app/context/user';
@@ -18,8 +18,10 @@ import { redirectTo, useLocalSearchParams, useRouter } from 'app/lib/hooks/route
 import { playCue } from 'app/lib/sound';
 import { getPath, paths, type Schema, type TypedBlock } from 'app/lib/una-rs/client';
 import { unaRsRequest } from 'app/lib/una-rs/http';
+import { useCatalog } from 'app/lib/una-rs/i18n';
 import { toUser } from 'app/lib/una-rs/page';
 import { SESSION_CLIENT, saveSession } from 'app/lib/una-rs/session';
+import { ProfileImages, RsMediaField } from './media';
 
 type FormDoc = Schema<'Form'>;
 type Widget = Schema<'Widget'>;
@@ -105,9 +107,9 @@ function describe(form: FormDoc): FieldDesc[] {
         });
 }
 
-/** Fields drawn here; uploads and the group picker come with a later slice. */
+/** Fields drawn here; the group picker comes later. */
 const SHOWN: ReadonlySet<FieldDesc['widget']> = new Set([
-    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'select',
+    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'select', 'media',
 ]);
 
 /** "body_html" → "Body", "category_id" → "Category". */
@@ -128,6 +130,7 @@ function toPickerTime(iso: unknown): string {
 /** A field's value as NEO's field component takes it. */
 function toFieldValue(field: FieldDesc, value: unknown): unknown {
     if (field.widget === 'toggle') return value ? 1 : 0;
+    if (field.widget === 'media' && field.prop.type === 'array') return Array.isArray(value) ? value.map(String) : [];
     if (field.widget === 'date_time') return toPickerTime(value);
     if (value === null || value === undefined) return '';
     return typeof value === 'number' ? String(value) : value;
@@ -136,6 +139,7 @@ function toFieldValue(field: FieldDesc, value: unknown): unknown {
 /** A field's value as una-rs takes it; `undefined` leaves it out. */
 function toBodyValue(field: FieldDesc, value: unknown): unknown {
     if (field.widget === 'toggle') return !!Number(value);
+    if (field.widget === 'media' && field.prop.type === 'array') return Array.isArray(value) ? value : [];
     const empty = value === undefined || value === null || value === '';
     if (empty) return field.nullable ? null : field.required ? '' : undefined;
     if (field.widget === 'number') return Number(value);
@@ -196,7 +200,25 @@ function fieldElement(field: FieldDesc, base: Record<string, unknown>, choices: 
 
 type Submitted = { status: number; body: any };
 
-/** English for the problem codes these forms meet; NEO translates them like any string. */
+/**
+ * On web, a real `<form>` so Enter in a field submits (with a hidden submit
+ * button, which browsers need for that); native fields submit from the
+ * keyboard's return key instead (`handleSubmit`).
+ */
+function SubmitOnEnter({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) {
+    if (Platform.OS !== 'web') return <>{children}</>;
+    return createElement(
+        'form',
+        { onSubmit: (event: { preventDefault: () => void }) => { event.preventDefault(); onSubmit(); }, noValidate: true },
+        children,
+        createElement('button', { type: 'submit', hidden: true, tabIndex: -1, 'aria-hidden': true }),
+    );
+}
+
+/**
+ * English for a few codes, used until una-rs's catalog (`problem.<code>`)
+ * has arrived or when it has no message for one.
+ */
 const MESSAGES: Record<string, string> = {
     invalid_credentials: 'The email or password is wrong.',
     invalid_code: 'That code didn\'t work. Check it and try again.',
@@ -229,6 +251,9 @@ export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
         [form],
     );
     const methods = useForm({ mode: 'onChange', defaultValues: initial });
+    const messages = useCatalog();
+    /** Text for a problem code: una-rs's catalog, then these forms' own English. */
+    const say = (code: string, fallback: string) => messages[`problem.${code}`] ?? t(MESSAGES[code] ?? fallback);
     const choices = useChoices(shown);
     const [formError, setFormError] = useState('');
     const [busy, setBusy] = useState(false);
@@ -265,52 +290,63 @@ export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
         for (const error of problem?.errors ?? []) {
             const name = error.field.split(/[.[]/)[0] ?? '';
             if (!shown.some((f) => f.name === name)) continue;
-            methods.setError(name, { type: error.code, message: t(MESSAGES[error.code] ?? error.message) });
+            methods.setError(name, { type: error.code, message: MESSAGES[error.code] ? say(error.code, error.message) : t(error.message) });
             placed = true;
         }
         // Conflicts that belong to one field.
         const owner = { email_taken: 'email', handle_taken: 'handle' }[problem?.code ?? ''];
         if (!placed && owner && shown.some((f) => f.name === owner)) {
-            methods.setError(owner, { type: problem!.code, message: t(MESSAGES[problem!.code]!) });
+            methods.setError(owner, { type: problem!.code, message: say(problem!.code, '') });
             placed = true;
         }
         if (!placed) {
             const code = result.status === 429 ? 'rate_limited' : (problem?.code ?? '');
-            setFormError(t(MESSAGES[code] ?? 'Something went wrong. Try again.'));
+            setFormError(say(code, 'Something went wrong. Try again.'));
         }
     });
 
     return (
         <FormProvider {...methods}>
-            <View className="gap-4">
-                {shown.map((field) => {
-                    const base = {
-                        name: field.name,
-                        format: 'default',
-                        // Account forms float their labels in the field, like UNA's sign-in.
-                        use_caption_as_placeholder: ACCOUNT_FORMS.includes(form.name),
-                        caption: t(humanize(field.name)),
-                        required: field.required,
-                        value: initial[field.name],
-                        error: errors[field.name]?.message,
-                    };
-                    const { Field, props } = fieldElement(field, base, choices(field), form.name);
-                    return Field ? <Field key={field.name} {...props} /> : null;
-                })}
-                {formError ? (
-                    <Text accessibilityRole="alert" className="text-sm text-destructive">{formError}</Text>
-                ) : null}
-                <NeoButton
-                    style="borderedProminent"
-                    controlSize="large"
-                    label={submitLabel ?? t('Save')}
-                    loading={busy}
-                    disabled={busy}
-                    onPress={() => void submit()}
-                />
-            </View>
+            <SubmitOnEnter onSubmit={() => void submit()}>
+                <View className="gap-4">
+                    {shown.map((field) => {
+                        const base = {
+                            name: field.name,
+                            format: 'default',
+                            // Account forms float their labels in the field, like UNA's sign-in.
+                            use_caption_as_placeholder: ACCOUNT_FORMS.includes(form.name),
+                            caption: t(humanize(field.name)),
+                            required: field.required,
+                            value: initial[field.name],
+                            error: errors[field.name]?.message,
+                            handleSubmit: () => void submit(),
+                        };
+                        if (field.widget === 'media') {
+                            return <RsMediaField key={field.name} name={field.name} caption={base.caption} multiple={field.prop.type === 'array'} />;
+                        }
+                        const { Field, props } = fieldElement(field, base, choices(field), form.name);
+                        return Field ? <Field key={field.name} {...props} /> : null;
+                    })}
+                    {formError ? (
+                        <Text accessibilityRole="alert" className="text-sm text-destructive">{formError}</Text>
+                    ) : null}
+                    <NeoButton
+                        style="borderedProminent"
+                        controlSize="large"
+                        label={submitLabel ?? t('Save')}
+                        loading={busy}
+                        disabled={busy}
+                        onPress={() => void submit()}
+                    />
+                </View>
+            </SubmitOnEnter>
         </FormProvider>
     );
+}
+
+/** The profile a profile form edits, from its action (`/api/v1/profiles/{id}`). */
+function profileOf(form: FormDoc): string {
+    return /\/profiles\/(\d+)$/.exec(form.action)?.[1] ?? '';
 }
 
 /** Where a module's items live, for going to the one a form made or edited. */
@@ -354,8 +390,16 @@ const SUBMIT_LABELS: Record<string, string> = {
     'groups.new': 'Create group',
 };
 
+/** The sign-in form outside a page, for NEO's sign-in dialog. */
+export function RsSignInForm() {
+    const { data } = useQuery(['una-rs', 'form', 'identity.login'], () =>
+        unaRsRequest<FormDoc>('/api/v1/forms/identity.login').then((r) => r.body),
+    );
+    return data ? <FormBlock block={{ data }} /> : null;
+}
+
 /** The `layout.form` block: a form on its own page (sign-in, sign-up, editors). */
-export function FormBlock({ block }: { block: TypedBlock<'layout.form'> }) {
+export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'data'> }) {
     const { t } = useTranslation();
     const router = useRouter();
     const { currentUser, setCurrentUser } = useCurrentUser();
@@ -407,6 +451,11 @@ export function FormBlock({ block }: { block: TypedBlock<'layout.form'> }) {
         playCue('success', { emphasis: 'subtle' });
         if (DONE[form.name]) {
             if (form.name === 'identity.verify_email' && currentUser) setCurrentUser({ confirmed: true });
+            // A new password ends every session, this one too.
+            if (form.name === 'identity.reset_password') {
+                await saveSession(null);
+                setCurrentUser(false);
+            }
             setDone(form.name);
             return;
         }
@@ -425,6 +474,7 @@ export function FormBlock({ block }: { block: TypedBlock<'layout.form'> }) {
                     {t('Enter the code from your authenticator app, or a recovery code.')}
                 </Text>
             ) : null}
+            {form.name === 'identity.profile' && profileOf(form) ? <ProfileImages profileId={profileOf(form)} /> : null}
             <RsForm
                 key={form.name}
                 form={form}

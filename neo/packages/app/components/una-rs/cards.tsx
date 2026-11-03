@@ -72,7 +72,7 @@ export function DiscussionCard({ item: d }: { item: Schema<'Discussion'> }) {
  * A feed item: who posted or reposted it, the item as its card says, and what
  * the viewer can do with it. The text leads to the item's page, when it has one.
  */
-export function ActivityCard({ item: activity }: { item: Schema<'Activity'> }) {
+export function ActivityCard({ item: activity, index = 0 }: { item: Schema<'Activity'>; index?: number }) {
     const { t } = useTranslation();
     const qc = useQueryClient();
     const object = activity.object;
@@ -122,7 +122,8 @@ export function ActivityCard({ item: activity }: { item: Schema<'Activity'> }) {
                 {href ? <Link href={href}>{content}</Link> : content}
                 {image && (
                     <View className="aspect-video w-full overflow-hidden rounded-xl bg-muted">
-                        <Image src={mediaUrl(image)} alt="" view="cover" className="u-cover absolute" sizes="(max-width: 768px) 100vw, 640px" />
+                        {/* The first cards are often above the fold, and their picture the page's largest paint. */}
+                        <Image src={mediaUrl(image)} alt="" view="cover" className="u-cover absolute" priority={index < 3} sizes="(max-width: 768px) 100vw, 640px" />
                     </View>
                 )}
                 <ItemActions id={object.id} viewer={object.viewer} stats={object.stats} href={href || undefined} activity={activity} />
@@ -251,6 +252,21 @@ export function GroupCard({ item: group }: { item: Schema<'Group'> }) {
     );
 }
 
+/** What happened, after the actor's name, by notification kind. */
+const NOTICES: Record<string, string> = {
+    'graph.followed': 'followed you',
+    'graph.friend_requested': 'wants to be friends',
+    'graph.befriended': 'accepted your friend request',
+    'social.reacted': 'reacted to your post',
+    'social.mentioned': 'mentioned you',
+    'social.comment': 'commented on your post',
+    'social.reply': 'replied to your comment',
+    'groups.invited': 'invited you to a group',
+    'groups.join_requested': 'asked to join your group',
+    'groups.join_approved': 'let you into the group',
+    'discussions.reply': 'replied in a discussion you follow',
+};
+
 export function NotificationItem({ item: n }: { item: Schema<'Notification'> }) {
     const { t } = useTranslation();
     const others = n.actors > 1 ? t(' and {{count}} others', { count: n.actors - 1 }) : '';
@@ -259,7 +275,7 @@ export function NotificationItem({ item: n }: { item: Schema<'Notification'> }) 
             <Profile {...profileProps(n.actor)} displayType="unit_wo_info" displaySize="sm" />
             <View className="flex-1 min-w-0">
                 <Text className="text-sm text-foreground">
-                    {(n.actor?.display_name ?? t('Someone')) + others + ' · ' + t(n.kind)}
+                    {(n.actor?.display_name ?? t('Someone')) + others + ' ' + t(NOTICES[n.kind] ?? 'sent you a notification')}
                 </Text>
                 <ElementTime ts={unix(n.updated_at)} addClassName="text-xs text-muted-foreground" />
             </View>

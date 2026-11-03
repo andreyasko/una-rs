@@ -408,6 +408,14 @@ const nextConfig = {
     },
     images: {
         remotePatterns: ImageRemotePatterns,
+        // Next 16 optimizes local images with a query only when a pattern allows it. una-rs serves
+        // profile pictures at /api/v1/images/{id}?size=… and uploads at signed /api/v1/files/… URLs
+        // (the signature is in the query, so any query is safe there); other local images take none.
+        localPatterns: [
+            ...['', '?size=thumb', '?size=medium', '?size=large'].map((search) => ({ pathname: '/api/v1/images/*', search })),
+            { pathname: '/api/v1/files/**' },
+            { pathname: '/**', search: '' },
+        ],
         disableStaticImages: false,
         // Keep optimized variants warm so browse grids don't re-hit the optimizer on every visit.
         minimumCacheTTL: 60 * 60 * 24,

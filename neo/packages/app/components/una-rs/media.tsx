@@ -1,0 +1,189 @@
+/**
+ * Pictures in una-rs forms: a field that uploads images and holds their ids
+ * (a post's cover, its attachments), and a profile's avatar and cover, which
+ * una-rs sets with their own requests.
+ */
+import { useState } from 'react';
+import { useController } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { NeoButton } from 'app/design/controls';
+import { Text } from 'app/design/typography';
+import { Row, View } from 'app/design/view';
+import { Icon } from 'app/ui/atoms/icon';
+import Image from 'app/ui/atoms/image';
+import { pickLibraryMedia } from 'app/lib/media/pick-media';
+import { playCue } from 'app/lib/sound';
+import { getPath, imageUrl, rs, type Schema } from 'app/lib/una-rs/client';
+import { UPLOAD_MESSAGES, uploadAsset } from 'app/lib/una-rs/upload';
+import { mediaUrl } from './common';
+
+type Media = Schema<'Media'>;
+
+/** Picks images and uploads them one by one; reports the stored ones together, and the first problem. */
+function usePickAndUpload(multiple: boolean) {
+    const { t } = useTranslation();
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    // Picks shown from the device until una-rs has made its resized copies.
+    const [local, setLocal] = useState<Record<string, string>>({});
+    const pick = async (onStored: (media: Media[]) => void) => {
+        setError('');
+        const picked = await pickLibraryMedia(['images'], multiple);
+        if (!picked) return;
+        if (picked.unsupported) setError(t(UPLOAD_MESSAGES.unsupported_type!));
+        setBusy(true);
+        const stored: Media[] = [];
+        for (const asset of picked.assets) {
+            const result = await uploadAsset(asset);
+            if ('code' in result) {
+                playCue('error');
+                setError(t(UPLOAD_MESSAGES[result.code] ?? UPLOAD_MESSAGES.upload_failed!));
+                break;
+            }
+            stored.push(result.media);
+            setLocal((prev) => ({ ...prev, [result.media.id]: asset.uri }));
+        }
+        setBusy(false);
+        if (stored.length) onStored(stored);
+    };
+    return { pick, busy, error, local };
+}
+
+/** The display URL of a stored upload: a resized copy, else the device's picture. */
+function previewOf(media: Media | undefined, local: string | undefined) {
+    const url = media ? mediaUrl(media, 'thumb') : '';
+    return media && Object.keys(media.variants ?? {}).length ? url : (local ?? url);
+}
+
+/**
+ * A form field holding upload ids: one (`cover_media_id`) or a list
+ * (`media_ids`). Images only for now.
+ */
+export function RsMediaField({ name, caption, multiple }: { name: string; caption: string; multiple: boolean }) {
+    const { t } = useTranslation();
+    const { field, fieldState } = useController({ name });
+    const ids: string[] = multiple ? ((field.value as string[] | undefined) ?? []) : field.value ? [String(field.value)] : [];
+    const { pick, busy, error, local } = usePickAndUpload(multiple);
+    // Uploads already on the item (an edit) are looked up for their pictures.
+    const looked = useQueries({
+        queries: ids.map((id) => ({
+            queryKey: ['una-rs', 'media', id],
+            queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<Media>(`/api/v1/media/${id}`, signal),
+            staleTime: 5 * 60_000,
+            enabled: !local[id],
+        })),
+    });
+    const remove = (id: string) => field.onChange(multiple ? ids.filter((i) => i !== id) : '');
+    const add = (media: Media[]) => {
+        if (multiple) field.onChange([...ids, ...media.map((m) => m.id)]);
+        else if (media[0]) field.onChange(media[0].id);
+    };
+    const message = error || (fieldState.error?.message ?? '');
+    return (
+        <View className="gap-2">
+            <Text className="font-semibold text-sm text-card-foreground">{caption}</Text>
+            <Row className="flex-wrap gap-2">
+                {ids.map((id, i) => {
+                    const src = previewOf(looked[i]?.data, local[id]);
+                    return (
+                        <View key={id} className="h-24 w-24 overflow-hidden rounded-xl bg-muted">
+                            {!!src && <Image src={src} alt="" view="cover" className="absolute h-full w-full" sizes="96px" />}
+                            <View className="absolute right-1 top-1">
+                                <NeoButton
+                                    style="glass"
+                                    controlSize="mini"
+                                    borderShape="circle"
+                                    image={<Icon icon="X" size={14} />}
+                                    accessibilityLabel={t('Remove')}
+                                    onPress={() => remove(id)}
+                                />
+                            </View>
+                        </View>
+                    );
+                })}
+                {(multiple || ids.length === 0) && (
+                    <NeoButton
+                        style="bordered"
+                        image={<Icon icon="ImagePlus" size={18} />}
+                        label={multiple ? t('Add images') : t('Choose an image')}
+                        loading={busy}
+                        disabled={busy}
+                        onPress={() => void pick(add)}
+                    />
+                )}
+            </Row>
+            {!!message && <Text accessibilityRole="alert" className="text-sm text-destructive">{message}</Text>}
+        </View>
+    );
+}
+
+/** A profile's avatar and cover, each replaced or removed at once (not with the form's Save). */
+export function ProfileImages({ profileId }: { profileId: string }) {
+    const { t } = useTranslation();
+    const qc = useQueryClient();
+    const [profile, setProfile] = useState<Schema<'Profile'> | null>(null);
+    const [loaded] = useQueries({
+        queries: [{
+            queryKey: ['una-rs', 'profile', profileId],
+            queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<Schema<'Profile'>>(`/api/v1/profiles/${profileId}`, signal),
+        }],
+    });
+    const current = profile ?? loaded?.data ?? null;
+    const avatar = usePickAndUpload(false);
+    const cover = usePickAndUpload(false);
+    const [error, setError] = useState('');
+
+    const set = async (which: 'avatar' | 'cover', media: Media | null) => {
+        setError('');
+        const path = { params: { path: { id: profileId } } };
+        const result = media
+            ? which === 'avatar'
+                ? await rs().PUT('/api/v1/profiles/{id}/avatar', { ...path, body: { media_id: media.id } })
+                : await rs().PUT('/api/v1/profiles/{id}/cover', { ...path, body: { media_id: media.id } })
+            : which === 'avatar'
+              ? await rs().DELETE('/api/v1/profiles/{id}/avatar', path)
+              : await rs().DELETE('/api/v1/profiles/{id}/cover', path);
+        if (result.error || !result.data) {
+            playCue('error');
+            setError(t('Something went wrong. Try again.'));
+            return;
+        }
+        playCue('success', { emphasis: 'subtle' });
+        setProfile(result.data);
+        qc.setQueryData(['una-rs', 'profile', profileId], result.data);
+    };
+
+    const picture = (which: 'avatar' | 'cover') => {
+        const path = current?.[which];
+        const upload = which === 'avatar' ? avatar : cover;
+        return (
+            <View className="gap-2">
+                <Text className="font-semibold text-sm text-card-foreground">{which === 'avatar' ? t('Avatar') : t('Cover')}</Text>
+                <Row className="items-center gap-3">
+                    <View className={`${which === 'avatar' ? 'h-20 w-20 rounded-full' : 'h-20 w-40 rounded-xl'} overflow-hidden bg-muted`}>
+                        {!!path && <Image src={imageUrl(path, which === 'avatar' ? 'thumb' : 'medium')} alt="" view="cover" className="absolute h-full w-full" sizes="160px" />}
+                    </View>
+                    <NeoButton
+                        style="bordered"
+                        controlSize="small"
+                        label={path ? t('Replace') : t('Choose an image')}
+                        loading={upload.busy}
+                        disabled={upload.busy}
+                        onPress={() => void upload.pick((media) => void set(which, media[0] ?? null))}
+                    />
+                    {!!path && <NeoButton style="borderless" controlSize="small" role="destructive" label={t('Remove')} onPress={() => void set(which, null)} />}
+                </Row>
+                {!!upload.error && <Text accessibilityRole="alert" className="text-sm text-destructive">{upload.error}</Text>}
+            </View>
+        );
+    };
+
+    return (
+        <View className="gap-4">
+            {picture('avatar')}
+            {picture('cover')}
+            {!!error && <Text accessibilityRole="alert" className="text-sm text-destructive">{error}</Text>}
+        </View>
+    );
+}

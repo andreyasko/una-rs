@@ -9,7 +9,7 @@ export type UnaRsResponse<T> = { status: number; body: T | null };
  * `/api/v1/*` to una-rs with the viewer's cookies); the web server and native call
  * una-rs directly.
  */
-function base(): string {
+export function base(): string {
     if (Platform.OS === 'web' && typeof window !== 'undefined') return window.location.origin;
     return UNA_RS_URL;
 }
@@ -18,7 +18,7 @@ function base(): string {
  * una-rs's CSRF cookie, sent back as a header on changes made with a cookie session:
  * from the viewer's Cookie header on the web server, from `document.cookie` in the browser.
  */
-function csrfToken(cookie?: string): string {
+export function csrfToken(cookie?: string): string {
     const jar = cookie ?? (Platform.OS === 'web' && typeof document !== 'undefined' ? document.cookie : '');
     const match = jar.match(/(?:^|;\s*)una_csrf=([^;]*)/);
     return match?.[1] ? decodeURIComponent(match[1]) : '';

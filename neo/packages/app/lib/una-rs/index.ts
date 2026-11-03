@@ -6,17 +6,17 @@
  * by the component for its kind from typed data (`components/una-rs`); lists
  * page through una-rs cursors (`use-list.ts`). The data layer is `client.ts`.
  *
- * This module answers the few UNA calls NEO's chrome still makes: the page,
- * site menus and sign-in. Other api.php calls come back empty. Not yet:
- * actions (reacting, commenting, posting), forms beyond sign-in, messaging,
- * uploads, realtime and native sign-in.
+ * This module answers the few UNA calls NEO's chrome still makes: the page
+ * and the site menus. Other api.php calls come back empty. Forms, sign-in,
+ * uploads and realtime talk to una-rs directly (`components/una-rs`).
  */
 import { NEO_BACKEND } from 'app/config';
 import type { Schema } from 'una-rs-client';
 import { Platform } from 'react-native';
 import { unaRsRequest } from './http';
-import { SESSION_CLIENT, saveSession } from './session';
-import { LOGIN_FORM_URL, loginFormItem, menuContent, unaRsPage } from './page';
+import i18n from 'i18next';
+import { catalog } from './i18n';
+import { menuContent, unaRsPage } from './page';
 
 export { unaRsPage } from './page';
 
@@ -41,7 +41,8 @@ async function fetchMenu(url: string) {
     }
     const name = MENUS[object];
     if (!name) return { status: 200, data: { items: [] } };
-    return { status: 200, data: menuContent(await menuItems(name)) };
+    const [items, messages] = await Promise.all([menuItems(name), catalog(i18n.language || 'en')]);
+    return { status: 200, data: menuContent(items, messages) };
 }
 
 /** Several of NEO's menus are one una-rs menu: ask for it once a minute at most. */
@@ -75,10 +76,6 @@ export async function unaRsFetch(request: unknown): Promise<any | undefined> {
     const url = Array.isArray(request) ? request[0] : request;
     if (typeof url !== 'string') return undefined;
     if (/[?&]r=system\/get_menu\//.test(url)) return fetchMenu(url);
-    if (url.startsWith(LOGIN_FORM_URL)) {
-        const body = Array.isArray(request) ? request[2] : null;
-        return body ? signIn(body) : { status: 200, data: [loginFormItem()] };
-    }
     const page = requestedPage(url);
     if (page !== null) {
         const result = await unaRsPage(decodeURIComponent(page));
@@ -86,39 +83,4 @@ export async function unaRsFetch(request: unknown): Promise<any | undefined> {
     }
     // Everything else is api.php, which this mode has none of.
     return {};
-}
-
-/** The login form's submit: a redirect home when una-rs signs the viewer in, else the form with an error. */
-async function signIn(body: unknown) {
-    const form = body instanceof FormData ? body : null;
-    const email = String(form?.get('ID') ?? '');
-    const password = String(form?.get('Password') ?? '');
-    const result = await unaRsSignIn(email, password);
-    const status = (result.body as any)?.status;
-    if (result.status === 200 && status === 'signed_in') {
-        return { status: 200, data: [{ id: 1, type: 'redirect', data: { uri: '/' } }] };
-    }
-    const message = status === 'two_factor_required'
-        ? 'Two-factor sign-in isn\'t in this preview yet.'
-        : result.status === 429
-            ? 'Too many attempts. Try again later.'
-            : 'The email or password is wrong.';
-    return { status: 200, data: [loginFormItem(message, email)] };
-}
-
-/** The signed-in viewer's una-rs session, for sign-in and sign-out in pilot mode. */
-export async function unaRsSignIn(email: string, password: string) {
-    const result = await unaRsRequest<Schema<'LoginResult'>>('/api/v1/auth/login', {
-        method: 'POST',
-        body: { email, password, client: SESSION_CLIENT },
-    });
-    const session = result.body?.status === 'signed_in' ? result.body.session : undefined;
-    if (session?.token) await saveSession(session.token);
-    return result;
-}
-
-export async function unaRsSignOut() {
-    const result = await unaRsRequest('/api/v1/auth/logout', { method: 'POST', body: {} });
-    await saveSession(null);
-    return result;
 }

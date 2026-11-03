@@ -317,7 +317,8 @@ export function FollowBar({ profileId }: { profileId: string }) {
 }
 
 /** Join, ask to join, cancel or leave a group, by its join policy and the viewer's membership. */
-export function JoinButton({ group }: { group: Schema<'Group'> }) {
+/** Join or leave a group; `onChange` hears the membership status before and after. */
+export function JoinButton({ group, onChange }: { group: Schema<'Group'>; onChange?: (before: string | null, after: string | null) => void }) {
     const { t } = useTranslation();
     const { currentUser } = useCurrentUser();
     const [status, setStatus] = useSynced<string | null>(group.viewer?.status ?? null);
@@ -330,12 +331,14 @@ export function JoinButton({ group }: { group: Schema<'Group'> }) {
         setError(false);
         const { data, error: refused } = await rs().POST('/api/v1/groups/{id}/membership', { ...path, body: {} });
         if (refused || !data) return setError(true);
+        onChange?.(status, data.status);
         setStatus(data.status);
     };
     const leave = async () => {
         setError(false);
         const { error: refused } = await rs().DELETE('/api/v1/groups/{id}/membership', path);
         if (refused) return setError(true);
+        onChange?.(status, null);
         setStatus(null);
     };
     const label = status === 'active' ? t('Leave') : status === 'pending' ? t('Cancel request') : group.join_policy === 'approval' ? t('Ask to join') : t('Join');

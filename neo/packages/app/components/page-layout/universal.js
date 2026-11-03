@@ -1,5 +1,5 @@
 import { View } from 'app/design/view';
-import { appSetting, LAYOUT_BREAKPOINTS } from 'app/lib/util'
+import { appSetting, LAYOUT_BREAKPOINTS, isWeb } from 'app/lib/util'
 import { memo, useMemo } from 'react';
 import MenuFooter from 'app/components/nav/menu-footer';
 import { Panel, PanelGroup, PanelHandler } from "app/ui/molecules/page/resizable-panels";
@@ -9,6 +9,20 @@ import { PageTitle } from 'app/ui/molecules/page/page-title'
 import { PageChromeProvider } from 'app/ui/molecules/page/page-chrome'
 
 const isRowLayout = (cell, currentBreakpoint) => !cell.defaultSize || (cell.breakpoint && currentBreakpoint <= LAYOUT_BREAKPOINTS[cell.breakpoint]);
+
+// On web a column cell stays in the panel group at every width, and CSS stacks it where
+// `isRowLayout` would: at its breakpoint's tier and below, so up to the next breakpoint. The server
+// doesn't know the screen width, and deciding in JS would render phones side by side until
+// hydration and then reflow the page. `!` beats the panels' inline flex styles. Static literals so
+// Tailwind sees them.
+const STACK_BELOW = {
+    sm: { cell: 'max-md:basis-full!', handle: 'max-md:hidden!', group: 'max-md:flex-wrap!' },
+    md: { cell: 'max-lg:basis-full!', handle: 'max-lg:hidden!', group: 'max-lg:flex-wrap!' },
+    lg: { cell: 'max-xl:basis-full!', handle: 'max-xl:hidden!', group: 'max-xl:flex-wrap!' },
+    xl: { cell: 'max-2xl:basis-full!', handle: 'max-2xl:hidden!', group: 'max-2xl:flex-wrap!' },
+    '2xl': { cell: 'basis-full!', handle: 'hidden!', group: 'flex-wrap!' },
+};
+const stackClasses = (cell) => (isWeb && STACK_BELOW[cell.breakpoint]) || {};
 const hasData = (cellData) => Array.isArray(cellData) && cellData.length > 0;
 
 // Handles are zero-width flex items in the gap-spaced PanelGroup, so the gap lands on both
@@ -84,8 +98,11 @@ function PageContentUniversal({ children, data, layoutName, pageClasses }) {
         { key: 'cell_right', defaultSize: 25, minSize: 10, breakpoint: 'lg', data: data.elements?.['cell_right'], chd: children.find((c) => c.key === 'cell_right') }
     ] : cells.filter((c) => c.area === 'mid');
 
-    const panelCells = midCells.filter((cell) => hasData(cell?.data) && !isRowLayout(cell, currentBreakpoint));
+    // Web: CSS stacks cells by width (see STACK_BELOW), so only cells without a size are rows here.
+    const layoutBreakpoint = isWeb ? Infinity : currentBreakpoint;
+    const panelCells = midCells.filter((cell) => hasData(cell?.data) && !isRowLayout(cell, layoutBreakpoint));
     const handleClassName = handleGapClasses(gap);
+    const groupClassName = [gap, ...new Set(panelCells.map((cell) => stackClasses(cell).group).filter(Boolean))].join(' ');
 
     return (
         // The PanelGroup's clipInset pokes past the content column; clip it at the page edge so
@@ -94,13 +111,13 @@ function PageContentUniversal({ children, data, layoutName, pageClasses }) {
             <View className={`mx-auto ${contentWidth} ${padding} ${gap}`}>
                 <PageTitle data={data} />
                 <PageChromeProvider inset={paddingTiers}>
-                    <PanelRow gapClass={gap} cell={topCell} currentBreakpoint={currentBreakpoint} />
+                    <PanelRow gapClass={gap} cell={topCell} currentBreakpoint={layoutBreakpoint} />
                     {panelCells.length > 0 && (
                         <PanelGroup
                             key={`cells-${uri}-${layoutName}-${sizable ? 'sizable' : 'static'}`}
                             autoSaveId={sizable ? `cells-${uri}-${layoutName}` : undefined}
                             direction="horizontal"
-                            className={gap}
+                            className={groupClassName}
                             clipInset
                         >
                             {panelCells.map((cell, i) => {
@@ -120,9 +137,9 @@ function PageContentUniversal({ children, data, layoutName, pageClasses }) {
                         </PanelGroup>
                     )}
                     {midCells.map((cell, i) => {
-                        return <PanelRow key={cell.key} gapClass={gap} currentBreakpoint={currentBreakpoint} cell={cell} />
+                        return <PanelRow key={cell.key} gapClass={gap} currentBreakpoint={layoutBreakpoint} cell={cell} />
                     })}
-                    {bottomCell?.data?.length > 0 && <PanelRow gapClass={gap} cell={bottomCell} currentBreakpoint={currentBreakpoint} />}
+                    {bottomCell?.data?.length > 0 && <PanelRow gapClass={gap} cell={bottomCell} currentBreakpoint={layoutBreakpoint} />}
                 </PageChromeProvider>
             </View>
         </View>
@@ -145,10 +162,11 @@ const PanelCell = memo(({ cell, withHandle, handleClassName, sizable, panelLine,
         ...(cell.minSize !== undefined && { minSize: cell.minSize }),
         ...(cell.maxSize !== undefined && { maxSize: cell.maxSize }),
     };
+    const stack = stackClasses(cell);
     return (
         <>
-            {withHandle && <PanelHandler sizable={sizable} panelLine={panelLine} gap={`w-0 ${handleClassName}`} />}
-            <Panel {...panelProps} >
+            {withHandle && <PanelHandler sizable={sizable} panelLine={panelLine} gap={`w-0 ${handleClassName}`} className={stack.handle ?? ''} />}
+            <Panel {...panelProps} className={stack.cell ?? ''}>
                 <View className={`w-full ${gapClass} `/*${paddingClass}*/}>
                     {cell.chd}
                 </View>

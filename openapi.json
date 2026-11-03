@@ -9735,6 +9735,7 @@
         "type": "object",
         "required": [
           "key",
+          "module",
           "description",
           "default_roles",
           "overrides"
@@ -9742,6 +9743,10 @@
         "properties": {
           "key": {
             "type": "string"
+          },
+          "module": {
+            "type": "string",
+            "description": "The module that declares it: the part of `key` before the first dot."
           },
           "description": {
             "type": "string"
@@ -10679,12 +10684,17 @@
         "description": "One settings group as an administrator sees it.",
         "required": [
           "key",
+          "module",
           "schema",
           "value"
         ],
         "properties": {
           "key": {
             "type": "string"
+          },
+          "module": {
+            "type": "string",
+            "description": "The module that declares it."
           },
           "schema": {
             "description": "JSON Schema of the group's value, for generating forms."

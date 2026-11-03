@@ -217,7 +217,9 @@ impl Registrar<'_> {
     }
 
     pub fn settings<S: SettingsGroup>(&mut self) {
-        self.registry.settings.push(SettingsEntry::of::<S>());
+        self.registry
+            .settings
+            .push(SettingsEntry::of::<S>(self.module));
     }
 
     /// Adds a flat JSON object of message keys to strings for `locale`.
@@ -228,6 +230,13 @@ impl Registrar<'_> {
 
     /// Declares a permission and the roles that hold it by default.
     pub fn permission(&mut self, spec: PermissionSpec) {
+        if spec.key.split_once('.').map(|(module, _)| module) != Some(self.module) {
+            self.registry.errors.push(format!(
+                "permission `{}` must start with `{}.`",
+                spec.key, self.module
+            ));
+            return;
+        }
         if self.registry.permissions.iter().any(|p| p.key == spec.key) {
             self.registry
                 .errors

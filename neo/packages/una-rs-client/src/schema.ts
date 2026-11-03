@@ -3098,6 +3098,8 @@ export interface components {
         };
         PermissionInfo: {
             key: string;
+            /** @description The module that declares it: the part of `key` before the first dot. */
+            module: string;
             description: string;
             /** @description Roles granted it unless overridden. */
             default_roles: string[];
@@ -3360,6 +3362,8 @@ export interface components {
         /** @description One settings group as an administrator sees it. */
         SettingsGroupInfo: {
             key: string;
+            /** @description The module that declares it. */
+            module: string;
             /** @description JSON Schema of the group's value, for generating forms. */
             schema: unknown;
             value: unknown;

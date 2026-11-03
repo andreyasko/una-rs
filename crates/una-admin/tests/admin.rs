@@ -68,6 +68,7 @@ async fn settings_come_with_schemas_and_are_validated(pool: PgPool) {
         .iter()
         .find(|g| g["key"] == "identity")
         .unwrap();
+    assert_eq!(identity["module"], "identity");
     assert_eq!(identity["value"]["session_days"], 30);
     assert_eq!(
         identity["schema"]["properties"]["session_days"]["type"],
@@ -171,6 +172,7 @@ async fn modules_and_permissions(pool: PgPool) {
         .iter()
         .find(|p| p["key"] == "identity.profiles.create")
         .unwrap();
+    assert_eq!(create["module"], "identity");
     assert!(
         create["default_roles"]
             .as_array()

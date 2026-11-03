@@ -282,6 +282,8 @@ pub struct GrantInfo {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PermissionInfo {
     pub key: &'static str,
+    /// The module that declares it: the part of `key` before the first dot.
+    pub module: &'static str,
     pub description: &'static str,
     /// Roles granted it unless overridden.
     pub default_roles: Vec<&'static str>,
@@ -303,6 +305,10 @@ async fn list_permissions(
             .into_iter()
             .map(|spec| PermissionInfo {
                 key: spec.key,
+                module: spec
+                    .key
+                    .split_once('.')
+                    .map_or(spec.key, |(module, _)| module),
                 description: spec.description,
                 default_roles: spec.granted_to.to_vec(),
                 default_quota: spec.quota,

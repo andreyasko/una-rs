@@ -54,6 +54,7 @@ impl DecodeError {
 #[derive(Clone, Copy)]
 pub(crate) struct SettingsEntry {
     key: &'static str,
+    module: &'static str,
     decode: fn(Value) -> Result<(Erased, Value), DecodeError>,
     default: fn() -> Erased,
     encode: fn(&Erased) -> Value,
@@ -61,9 +62,10 @@ pub(crate) struct SettingsEntry {
 }
 
 impl SettingsEntry {
-    pub(crate) fn of<S: SettingsGroup>() -> Self {
+    pub(crate) fn of<S: SettingsGroup>(module: &'static str) -> Self {
         Self {
             key: S::KEY,
+            module,
             decode: |value| {
                 let settings: S = serde_json::from_value(value)
                     .map_err(|e| DecodeError::Malformed(e.to_string()))?;
@@ -93,6 +95,8 @@ impl SettingsEntry {
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct SettingsGroupInfo {
     pub key: &'static str,
+    /// The module that declares it.
+    pub module: &'static str,
     /// JSON Schema of the group's value, for generating forms.
     pub schema: Value,
     pub value: Value,
@@ -182,6 +186,7 @@ impl Settings {
             .values()
             .map(|entry| SettingsGroupInfo {
                 key: entry.key,
+                module: entry.module,
                 schema: (entry.schema)(),
                 value: values
                     .get(entry.key)

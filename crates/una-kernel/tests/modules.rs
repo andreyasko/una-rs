@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
 use una_core::Error;
-use una_kernel::{AppState, Job, Manifest, Module, Registrar, Registry};
+use una_kernel::{AppState, Job, Manifest, Module, PermissionSpec, Registrar, Registry};
 
 struct Feature;
 
@@ -87,12 +87,40 @@ impl Module for BadCron {
     }
 }
 
+/// Declares a permission named after another module.
+struct ForeignPermission;
+
+impl Module for ForeignPermission {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "foreign",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.permission(PermissionSpec {
+            key: "posts.create",
+            description: "Not ours.",
+            granted_to: &[],
+            quota: None,
+        });
+    }
+}
+
 #[test]
 fn registry_rejects_invalid_module_sets() {
     let duplicate: Vec<Arc<dyn Module>> = vec![Arc::new(Feature), Arc::new(Feature)];
     assert!(Registry::build(&duplicate).is_err());
     assert!(Registry::build(&[Arc::new(NeedsMissing) as Arc<dyn Module>]).is_err());
     assert!(Registry::build(&[Arc::new(BadCron) as Arc<dyn Module>]).is_err());
+    let foreign = Registry::build(&[Arc::new(ForeignPermission) as Arc<dyn Module>])
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(foreign.contains("must start with `foreign.`"), "{foreign}");
     assert!(Registry::build(&[Arc::new(Feature) as Arc<dyn Module>]).is_ok());
 }
 

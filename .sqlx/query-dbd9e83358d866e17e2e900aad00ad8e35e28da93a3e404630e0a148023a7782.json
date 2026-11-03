@@ -1,0 +1,156 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO profiles (id, account_id, kind, handle, display_name, status)\n           VALUES ($1, $2, $3, $4::text, $5, $6)\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                     handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\", created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind: ProfileKind",
+        "type_info": {
+          "Custom": {
+            "name": "profile_kind",
+            "kind": {
+              "Enum": [
+                "person",
+                "organization",
+                "group"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "handle",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "about",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "about"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "status: ProfileStatus",
+        "type_info": {
+          "Custom": {
+            "name": "profile_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "pending",
+                "suspended"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "profile_kind",
+            "kind": {
+              "Enum": [
+                "person",
+                "organization",
+                "group"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "profile_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "pending",
+                "suspended"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "dbd9e83358d866e17e2e900aad00ad8e35e28da93a3e404630e0a148023a7782"
+}

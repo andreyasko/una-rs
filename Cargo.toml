@@ -24,8 +24,21 @@ una-api = { path = "crates/una-api" }
 una-core = { path = "crates/una-core" }
 una-db = { path = "crates/una-db" }
 una-kernel = { path = "crates/una-kernel" }
+una-acl = { path = "crates/una-acl" }
+una-identity = { path = "crates/una-identity" }
+una-mail = { path = "crates/una-mail" }
 
 anyhow = "1.0.104"
+argon2 = "0.6.0"
+chacha20poly1305 = "0.11.0"
+data-encoding = "2.11.1"
+getrandom = "0.4.3"
+hmac = "0.13.0"
+lettre = { version = "0.11.23", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls", "rustls-native-certs", "ring"] }
+md-5 = "0.11.0"
+sha1 = "0.11.0"
+sha2 = "0.11.1"
+subtle = "2.6.1"
 arc-swap = "1.9.3"
 axum = { version = "0.8.9", features = ["macros"] }
 base64 = "0.23.1"

@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", data, attempts FROM auth_tokens\n           WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()\n           FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "auth_tokens",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "auth_tokens",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "auth_tokens",
+            "name": "data"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "auth_tokens",
+            "name": "attempts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        {
+          "Custom": {
+            "name": "token_purpose",
+            "kind": {
+              "Enum": [
+                "email_verify",
+                "password_reset",
+                "mfa_challenge"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9454f28dd00807526d38f0871b3137c74dfebaa73b078a904363a247393b94df"
+}

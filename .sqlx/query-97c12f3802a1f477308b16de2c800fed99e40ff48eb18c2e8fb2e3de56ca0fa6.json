@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE auth_tokens SET used_at = now() WHERE account_id = $1 AND purpose = $2 AND used_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        {
+          "Custom": {
+            "name": "token_purpose",
+            "kind": {
+              "Enum": [
+                "email_verify",
+                "password_reset",
+                "mfa_challenge"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "97c12f3802a1f477308b16de2c800fed99e40ff48eb18c2e8fb2e3de56ca0fa6"
+}

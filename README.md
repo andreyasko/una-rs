@@ -12,8 +12,9 @@ A Rust rewrite of the [UNA](https://github.com/unacms/UNA) community platform se
 | Milestone | State |
 |---|---|
 | M0 Foundation | Done: workspace, config, telemetry, ids, cursors, database pools, migrations, outbox, job queue, cron, settings, i18n, HTTP stack, OpenAPI, CI |
-| M1 Identity | Next |
-| M2–M9 | Planned |
+| M1 Identity | Done: accounts, argon2id passwords with UNA hash upgrade, cookie and bearer sessions, CSRF, email verification, password reset, TOTP two-factor with recovery codes, rate limits, profiles, roles, permissions and quotas |
+| M2 Social core | Next |
+| M3–M9 | Planned |
 
 ## Quick start
 
@@ -50,6 +51,8 @@ Then open:
 | `una worker` | Jobs, event dispatch and the cron scheduler |
 | `una migrate` | Applies pending migrations. Servers refuse to start while any are pending. |
 | `una openapi [--out openapi.json]` | Writes the OpenAPI document. No database needed. |
+| `una admin grant-role <email> <role> [--verify-email]` | Gives an account a role, for example the first `admin` |
+| `una admin revoke-role <email> <role>` | Takes a role away |
 
 Configuration is layered: compiled defaults, then `una.toml` (see [una.example.toml](una.example.toml)), then environment variables such as `UNA_DATABASE__URL` or `UNA_HTTP__BIND`.
 
@@ -61,6 +64,9 @@ crates/una-core/  ids, cursors, clock, domain errors
 crates/una-db/    pools and embedded migrations
 crates/una-kernel module system, config, outbox, jobs, cron, settings, i18n, HTTP errors
 crates/una-api/   app assembly, middleware, OpenAPI document, system module
+crates/una-acl/   roles, permission grants, quotas
+crates/una-mail/  email transports and the localized send job
+crates/una-identity/ accounts, sign-in, sessions, 2FA, profiles, the Viewer extractor
 migrations/       one ordered directory of SQL migrations for every module
 .sqlx/            offline query data for compile-time checked SQL
 ```

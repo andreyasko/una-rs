@@ -14,8 +14,10 @@ pub enum Error {
     #[error("{entity} not found")]
     NotFound { entity: &'static str },
 
-    #[error("authentication required")]
-    Unauthenticated,
+    /// Missing or failed authentication: `unauthenticated`,
+    /// `invalid_credentials`, `invalid_token`, ...
+    #[error("not authenticated: {reason}")]
+    Unauthenticated { reason: &'static str },
 
     #[error("forbidden: {reason}")]
     Forbidden { reason: &'static str },
@@ -36,6 +38,17 @@ pub enum Error {
 impl Error {
     pub fn not_found(entity: &'static str) -> Self {
         Self::NotFound { entity }
+    }
+
+    /// No valid credentials were presented.
+    pub fn unauthenticated() -> Self {
+        Self::Unauthenticated {
+            reason: "unauthenticated",
+        }
+    }
+
+    pub fn unauthenticated_because(reason: &'static str) -> Self {
+        Self::Unauthenticated { reason }
     }
 
     pub fn forbidden(reason: &'static str) -> Self {

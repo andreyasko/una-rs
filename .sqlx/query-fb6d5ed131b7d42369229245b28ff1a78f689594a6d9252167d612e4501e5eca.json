@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM sessions\n             WHERE expires_at < now() - interval '7 days' OR revoked_at < now() - interval '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "fb6d5ed131b7d42369229245b28ff1a78f689594a6d9252167d612e4501e5eca"
+}

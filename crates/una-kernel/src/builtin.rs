@@ -24,6 +24,9 @@ impl Module for KernelModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<KernelSettings>();
+        r.settings::<SiteSettings>();
+        r.job::<PruneRateLimits>();
+        r.cron("kernel.prune_rate_limits", "0 30 * * * *", PruneRateLimits);
         r.job::<PruneOutbox>();
         r.job::<PruneDeadJobs>();
         r.cron("kernel.prune_outbox", "0 15 3 * * *", PruneOutbox);
@@ -124,6 +127,54 @@ impl Job for PruneDeadJobs {
         )
         .execute(state.db().rw())
         .await?;
+        Ok(())
+    }
+}
+
+/// Site-wide identity shown to people, for example in emails.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SiteSettings {
+    pub name: String,
+    pub default_locale: String,
+}
+
+impl Default for SiteSettings {
+    fn default() -> Self {
+        Self {
+            name: "UNA".into(),
+            default_locale: "en".into(),
+        }
+    }
+}
+
+impl SettingsGroup for SiteSettings {
+    const KEY: &'static str = "site";
+
+    fn validate(&self) -> Result<(), Vec<FieldError>> {
+        let length = self.name.chars().count();
+        if (1..=100).contains(&length) {
+            Ok(())
+        } else {
+            Err(vec![FieldError::new(
+                "name",
+                "invalid_length",
+                "Must be 1 to 100 characters.",
+            )])
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct PruneRateLimits;
+
+impl Job for PruneRateLimits {
+    const KIND: &'static str = "kernel.prune_rate_limits";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        sqlx::query!("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'")
+            .execute(state.db().rw())
+            .await?;
         Ok(())
     }
 }

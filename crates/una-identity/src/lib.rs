@@ -1,0 +1,186 @@
+//! Identity: accounts, sign-in, sessions, two-factor authentication and
+//! profiles, plus the [`Viewer`] extractor every module uses to learn who is
+//! making a request.
+//!
+//! Deliberate differences from UNA:
+//! - Passwords use argon2id. Imported `sha1(md5())` hashes are upgraded at
+//!   the first successful sign-in.
+//! - Tokens come from the OS CSPRNG and are stored hashed. Each is single
+//!   use and bound to one purpose.
+//! - A sign-in always creates a new session, and the active profile belongs
+//!   to the session.
+//! - Two-factor checks apply to every sign-in path. Confirming an email never
+//!   signs anyone in.
+//! - Cookie sessions need a CSRF header on every unsafe request.
+
+mod api;
+mod crypto;
+pub mod events;
+mod model;
+mod service;
+mod totp;
+mod viewer;
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use una_core::FieldError;
+use una_kernel::{
+    AppState, Job, Manifest, Module, PermissionSpec, Registrar, SettingsGroup, roles,
+};
+
+pub use model::{AccountStatus, ProfileKind, ProfileStatus};
+pub use service::{Profile, find_account_by_email, load_profiles, mark_email_verified};
+pub use viewer::{MaybeViewer, Viewer};
+
+pub mod permissions {
+    pub const PROFILES_CREATE: &str = "identity.profiles.create";
+    pub const PROFILES_VIEW: &str = "identity.profiles.view";
+    pub const PROFILES_EDIT_ANY: &str = "identity.profiles.edit_any";
+}
+
+pub struct IdentityModule;
+
+impl Module for IdentityModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "identity",
+            version: env!("CARGO_PKG_VERSION"),
+            core: true,
+            depends_on: &["acl", "mail"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<IdentitySettings>();
+        r.extension(|state: AppState| async move { Identity::new(&state).await });
+        r.permission(PermissionSpec {
+            key: permissions::PROFILES_CREATE,
+            description: "Create more profiles, such as an organization.",
+            granted_to: roles::MEMBERS,
+            quota: None,
+        });
+        r.permission(PermissionSpec {
+            key: permissions::PROFILES_VIEW,
+            description: "View profiles.",
+            granted_to: roles::EVERYONE,
+            quota: None,
+        });
+        r.permission(PermissionSpec {
+            key: permissions::PROFILES_EDIT_ANY,
+            description: "Edit any profile.",
+            granted_to: roles::STAFF,
+            quota: None,
+        });
+        r.job::<PruneSessions>();
+        r.cron("identity.prune_sessions", "0 5 4 * * *", PruneSessions);
+        r.routes(api::routes());
+        r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IdentitySettings {
+    pub allow_registration: bool,
+    /// Accounts act as `unconfirmed` until their email is verified.
+    pub require_verified_email: bool,
+    /// New profiles are `active` at once rather than `pending` review.
+    pub auto_approve_profiles: bool,
+    /// Person and organization profiles one account may own.
+    pub max_profiles_per_account: u32,
+    /// Sessions expire after this many days without use.
+    pub session_days: u32,
+    pub min_password_length: u32,
+}
+
+impl Default for IdentitySettings {
+    fn default() -> Self {
+        Self {
+            allow_registration: true,
+            require_verified_email: true,
+            auto_approve_profiles: true,
+            max_profiles_per_account: 5,
+            session_days: 30,
+            min_password_length: 10,
+        }
+    }
+}
+
+impl SettingsGroup for IdentitySettings {
+    const KEY: &'static str = "identity";
+
+    fn validate(&self) -> Result<(), Vec<FieldError>> {
+        let mut errors = Vec::new();
+        if !(1..=50).contains(&self.max_profiles_per_account) {
+            errors.push(FieldError::new(
+                "max_profiles_per_account",
+                "out_of_range",
+                "Must be 1 to 50.",
+            ));
+        }
+        if !(1..=365).contains(&self.session_days) {
+            errors.push(FieldError::new(
+                "session_days",
+                "out_of_range",
+                "Must be 1 to 365.",
+            ));
+        }
+        if !(8..=64).contains(&self.min_password_length) {
+            errors.push(FieldError::new(
+                "min_password_length",
+                "out_of_range",
+                "Must be 8 to 64.",
+            ));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+impl IdentitySettings {
+    pub(crate) fn session_ttl(&self) -> Duration {
+        Duration::from_secs(u64::from(self.session_days) * 86_400)
+    }
+}
+
+/// Secrets the identity module needs at runtime.
+pub(crate) struct Identity {
+    pub(crate) keys: crypto::Keys,
+    /// Verified against when an email is unknown, to equalize timing.
+    pub(crate) dummy_hash: String,
+}
+
+impl Identity {
+    async fn new(state: &AppState) -> anyhow::Result<Self> {
+        Ok(Self {
+            keys: crypto::Keys::derive(&state.config().secret_key),
+            dummy_hash: crypto::hash_password(crypto::random_token()?).await?,
+        })
+    }
+}
+
+/// Deletes sessions and tokens that can no longer be used.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct PruneSessions;
+
+impl Job for PruneSessions {
+    const KIND: &'static str = "identity.prune_sessions";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let db = state.db().rw();
+        sqlx::query!(
+            "DELETE FROM sessions
+             WHERE expires_at < now() - interval '7 days' OR revoked_at < now() - interval '30 days'"
+        )
+        .execute(db)
+        .await?;
+        sqlx::query!("DELETE FROM auth_tokens WHERE expires_at < now() - interval '7 days'")
+            .execute(db)
+            .await?;
+        Ok(())
+    }
+}

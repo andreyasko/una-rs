@@ -1,0 +1,429 @@
+//! The signed-in account: `/me`, active profile, password, sessions and
+//! two-factor setup.
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use data_encoding::BASE32_NOPAD;
+use serde::{Deserialize, Serialize};
+use una_acl::{Acl, RoleSet};
+use una_core::{Error, Id};
+use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::{AppState, SiteSettings};
+use utoipa::ToSchema;
+
+use crate::crypto::{self, PasswordCheck};
+use crate::model::SessionKind;
+use crate::service::{self, Profile, Validator};
+use crate::viewer::Viewer;
+use crate::{Identity, IdentitySettings, totp};
+
+const RECOVERY_CODES: usize = 10;
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Account {
+    pub id: Id,
+    pub email: String,
+    pub email_verified: bool,
+    pub locale: String,
+    pub two_factor: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Me {
+    pub account: Account,
+    /// The profile this session acts as.
+    pub active_profile_id: Option<Id>,
+    pub profiles: Vec<Profile>,
+    pub roles: RoleSet,
+    /// Every permission this session holds, for showing or hiding actions.
+    pub permissions: Vec<String>,
+    /// For web sessions: the token to send as `X-CSRF-Token`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csrf_token: Option<String>,
+}
+
+/// The signed-in account, its profiles, roles and permissions.
+#[utoipa::path(
+    get,
+    path = "/me",
+    tag = "account",
+    operation_id = "getMe",
+    responses(
+        (status = 200, body = Me),
+        (status = 401, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Me>> {
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let profiles = service::load_profiles(state.db(), viewer.account_id).await?;
+    let permissions = state
+        .ext::<Acl>()
+        .allowed(&viewer.roles)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let csrf_token = (viewer.session_kind == SessionKind::Web)
+        .then(|| state.ext::<Identity>().keys.csrf_token(viewer.session_id));
+    Ok(Json(Me {
+        account: Account {
+            id: account.id,
+            email: account.email,
+            email_verified: account.email_verified,
+            locale: account.locale,
+            two_factor: account.totp_enabled,
+        },
+        active_profile_id: viewer.profile_id,
+        profiles,
+        roles: viewer.roles,
+        permissions,
+        csrf_token,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ActiveProfileRequest {
+    pub profile_id: Id,
+}
+
+/// Switches the profile this session acts as. Each session has its own.
+#[utoipa::path(
+    put,
+    path = "/me/active-profile",
+    tag = "account",
+    operation_id = "setActiveProfile",
+    request_body = ActiveProfileRequest,
+    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+pub(crate) async fn set_active_profile(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<ActiveProfileRequest>,
+) -> ApiResult<StatusCode> {
+    let updated = sqlx::query!(
+        "UPDATE sessions SET active_profile_id = p.id
+         FROM profiles p
+         WHERE sessions.id = $1 AND p.id = $2 AND p.account_id = $3 AND p.kind <> 'group'",
+        viewer.session_id.get(),
+        request.profile_id.get(),
+        viewer.account_id.get(),
+    )
+    .execute(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found("profile").into());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+/// Changes the password and signs out every other session.
+#[utoipa::path(
+    post,
+    path = "/me/password",
+    tag = "account",
+    operation_id = "changePassword",
+    request_body = ChangePasswordRequest,
+    responses(
+        (status = 204),
+        (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn change_password(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<ChangePasswordRequest>,
+) -> ApiResult<StatusCode> {
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    confirm_password(
+        &state,
+        &request.current_password,
+        account.password_hash.clone(),
+    )
+    .await?;
+    let settings = state.settings().get::<IdentitySettings>();
+    let mut v = Validator::default();
+    v.check(service::validate_password(
+        "new_password",
+        &request.new_password,
+        &account.email,
+        settings.min_password_length,
+    ));
+    v.finish()?;
+
+    let hash = crypto::hash_password(request.new_password).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE accounts SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1",
+        account.id.get(),
+        hash,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    service::revoke_sessions(&mut tx, account.id, Some(viewer.session_id)).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn confirm_password(
+    state: &AppState,
+    password: &str,
+    stored: Option<String>,
+) -> ApiResult<()> {
+    let dummy = state.ext::<Identity>().dummy_hash.clone();
+    match crypto::verify_password(password.to_owned(), stored, dummy).await {
+        PasswordCheck::Invalid => Err(Error::unauthenticated_because("invalid_credentials").into()),
+        _ => Ok(()),
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SessionSummary {
+    pub id: Id,
+    pub kind: SessionKind,
+    /// The session making this request.
+    pub current: bool,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// The account's live sessions, most recently used first.
+#[utoipa::path(get, path = "/me/sessions", tag = "account", operation_id = "listSessions", responses((status = 200, body = Vec<SessionSummary>)))]
+pub(crate) async fn list_sessions(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<SessionSummary>>> {
+    let sessions = sqlx::query!(
+        r#"SELECT id AS "id: Id", kind AS "kind: SessionKind", ip, user_agent, created_at, last_seen_at, expires_at
+           FROM sessions
+           WHERE account_id = $1 AND revoked_at IS NULL AND expires_at > now()
+           ORDER BY last_seen_at DESC LIMIT 100"#,
+        viewer.account_id.get(),
+    )
+    .fetch_all(state.db().rw())
+    .await
+    .map_err(Error::from)?
+    .into_iter()
+    .map(|s| SessionSummary {
+        current: s.id == viewer.session_id,
+        id: s.id,
+        kind: s.kind,
+        ip: s.ip,
+        user_agent: s.user_agent,
+        created_at: s.created_at,
+        last_seen_at: s.last_seen_at,
+        expires_at: s.expires_at,
+    })
+    .collect();
+    Ok(Json(sessions))
+}
+
+/// Signs out one of the account's sessions.
+#[utoipa::path(
+    delete,
+    path = "/me/sessions/{id}",
+    tag = "account",
+    operation_id = "revokeSession",
+    params(("id" = Id, Path)),
+    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+pub(crate) async fn revoke_session(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let revoked = sqlx::query!(
+        "UPDATE sessions SET revoked_at = now() WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL",
+        id.get(),
+        viewer.account_id.get(),
+    )
+    .execute(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    if revoked.rows_affected() == 0 {
+        return Err(Error::not_found("session").into());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TotpSetup {
+    /// Base32 secret, for typing into an authenticator app.
+    pub secret: String,
+    /// `otpauth://` URI, for a QR code.
+    pub otpauth_uri: String,
+}
+
+/// Starts setting up an authenticator app. Two-factor stays off until
+/// `/me/2fa/totp/confirm` receives a valid code.
+#[utoipa::path(
+    post,
+    path = "/me/2fa/totp",
+    tag = "account",
+    operation_id = "startTotp",
+    responses((status = 200, body = TotpSetup), (status = 409, description = "`totp_enabled`.", body = Problem, content_type = "application/problem+json")),
+)]
+pub(crate) async fn start_totp(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<TotpSetup>> {
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    if account.totp_enabled {
+        return Err(Error::conflict("totp_enabled").into());
+    }
+    let secret = crypto::random_bytes::<{ totp::SECRET_LEN }>()?;
+    let sealed = state.ext::<Identity>().keys.seal(&secret)?;
+    sqlx::query!(
+        "INSERT INTO totp_credentials (account_id, secret_enc) VALUES ($1, $2)
+         ON CONFLICT (account_id) DO UPDATE SET secret_enc = EXCLUDED.secret_enc, enabled_at = NULL,
+             last_used_step = NULL, created_at = now()",
+        account.id.get(),
+        sealed,
+    )
+    .execute(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    let issuer = state.settings().get::<SiteSettings>().name.clone();
+    Ok(Json(TotpSetup {
+        secret: totp::encode_secret(&secret),
+        otpauth_uri: totp::otpauth_uri(&secret, &issuer, &account.email),
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TotpConfirmRequest {
+    pub code: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecoveryCodes {
+    /// Shown once. Each works one time in place of an authenticator code.
+    pub codes: Vec<String>,
+}
+
+/// Turns two-factor on after checking a code from the app.
+#[utoipa::path(
+    post,
+    path = "/me/2fa/totp/confirm",
+    tag = "account",
+    operation_id = "confirmTotp",
+    request_body = TotpConfirmRequest,
+    responses(
+        (status = 200, body = RecoveryCodes),
+        (status = 401, description = "`invalid_code`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "No setup in progress, or already on.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn confirm_totp(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<TotpConfirmRequest>,
+) -> ApiResult<Json<RecoveryCodes>> {
+    una_kernel::rate::hit(
+        state.db(),
+        &format!("totp-confirm:{}", viewer.account_id),
+        10,
+        std::time::Duration::from_secs(600),
+    )
+    .await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let pending = sqlx::query!(
+        "SELECT secret_enc, enabled_at FROM totp_credentials WHERE account_id = $1 FOR UPDATE",
+        viewer.account_id.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    let Some(pending) = pending.filter(|p| p.enabled_at.is_none()) else {
+        return Err(Error::conflict("totp_not_pending").into());
+    };
+    let secret = state.ext::<Identity>().keys.open(&pending.secret_enc)?;
+    let now_step = totp::step_at(state.clock().now().timestamp());
+    let Some(step) = totp::verify(&secret, &request.code, now_step, None) else {
+        return Err(Error::unauthenticated_because("invalid_code").into());
+    };
+    sqlx::query!(
+        "UPDATE totp_credentials SET enabled_at = now(), last_used_step = $2 WHERE account_id = $1",
+        viewer.account_id.get(),
+        step,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+
+    sqlx::query!(
+        "DELETE FROM recovery_codes WHERE account_id = $1",
+        viewer.account_id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    let mut codes = Vec::with_capacity(RECOVERY_CODES);
+    for _ in 0..RECOVERY_CODES {
+        let raw = BASE32_NOPAD
+            .encode(&crypto::random_bytes::<5>()?)
+            .to_ascii_lowercase();
+        sqlx::query!(
+            "INSERT INTO recovery_codes (account_id, code_hash) VALUES ($1, $2)",
+            viewer.account_id.get(),
+            crypto::hash_token(&raw),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+        codes.push(format!("{}-{}", &raw[..4], &raw[4..]));
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(RecoveryCodes { codes }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TotpDisableRequest {
+    pub password: String,
+}
+
+/// Turns two-factor off. Needs the account password.
+#[utoipa::path(
+    post,
+    path = "/me/2fa/totp/disable",
+    tag = "account",
+    operation_id = "disableTotp",
+    request_body = TotpDisableRequest,
+    responses((status = 204), (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json")),
+)]
+pub(crate) async fn disable_totp(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<TotpDisableRequest>,
+) -> ApiResult<StatusCode> {
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    confirm_password(&state, &request.password, account.password_hash).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "DELETE FROM totp_credentials WHERE account_id = $1",
+        account.id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    sqlx::query!(
+        "DELETE FROM recovery_codes WHERE account_id = $1",
+        account.id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -1,0 +1,444 @@
+//! Storage and validation shared by the identity endpoints.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use sqlx::PgConnection;
+use una_core::{Error, FieldError, Id, Result};
+use una_db::Db;
+use una_kernel::AppState;
+use utoipa::ToSchema;
+
+use crate::crypto;
+use crate::model::{AccountStatus, ProfileKind, ProfileStatus, SessionKind, TokenPurpose};
+
+const MAX_PASSWORD_CHARS: usize = 128;
+const RESERVED_HANDLES: &[&str] = &[
+    "about",
+    "admin",
+    "administrator",
+    "api",
+    "help",
+    "login",
+    "logout",
+    "me",
+    "moderator",
+    "root",
+    "settings",
+    "signin",
+    "signup",
+    "support",
+    "system",
+    "una",
+];
+
+/// A profile as anyone allowed to see it sees it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Profile {
+    pub id: Id,
+    #[serde(skip)]
+    pub account_id: Id,
+    pub kind: ProfileKind,
+    pub handle: Option<String>,
+    pub display_name: String,
+    pub about: String,
+    pub status: ProfileStatus,
+    pub created_at: DateTime<Utc>,
+}
+
+pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
+    Ok(sqlx::query_as!(
+        Profile,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at
+           FROM profiles WHERE account_id = $1 ORDER BY id"#,
+        account_id.get(),
+    )
+    .fetch_all(db.rw())
+    .await?)
+}
+
+pub(crate) async fn load_profile(db: &Db, id: Id) -> Result<Option<Profile>> {
+    Ok(sqlx::query_as!(
+        Profile,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at
+           FROM profiles WHERE id = $1"#,
+        id.get(),
+    )
+    .fetch_optional(db.ro())
+    .await?)
+}
+
+pub(crate) async fn load_profile_by_handle(db: &Db, handle: &str) -> Result<Option<Profile>> {
+    Ok(sqlx::query_as!(
+        Profile,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at
+           FROM profiles WHERE handle = ($1::text)::citext"#,
+        handle,
+    )
+    .fetch_optional(db.ro())
+    .await?)
+}
+
+#[derive(Debug)]
+pub struct AccountRow {
+    pub id: Id,
+    pub email: String,
+    pub email_verified: bool,
+    pub password_hash: Option<String>,
+    pub status: AccountStatus,
+    pub locale: String,
+    pub totp_enabled: bool,
+}
+
+pub async fn find_account_by_email(db: &Db, email: &str) -> Result<Option<AccountRow>> {
+    Ok(sqlx::query_as!(
+        AccountRow,
+        r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
+                  a.password_hash, a.status AS "status: AccountStatus", a.locale,
+                  EXISTS (SELECT 1 FROM totp_credentials t
+                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS "totp_enabled!"
+           FROM accounts a WHERE a.email = ($1::text)::citext"#,
+        email.trim(),
+    )
+    .fetch_optional(db.rw())
+    .await?)
+}
+
+pub(crate) async fn find_account(db: &Db, id: Id) -> Result<AccountRow> {
+    sqlx::query_as!(
+        AccountRow,
+        r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
+                  a.password_hash, a.status AS "status: AccountStatus", a.locale,
+                  EXISTS (SELECT 1 FROM totp_credentials t
+                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS "totp_enabled!"
+           FROM accounts a WHERE a.id = $1"#,
+        id.get(),
+    )
+    .fetch_optional(db.rw())
+    .await?
+    .ok_or(Error::not_found("account"))
+}
+
+pub(crate) struct NewSession {
+    pub(crate) id: Id,
+    pub(crate) token: String,
+    pub(crate) kind: SessionKind,
+    pub(crate) expires_at: DateTime<Utc>,
+}
+
+pub(crate) async fn create_session(
+    conn: &mut PgConnection,
+    state: &AppState,
+    account_id: Id,
+    kind: SessionKind,
+    profile_id: Option<Id>,
+    client: &ClientInfo,
+    ttl: Duration,
+) -> Result<NewSession> {
+    let id = state.new_id();
+    let token = crypto::random_token()?;
+    let expires_at = sqlx::query_scalar!(
+        r#"INSERT INTO sessions (id, account_id, token_hash, kind, active_profile_id, ip, user_agent, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))
+           RETURNING expires_at"#,
+        id.get(),
+        account_id.get(),
+        crypto::hash_token(&token),
+        kind as SessionKind,
+        profile_id.map(Id::get),
+        client.ip.as_deref(),
+        client.user_agent.as_deref(),
+        ttl.as_secs_f64(),
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE accounts SET last_login_at = now() WHERE id = $1",
+        account_id.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(NewSession {
+        id,
+        token,
+        kind,
+        expires_at,
+    })
+}
+
+/// The profile a new session starts with: the oldest person profile, else
+/// the oldest organization.
+pub(crate) async fn default_profile(conn: &mut PgConnection, account_id: Id) -> Result<Option<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM profiles
+           WHERE account_id = $1 AND kind <> 'group'
+           ORDER BY kind = 'person' DESC, id LIMIT 1"#,
+        account_id.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+pub(crate) async fn revoke_sessions(
+    conn: &mut PgConnection,
+    account_id: Id,
+    except: Option<Id>,
+) -> Result<()> {
+    sqlx::query!(
+        "UPDATE sessions SET revoked_at = now()
+         WHERE account_id = $1 AND revoked_at IS NULL AND id IS DISTINCT FROM $2",
+        account_id.get(),
+        except.map(Id::get),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Issues a single-use token, retiring earlier open tokens of the same purpose.
+pub(crate) async fn issue_token(
+    conn: &mut PgConnection,
+    state: &AppState,
+    account_id: Id,
+    purpose: TokenPurpose,
+    ttl: Duration,
+    data: serde_json::Value,
+) -> Result<String> {
+    sqlx::query!(
+        "UPDATE auth_tokens SET used_at = now() WHERE account_id = $1 AND purpose = $2 AND used_at IS NULL",
+        account_id.get(),
+        purpose as TokenPurpose,
+    )
+    .execute(&mut *conn)
+    .await?;
+    let token = crypto::random_token()?;
+    sqlx::query!(
+        "INSERT INTO auth_tokens (id, account_id, purpose, token_hash, data, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
+        state.new_id().get(),
+        account_id.get(),
+        purpose as TokenPurpose,
+        crypto::hash_token(&token),
+        data,
+        ttl.as_secs_f64(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(token)
+}
+
+pub(crate) struct OpenToken {
+    pub(crate) id: Id,
+    pub(crate) account_id: Id,
+    pub(crate) data: serde_json::Value,
+    pub(crate) attempts: i32,
+}
+
+/// Locks an unused, unexpired token for `purpose`.
+pub(crate) async fn find_token(
+    conn: &mut PgConnection,
+    purpose: TokenPurpose,
+    token: &str,
+) -> Result<Option<OpenToken>> {
+    Ok(sqlx::query_as!(
+        OpenToken,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", data, attempts FROM auth_tokens
+           WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()
+           FOR UPDATE"#,
+        crypto::hash_token(token),
+        purpose as TokenPurpose,
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+pub(crate) async fn use_token(conn: &mut PgConnection, id: Id) -> Result<()> {
+    sqlx::query!(
+        "UPDATE auth_tokens SET used_at = now() WHERE id = $1",
+        id.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Where a request came from, recorded on sessions.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ClientInfo {
+    pub(crate) ip: Option<String>,
+    pub(crate) user_agent: Option<String>,
+}
+
+pub(crate) fn is_unique_violation(e: &sqlx::Error, constraint: &str) -> bool {
+    matches!(e, sqlx::Error::Database(db) if db.is_unique_violation() && db.constraint() == Some(constraint))
+}
+
+pub(crate) fn validate_email(email: &str) -> std::result::Result<String, FieldError> {
+    let email = email.trim();
+    let invalid = || FieldError::new("email", "invalid_email", "Enter a valid email address.");
+    let (local, domain) = email.split_once('@').ok_or_else(invalid)?;
+    let well_formed = (3..=254).contains(&email.len())
+        && !local.is_empty()
+        && local.len() <= 64
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains('@')
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control());
+    if well_formed {
+        Ok(email.to_owned())
+    } else {
+        Err(invalid())
+    }
+}
+
+pub(crate) fn validate_password(
+    field: &str,
+    password: &str,
+    email: &str,
+    min: u32,
+) -> std::result::Result<(), FieldError> {
+    let chars = password.chars().count();
+    if chars < min as usize {
+        return Err(FieldError::new(
+            field,
+            "too_short",
+            format!("Use at least {min} characters."),
+        ));
+    }
+    if chars > MAX_PASSWORD_CHARS {
+        return Err(FieldError::new(
+            field,
+            "too_long",
+            format!("Use at most {MAX_PASSWORD_CHARS} characters."),
+        ));
+    }
+    if password.eq_ignore_ascii_case(email.trim()) {
+        return Err(FieldError::new(
+            field,
+            "same_as_email",
+            "Don't use your email as your password.",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_display_name(name: &str) -> std::result::Result<String, FieldError> {
+    let name = name.trim();
+    let chars = name.chars().count();
+    if (1..=100).contains(&chars) && !name.chars().any(char::is_control) {
+        Ok(name.to_owned())
+    } else {
+        Err(FieldError::new(
+            "display_name",
+            "invalid_length",
+            "Use 1 to 100 characters.",
+        ))
+    }
+}
+
+pub(crate) fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
+    let handle = handle.trim().to_ascii_lowercase();
+    if !(3..=30).contains(&handle.len())
+        || !handle
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return Err(FieldError::new(
+            "handle",
+            "invalid_handle",
+            "Use 3 to 30 letters, digits or underscores.",
+        ));
+    }
+    if RESERVED_HANDLES.contains(&handle.as_str()) {
+        return Err(FieldError::new(
+            "handle",
+            "reserved",
+            "That handle is reserved.",
+        ));
+    }
+    Ok(handle)
+}
+
+pub(crate) fn validate_locale(locale: &str) -> std::result::Result<String, FieldError> {
+    let locale = locale.trim().replace('_', "-").to_ascii_lowercase();
+    if (2..=35).contains(&locale.len())
+        && locale
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        Ok(locale)
+    } else {
+        Err(FieldError::new(
+            "locale",
+            "invalid_locale",
+            "Use a BCP 47 language tag.",
+        ))
+    }
+}
+
+/// Collects field errors into one `Invalid` error.
+#[derive(Default)]
+pub(crate) struct Validator(Vec<FieldError>);
+
+impl Validator {
+    pub(crate) fn check<T>(&mut self, result: std::result::Result<T, FieldError>) -> Option<T> {
+        result.map_err(|e| self.0.push(e)).ok()
+    }
+
+    pub(crate) fn finish(self) -> Result<()> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Invalid(self.0))
+        }
+    }
+}
+
+/// Marks an account's email as verified; for operators and imports.
+pub async fn mark_email_verified(db: &Db, account_id: Id) -> Result<()> {
+    sqlx::query!(
+        "UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1",
+        account_id.get(),
+    )
+    .execute(db.rw())
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_inputs() {
+        assert_eq!(
+            validate_email("  Ana@Example.com ").unwrap(),
+            "Ana@Example.com"
+        );
+        for bad in [
+            "ana",
+            "ana@",
+            "@example.com",
+            "ana@example",
+            "an a@example.com",
+            "ana@.com",
+            "a@b@c.com",
+        ] {
+            assert!(validate_email(bad).is_err(), "{bad}");
+        }
+        assert!(validate_password("password", "short", "a@b.co", 10).is_err());
+        assert!(validate_password("password", "a@b.co.example", "A@B.co.example", 10).is_err());
+        assert!(validate_password("password", &"x".repeat(129), "a@b.co", 10).is_err());
+        assert!(validate_password("password", "long enough phrase", "a@b.co", 10).is_ok());
+        assert_eq!(validate_handle("Ana_Lee").unwrap(), "ana_lee");
+        assert!(validate_handle("admin").is_err());
+        assert!(validate_handle("ana-lee").is_err());
+        assert!(validate_display_name("   ").is_err());
+        assert_eq!(validate_locale("pt_BR").unwrap(), "pt-br");
+    }
+}

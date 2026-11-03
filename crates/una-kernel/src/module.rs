@@ -17,8 +17,10 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::builtin::KernelModule;
 use crate::cron::CronSpec;
 use crate::events::{DomainEvent, Envelope, Subscriber, subscriber_entry};
+use crate::extension::{ChangeHook, ExtensionInit};
 use crate::jobs::{Job, JobEntry};
 use crate::listener;
+use crate::permission::PermissionSpec;
 use crate::settings::{SettingsEntry, SettingsGroup};
 use crate::state::AppState;
 
@@ -49,6 +51,9 @@ pub struct Registry {
     pub(crate) cron: Vec<CronSpec>,
     pub(crate) settings: Vec<SettingsEntry>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
+    pub(crate) permissions: Vec<PermissionSpec>,
+    pub(crate) extensions: Vec<ExtensionInit>,
+    pub(crate) change_hooks: HashMap<&'static str, Vec<ChangeHook>>,
     errors: Vec<String>,
 }
 
@@ -67,6 +72,9 @@ impl Registry {
             cron: Vec::new(),
             settings: Vec::new(),
             translations: Vec::new(),
+            permissions: Vec::new(),
+            extensions: Vec::new(),
+            change_hooks: HashMap::new(),
             errors: Vec::new(),
         };
 
@@ -79,6 +87,9 @@ impl Registry {
                     .push(format!("module `{name}` is registered twice"));
             }
         }
+        // Extensions initialize in registration order, so a module must come
+        // after the modules it depends on.
+        let mut registered = HashSet::new();
         for module in &all {
             let manifest = module.manifest();
             for dep in manifest.depends_on {
@@ -87,8 +98,14 @@ impl Registry {
                         "module `{}` depends on missing module `{dep}`",
                         manifest.name
                     ));
+                } else if !registered.contains(dep) {
+                    registry.errors.push(format!(
+                        "module `{}` must be listed after its dependency `{dep}`",
+                        manifest.name
+                    ));
                 }
             }
+            registered.insert(manifest.name);
             registry.manifests.push(manifest);
             module.register(&mut Registrar {
                 module: manifest.name,
@@ -195,6 +212,55 @@ impl Registrar<'_> {
     /// Keys should be prefixed with the module name.
     pub fn translations(&mut self, locale: &'static str, json: &'static str) {
         self.registry.translations.push((locale, json));
+    }
+
+    /// Declares a permission and the roles that hold it by default.
+    pub fn permission(&mut self, spec: PermissionSpec) {
+        if self.registry.permissions.iter().any(|p| p.key == spec.key) {
+            self.registry
+                .errors
+                .push(format!("permission `{}` is declared twice", spec.key));
+            return;
+        }
+        self.registry.permissions.push(spec);
+    }
+
+    /// Provides a service other modules reach with `AppState::ext::<T>()`.
+    /// `init` runs once at startup, after the extensions of earlier modules.
+    pub fn extension<T, F, Fut>(&mut self, init: F)
+    where
+        T: Send + Sync + 'static,
+        F: FnOnce(AppState) -> Fut + Send + 'static,
+        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+    {
+        let init = ExtensionInit::new(init);
+        if self
+            .registry
+            .extensions
+            .iter()
+            .any(|e| e.type_id == init.type_id)
+        {
+            self.registry
+                .errors
+                .push(format!("extension {} is registered twice", init.type_name));
+            return;
+        }
+        self.registry.extensions.push(init);
+    }
+
+    /// Runs `hook` on every node when `una_kernel::notify(conn, topic)` is
+    /// committed, and after a node reconnects to the database.
+    pub fn on_change<F, Fut>(&mut self, topic: &'static str, hook: F)
+    where
+        F: Fn(AppState) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        let hook: ChangeHook = Arc::new(move |state| Box::pin(hook(state)));
+        self.registry
+            .change_hooks
+            .entry(topic)
+            .or_default()
+            .push(hook);
     }
 }
 

@@ -302,8 +302,13 @@ async fn api_document_and_docs_ui(pool: PgPool) {
     assert!(doc["paths"]["/api/v1/probe/echo"]["post"].is_object());
     assert_eq!(send(&app, get("/docs")).await.status(), StatusCode::OK);
 
-    let production =
-        una_api::app(&mut kernel(&pool, |c| c.environment = Environment::Production).await);
+    let production = una_api::app(
+        &mut kernel(&pool, |c| {
+            c.environment = Environment::Production;
+            c.secret_key = "a production secret of at least thirty-two chars".into();
+        })
+        .await,
+    );
     assert_eq!(
         send(&production, get("/docs")).await.status(),
         StatusCode::NOT_FOUND

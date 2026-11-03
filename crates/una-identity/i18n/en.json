@@ -1,0 +1,19 @@
+{
+  "identity.email.verify.subject": "Confirm your email for {site}",
+  "identity.email.verify.body": "Hi {name},\n\nConfirm your email address to finish setting up your {site} account:\n\n{link}\n\nThe link expires in 48 hours. If you didn't create an account, you can ignore this email.",
+  "identity.email.reset.subject": "Reset your {site} password",
+  "identity.email.reset.body": "Hi {name},\n\nSomeone asked to reset the password for your {site} account. To choose a new password, open this link:\n\n{link}\n\nThe link expires in 1 hour. If you didn't ask for this, you can ignore this email. Your password won't change.",
+  "problem.account_suspended": "This account is suspended.",
+  "problem.csrf_failed": "Your session expired. Reload the page and try again.",
+  "problem.email_taken": "An account with that email already exists.",
+  "problem.handle_taken": "That handle is taken.",
+  "problem.invalid_code": "That code isn't right. Check your authenticator app and try again.",
+  "problem.invalid_credentials": "That email and password don't match.",
+  "problem.invalid_token": "This link is invalid or has expired.",
+  "problem.permission_denied": "You don't have permission to do that.",
+  "problem.profile_limit": "You've reached the maximum number of profiles.",
+  "problem.profile_required": "Create or choose a profile first.",
+  "problem.registration_closed": "This site isn't accepting new accounts.",
+  "problem.totp_enabled": "Two-factor authentication is already on.",
+  "problem.totp_not_enabled": "Two-factor authentication is off."
+}

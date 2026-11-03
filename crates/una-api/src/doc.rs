@@ -12,7 +12,14 @@ use utoipa::OpenApi;
                        with a stable `code`.",
         license(name = "MIT"),
     ),
-    tags((name = "system", description = "Server information and message catalogs.")),
+    tags(
+        (name = "system", description = "Server information and message catalogs."),
+        (name = "auth", description = "Registration, sign-in, two-factor, email verification and password reset. \
+                                        Browsers get an HttpOnly session cookie and must send `X-CSRF-Token` on unsafe requests; \
+                                        other clients send `Authorization: Bearer <token>`."),
+        (name = "account", description = "The signed-in account: profiles, sessions, password and two-factor setup."),
+        (name = "profiles", description = "Person and organization profiles."),
+    ),
     components(schemas(Problem, FieldError)),
 )]
 pub struct ApiDoc;

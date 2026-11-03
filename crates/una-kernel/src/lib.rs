@@ -12,22 +12,27 @@ mod builtin;
 pub mod config;
 pub mod cron;
 pub mod events;
+mod extension;
 pub mod http;
 pub mod i18n;
 pub mod jobs;
 mod kernel;
 mod listener;
 pub mod module;
+pub mod permission;
+pub mod rate;
 pub mod settings;
 mod state;
 pub mod telemetry;
 
-pub use builtin::KernelSettings;
+pub use builtin::{KernelSettings, SiteSettings};
 pub use config::{Config, Environment};
 pub use events::{DomainEvent, Envelope, publish};
+pub use extension::notify;
 pub use jobs::{Enqueue, Job, JobStatus};
 pub use kernel::{Kernel, KernelOptions, Roles};
 pub use module::{Manifest, Module, Modules, Registrar, Registry};
+pub use permission::{PermissionSpec, Quota, roles};
 pub use settings::{Settings, SettingsGroup};
 pub use state::AppState;
 

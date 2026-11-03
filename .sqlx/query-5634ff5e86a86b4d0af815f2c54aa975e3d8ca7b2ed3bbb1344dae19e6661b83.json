@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO rate_limits (key, window_start, hits)\n           VALUES ($1, date_bin(make_interval(secs => $2), now(), 'epoch'), 1)\n           ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limits.hits + 1\n           RETURNING hits,\n                     ceil(extract(epoch FROM window_start + make_interval(secs => $2) - now()))::bigint\n                         AS \"retry_after!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hits",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rate_limits",
+            "name": "hits"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "retry_after!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "5634ff5e86a86b4d0af815f2c54aa975e3d8ca7b2ed3bbb1344dae19e6661b83"
+}

@@ -2,14 +2,18 @@
 //! rejections use the same format.
 
 use std::borrow::Cow;
+use std::net::{IpAddr, SocketAddr};
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{FromRequest, FromRequestParts};
+use axum::extract::{ConnectInfo, FromRequest, FromRequestParts};
+use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use una_core::{Error, FieldError};
 use utoipa::ToSchema;
+
+use crate::state::AppState;
 
 pub const PROBLEM_JSON: &str = "application/problem+json";
 
@@ -91,7 +95,7 @@ impl From<Error> for ApiError {
             Error::NotFound { entity } => {
                 Self::not_found().with_detail(format!("The {entity} does not exist."))
             }
-            Error::Unauthenticated => Self::new(StatusCode::UNAUTHORIZED, "unauthenticated"),
+            Error::Unauthenticated { reason } => Self::new(StatusCode::UNAUTHORIZED, reason),
             Error::Forbidden { reason } => Self::new(StatusCode::FORBIDDEN, reason),
             Error::Conflict { reason } => Self::new(StatusCode::CONFLICT, reason),
             Error::Invalid(errors) => Self {
@@ -186,3 +190,49 @@ pub struct Query<T>(pub T);
 #[derive(Debug, Clone, FromRequestParts)]
 #[from_request(via(axum::extract::Path), rejection(ApiError))]
 pub struct Path<T>(pub T);
+
+/// The client's address: the peer, or the entry in `X-Forwarded-For` added
+/// by the outermost trusted proxy when `http.trusted_proxy_hops` is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientIp(pub Option<IpAddr>);
+
+impl FromRequestParts<AppState> for ClientIp {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip());
+        let hops = state.config().http.trusted_proxy_hops;
+        if hops == 0 {
+            return Ok(Self(peer));
+        }
+        let forwarded: Vec<&str> = parts
+            .headers
+            .get_all("x-forwarded-for")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .map(str::trim)
+            .collect();
+        let ip = forwarded
+            .len()
+            .checked_sub(hops)
+            .and_then(|i| forwarded.get(i))
+            .and_then(|v| v.parse().ok())
+            .or(peer);
+        Ok(Self(ip))
+    }
+}
+
+impl ClientIp {
+    /// A stable string for rate-limit keys.
+    pub fn key(&self) -> String {
+        self.0
+            .map_or_else(|| "unknown".to_owned(), |ip| ip.to_string())
+    }
+}

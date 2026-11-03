@@ -345,3 +345,8 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 1. Create `/Users/yasko/Projects/una-rs` and run `git init`.
 2. Move this session there, keeping `/Users/yasko/Projects/UNA` as a read-only reference directory.
 3. Start with M0. Milestones run in order (M3-M5 can overlap once M2 is done), each landing as its own commits.
+
+## Decisions made during implementation
+
+- **M0:** ids use a 2000-01-01 epoch (42-bit time, 9-bit node, 12-bit sequence) so imported content keeps its original order. All modules share one `migrations/` directory; disabling a module hides its routes but keeps its tables.
+- **M1:** roles are assigned per account (`account_roles`), not per profile, so switching profiles never changes what a person may do. Rate limits for sign-in and similar low-volume actions use an unlogged Postgres table; Redis comes in when a hot path needs it. Unsafe requests from a foreign `Origin` are refused globally, which covers login CSRF. Group profiles are not served by the identity endpoints; the groups module will apply group privacy.

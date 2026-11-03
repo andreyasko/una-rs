@@ -1,0 +1,249 @@
+//! Who is making a request.
+//!
+//! Browsers authenticate with an HttpOnly session cookie and must echo the
+//! session's CSRF token in `X-CSRF-Token` on every unsafe request. Other
+//! clients send `Authorization: Bearer <token>`. A web session is only
+//! accepted from its cookie and a native session only as a bearer token.
+
+use axum::extract::FromRequestParts;
+use axum::http::header::{AUTHORIZATION, COOKIE};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue};
+use chrono::{DateTime, Utc};
+use una_acl::{RoleSet, Standing};
+use una_core::{Error, Id, Result};
+use una_kernel::AppState;
+use una_kernel::http::ApiError;
+
+use crate::model::{AccountStatus, ProfileStatus, SessionKind};
+use crate::service::NewSession;
+use crate::{Identity, IdentitySettings, crypto};
+
+pub(crate) const SESSION_COOKIE: &str = "una_session";
+pub(crate) const CSRF_COOKIE: &str = "una_csrf";
+pub(crate) const CSRF_HEADER: &str = "x-csrf-token";
+/// Sessions slide forward at most this often, to keep reads cheap.
+const TOUCH_AFTER_SECS: i64 = 600;
+
+/// A signed-in requester. Extracting it fails with 401 for guests.
+#[derive(Debug, Clone)]
+pub struct Viewer {
+    pub account_id: Id,
+    pub session_id: Id,
+    pub session_kind: SessionKind,
+    /// The profile this session acts as; `None` before one exists.
+    pub profile_id: Option<Id>,
+    pub roles: RoleSet,
+    pub locale: String,
+    pub email_verified: bool,
+}
+
+impl Viewer {
+    /// The acting profile, or 403 `profile_required`.
+    pub fn require_profile(&self) -> Result<Id> {
+        self.profile_id.ok_or(Error::forbidden("profile_required"))
+    }
+}
+
+/// The requester, who may be a guest.
+#[derive(Debug, Clone)]
+pub struct MaybeViewer(pub Option<Viewer>);
+
+impl MaybeViewer {
+    pub fn roles(&self) -> RoleSet {
+        self.0
+            .as_ref()
+            .map_or_else(RoleSet::guest, |v| v.roles.clone())
+    }
+
+    pub fn account_id(&self) -> Option<Id> {
+        self.0.as_ref().map(|v| v.account_id)
+    }
+}
+
+impl FromRequestParts<AppState> for MaybeViewer {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> std::result::Result<Self, ApiError> {
+        if let Some(cached) = parts.extensions.get::<MaybeViewer>() {
+            return Ok(cached.clone());
+        }
+        let viewer = Self(resolve(parts, state).await?);
+        parts.extensions.insert(viewer.clone());
+        Ok(viewer)
+    }
+}
+
+impl FromRequestParts<AppState> for Viewer {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> std::result::Result<Self, ApiError> {
+        MaybeViewer::from_request_parts(parts, state)
+            .await?
+            .0
+            .ok_or_else(|| Error::unauthenticated().into())
+    }
+}
+
+struct SessionRow {
+    id: Id,
+    account_id: Id,
+    kind: SessionKind,
+    active_profile_id: Option<Id>,
+    last_seen_at: DateTime<Utc>,
+    account_status: AccountStatus,
+    email_verified: bool,
+    locale: String,
+    profile_status: Option<ProfileStatus>,
+    roles: Vec<String>,
+}
+
+async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<Viewer>, ApiError> {
+    let (token, kind) = match parts.headers.get(AUTHORIZATION) {
+        Some(header) => {
+            let token = header
+                .to_str()
+                .ok()
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .ok_or(Error::unauthenticated_because("invalid_token"))?;
+            (token.to_owned(), SessionKind::Native)
+        }
+        None => match cookie(&parts.headers, SESSION_COOKIE) {
+            Some(token) => (token, SessionKind::Web),
+            None => return Ok(None),
+        },
+    };
+
+    let row = lookup(state, &token).await?.filter(|row| row.kind == kind);
+    let Some(row) = row else {
+        return match kind {
+            // A stale cookie just means a signed-out browser.
+            SessionKind::Web => Ok(None),
+            SessionKind::Native => Err(Error::unauthenticated_because("invalid_token").into()),
+        };
+    };
+
+    if kind == SessionKind::Web && !parts.method.is_safe() {
+        let presented = parts
+            .headers
+            .get(CSRF_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !state.ext::<Identity>().keys.csrf_matches(row.id, presented) {
+            return Err(Error::forbidden("csrf_failed").into());
+        }
+    }
+
+    let settings = state.settings().get::<IdentitySettings>();
+    if (Utc::now() - row.last_seen_at).num_seconds() > TOUCH_AFTER_SECS {
+        sqlx::query!(
+            "UPDATE sessions SET last_seen_at = now(), expires_at = now() + make_interval(secs => $2) WHERE id = $1",
+            row.id.get(),
+            settings.session_ttl().as_secs_f64(),
+        )
+        .execute(state.db().rw())
+        .await
+        .map_err(Error::from)?;
+    }
+
+    let roles = Standing {
+        signed_in: true,
+        account_suspended: row.account_status != AccountStatus::Active,
+        email_verified: row.email_verified,
+        require_verified_email: settings.require_verified_email,
+        profile_pending: row.profile_status == Some(ProfileStatus::Pending),
+        profile_suspended: row.profile_status == Some(ProfileStatus::Suspended),
+        assigned: row.roles,
+    }
+    .roles();
+
+    Ok(Some(Viewer {
+        account_id: row.account_id,
+        session_id: row.id,
+        session_kind: row.kind,
+        profile_id: row.active_profile_id,
+        roles,
+        locale: row.locale,
+        email_verified: row.email_verified,
+    }))
+}
+
+async fn lookup(state: &AppState, token: &str) -> Result<Option<SessionRow>> {
+    Ok(sqlx::query_as!(
+        SessionRow,
+        r#"SELECT s.id AS "id: Id", s.account_id AS "account_id: Id", s.kind AS "kind: SessionKind",
+                  s.active_profile_id AS "active_profile_id: Id", s.last_seen_at,
+                  a.status AS "account_status: AccountStatus",
+                  a.email_verified_at IS NOT NULL AS "email_verified!", a.locale,
+                  p.status AS "profile_status?: ProfileStatus",
+                  ARRAY(SELECT r.role FROM account_roles r
+                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now()))
+                      AS "roles!"
+           FROM sessions s
+           JOIN accounts a ON a.id = s.account_id
+           LEFT JOIN profiles p ON p.id = s.active_profile_id
+           WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()"#,
+        crypto::hash_token(token),
+    )
+    .fetch_optional(state.db().rw())
+    .await?)
+}
+
+fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value.to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// `Set-Cookie` headers for a new web session: the HttpOnly session cookie
+/// and a script-readable copy of its CSRF token.
+pub(crate) fn session_cookies(
+    state: &AppState,
+    session: &NewSession,
+    csrf: &str,
+) -> Vec<HeaderValue> {
+    let max_age = (session.expires_at - Utc::now()).num_seconds().max(0);
+    vec![
+        set_cookie(state, SESSION_COOKIE, &session.token, max_age, true),
+        set_cookie(state, CSRF_COOKIE, csrf, max_age, false),
+    ]
+}
+
+pub(crate) fn clear_cookies(state: &AppState) -> Vec<HeaderValue> {
+    vec![
+        set_cookie(state, SESSION_COOKIE, "", 0, true),
+        set_cookie(state, CSRF_COOKIE, "", 0, false),
+    ]
+}
+
+fn set_cookie(
+    state: &AppState,
+    name: &str,
+    value: &str,
+    max_age: i64,
+    http_only: bool,
+) -> HeaderValue {
+    let mut cookie = format!("{name}={value}; Path=/; SameSite=Lax; Max-Age={max_age}");
+    if http_only {
+        cookie.push_str("; HttpOnly");
+    }
+    if state.config().http.secure_cookies() {
+        cookie.push_str("; Secure");
+    }
+    // Tokens are base64url, so the value is always a valid header.
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}

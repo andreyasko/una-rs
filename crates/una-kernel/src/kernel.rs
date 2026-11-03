@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use anyhow::bail;
+use anyhow::{Context, bail};
 use axum::extract::{Request, State};
 use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
@@ -16,13 +16,14 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::config::Config;
 use crate::cron::{CronSpec, Scheduler};
 use crate::events::{Dispatcher, Subscriber};
+use crate::extension::Extensions;
 use crate::http::ApiError;
 use crate::i18n::{DEFAULT_LOCALE, I18n};
 use crate::jobs::{JobEntry, Worker};
 use crate::listener::{self, Signals};
 use crate::module::{Modules, Registry};
 use crate::settings::Settings;
-use crate::state::AppState;
+use crate::state::{AppState, Inner};
 
 /// Upper bound on `run_pending` rounds, to stop jobs that keep queueing jobs.
 const MAX_PENDING_ROUNDS: usize = 1_000;
@@ -75,7 +76,7 @@ impl Kernel {
         let i18n = I18n::new(DEFAULT_LOCALE, &registry.translations)?;
         let clock = options.clock.unwrap_or_else(|| Arc::new(SystemClock));
         let ids = IdGenerator::new(config.node_id, clock.clone());
-        let state = AppState::new(
+        let state = AppState::new(Inner {
             config,
             db,
             clock,
@@ -83,8 +84,16 @@ impl Kernel {
             settings,
             modules,
             i18n,
-            options.metrics,
-        );
+            permissions: registry.permissions,
+            extensions: Extensions::new(registry.change_hooks),
+            metrics: options.metrics,
+        });
+        for extension in registry.extensions {
+            let value = (extension.init)(state.clone())
+                .await
+                .with_context(|| format!("initializing {}", extension.type_name))?;
+            state.extensions().insert(extension.type_id, value);
+        }
 
         Ok(Self {
             state,

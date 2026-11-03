@@ -1,0 +1,26 @@
+[package]
+name = "una-acl"
+description = "Roles, permission grants, quotas and role resolution"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-core = { workspace = true }
+una-db = { workspace = true }
+una-kernel = { workspace = true }
+
+anyhow = { workspace = true }
+arc-swap = { workspace = true }
+serde = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[lints]
+workspace = true

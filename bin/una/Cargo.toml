@@ -8,10 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+una-acl = { workspace = true }
 una-api = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
+una-identity = { workspace = true }
 una-kernel = { workspace = true }
+una-mail = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }

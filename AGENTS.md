@@ -17,6 +17,7 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
   - Every route needs `#[utoipa::path]`, an `operation_id` and a tag.
   - Mutations use POST, PUT, PATCH or DELETE, never GET.
   - Lists take `PageRequest` and return `Page<T>`: a keyset cursor, never an offset.
+- **Who's asking.** Take `una_identity::Viewer` (signed in) or `MaybeViewer` (guests too) as a handler argument. Check permissions with `state.ext::<una_acl::Acl>().check(&viewer.roles, PERMISSION)`, or `consume` when the permission has a quota. Declare permissions with `Registrar::permission`.
 - **IDs** are `una_core::Id`: time-ordered, generated with `state.new_id()`, sent as JSON strings.
 - **No HTML in JSON** except sanitized rich text in fields named `*_html`.
 

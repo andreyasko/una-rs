@@ -5,12 +5,14 @@
 //! for example `UNA_DATABASE__URL` or `UNA_HTTP__BIND`. `DATABASE_URL` is
 //! honored too, since sqlx tooling expects it.
 
+use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 
 use anyhow::{Context, bail};
 use figment::Figment;
 use figment::providers::{Env, Format, Serialized, Toml};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use una_core::id::MAX_NODE;
 use una_db::DbConfig;
@@ -24,7 +26,7 @@ pub enum Environment {
     Production,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub environment: Environment,
@@ -34,9 +36,42 @@ pub struct Config {
     pub database: DbConfig,
     pub telemetry: TelemetryConfig,
     pub worker: WorkerConfig,
+    /// Server secret for signing and encrypting (CSRF tokens, 2FA secrets).
+    /// At least 32 characters in production; rotating it signs everyone out
+    /// of 2FA setup in progress and invalidates CSRF tokens.
+    pub secret_key: String,
+    /// Configuration owned by modules, keyed by section name (`[mail]`, ...).
+    #[serde(flatten)]
+    pub sections: BTreeMap<String, serde_json::Value>,
+}
+
+const DEV_SECRET: &str = "una-development-secret-do-not-use-in-production";
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            environment: Environment::default(),
+            node_id: 0,
+            http: HttpConfig::default(),
+            database: DbConfig::default(),
+            telemetry: TelemetryConfig::default(),
+            worker: WorkerConfig::default(),
+            secret_key: DEV_SECRET.into(),
+            sections: BTreeMap::new(),
+        }
+    }
 }
 
 impl Config {
+    /// A module's configuration section, or its defaults when absent.
+    pub fn section<T: DeserializeOwned + Default>(&self, name: &str) -> anyhow::Result<T> {
+        match self.sections.get(name) {
+            Some(value) => serde_json::from_value(value.clone())
+                .with_context(|| format!("invalid [{name}] configuration")),
+            None => Ok(T::default()),
+        }
+    }
+
     pub fn load(path: Option<&Path>) -> anyhow::Result<Self> {
         let mut figment = Figment::from(Serialized::defaults(Self::default()));
         figment = match path {
@@ -75,6 +110,11 @@ impl Config {
         if self.database.url.is_empty() {
             bail!("database.url is required");
         }
+        if self.environment == Environment::Production
+            && (self.secret_key.len() < 32 || self.secret_key == DEV_SECRET)
+        {
+            bail!("secret_key must be set to at least 32 random characters in production");
+        }
         Ok(())
     }
 }
@@ -93,11 +133,30 @@ pub struct HttpConfig {
     pub body_limit_bytes: usize,
     /// Serve the interactive API reference at `/docs`. Defaults to on outside production.
     pub docs: Option<bool>,
+    /// Base URL of the web app, for links in emails. Defaults to `public_url`.
+    pub app_url: Option<String>,
+    /// Reverse proxies in front of this server that append to
+    /// `X-Forwarded-For`. 0 means the header is ignored.
+    pub trusted_proxy_hops: usize,
+    /// Mark cookies `Secure`. Defaults to on when `public_url` is https.
+    pub secure_cookies: Option<bool>,
 }
 
 impl HttpConfig {
     pub fn docs_enabled(&self, environment: Environment) -> bool {
         self.docs.unwrap_or(environment != Environment::Production)
+    }
+
+    pub fn app_url(&self) -> &str {
+        self.app_url
+            .as_deref()
+            .unwrap_or(&self.public_url)
+            .trim_end_matches('/')
+    }
+
+    pub fn secure_cookies(&self) -> bool {
+        self.secure_cookies
+            .unwrap_or_else(|| self.public_url.starts_with("https://"))
     }
 }
 
@@ -111,6 +170,9 @@ impl Default for HttpConfig {
             request_timeout_ms: 30_000,
             body_limit_bytes: 2 * 1024 * 1024,
             docs: None,
+            app_url: None,
+            trusted_proxy_hops: 0,
+            secure_cookies: None,
         }
     }
 }

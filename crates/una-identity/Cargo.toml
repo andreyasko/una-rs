@@ -1,0 +1,45 @@
+[package]
+name = "una-identity"
+description = "Accounts, sign-in, sessions, two-factor authentication and profiles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = { workspace = true }
+una-core = { workspace = true }
+una-db = { workspace = true }
+una-kernel = { workspace = true }
+una-mail = { workspace = true }
+
+anyhow = { workspace = true }
+argon2 = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+chacha20poly1305 = { workspace = true }
+chrono = { workspace = true }
+data-encoding = { workspace = true }
+getrandom = { workspace = true }
+hmac = { workspace = true }
+md-5 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+subtle = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+una-api = { workspace = true }
+
+http-body-util = { workspace = true }
+tower = { workspace = true }
+
+[lints]
+workspace = true

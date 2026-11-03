@@ -6,47 +6,32 @@ use una_core::{Clock, Id, IdGenerator};
 use una_db::Db;
 
 use crate::config::Config;
+use crate::extension::Extensions;
 use crate::i18n::I18n;
 use crate::module::Modules;
+use crate::permission::PermissionSpec;
 use crate::settings::Settings;
 
 /// Shared, cheaply cloneable handle to everything a request or job needs.
 #[derive(Clone)]
 pub struct AppState(Arc<Inner>);
 
-struct Inner {
-    config: Config,
-    db: Db,
-    clock: Arc<dyn Clock>,
-    ids: IdGenerator,
-    settings: Settings,
-    modules: Modules,
-    i18n: I18n,
-    metrics: Option<PrometheusHandle>,
+pub(crate) struct Inner {
+    pub(crate) config: Config,
+    pub(crate) db: Db,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) ids: IdGenerator,
+    pub(crate) settings: Settings,
+    pub(crate) modules: Modules,
+    pub(crate) i18n: I18n,
+    pub(crate) permissions: Vec<PermissionSpec>,
+    pub(crate) extensions: Extensions,
+    pub(crate) metrics: Option<PrometheusHandle>,
 }
 
 impl AppState {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
-        config: Config,
-        db: Db,
-        clock: Arc<dyn Clock>,
-        ids: IdGenerator,
-        settings: Settings,
-        modules: Modules,
-        i18n: I18n,
-        metrics: Option<PrometheusHandle>,
-    ) -> Self {
-        Self(Arc::new(Inner {
-            config,
-            db,
-            clock,
-            ids,
-            settings,
-            modules,
-            i18n,
-            metrics,
-        }))
+    pub(crate) fn new(inner: Inner) -> Self {
+        Self(Arc::new(inner))
     }
 
     pub fn config(&self) -> &Config {
@@ -81,8 +66,32 @@ impl AppState {
         &self.0.i18n
     }
 
+    /// Every permission the compiled-in modules declare.
+    pub fn permissions(&self) -> &[PermissionSpec] {
+        &self.0.permissions
+    }
+
     pub fn metrics(&self) -> Option<&PrometheusHandle> {
         self.0.metrics.as_ref()
+    }
+
+    /// A module's extension, or `None` if no module registered one of type `T`.
+    pub fn try_ext<T: Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        self.0.extensions.get::<T>()
+    }
+
+    /// A module's extension.
+    ///
+    /// # Panics
+    /// If no module registered an extension of type `T`: a missing module
+    /// dependency, which `Registry::build` should have reported.
+    pub fn ext<T: Send + Sync + 'static>(&self) -> Arc<T> {
+        self.try_ext::<T>()
+            .unwrap_or_else(|| panic!("extension {} is not registered", std::any::type_name::<T>()))
+    }
+
+    pub(crate) fn extensions(&self) -> &Extensions {
+        &self.0.extensions
     }
 }
 

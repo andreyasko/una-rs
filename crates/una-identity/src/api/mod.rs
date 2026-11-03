@@ -1,0 +1,129 @@
+mod account;
+mod auth;
+mod profiles;
+
+use axum::http::header::{SET_COOKIE, USER_AGENT};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use una_core::Id;
+use una_kernel::AppState;
+use una_kernel::http::{ClientIp, Json};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::Identity;
+use crate::model::SessionKind;
+use crate::service::{ClientInfo, NewSession};
+use crate::viewer::session_cookies;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(auth::register))
+        .routes(routes!(auth::login))
+        .routes(routes!(auth::verify_two_factor))
+        .routes(routes!(auth::logout))
+        .routes(routes!(auth::verify_email))
+        .routes(routes!(auth::resend_verification))
+        .routes(routes!(auth::forgot_password))
+        .routes(routes!(auth::reset_password))
+        .routes(routes!(account::me))
+        .routes(routes!(account::set_active_profile))
+        .routes(routes!(account::change_password))
+        .routes(routes!(account::list_sessions))
+        .routes(routes!(account::revoke_session))
+        .routes(routes!(account::start_totp))
+        .routes(routes!(account::confirm_totp))
+        .routes(routes!(account::disable_totp))
+        .routes(routes!(profiles::create_profile))
+        .routes(routes!(profiles::get_profile, profiles::update_profile))
+        .routes(routes!(profiles::get_profile_by_handle))
+}
+
+/// Which kind of session to create.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ClientKind {
+    /// Browser: session cookie plus CSRF token.
+    #[default]
+    Web,
+    /// Native app or other client: bearer token in the response body.
+    Native,
+}
+
+impl From<ClientKind> for SessionKind {
+    fn from(kind: ClientKind) -> Self {
+        match kind {
+            ClientKind::Web => Self::Web,
+            ClientKind::Native => Self::Native,
+        }
+    }
+}
+
+/// A new session. Web clients get cookies and `csrf_token`; native
+/// clients get `token` to send as `Authorization: Bearer <token>`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SessionInfo {
+    pub session_id: Id,
+    pub expires_at: DateTime<Utc>,
+    /// Send as `X-CSRF-Token` on unsafe requests. Web sessions only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csrf_token: Option<String>,
+    /// Native sessions only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+/// The body describing `session` and, for web sessions, its cookies.
+pub(crate) fn session_parts(
+    state: &AppState,
+    session: NewSession,
+) -> (SessionInfo, Vec<axum::http::HeaderValue>) {
+    match session.kind {
+        SessionKind::Web => {
+            let csrf = state.ext::<Identity>().keys.csrf_token(session.id);
+            let cookies = session_cookies(state, &session, &csrf);
+            let info = SessionInfo {
+                session_id: session.id,
+                expires_at: session.expires_at,
+                csrf_token: Some(csrf),
+                token: None,
+            };
+            (info, cookies)
+        }
+        SessionKind::Native => {
+            let info = SessionInfo {
+                session_id: session.id,
+                expires_at: session.expires_at,
+                csrf_token: None,
+                token: Some(session.token),
+            };
+            (info, Vec::new())
+        }
+    }
+}
+
+/// A JSON response with `Set-Cookie` headers.
+pub(crate) fn with_cookies<T: Serialize>(
+    status: StatusCode,
+    body: T,
+    cookies: Vec<axum::http::HeaderValue>,
+) -> Response {
+    let mut response = (status, Json(body)).into_response();
+    for cookie in cookies {
+        response.headers_mut().append(SET_COOKIE, cookie);
+    }
+    response
+}
+
+pub(crate) fn client_info(ip: ClientIp, headers: &HeaderMap) -> ClientInfo {
+    ClientInfo {
+        ip: ip.0.map(|ip| ip.to_string()),
+        user_agent: headers
+            .get(USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .map(|ua| ua.chars().take(300).collect()),
+    }
+}

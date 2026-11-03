@@ -1,0 +1,830 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use axum::response::Response;
+use chrono::{TimeZone, Utc};
+use hmac::{Hmac, KeyInit, Mac};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use sha1::Sha1;
+use sqlx::PgPool;
+use tower::ServiceExt;
+use una_core::{Clock, ManualClock};
+use una_db::Db;
+use una_identity::{IdentityModule, IdentitySettings};
+use una_kernel::{AppState, Config, Kernel, KernelOptions, Module, Registry};
+use una_mail::{MailModule, Mailer, SentEmail};
+
+struct App {
+    router: Router,
+    kernel: Kernel,
+    clock: Arc<ManualClock>,
+}
+
+async fn app(pool: &PgPool) -> App {
+    let mut config = Config::for_tests();
+    config
+        .sections
+        .insert("mail".into(), json!({ "transport": "capture" }));
+    config.http.app_url = Some("https://app.example".into());
+    let modules: Vec<Arc<dyn Module>> = vec![
+        Arc::new(una_api::SystemModule),
+        Arc::new(una_acl::AclModule),
+        Arc::new(MailModule),
+        Arc::new(IdentityModule),
+    ];
+    let clock = Arc::new(ManualClock::new(
+        Utc.with_ymd_and_hms(2026, 11, 3, 12, 0, 0).unwrap(),
+    ));
+    let options = KernelOptions {
+        clock: Some(clock.clone() as Arc<dyn Clock>),
+        metrics: None,
+    };
+    let mut kernel = Kernel::new(
+        config,
+        Registry::build(&modules).unwrap(),
+        Db::from_pool(pool.clone()),
+        options,
+    )
+    .await
+    .unwrap();
+    let router = una_api::app(&mut kernel);
+    App {
+        router,
+        kernel,
+        clock,
+    }
+}
+
+impl App {
+    fn state(&self) -> &AppState {
+        self.kernel.state()
+    }
+
+    async fn emails(&self) -> Vec<SentEmail> {
+        self.kernel.run_pending().await.unwrap();
+        self.state().ext::<Mailer>().captured()
+    }
+
+    async fn send(&self, request: Request<Body>) -> (StatusCode, Value, Vec<String>) {
+        let response: Response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let cookies = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_owned())
+            .collect();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, body, cookies)
+    }
+
+    async fn call(
+        &self,
+        method: Method,
+        uri: &str,
+        auth: &Auth,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder().method(method).uri(uri);
+        match auth {
+            Auth::None => {}
+            Auth::Bearer(token) => {
+                request = request.header(header::AUTHORIZATION, format!("Bearer {token}"))
+            }
+            Auth::Cookie { session, csrf } => {
+                request = request.header(header::COOKIE, format!("una_session={session}"));
+                if let Some(csrf) = csrf {
+                    request = request.header("x-csrf-token", csrf);
+                }
+            }
+        }
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        }
+        .unwrap();
+        let (status, body, _) = self.send(request).await;
+        (status, body)
+    }
+
+    async fn post(&self, uri: &str, auth: &Auth, body: Value) -> (StatusCode, Value) {
+        self.call(Method::POST, uri, auth, Some(body)).await
+    }
+
+    async fn get(&self, uri: &str, auth: &Auth) -> (StatusCode, Value) {
+        self.call(Method::GET, uri, auth, None).await
+    }
+
+    /// Registers a native client and returns its bearer token.
+    async fn register(&self, email: &str, handle: &str) -> Auth {
+        let (status, body) = self
+            .post(
+                "/api/v1/auth/register",
+                &Auth::None,
+                json!({ "email": email, "password": "a long passphrase", "display_name": "Ana", "handle": handle, "client": "native" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        Auth::Bearer(body["session"]["token"].as_str().unwrap().to_owned())
+    }
+
+    async fn verify_latest_email(&self) {
+        let token = link_token(&self.emails().await.last().unwrap().body);
+        let (status, _) = self
+            .post(
+                "/api/v1/auth/email/verify",
+                &Auth::None,
+                json!({ "token": token }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+}
+
+enum Auth {
+    None,
+    Bearer(String),
+    Cookie {
+        session: String,
+        csrf: Option<String>,
+    },
+}
+
+fn cookie_value(cookies: &[String], name: &str) -> String {
+    cookies
+        .iter()
+        .find_map(|c| c.strip_prefix(&format!("{name}=")))
+        .map(|rest| rest.split(';').next().unwrap().to_owned())
+        .unwrap()
+}
+
+fn link_token(body: &str) -> String {
+    let start = body.find("token=").unwrap() + "token=".len();
+    body[start..].split_whitespace().next().unwrap().to_owned()
+}
+
+fn totp(secret_b32: &str, unix: i64) -> String {
+    let secret = data_encoding::BASE32_NOPAD
+        .decode(secret_b32.as_bytes())
+        .unwrap();
+    let mut mac = <Hmac<Sha1> as KeyInit>::new_from_slice(&secret).unwrap();
+    mac.update(&(unix / 30).to_be_bytes());
+    let d = mac.finalize().into_bytes();
+    let o = (d[19] & 0x0f) as usize;
+    let n = u32::from_be_bytes([d[o] & 0x7f, d[o + 1], d[o + 2], d[o + 3]]) % 1_000_000;
+    format!("{n:06}")
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn web_registration_verification_and_csrf(pool: PgPool) {
+    let app = app(&pool).await;
+    let request = Request::post("/api/v1/auth/register")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "email": "Ana@Example.com", "password": "a long passphrase", "display_name": " Ana Lee " }).to_string(),
+        ))
+        .unwrap();
+    let (status, body, cookies) = app.send(request).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["profile"]["display_name"], "Ana Lee");
+    assert!(
+        body["session"].get("token").is_none(),
+        "web sessions never expose the token"
+    );
+    assert!(
+        cookies
+            .iter()
+            .any(|c| c.starts_with("una_session=") && c.contains("HttpOnly"))
+    );
+    let session = cookie_value(&cookies, "una_session");
+    let csrf = body["session"]["csrf_token"].as_str().unwrap().to_owned();
+    assert_eq!(cookie_value(&cookies, "una_csrf"), csrf);
+
+    let reading = Auth::Cookie {
+        session: session.clone(),
+        csrf: None,
+    };
+    let (_, me) = app.get("/api/v1/me", &reading).await;
+    assert_eq!(me["roles"], json!(["unconfirmed"]));
+    assert_eq!(me["account"]["email_verified"], false);
+
+    let emails = app.emails().await;
+    assert_eq!(emails.len(), 1);
+    assert_eq!(emails[0].subject, "Confirm your email for UNA");
+    assert!(
+        emails[0]
+            .body
+            .contains("https://app.example/verify-email?token=")
+    );
+    app.verify_latest_email().await;
+    let (_, me) = app.get("/api/v1/me", &reading).await;
+    assert_eq!(me["roles"], json!(["member"]));
+    assert!(
+        me["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("identity.profiles.create"))
+    );
+
+    // Cookie sessions need the CSRF header on unsafe requests.
+    let (status, body) = app.post("/api/v1/auth/logout", &reading, json!({})).await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("csrf_failed"))
+    );
+    let writing = Auth::Cookie {
+        session: session.clone(),
+        csrf: Some(csrf),
+    };
+    assert_eq!(
+        app.post("/api/v1/auth/logout", &writing, json!({})).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.get("/api/v1/me", &reading).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // A web session token doesn't work as a bearer token.
+    assert_eq!(
+        app.get("/api/v1/me", &Auth::Bearer(session)).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn foreign_origins_cannot_post(pool: PgPool) {
+    let app = app(&pool).await;
+    let request = |origin: &str| {
+        Request::post("/api/v1/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ORIGIN, origin)
+            .body(Body::from(
+                json!({ "email": "x@example.com", "password": "nope nope nope" }).to_string(),
+            ))
+            .unwrap()
+    };
+    let (status, body, _) = app.send(request("https://evil.example")).await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("origin_not_allowed"))
+    );
+    let (status, _, _) = app.send(request("https://app.example")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn sign_in_errors_and_limits(pool: PgPool) {
+    let app = app(&pool).await;
+    app.register("ana@example.com", "ana").await;
+
+    let (status, body) = app
+        .post("/api/v1/auth/register", &Auth::None, json!({ "email": "ANA@example.com", "password": "another passphrase", "display_name": "Other" }))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("email_taken"))
+    );
+
+    let (status, body) = app
+        .post("/api/v1/auth/register", &Auth::None, json!({ "email": "bob@example.com", "password": "short", "display_name": "", "handle": "admin" }))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let fields: Vec<&str> = body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(fields, ["password", "display_name", "handle"]);
+
+    let login = |email: &str, password: &str| json!({ "email": email, "password": password, "client": "native" });
+    for (email, password) in [
+        ("ana@example.com", "wrong passphrase"),
+        ("nobody@example.com", "a long passphrase"),
+    ] {
+        let (status, body) = app
+            .post("/api/v1/auth/login", &Auth::None, login(email, password))
+            .await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("invalid_credentials"))
+        );
+    }
+    let (status, body) = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            login("ANA@EXAMPLE.COM", "a long passphrase"),
+        )
+        .await;
+    assert_eq!(
+        (status, body["status"].as_str()),
+        (StatusCode::OK, Some("signed_in"))
+    );
+    let token = body["session"]["token"].as_str().unwrap();
+    assert_eq!(
+        app.get("/api/v1/me", &Auth::Bearer(token.into())).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.get("/api/v1/me", &Auth::Bearer("forged".into()))
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Ten attempts per email per 15 minutes; two were used above.
+    let mut last = StatusCode::OK;
+    for _ in 0..9 {
+        last = app
+            .post(
+                "/api/v1/auth/login",
+                &Auth::None,
+                login("ana@example.com", "wrong passphrase"),
+            )
+            .await
+            .0;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+
+    sqlx::query("UPDATE accounts SET status = 'suspended'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM rate_limits")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, body) = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            login("ana@example.com", "a long passphrase"),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("account_suspended"))
+    );
+    let (_, me) = app.get("/api/v1/me", &Auth::Bearer(token.into())).await;
+    assert_eq!(me["roles"], json!(["suspended"]));
+    assert_eq!(me["permissions"], json!([]));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn password_reset_signs_out_everywhere(pool: PgPool) {
+    let app = app(&pool).await;
+    let old_session = app.register("ana@example.com", "ana").await;
+    app.emails().await;
+
+    assert_eq!(
+        app.post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": "nobody@example.com" })
+        )
+        .await
+        .0,
+        StatusCode::ACCEPTED
+    );
+    assert_eq!(
+        app.emails().await.len(),
+        1,
+        "no email for unknown addresses"
+    );
+    assert_eq!(
+        app.post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": "ana@example.com" })
+        )
+        .await
+        .0,
+        StatusCode::ACCEPTED
+    );
+    let email = app.emails().await.pop().unwrap();
+    assert_eq!(email.subject, "Reset your UNA password");
+    let token = link_token(&email.body);
+
+    let weak = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": "short" }),
+        )
+        .await;
+    assert_eq!(weak.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let reset = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": "a brand new passphrase" }),
+        )
+        .await;
+    assert_eq!(reset.0, StatusCode::NO_CONTENT);
+    let reused = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": "yet another passphrase" }),
+        )
+        .await;
+    assert_eq!(reused.0, StatusCode::UNAUTHORIZED);
+
+    assert_eq!(
+        app.get("/api/v1/me", &old_session).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, _) = app
+        .post("/api/v1/auth/login", &Auth::None, json!({ "email": "ana@example.com", "password": "a brand new passphrase", "client": "native" }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_factor_sign_in(pool: PgPool) {
+    let app = app(&pool).await;
+    let auth = app.register("ana@example.com", "ana").await;
+    let (status, setup) = app.post("/api/v1/me/2fa/totp", &auth, json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let secret = setup["secret"].as_str().unwrap().to_owned();
+    assert!(
+        setup["otpauth_uri"]
+            .as_str()
+            .unwrap()
+            .starts_with("otpauth://totp/UNA:ana%40example.com?")
+    );
+
+    let now = app.clock.now().timestamp();
+    let (status, _) = app
+        .post(
+            "/api/v1/me/2fa/totp/confirm",
+            &auth,
+            json!({ "code": "000000" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, codes) = app
+        .post(
+            "/api/v1/me/2fa/totp/confirm",
+            &auth,
+            json!({ "code": totp(&secret, now) }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let recovery = codes["codes"][0].as_str().unwrap().to_owned();
+    assert_eq!(codes["codes"].as_array().unwrap().len(), 10);
+
+    let login = || {
+        app.post("/api/v1/auth/login", &Auth::None, json!({ "email": "ana@example.com", "password": "a long passphrase", "client": "native" }))
+    };
+    let (status, body) = login().await;
+    assert_eq!(
+        (status, body["status"].as_str()),
+        (StatusCode::OK, Some("two_factor_required"))
+    );
+    let challenge = body["challenge"].as_str().unwrap().to_owned();
+
+    // The code used to confirm can't be replayed in the same time step.
+    let replay = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": totp(&secret, now) }),
+        )
+        .await;
+    assert_eq!(replay.1["code"], "invalid_code");
+    app.clock.advance(chrono::Duration::seconds(30));
+    let (status, body) = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": totp(&secret, now + 30) }),
+        )
+        .await;
+    assert_eq!(
+        (status, body["status"].as_str()),
+        (StatusCode::OK, Some("signed_in")),
+        "{body}"
+    );
+    let reused = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": totp(&secret, now + 30) }),
+        )
+        .await;
+    assert_eq!(reused.1["code"], "invalid_token");
+
+    // A recovery code works once.
+    let challenge = login().await.1["challenge"].as_str().unwrap().to_owned();
+    let ok = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": recovery.to_uppercase() }),
+        )
+        .await;
+    assert_eq!(ok.0, StatusCode::OK);
+    let challenge = login().await.1["challenge"].as_str().unwrap().to_owned();
+    let again = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": recovery }),
+        )
+        .await;
+    assert_eq!(again.0, StatusCode::UNAUTHORIZED);
+
+    // Five wrong codes burn the challenge.
+    for _ in 0..4 {
+        app.post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": "123456" }),
+        )
+        .await;
+    }
+    let burned = app
+        .post(
+            "/api/v1/auth/2fa/verify",
+            &Auth::None,
+            json!({ "challenge": challenge, "code": totp(&secret, now + 30) }),
+        )
+        .await;
+    assert_eq!(burned.1["code"], "invalid_token");
+
+    let disabled = app
+        .post(
+            "/api/v1/me/2fa/totp/disable",
+            &auth,
+            json!({ "password": "a long passphrase" }),
+        )
+        .await;
+    assert_eq!(disabled.0, StatusCode::NO_CONTENT);
+    assert_eq!(login().await.1["status"], "signed_in");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn imported_una_passwords_are_upgraded(pool: PgPool) {
+    use md5::{Digest as _, Md5};
+    let app = app(&pool).await;
+    let md5: String = Md5::digest(b"old una password")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let sha1: String = Sha1::digest(format!("{md5}s4lty").as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    sqlx::query("INSERT INTO accounts (id, email, password_hash, email_verified_at) VALUES (77, 'legacy@example.com', $1, now())")
+        .bind(format!("una-legacy$s4lty${sha1}"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let login = json!({ "email": "legacy@example.com", "password": "old una password", "client": "native" });
+    assert_eq!(
+        app.post("/api/v1/auth/login", &Auth::None, login.clone())
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let stored: String = sqlx::query_scalar("SELECT password_hash FROM accounts WHERE id = 77")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(stored.starts_with("$argon2id$"));
+    assert_eq!(
+        app.post("/api/v1/auth/login", &Auth::None, login).await.0,
+        StatusCode::OK
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn profiles_ownership_limits_and_switching(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.register("ana@example.com", "ana").await;
+    app.verify_latest_email().await;
+    let bob = app.register("bob@example.com", "bob").await;
+    app.verify_latest_email().await;
+
+    let (status, org) = app.post("/api/v1/profiles", &ana, json!({ "kind": "organization", "display_name": "Ana's Studio", "handle": "ana_studio" })).await;
+    assert_eq!(status, StatusCode::CREATED, "{org}");
+    let org_id = org["id"].as_str().unwrap().to_owned();
+    assert!(
+        org.get("account_id").is_none(),
+        "profiles never reveal their account"
+    );
+
+    let (status, body) = app
+        .get(&format!("/api/v1/profiles/{org_id}"), &Auth::None)
+        .await;
+    assert_eq!(
+        (status, body["handle"].as_str()),
+        (StatusCode::OK, Some("ana_studio"))
+    );
+    assert_eq!(
+        app.get("/api/v1/profiles/by-handle/ANA_STUDIO", &Auth::None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    let org_uri = format!("/api/v1/profiles/{org_id}");
+    let (status, body) = app
+        .call(
+            Method::PATCH,
+            &org_uri,
+            &bob,
+            Some(json!({ "display_name": "Mine now" })),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("permission_denied"))
+    );
+    let (status, body) = app
+        .call(
+            Method::PATCH,
+            &org_uri,
+            &ana,
+            Some(json!({ "handle": "bob" })),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("handle_taken"))
+    );
+    let (status, body) = app
+        .call(
+            Method::PATCH,
+            &org_uri,
+            &ana,
+            Some(json!({ "about": "We make things.", "handle": null })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (body["about"].as_str(), body["handle"].clone()),
+        (Some("We make things."), Value::Null)
+    );
+
+    let (status, _) = app
+        .call(
+            Method::PUT,
+            "/api/v1/me/active-profile",
+            &ana,
+            Some(json!({ "profile_id": org_id })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        app.get("/api/v1/me", &ana).await.1["active_profile_id"],
+        org_id.as_str()
+    );
+    let (_, bob_me) = app.get("/api/v1/me", &bob).await;
+    let bob_profile = bob_me["profiles"][0]["id"].as_str().unwrap();
+    let (status, _) = app
+        .call(
+            Method::PUT,
+            "/api/v1/me/active-profile",
+            &ana,
+            Some(json!({ "profile_id": bob_profile })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let settings = IdentitySettings {
+        max_profiles_per_account: 2,
+        ..IdentitySettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+    let (status, body) = app
+        .post(
+            "/api/v1/profiles",
+            &ana,
+            json!({ "kind": "person", "display_name": "Third" }),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("profile_limit"))
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pending_profiles_and_roles(pool: PgPool) {
+    let app = app(&pool).await;
+    let settings = IdentitySettings {
+        auto_approve_profiles: false,
+        require_verified_email: false,
+        ..IdentitySettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+    let ana = app.register("ana@example.com", "ana").await;
+
+    let (_, me) = app.get("/api/v1/me", &ana).await;
+    assert_eq!(me["roles"], json!(["pending"]));
+    let profile = me["profiles"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        app.get(&format!("/api/v1/profiles/{profile}"), &Auth::None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.get(&format!("/api/v1/profiles/{profile}"), &ana)
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    sqlx::query("UPDATE profiles SET status = 'active'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let account = una_identity::find_account_by_email(app.state().db(), "ana@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    una_acl::assign_role(app.state().db(), account.id, "admin", None, None)
+        .await
+        .unwrap();
+    let (_, me) = app.get("/api/v1/me", &ana).await;
+    assert_eq!(me["roles"], json!(["admin", "member"]));
+    assert!(
+        me["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("identity.profiles.edit_any"))
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn sessions_can_be_listed_and_revoked(pool: PgPool) {
+    let app = app(&pool).await;
+    let first = app.register("ana@example.com", "ana").await;
+    let (_, body) = app
+        .post("/api/v1/auth/login", &Auth::None, json!({ "email": "ana@example.com", "password": "a long passphrase", "client": "native" }))
+        .await;
+    let second = Auth::Bearer(body["session"]["token"].as_str().unwrap().to_owned());
+
+    let (_, sessions) = app.get("/api/v1/me/sessions", &second).await;
+    let sessions = sessions.as_array().unwrap().clone();
+    assert_eq!(sessions.len(), 2);
+    let other = sessions.iter().find(|s| s["current"] == false).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        app.call(
+            Method::DELETE,
+            &format!("/api/v1/me/sessions/{other}"),
+            &second,
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.get("/api/v1/me", &first).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let (status, _) = app
+        .post(
+            "/api/v1/me/password",
+            &second,
+            json!({ "current_password": "wrong", "new_password": "a brand new passphrase" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = app
+        .post("/api/v1/me/password", &second, json!({ "current_password": "a long passphrase", "new_password": "a brand new passphrase" }))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        app.get("/api/v1/me", &second).await.0,
+        StatusCode::OK,
+        "the current session stays signed in"
+    );
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO auth_tokens (id, account_id, purpose, token_hash, data, expires_at)\n         VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "token_purpose",
+            "kind": {
+              "Enum": [
+                "email_verify",
+                "password_reset",
+                "mfa_challenge"
+              ]
+            }
+          }
+        },
+        "Bytea",
+        "Jsonb",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3aaaf70a0467af818fe846d841be5a0789ae031c29cdff300132c41d4a641e78"
+}

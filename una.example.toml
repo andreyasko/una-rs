@@ -4,11 +4,16 @@
 
 environment = "development"   # development | test | production
 node_id = 0                   # 0-511, unique per running process
+# Signs CSRF tokens and encrypts 2FA secrets. Required (32+ chars) in production.
+# secret_key = "..."
 
 [http]
 bind = "0.0.0.0:8080"
 admin_bind = "127.0.0.1:9464"  # /metrics; keep it off the public network
 public_url = "http://localhost:8080"
+# app_url = "http://localhost:3000"   # web app, for links in emails; defaults to public_url
+# trusted_proxy_hops = 1             # proxies that append to X-Forwarded-For
+# secure_cookies = true              # defaults to on when public_url is https
 cors_origins = []
 request_timeout_ms = 30000
 body_limit_bytes = 2097152
@@ -31,3 +36,8 @@ log_filter = "info,una=debug,sqlx=warn"
 concurrency = 16
 poll_interval_ms = 1000
 lease_secs = 300
+
+[mail]
+transport = "log"              # log | smtp | capture
+# smtp_url = "smtp://localhost:51025"   # the compose Mailpit; UI at http://localhost:58025
+from = "UNA <no-reply@localhost>"

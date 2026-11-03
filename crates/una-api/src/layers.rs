@@ -3,13 +3,15 @@
 //! and body limit.
 
 use std::any::Any;
+use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::http::header::{
-    AUTHORIZATION, CONTENT_TYPE, COOKIE, ETAG, REFERRER_POLICY, RETRY_AFTER, SET_COOKIE,
+    AUTHORIZATION, CONTENT_TYPE, COOKIE, ETAG, ORIGIN, REFERRER_POLICY, RETRY_AFTER, SET_COOKIE,
     X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
@@ -76,9 +78,49 @@ pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppSt
         ))
         .layer(RequestBodyLimitLayer::new(http.body_limit_bytes));
 
+    let origins = Arc::new(trusted_origins(http));
     router
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            let origins = origins.clone();
+            async move { check_origin(&origins, request, next).await }
+        }))
         .layer(DefaultBodyLimit::max(http.body_limit_bytes))
         .layer(stack)
+}
+
+/// Origins allowed to make unsafe requests: the server itself, the web app
+/// and the CORS allow-list.
+fn trusted_origins(http: &HttpConfig) -> HashSet<String> {
+    [http.public_url.as_str(), http.app_url()]
+        .into_iter()
+        .chain(http.cors_origins.iter().map(String::as_str))
+        .filter_map(origin_of)
+        .collect()
+}
+
+fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split('/').next()?;
+    Some(format!(
+        "{}://{}",
+        scheme.to_ascii_lowercase(),
+        authority.to_ascii_lowercase()
+    ))
+}
+
+/// Browsers send `Origin` on cross-site unsafe requests; refusing foreign
+/// ones stops login CSRF and similar attacks on unauthenticated endpoints.
+/// Requests without `Origin` (non-browser clients) pass.
+async fn check_origin(trusted: &HashSet<String>, request: Request, next: Next) -> Response {
+    if !request.method().is_safe()
+        && let Some(origin) = request.headers().get(ORIGIN)
+        && !origin
+            .to_str()
+            .is_ok_and(|o| trusted.contains(&o.to_ascii_lowercase()))
+    {
+        return ApiError::new(StatusCode::FORBIDDEN, "origin_not_allowed").into_response();
+    }
+    next.run(request).await
 }
 
 /// Request count and latency per matched route.

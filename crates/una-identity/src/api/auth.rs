@@ -1,0 +1,726 @@
+//! Registration, sign-in, two-factor verification, sign-out, email
+//! verification and password reset.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use una_core::{Error, Id};
+use una_kernel::http::{ApiResult, ClientIp, Json, Problem};
+use una_kernel::{AppState, publish, rate};
+use una_mail::SendEmail;
+use utoipa::ToSchema;
+
+use super::{ClientKind, SessionInfo, client_info, session_parts, with_cookies};
+use crate::crypto::{self, PasswordCheck};
+use crate::events::{AccountRegistered, ProfileCreated};
+use crate::model::{AccountStatus, ProfileKind, ProfileStatus, SessionKind, TokenPurpose};
+use crate::service::{self, Profile, Validator};
+use crate::viewer::{MaybeViewer, Viewer, clear_cookies};
+use crate::{Identity, IdentitySettings, totp};
+
+const VERIFY_TTL: Duration = Duration::from_secs(48 * 3600);
+const RESET_TTL: Duration = Duration::from_secs(3600);
+const CHALLENGE_TTL: Duration = Duration::from_secs(300);
+const MAX_CODE_ATTEMPTS: i32 = 5;
+const MINUTE: Duration = Duration::from_secs(60);
+const HOUR: Duration = Duration::from_secs(3600);
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterRequest {
+    pub email: String,
+    pub password: String,
+    pub display_name: String,
+    pub handle: Option<String>,
+    pub locale: Option<String>,
+    #[serde(default)]
+    pub client: ClientKind,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Registered {
+    pub account_id: Id,
+    pub profile: Profile,
+    pub session: SessionInfo,
+}
+
+/// Creates an account with a person profile and signs it in. A
+/// verification email goes out; until it's confirmed the account may act
+/// only as `unconfirmed` if the site requires verified emails.
+#[utoipa::path(
+    post,
+    path = "/auth/register",
+    tag = "auth",
+    operation_id = "register",
+    request_body = RegisterRequest,
+    responses(
+        (status = 201, body = Registered),
+        (status = 409, description = "`email_taken` or `handle_taken`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Invalid fields.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn register(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    headers: HeaderMap,
+    Json(request): Json<RegisterRequest>,
+) -> ApiResult<Response> {
+    let settings = state.settings().get::<IdentitySettings>();
+    if !settings.allow_registration {
+        return Err(Error::forbidden("registration_closed").into());
+    }
+    rate::hit(state.db(), &format!("register:ip:{}", ip.key()), 10, HOUR).await?;
+
+    let mut v = Validator::default();
+    let email = v.check(service::validate_email(&request.email));
+    v.check(service::validate_password(
+        "password",
+        &request.password,
+        &request.email,
+        settings.min_password_length,
+    ));
+    let display_name = v.check(service::validate_display_name(&request.display_name));
+    let handle = request
+        .handle
+        .as_deref()
+        .and_then(|h| v.check(service::validate_handle(h)));
+    let locale = match request.locale.as_deref() {
+        Some(locale) => v.check(service::validate_locale(locale)),
+        None => Some(
+            state
+                .settings()
+                .get::<una_kernel::SiteSettings>()
+                .default_locale
+                .clone(),
+        ),
+    };
+    v.finish()?;
+    let (Some(email), Some(display_name), Some(locale)) = (email, display_name, locale) else {
+        unreachable!("validated above");
+    };
+
+    let password_hash = crypto::hash_password(request.password).await?;
+    let account_id = state.new_id();
+    let profile_id = state.new_id();
+    let status = if settings.auto_approve_profiles {
+        ProfileStatus::Active
+    } else {
+        ProfileStatus::Pending
+    };
+
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let inserted = sqlx::query!(
+        "INSERT INTO accounts (id, email, password_hash, password_changed_at, locale)
+         VALUES ($1, $2::text, $3, now(), $4)",
+        account_id.get(),
+        email,
+        password_hash,
+        locale,
+    )
+    .execute(&mut *tx)
+    .await;
+    match inserted {
+        Err(e) if service::is_unique_violation(&e, "accounts_email_key") => {
+            return Err(Error::conflict("email_taken").into());
+        }
+        other => other.map_err(Error::from)?,
+    };
+    let profile = insert_profile(
+        &mut tx,
+        profile_id,
+        account_id,
+        ProfileKind::Person,
+        handle.as_deref(),
+        &display_name,
+        status,
+    )
+    .await?;
+
+    send_verification(&mut tx, &state, account_id, &email, &display_name, &locale).await?;
+    let session = service::create_session(
+        &mut tx,
+        &state,
+        account_id,
+        request.client.into(),
+        Some(profile_id),
+        &client_info(ip, &headers),
+        settings.session_ttl(),
+    )
+    .await?;
+    publish(
+        &mut tx,
+        state.ids(),
+        &AccountRegistered {
+            account_id,
+            profile_id,
+        },
+    )
+    .await?;
+    publish(
+        &mut tx,
+        state.ids(),
+        &ProfileCreated {
+            profile_id,
+            account_id,
+            kind: ProfileKind::Person,
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+
+    let (session, cookies) = session_parts(&state, session);
+    Ok(with_cookies(
+        StatusCode::CREATED,
+        Registered {
+            account_id,
+            profile,
+            session,
+        },
+        cookies,
+    ))
+}
+
+pub(crate) async fn insert_profile(
+    conn: &mut sqlx::PgConnection,
+    id: Id,
+    account_id: Id,
+    kind: ProfileKind,
+    handle: Option<&str>,
+    display_name: &str,
+    status: ProfileStatus,
+) -> ApiResult<Profile> {
+    let inserted = sqlx::query_as!(
+        Profile,
+        r#"INSERT INTO profiles (id, account_id, kind, handle, display_name, status)
+           VALUES ($1, $2, $3, $4::text, $5, $6)
+           RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                     handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at"#,
+        id.get(),
+        account_id.get(),
+        kind as ProfileKind,
+        handle,
+        display_name,
+        status as ProfileStatus,
+    )
+    .fetch_one(&mut *conn)
+    .await;
+    match inserted {
+        Err(e) if service::is_unique_violation(&e, "profiles_handle_key") => {
+            Err(Error::conflict("handle_taken").into())
+        }
+        other => Ok(other.map_err(Error::from)?),
+    }
+}
+
+async fn send_verification(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account_id: Id,
+    email: &str,
+    name: &str,
+    locale: &str,
+) -> ApiResult<()> {
+    let token = service::issue_token(
+        conn,
+        state,
+        account_id,
+        TokenPurpose::EmailVerify,
+        VERIFY_TTL,
+        json!({}),
+    )
+    .await?;
+    let link = format!(
+        "{}/verify-email?token={token}",
+        state.config().http.app_url()
+    );
+    SendEmail {
+        to: email.to_owned(),
+        locale: locale.to_owned(),
+        template: "identity.email.verify".into(),
+        args: BTreeMap::from([("name".into(), name.to_owned()), ("link".into(), link)]),
+    }
+    .queue(conn, state.ids())
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LoginRequest {
+    pub email: String,
+    pub password: String,
+    #[serde(default)]
+    pub client: ClientKind,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum LoginResult {
+    SignedIn {
+        session: SessionInfo,
+    },
+    /// Send a code from the authenticator app (or a recovery code) to
+    /// `/auth/2fa/verify` with this challenge within five minutes.
+    TwoFactorRequired {
+        challenge: String,
+    },
+}
+
+/// Signs in with email and password.
+#[utoipa::path(
+    post,
+    path = "/auth/login",
+    tag = "auth",
+    operation_id = "login",
+    request_body = LoginRequest,
+    responses(
+        (status = 200, body = LoginResult),
+        (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`account_suspended`.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn login(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    headers: HeaderMap,
+    Json(request): Json<LoginRequest>,
+) -> ApiResult<Response> {
+    let email_key = request.email.trim().to_lowercase();
+    rate::hit(
+        state.db(),
+        &format!("login:ip:{}", ip.key()),
+        30,
+        10 * MINUTE,
+    )
+    .await?;
+    rate::hit(
+        state.db(),
+        &format!("login:email:{email_key}"),
+        10,
+        15 * MINUTE,
+    )
+    .await?;
+
+    let account = service::find_account_by_email(state.db(), &request.email).await?;
+    let identity = state.ext::<Identity>();
+    let check = crypto::verify_password(
+        request.password.clone(),
+        account.as_ref().and_then(|a| a.password_hash.clone()),
+        identity.dummy_hash.clone(),
+    )
+    .await;
+    let account = match (account, check) {
+        (Some(account), PasswordCheck::Valid | PasswordCheck::ValidNeedsRehash)
+            if account.status != AccountStatus::Deleted =>
+        {
+            account
+        }
+        _ => return Err(Error::unauthenticated_because("invalid_credentials").into()),
+    };
+    if account.status == AccountStatus::Suspended {
+        return Err(Error::forbidden("account_suspended").into());
+    }
+    if check == PasswordCheck::ValidNeedsRehash {
+        let hash = crypto::hash_password(request.password).await?;
+        sqlx::query!(
+            "UPDATE accounts SET password_hash = $2 WHERE id = $1",
+            account.id.get(),
+            hash
+        )
+        .execute(state.db().rw())
+        .await
+        .map_err(Error::from)?;
+    }
+
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if account.totp_enabled {
+        let challenge = service::issue_token(
+            &mut tx,
+            &state,
+            account.id,
+            TokenPurpose::MfaChallenge,
+            CHALLENGE_TTL,
+            json!({ "client": SessionKind::from(request.client) }),
+        )
+        .await?;
+        tx.commit().await.map_err(Error::from)?;
+        return Ok(Json(LoginResult::TwoFactorRequired { challenge }).into_response());
+    }
+    let result = start_session(
+        &mut tx,
+        &state,
+        account.id,
+        request.client.into(),
+        ip,
+        &headers,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    let (session, cookies) = session_parts(&state, result);
+    Ok(with_cookies(
+        StatusCode::OK,
+        LoginResult::SignedIn { session },
+        cookies,
+    ))
+}
+
+async fn start_session(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account_id: Id,
+    kind: SessionKind,
+    ip: ClientIp,
+    headers: &HeaderMap,
+) -> ApiResult<service::NewSession> {
+    let profile = service::default_profile(conn, account_id).await?;
+    let ttl = state.settings().get::<IdentitySettings>().session_ttl();
+    Ok(service::create_session(
+        conn,
+        state,
+        account_id,
+        kind,
+        profile,
+        &client_info(ip, headers),
+        ttl,
+    )
+    .await?)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TwoFactorRequest {
+    pub challenge: String,
+    /// Six-digit authenticator code, or a recovery code.
+    pub code: String,
+}
+
+/// Completes a sign-in that needs a second factor.
+#[utoipa::path(
+    post,
+    path = "/auth/2fa/verify",
+    tag = "auth",
+    operation_id = "verifyTwoFactor",
+    request_body = TwoFactorRequest,
+    responses(
+        (status = 200, body = LoginResult),
+        (status = 401, description = "`invalid_code` or `invalid_token`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn verify_two_factor(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    headers: HeaderMap,
+    Json(request): Json<TwoFactorRequest>,
+) -> ApiResult<Response> {
+    rate::hit(state.db(), &format!("2fa:ip:{}", ip.key()), 30, 10 * MINUTE).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let Some(challenge) =
+        service::find_token(&mut tx, TokenPurpose::MfaChallenge, &request.challenge).await?
+    else {
+        return Err(Error::unauthenticated_because("invalid_token").into());
+    };
+    let kind: SessionKind =
+        serde_json::from_value(challenge.data["client"].clone()).unwrap_or(SessionKind::Web);
+
+    if !check_second_factor(&mut tx, &state, challenge.account_id, &request.code).await? {
+        let attempts = challenge.attempts + 1;
+        sqlx::query!(
+            "UPDATE auth_tokens SET attempts = $2::int, used_at = CASE WHEN $2::int >= $3::int THEN now() END WHERE id = $1",
+            challenge.id.get(),
+            attempts,
+            MAX_CODE_ATTEMPTS,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+        tx.commit().await.map_err(Error::from)?;
+        return Err(Error::unauthenticated_because("invalid_code").into());
+    }
+
+    service::use_token(&mut tx, challenge.id).await?;
+    let session = start_session(&mut tx, &state, challenge.account_id, kind, ip, &headers).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let (session, cookies) = session_parts(&state, session);
+    Ok(with_cookies(
+        StatusCode::OK,
+        LoginResult::SignedIn { session },
+        cookies,
+    ))
+}
+
+/// Accepts a TOTP code (once per time step) or an unused recovery code.
+pub(crate) async fn check_second_factor(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account_id: Id,
+    code: &str,
+) -> ApiResult<bool> {
+    let code = code.trim();
+    if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
+        let Some(credential) = sqlx::query!(
+            "SELECT secret_enc, last_used_step FROM totp_credentials
+             WHERE account_id = $1 AND enabled_at IS NOT NULL FOR UPDATE",
+            account_id.get(),
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(Error::from)?
+        else {
+            return Ok(false);
+        };
+        let secret = state.ext::<Identity>().keys.open(&credential.secret_enc)?;
+        let now_step = totp::step_at(state.clock().now().timestamp());
+        let Some(step) = totp::verify(&secret, code, now_step, credential.last_used_step) else {
+            return Ok(false);
+        };
+        sqlx::query!(
+            "UPDATE totp_credentials SET last_used_step = $2 WHERE account_id = $1",
+            account_id.get(),
+            step
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(Error::from)?;
+        return Ok(true);
+    }
+    let normalized: String = code
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let used = sqlx::query!(
+        "UPDATE recovery_codes SET used_at = now()
+         WHERE account_id = $1 AND code_hash = $2 AND used_at IS NULL",
+        account_id.get(),
+        crypto::hash_token(&normalized),
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(Error::from)?;
+    Ok(used.rows_affected() == 1)
+}
+
+/// Ends the current session.
+#[utoipa::path(post, path = "/auth/logout", tag = "auth", operation_id = "logout", responses((status = 204)))]
+pub(crate) async fn logout(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+) -> ApiResult<Response> {
+    if let Some(viewer) = viewer.0 {
+        sqlx::query!(
+            "UPDATE sessions SET revoked_at = now() WHERE id = $1",
+            viewer.session_id.get()
+        )
+        .execute(state.db().rw())
+        .await
+        .map_err(Error::from)?;
+    }
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    for cookie in clear_cookies(&state) {
+        response
+            .headers_mut()
+            .append(axum::http::header::SET_COOKIE, cookie);
+    }
+    Ok(response)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TokenRequest {
+    /// The token from the emailed link.
+    pub token: String,
+}
+
+/// Confirms the email address from a verification link. Doesn't sign in.
+#[utoipa::path(
+    post,
+    path = "/auth/email/verify",
+    tag = "auth",
+    operation_id = "verifyEmail",
+    request_body = TokenRequest,
+    responses(
+        (status = 204),
+        (status = 401, description = "`invalid_token`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn verify_email(
+    State(state): State<AppState>,
+    Json(request): Json<TokenRequest>,
+) -> ApiResult<StatusCode> {
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let Some(token) =
+        service::find_token(&mut tx, TokenPurpose::EmailVerify, &request.token).await?
+    else {
+        return Err(Error::unauthenticated_because("invalid_token").into());
+    };
+    service::use_token(&mut tx, token.id).await?;
+    sqlx::query!(
+        "UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1",
+        token.account_id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sends a new verification email to the signed-in account.
+#[utoipa::path(post, path = "/auth/email/resend", tag = "auth", operation_id = "resendVerification", responses((status = 202), (status = 204, description = "Already verified.")))]
+pub(crate) async fn resend_verification(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<StatusCode> {
+    if viewer.email_verified {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    rate::hit(
+        state.db(),
+        &format!("verify:account:{}", viewer.account_id),
+        3,
+        HOUR,
+    )
+    .await?;
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let name = display_name_for(&state, viewer.account_id).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    send_verification(
+        &mut tx,
+        &state,
+        account.id,
+        &account.email,
+        &name,
+        &account.locale,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+async fn display_name_for(state: &AppState, account_id: Id) -> ApiResult<String> {
+    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    let profile = service::default_profile(&mut conn, account_id).await?;
+    Ok(match profile {
+        Some(id) => service::load_profile(state.db(), id)
+            .await?
+            .map(|p| p.display_name)
+            .unwrap_or_default(),
+        None => String::new(),
+    })
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+/// Emails a reset link if an account uses that address. Always answers 202
+/// so it can't be used to find out which emails have accounts.
+#[utoipa::path(post, path = "/auth/password/forgot", tag = "auth", operation_id = "forgotPassword", request_body = ForgotPasswordRequest, responses((status = 202)))]
+pub(crate) async fn forgot_password(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Json(request): Json<ForgotPasswordRequest>,
+) -> ApiResult<StatusCode> {
+    rate::hit(state.db(), &format!("forgot:ip:{}", ip.key()), 10, HOUR).await?;
+    let email_key = request.email.trim().to_lowercase();
+    if rate::hit(state.db(), &format!("forgot:email:{email_key}"), 3, HOUR)
+        .await
+        .is_err()
+    {
+        return Ok(StatusCode::ACCEPTED);
+    }
+    let Some(account) = service::find_account_by_email(state.db(), &request.email).await? else {
+        return Ok(StatusCode::ACCEPTED);
+    };
+    if account.status != AccountStatus::Active {
+        return Ok(StatusCode::ACCEPTED);
+    }
+    let name = display_name_for(&state, account.id).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let token = service::issue_token(
+        &mut tx,
+        &state,
+        account.id,
+        TokenPurpose::PasswordReset,
+        RESET_TTL,
+        json!({}),
+    )
+    .await?;
+    SendEmail {
+        to: account.email.clone(),
+        locale: account.locale.clone(),
+        template: "identity.email.reset".into(),
+        args: BTreeMap::from([
+            ("name".into(), name),
+            (
+                "link".into(),
+                format!(
+                    "{}/reset-password?token={token}",
+                    state.config().http.app_url()
+                ),
+            ),
+        ]),
+    }
+    .queue(&mut tx, state.ids())
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ResetPasswordRequest {
+    pub token: String,
+    pub password: String,
+}
+
+/// Sets a new password from a reset link and signs out every session.
+#[utoipa::path(
+    post,
+    path = "/auth/password/reset",
+    tag = "auth",
+    operation_id = "resetPassword",
+    request_body = ResetPasswordRequest,
+    responses(
+        (status = 204),
+        (status = 401, description = "`invalid_token`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The password is too weak.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn reset_password(
+    State(state): State<AppState>,
+    Json(request): Json<ResetPasswordRequest>,
+) -> ApiResult<StatusCode> {
+    let settings = state.settings().get::<IdentitySettings>();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let Some(token) =
+        service::find_token(&mut tx, TokenPurpose::PasswordReset, &request.token).await?
+    else {
+        return Err(Error::unauthenticated_because("invalid_token").into());
+    };
+    let account = service::find_account(state.db(), token.account_id).await?;
+    let mut v = Validator::default();
+    v.check(service::validate_password(
+        "password",
+        &request.password,
+        &account.email,
+        settings.min_password_length,
+    ));
+    v.finish()?;
+
+    let hash = crypto::hash_password(request.password).await?;
+    service::use_token(&mut tx, token.id).await?;
+    sqlx::query!(
+        "UPDATE accounts SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1",
+        account.id.get(),
+        hash,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    service::revoke_sessions(&mut tx, account.id, None).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}

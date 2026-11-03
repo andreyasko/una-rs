@@ -50,6 +50,23 @@ enum Command {
         #[arg(long, short, default_value = "openapi.json")]
         out: PathBuf,
     },
+    /// Operator tasks.
+    #[command(subcommand)]
+    Admin(AdminCommand),
+}
+
+#[derive(Subcommand)]
+enum AdminCommand {
+    /// Give an account a role, for example the first `admin`.
+    GrantRole {
+        email: String,
+        role: String,
+        /// Also mark the account's email as verified.
+        #[arg(long)]
+        verify_email: bool,
+    },
+    /// Take a role away from an account.
+    RevokeRole { email: String, role: String },
 }
 
 #[tokio::main]
@@ -79,6 +96,11 @@ async fn main() -> anyhow::Result<()> {
             .await
         }
         Command::Worker => run(cli.config.as_deref(), Roles { worker: true }, false, false).await,
+        Command::Admin(command) => {
+            let config = init(cli.config.as_deref())?;
+            let db = Db::connect(&config.database, "una-admin").await?;
+            admin(&db, command).await
+        }
     }
 }
 
@@ -186,6 +208,34 @@ async fn cancel_on_signal(shutdown: CancellationToken) {
     }
     info!("shutting down");
     shutdown.cancel();
+}
+
+async fn admin(db: &Db, command: AdminCommand) -> anyhow::Result<()> {
+    let account = |email: String| async move {
+        una_identity::find_account_by_email(db, &email)
+            .await?
+            .with_context(|| format!("no account uses {email}"))
+    };
+    match command {
+        AdminCommand::GrantRole {
+            email,
+            role,
+            verify_email,
+        } => {
+            let account = account(email).await?;
+            una_acl::assign_role(db, account.id, &role, None, None).await?;
+            if verify_email {
+                una_identity::mark_email_verified(db, account.id).await?;
+            }
+            println!("granted {role} to {}", account.email);
+        }
+        AdminCommand::RevokeRole { email, role } => {
+            let account = account(email).await?;
+            una_acl::revoke_role(db, account.id, &role).await?;
+            println!("revoked {role} from {}", account.email);
+        }
+    }
+    Ok(())
 }
 
 fn write_openapi(out: &std::path::Path) -> anyhow::Result<()> {

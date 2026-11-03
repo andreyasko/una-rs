@@ -143,22 +143,25 @@ impl Module for DiscussionsModule {
                 ]
             },
         ));
-        r.form(FormSpec::new::<api::DiscussionChanges>(
-            "discussions.edit",
-            "Edit a discussion.",
-            FormMethod::Patch,
-            "/discussions/{id}",
-            None,
-            const {
-                &[
-                    FieldHint::new("title", Widget::Text),
-                    FieldHint::new("body_html", Widget::RichText),
-                    FieldHint::select("category_id", "/discussions/categories"),
-                    FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("resolvable", Widget::Toggle),
-                ]
-            },
-        ));
+        r.form(
+            FormSpec::new::<api::DiscussionChanges>(
+                "discussions.edit",
+                "Edit a discussion.",
+                FormMethod::Patch,
+                "/discussions/{id}",
+                None,
+                const {
+                    &[
+                        FieldHint::new("title", Widget::Text),
+                        FieldHint::new("body_html", Widget::RichText),
+                        FieldHint::select("category_id", "/discussions/categories"),
+                        FieldHint::new("audience", Widget::Select),
+                        FieldHint::new("resolvable", Widget::Toggle),
+                    ]
+                },
+            )
+            .source("/discussions/{id}"),
+        );
         r.on(
             "reply_subscribers",
             |state: AppState, e: Envelope<CommentCreated>| async move {

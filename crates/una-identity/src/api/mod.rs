@@ -57,6 +57,65 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
             ]
         },
     ));
+    r.form(FormSpec::new::<auth::TwoFactorRequest>(
+        "identity.two_factor",
+        "Finish signing in with an authenticator or recovery code.",
+        FormMethod::Post,
+        "/auth/2fa/verify",
+        None,
+        const {
+            &[
+                FieldHint::new("code", Widget::Text),
+                FieldHint::new("challenge", Widget::Hidden),
+            ]
+        },
+    ));
+    r.form(FormSpec::new::<auth::TokenRequest>(
+        "identity.verify_email",
+        "Confirm an email address from the emailed link.",
+        FormMethod::Post,
+        "/auth/email/verify",
+        None,
+        const { &[FieldHint::new("token", Widget::Hidden)] },
+    ));
+    r.form(FormSpec::new::<auth::ForgotPasswordRequest>(
+        "identity.forgot_password",
+        "Email a link to set a new password.",
+        FormMethod::Post,
+        "/auth/password/forgot",
+        None,
+        const { &[FieldHint::new("email", Widget::Email)] },
+    ));
+    r.form(FormSpec::new::<auth::ResetPasswordRequest>(
+        "identity.reset_password",
+        "Set a new password from the emailed link.",
+        FormMethod::Post,
+        "/auth/password/reset",
+        None,
+        const {
+            &[
+                FieldHint::new("password", Widget::Password),
+                FieldHint::new("token", Widget::Hidden),
+            ]
+        },
+    ));
+    r.form(
+        FormSpec::new::<profiles::UpdateProfileRequest>(
+            "identity.profile",
+            "Edit a profile.",
+            FormMethod::Patch,
+            "/profiles/{id}",
+            None,
+            const {
+                &[
+                    FieldHint::new("display_name", Widget::Text),
+                    FieldHint::new("handle", Widget::Text),
+                    FieldHint::new("about", Widget::Textarea),
+                ]
+            },
+        )
+        .source("/profiles/{id}/editable"),
+    );
     r.block(BlockSpec::new::<ItemParams>(
         "identity.profile",
         "A profile's card.",
@@ -87,6 +146,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(profiles::create_profile))
         .routes(routes!(profiles::get_profile, profiles::update_profile))
         .routes(routes!(profiles::get_profile_by_handle))
+        .routes(routes!(profiles::get_editable_profile))
 }
 
 /// Which kind of session to create.

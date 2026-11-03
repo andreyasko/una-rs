@@ -65,6 +65,7 @@ pub struct NewPost {
     /// With `context_id`, the group's visibility may narrow this to its
     /// members.
     #[serde(default = "public")]
+    #[schema(default = "public")]
     pub audience: Audience,
     /// A group to post into; the author must be allowed to post there.
     pub context_id: Option<Id>,
@@ -77,8 +78,10 @@ pub struct NewPost {
     #[serde(default)]
     pub anonymous: bool,
     #[serde(default = "yes")]
+    #[schema(default = true)]
     pub comments_enabled: bool,
     #[serde(default = "published")]
+    #[schema(default = "published")]
     pub status: Status,
     /// Required with `status: scheduled`.
     pub publish_at: Option<DateTime<Utc>>,

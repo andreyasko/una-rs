@@ -296,7 +296,11 @@ async fn fill(
 }
 
 /// A GET through the API routes in this process, as the same viewer.
-async fn get(api: &ApiRouter, viewer: &MaybeViewer, path: &str) -> Result<(StatusCode, Value)> {
+pub(crate) async fn get(
+    api: &ApiRouter,
+    viewer: &MaybeViewer,
+    path: &str,
+) -> Result<(StatusCode, Value)> {
     let router = api.0.clone();
     let mut request = Request::builder()
         .method(Method::GET)
@@ -305,6 +309,8 @@ async fn get(api: &ApiRouter, viewer: &MaybeViewer, path: &str) -> Result<(Statu
         .map_err(|e| Error::Internal(e.into()))?;
     // The viewer is already resolved; the extractor reuses it.
     request.extensions_mut().insert(viewer.clone());
+    // For endpoints that make in-process requests themselves (forms).
+    request.extensions_mut().insert(api.clone());
     let Ok(response) = router.oneshot(request).await;
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), MAX_BLOCK_BYTES)

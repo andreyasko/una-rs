@@ -42,6 +42,7 @@ pub struct NewFeedPost {
     /// With `context_id`, the group's visibility may narrow this to its
     /// members.
     #[serde(default = "public")]
+    #[schema(default = "public")]
     pub audience: Audience,
     /// A group to post into; the author must be allowed to post there.
     pub context_id: Option<Id>,

@@ -87,10 +87,13 @@ pub struct NewGroup {
     #[serde(default)]
     pub about: String,
     #[serde(default = "public")]
+    #[schema(default = "public")]
     pub visibility: Visibility,
     #[serde(default = "open")]
+    #[schema(default = "open")]
     pub join_policy: JoinPolicy,
     #[serde(default = "members")]
+    #[schema(default = "members")]
     pub post_policy: PostPolicy,
 }
 

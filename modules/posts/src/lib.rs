@@ -134,27 +134,30 @@ impl Module for PostsModule {
                 ]
             },
         ));
-        r.form(FormSpec::new::<api::PostChanges>(
-            "posts.edit",
-            "Edit a post.",
-            FormMethod::Patch,
-            "/posts/{id}",
-            None,
-            const {
-                &[
-                    FieldHint::new("title", Widget::Text),
-                    FieldHint::new("summary", Widget::Textarea),
-                    FieldHint::new("body_html", Widget::RichText),
-                    FieldHint::new("cover_media_id", Widget::Media),
-                    FieldHint::new("media_ids", Widget::Media),
-                    FieldHint::select("category_id", "/posts/categories"),
-                    FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("status", Widget::Select),
-                    FieldHint::new("publish_at", Widget::DateTime),
-                    FieldHint::new("comments_enabled", Widget::Toggle),
-                ]
-            },
-        ));
+        r.form(
+            FormSpec::new::<api::PostChanges>(
+                "posts.edit",
+                "Edit a post.",
+                FormMethod::Patch,
+                "/posts/{id}",
+                None,
+                const {
+                    &[
+                        FieldHint::new("title", Widget::Text),
+                        FieldHint::new("summary", Widget::Textarea),
+                        FieldHint::new("body_html", Widget::RichText),
+                        FieldHint::new("cover_media_id", Widget::Media),
+                        FieldHint::new("media_ids", Widget::Media),
+                        FieldHint::select("category_id", "/posts/categories"),
+                        FieldHint::new("audience", Widget::Select),
+                        FieldHint::new("status", Widget::Select).from("state"),
+                        FieldHint::new("publish_at", Widget::DateTime),
+                        FieldHint::new("comments_enabled", Widget::Toggle),
+                    ]
+                },
+            )
+            .source("/posts/{id}"),
+        );
         r.job::<PublishDue>();
         r.cron("posts.publish_due", "0 * * * * *", PublishDue);
         r.routes(

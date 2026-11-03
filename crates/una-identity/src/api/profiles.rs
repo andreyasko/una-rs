@@ -142,6 +142,28 @@ pub(crate) async fn get_profile(
     visible(&state, &viewer, profile).map(Json)
 }
 
+/// A profile the caller may edit (their own, or any with `edit_any`), for
+/// edit forms; 404 or 403 otherwise.
+#[utoipa::path(
+    get,
+    path = "/profiles/{id}/editable",
+    tag = "profiles",
+    operation_id = "getEditableProfile",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 200, body = Profile),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn get_editable_profile(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Profile>> {
+    Ok(Json(profile_to_edit(&state, &viewer, id).await?))
+}
+
 /// Looks a profile up by its handle.
 #[utoipa::path(
     get,

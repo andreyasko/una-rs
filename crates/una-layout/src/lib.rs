@@ -19,6 +19,8 @@ mod resolve;
 
 use serde::{Deserialize, Serialize};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar};
+
+pub use forms::FormBlock;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
@@ -40,6 +42,12 @@ impl Module for LayoutModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.block(BlockSpec::new::<FormBlock>(
+            "layout.form",
+            "A form, filled with the item's values on edit pages.",
+            "/forms/{name}",
+            false,
+        ));
         r.routes(
             OpenApiRouter::new()
                 .merge(resolve::routes())

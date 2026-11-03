@@ -3287,6 +3287,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "The edited item, for forms whose action has `{id}`: fills in the\naction and the current values.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
           }
         ],
         "responses": {
@@ -3300,6 +3309,7 @@
             }
           },
           "404": {
+            "description": "No such form, or no such item to edit.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5841,6 +5851,54 @@
         }
       }
     },
+    "/api/v1/profiles/{id}/editable": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "A profile the caller may edit (their own, or any with `edit_any`), for\nedit forms; 404 or 403 otherwise.",
+        "operationId": "getEditableProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/profiles/{id}/follow": {
       "post": {
         "tags": [
@@ -7474,7 +7532,14 @@
           },
           "allowed": {
             "type": "boolean",
-            "description": "The viewer holds the permission the endpoint checks first. The\nendpoint may still refuse, for example in a group they can't post to."
+            "description": "The viewer holds the permission the endpoint checks first, and for\nan edit form may edit the item. The endpoint may still refuse, for\nexample in a group they can't post to."
+          },
+          "values": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The edited item's current values, for edit forms asked for with `id`."
           }
         }
       },
@@ -8557,7 +8622,8 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience",
-            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers."
+            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
+            "default": "public"
           },
           "resolvable": {
             "type": "boolean",
@@ -8581,7 +8647,8 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience",
-            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers."
+            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
+            "default": "public"
           },
           "context_id": {
             "oneOf": [
@@ -8615,13 +8682,16 @@
             "type": "string"
           },
           "visibility": {
-            "$ref": "#/components/schemas/Visibility"
+            "$ref": "#/components/schemas/Visibility",
+            "default": "public"
           },
           "join_policy": {
-            "$ref": "#/components/schemas/JoinPolicy"
+            "$ref": "#/components/schemas/JoinPolicy",
+            "default": "open"
           },
           "post_policy": {
-            "$ref": "#/components/schemas/PostPolicy"
+            "$ref": "#/components/schemas/PostPolicy",
+            "default": "members"
           }
         }
       },
@@ -8648,7 +8718,8 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience",
-            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers."
+            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
+            "default": "public"
           },
           "context_id": {
             "oneOf": [
@@ -8693,10 +8764,12 @@
             "type": "boolean"
           },
           "comments_enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "status": {
-            "$ref": "#/components/schemas/PostStatus"
+            "$ref": "#/components/schemas/PostStatus",
+            "default": "published"
           },
           "publish_at": {
             "type": [
@@ -11612,6 +11685,10 @@
     },
     "identity.profile": {
       "endpoint": "/api/v1/profiles/{id}",
+      "paged": false
+    },
+    "layout.form": {
+      "endpoint": "/api/v1/forms/{name}",
       "paged": false
     },
     "notify.list": {

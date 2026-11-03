@@ -199,7 +199,16 @@ async fn menus_follow_roles_and_platforms(pool: PgPool) {
         .get("/api/v1/layout/menus/account", &ana.auth)
         .await
         .body;
-    assert_eq!(labels(&member), ["Notifications", "Sign out"]);
+    assert_eq!(
+        labels(&member),
+        [
+            "Notifications",
+            "Write a post",
+            "Start a discussion",
+            "Create a group",
+            "Sign out"
+        ]
+    );
     assert_eq!(
         app.get("/api/v1/layout/menus/nope", &Auth::None)
             .await
@@ -445,6 +454,26 @@ async fn forms_describe_request_bodies(pool: PgPool) {
         assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
     }
 
+    // Defaults in schemas are values the type takes, so forms can show them.
+    for name in &names {
+        let form = app
+            .get(&format!("/api/v1/forms/{name}"), &ana.auth)
+            .await
+            .body;
+        let schema = &form["schema"];
+        for (field, prop) in schema["properties"].as_object().unwrap() {
+            let (Some(default), Some(target)) = (prop.get("default"), prop["$ref"].as_str()) else {
+                continue;
+            };
+            let target = &schema["$defs"][target.rsplit('/').next().unwrap()];
+            assert!(
+                target["enum"].as_array().unwrap().contains(default),
+                "{name}.{field}: {default} isn't one of {}",
+                target["enum"]
+            );
+        }
+    }
+
     let form = app.get("/api/v1/forms/posts.new", &ana.auth).await.body;
     assert_eq!(
         (form["method"].as_str(), form["action"].as_str()),
@@ -488,6 +517,107 @@ async fn forms_describe_request_bodies(pool: PgPool) {
     assert_eq!(
         app.get("/api/v1/forms/posts.new", &Auth::None).await.status,
         StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn edit_forms_come_filled(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let made = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "Draft one", "body_html": "<p>Body</p>", "status": "draft" }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let id = made.body["id"].as_str().unwrap();
+
+    // The edit page's form block takes the item from the path.
+    let page = resolve(&app, &ana.auth, &format!("/posts/{id}/edit")).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let form = block(&page.body, "layout.form");
+    assert_eq!(
+        form["endpoint"],
+        format!("/api/v1/forms/posts.edit?id={id}")
+    );
+    let form = &form["data"];
+    assert_eq!(form["action"], format!("/api/v1/posts/{id}"));
+    assert_eq!(form["method"], "PATCH");
+    assert_eq!(form["allowed"], true);
+    assert_eq!(form["values"]["title"], "Draft one");
+    assert_eq!(form["values"]["body_html"], "<p>Body</p>");
+    // `status` reads the item's `state`; `category_id` reads `category`.
+    assert_eq!(form["values"]["status"], "draft");
+    assert_eq!(form["values"]["category_id"], Value::Null);
+    assert_eq!(form["values"]["media_ids"], json!([]));
+
+    // Someone else's draft doesn't exist for them, and a published post
+    // they can read isn't theirs to edit.
+    let theirs = app
+        .get(&format!("/api/v1/forms/posts.edit?id={id}"), &bob.auth)
+        .await;
+    assert_eq!(theirs.status, StatusCode::NOT_FOUND, "{}", theirs.body);
+    app.patch(
+        &format!("/api/v1/posts/{id}"),
+        &ana.auth,
+        json!({ "status": "published" }),
+    )
+    .await;
+    let theirs = app
+        .get(&format!("/api/v1/forms/posts.edit?id={id}"), &bob.auth)
+        .await;
+    assert_eq!(theirs.status, StatusCode::OK);
+    assert_eq!(theirs.body["allowed"], false);
+    // Guests don't get the page at all.
+    assert_eq!(
+        resolve(&app, &Auth::None, &format!("/posts/{id}/edit"))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.get("/api/v1/forms/posts.edit?id=123", &ana.auth)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Profiles: only the owner's comes filled.
+    let mine = app
+        .get(
+            &format!("/api/v1/forms/identity.profile?id={}", ana.profile_id),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(mine.status, StatusCode::OK, "{}", mine.body);
+    assert_eq!(mine.body["values"]["handle"], "ana");
+    assert_eq!(
+        app.get(
+            &format!("/api/v1/forms/identity.profile?id={}", ana.profile_id),
+            &bob.auth,
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Sign-in and sign-up pages are open to guests, and the new-post page
+    // isn't.
+    let login = resolve(&app, &Auth::None, "/login").await;
+    assert_eq!(
+        block(&login.body, "layout.form")["data"]["name"],
+        "identity.login"
+    );
+    assert_eq!(
+        resolve(&app, &Auth::None, "/posts/new").await.status,
+        StatusCode::NOT_FOUND
+    );
+    let new = resolve(&app, &ana.auth, "/posts/new").await.body;
+    assert_eq!(
+        block(&new, "layout.form")["data"]["action"],
+        "/api/v1/posts"
     );
 }
 
@@ -537,7 +667,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 10);
+    assert_eq!(pages.as_array().unwrap().len(), 21);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app

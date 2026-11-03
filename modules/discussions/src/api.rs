@@ -46,6 +46,7 @@ pub struct NewDiscussion {
     /// With `context_id`, the group's visibility may narrow this to its
     /// members.
     #[serde(default = "public")]
+    #[schema(default = "public")]
     pub audience: Audience,
     /// A question that can be marked resolved.
     #[serde(default)]

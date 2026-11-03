@@ -147,6 +147,10 @@ pub struct FieldHint {
     /// A GET endpoint under `/api/v1` listing the choices.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<&'static str>,
+    /// Where an edit form's value comes from in the item, when it isn't the
+    /// field's own name (see [`FormSpec::source`]).
+    #[serde(skip)]
+    pub from: Option<&'static str>,
 }
 
 impl FieldHint {
@@ -155,6 +159,7 @@ impl FieldHint {
             field,
             widget,
             options: None,
+            from: None,
         }
     }
 
@@ -163,7 +168,14 @@ impl FieldHint {
             field,
             widget: Widget::Select,
             options: Some(options),
+            from: None,
         }
+    }
+
+    /// Prefills the field from the item's `key` instead of its own name.
+    pub const fn from(mut self, key: &'static str) -> Self {
+        self.from = Some(key);
+        self
     }
 }
 
@@ -180,6 +192,10 @@ pub struct FormSpec {
     /// Fields in display order with their widgets. Fields left out render
     /// from their schema.
     pub fields: &'static [FieldHint],
+    /// For edit forms: the GET route under `/api/v1` of the edited item,
+    /// with `{id}`. Values are prefilled from it by field name; `x_id`
+    /// also reads `x.id`, `x_ids` reads the ids in `x`.
+    pub source: Option<&'static str>,
     pub(crate) module: &'static str,
     schema: fn() -> Value,
 }
@@ -200,9 +216,16 @@ impl FormSpec {
             action,
             permission,
             fields,
+            source: None,
             module: "",
             schema: schema_of::<B>,
         }
+    }
+
+    /// Prefills the form from the item at `route` (see [`FormSpec::source`]).
+    pub fn source(mut self, route: &'static str) -> Self {
+        self.source = Some(route);
+        self
     }
 
     pub fn module(&self) -> &'static str {

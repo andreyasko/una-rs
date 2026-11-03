@@ -26,6 +26,10 @@ una-db = { path = "crates/una-db" }
 una-kernel = { path = "crates/una-kernel" }
 una-acl = { path = "crates/una-acl" }
 una-identity = { path = "crates/una-identity" }
+una-graph = { path = "crates/una-graph" }
+una-content = { path = "crates/una-content" }
+una-social = { path = "crates/una-social" }
+una-testkit = { path = "crates/una-testkit" }
 una-mail = { path = "crates/una-mail" }
 
 anyhow = "1.0.104"

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mutes WHERE muter_id = $1 AND muted_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b08f691519ccb91e8c71063f53f951d384b16b3ab7678928272a2c7b8156651"
+}

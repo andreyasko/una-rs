@@ -3,3 +3,4 @@
 una.toml
 *.profraw
 .DS_Store
+.claude/

@@ -30,7 +30,10 @@ use una_kernel::{
 };
 
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
-pub use service::{Profile, find_account_by_email, load_profiles, mark_email_verified};
+pub use service::{
+    Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
+    mark_email_verified, owned_profile_ids,
+};
 pub use viewer::{MaybeViewer, Viewer};
 
 pub mod permissions {

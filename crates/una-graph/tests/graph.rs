@@ -1,0 +1,249 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use una_testkit::{Auth, Member, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(pool, vec![Arc::new(una_graph::GraphModule)]).await
+}
+
+async fn relation(app: &TestApp, viewer: &Member, of: &Member) -> Value {
+    app.get(
+        &format!("/api/v1/profiles/{}/connections", of.profile_id),
+        &viewer.auth,
+    )
+    .await
+    .body
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn follows_and_counts(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let follow = format!("/api/v1/profiles/{}/follow", bob.profile_id);
+
+    assert_eq!(
+        app.post(&follow, &ana.auth, json!({})).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.post(&follow, &ana.auth, json!({})).await.status,
+        StatusCode::NO_CONTENT,
+        "idempotent"
+    );
+    let bob_view = relation(&app, &ana, &bob).await;
+    assert_eq!(
+        (
+            bob_view["followers"].as_i64(),
+            bob_view["viewer"]["following"].as_bool()
+        ),
+        (Some(1), Some(true))
+    );
+    assert_eq!(
+        relation(&app, &bob, &ana).await["viewer"]["followed_by"],
+        true
+    );
+
+    let followers = app
+        .get(
+            &format!("/api/v1/profiles/{}/followers", bob.profile_id),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(followers.body["items"][0]["profile"]["handle"], "ana");
+
+    assert_eq!(
+        app.delete(&follow, &ana.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(relation(&app, &ana, &bob).await["followers"], 0);
+
+    let own = app
+        .post(
+            &format!("/api/v1/profiles/{}/follow", ana.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(own.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        app.post(&follow, &Auth::None, json!({})).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn friend_requests_become_mutual_follows(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let to_bob = format!("/api/v1/profiles/{}/friend", bob.profile_id);
+    let to_ana = format!("/api/v1/profiles/{}/friend", ana.profile_id);
+
+    assert_eq!(
+        app.post(&to_bob, &ana.auth, json!({})).await.body["status"],
+        "requested"
+    );
+    let waiting = app.get("/api/v1/me/friend-requests", &bob.auth).await;
+    assert_eq!(waiting.body["items"][0]["profile"]["handle"], "ana");
+    assert_eq!(
+        relation(&app, &bob, &ana).await["viewer"]["request_received"],
+        true
+    );
+
+    assert_eq!(
+        app.post(&to_ana, &bob.auth, json!({})).await.body["status"],
+        "friends"
+    );
+    let view = relation(&app, &ana, &bob).await;
+    assert_eq!(
+        view["viewer"],
+        json!({
+            "following": true, "followed_by": true, "friends": true, "request_sent": false,
+            "request_received": false, "blocking": false, "muting": false,
+        })
+    );
+    assert_eq!(
+        (view["friends"].as_i64(), view["followers"].as_i64()),
+        (Some(1), Some(1))
+    );
+    let friends = app
+        .get(
+            &format!("/api/v1/profiles/{}/friends", ana.profile_id),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(friends.body["items"][0]["profile"]["handle"], "bob");
+
+    assert_eq!(
+        app.delete(&to_bob, &ana.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let view = relation(&app, &ana, &bob).await;
+    assert_eq!(
+        (
+            view["friends"].as_i64(),
+            view["viewer"]["following"].as_bool()
+        ),
+        (Some(0), Some(true)),
+        "follows stay"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn blocks_cut_every_tie(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    app.post(
+        &format!("/api/v1/profiles/{}/friend", bob.profile_id),
+        &ana.auth,
+        json!({}),
+    )
+    .await;
+    app.post(
+        &format!("/api/v1/profiles/{}/friend", ana.profile_id),
+        &bob.auth,
+        json!({}),
+    )
+    .await;
+
+    assert_eq!(
+        app.post(
+            &format!("/api/v1/profiles/{}/block", ana.profile_id),
+            &bob.auth,
+            json!({})
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    let view = relation(&app, &bob, &ana).await;
+    assert_eq!(
+        (
+            view["followers"].as_i64(),
+            view["friends"].as_i64(),
+            view["viewer"]["blocking"].as_bool()
+        ),
+        (Some(0), Some(0), Some(true))
+    );
+
+    for path in ["follow", "friend"] {
+        let reply = app
+            .post(
+                &format!("/api/v1/profiles/{}/{path}", bob.profile_id),
+                &ana.auth,
+                json!({}),
+            )
+            .await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::FORBIDDEN, Some("blocked")),
+            "{path}"
+        );
+    }
+    app.delete(
+        &format!("/api/v1/profiles/{}/block", ana.profile_id),
+        &bob.auth,
+    )
+    .await;
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/follow", bob.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn lists_page_with_cursors(pool: PgPool) {
+    let app = app(&pool).await;
+    let star = app.member("star").await;
+    for i in 0..5 {
+        let fan = app.member(&format!("fan{i}")).await;
+        app.post(
+            &format!("/api/v1/profiles/{}/follow", star.profile_id),
+            &fan.auth,
+            json!({}),
+        )
+        .await;
+    }
+    let mut seen = Vec::new();
+    let mut uri = format!("/api/v1/profiles/{}/followers?limit=2", star.profile_id);
+    loop {
+        let page = app.get(&uri, &Auth::None).await.body;
+        seen.extend(
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| i["profile"]["handle"].as_str().unwrap().to_owned()),
+        );
+        match page["next_cursor"].as_str() {
+            Some(cursor) => {
+                uri = format!(
+                    "/api/v1/profiles/{}/followers?limit=2&cursor={cursor}",
+                    star.profile_id
+                )
+            }
+            None => break,
+        }
+    }
+    assert_eq!(seen, ["fan4", "fan3", "fan2", "fan1", "fan0"]);
+    assert_eq!(
+        app.get(
+            &format!(
+                "/api/v1/profiles/{}/followers?cursor=%25%25",
+                star.profile_id
+            ),
+            &Auth::None
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}

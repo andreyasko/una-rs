@@ -19,6 +19,7 @@ use utoipa::OpenApi;
                                         other clients send `Authorization: Bearer <token>`."),
         (name = "account", description = "The signed-in account: profiles, sessions, password and two-factor setup."),
         (name = "profiles", description = "Person and organization profiles."),
+        (name = "graph", description = "Follows, friendships, blocks and mutes."),
     ),
     components(schemas(Problem, FieldError)),
 )]

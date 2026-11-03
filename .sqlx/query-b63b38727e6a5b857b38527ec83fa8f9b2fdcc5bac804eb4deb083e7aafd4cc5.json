@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT followers, following, friends FROM profile_stats WHERE profile_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "followers",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "profile_stats",
+            "name": "followers"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "following",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "profile_stats",
+            "name": "following"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "friends",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "profile_stats",
+            "name": "friends"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b63b38727e6a5b857b38527ec83fa8f9b2fdcc5bac804eb4deb083e7aafd4cc5"
+}

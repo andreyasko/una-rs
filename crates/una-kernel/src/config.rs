@@ -88,6 +88,15 @@ impl Config {
             .merge(Env::prefixed("UNA_").split("__"))
             .extract()
             .context("invalid configuration")?;
+        let mut config = config;
+        // Platforms and dev tools that assign a port pass it as `PORT`.
+        if std::env::var_os("UNA_HTTP__BIND").is_none()
+            && let Some(port) = std::env::var("PORT")
+                .ok()
+                .and_then(|p| p.parse::<u16>().ok())
+        {
+            config.http.bind.set_port(port);
+        }
         config.validate()?;
         Ok(config)
     }

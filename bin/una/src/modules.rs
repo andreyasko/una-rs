@@ -10,5 +10,7 @@ pub fn all() -> Vec<Arc<dyn Module>> {
         Arc::new(una_acl::AclModule),
         Arc::new(una_mail::MailModule),
         Arc::new(una_identity::IdentityModule),
+        Arc::new(una_graph::GraphModule),
+        Arc::new(una_content::ContentModule),
     ]
 }

@@ -59,7 +59,7 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
     .await?)
 }
 
-pub(crate) async fn load_profile(db: &Db, id: Id) -> Result<Option<Profile>> {
+pub async fn load_profile(db: &Db, id: Id) -> Result<Option<Profile>> {
     Ok(sqlx::query_as!(
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
@@ -408,6 +408,30 @@ pub async fn mark_email_verified(db: &Db, account_id: Id) -> Result<()> {
     .execute(db.rw())
     .await?;
     Ok(())
+}
+
+/// Profiles by id, in no particular order; missing ids are skipped.
+pub async fn load_profiles_by_ids(db: &Db, ids: &[Id]) -> Result<Vec<Profile>> {
+    let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    Ok(sqlx::query_as!(
+        Profile,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at
+           FROM profiles WHERE id = ANY($1)"#,
+        &ids,
+    )
+    .fetch_all(db.ro())
+    .await?)
+}
+
+/// Ids of every profile an account owns, groups included.
+pub async fn owned_profile_ids(db: &Db, account_id: Id) -> Result<Vec<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM profiles WHERE account_id = $1"#,
+        account_id.get()
+    )
+    .fetch_all(db.rw())
+    .await?)
 }
 
 #[cfg(test)]

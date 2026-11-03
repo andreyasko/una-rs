@@ -2949,8 +2949,10 @@ dependencies = [
  "tracing",
  "una-acl",
  "una-api",
+ "una-content",
  "una-core",
  "una-db",
+ "una-graph",
  "una-identity",
  "una-kernel",
  "una-mail",
@@ -2997,6 +2999,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "una-content"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures",
+ "rand 0.10.3",
+ "serde",
+ "sqlx",
+ "tokio",
+ "una-core",
+ "una-db",
+ "una-identity",
+ "una-kernel",
+ "utoipa",
+]
+
+[[package]]
 name = "una-core"
 version = "0.1.0"
 dependencies = [
@@ -3019,6 +3039,26 @@ dependencies = [
  "serde",
  "sqlx",
  "tracing",
+]
+
+[[package]]
+name = "una-graph"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "una-acl",
+ "una-core",
+ "una-db",
+ "una-identity",
+ "una-kernel",
+ "una-testkit",
+ "utoipa",
+ "utoipa-axum",
 ]
 
 [[package]]
@@ -3094,6 +3134,25 @@ dependencies = [
  "tracing",
  "una-core",
  "una-kernel",
+]
+
+[[package]]
+name = "una-testkit"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "http-body-util",
+ "serde_json",
+ "sqlx",
+ "tower",
+ "una-acl",
+ "una-api",
+ "una-core",
+ "una-db",
+ "una-identity",
+ "una-kernel",
+ "una-mail",
 ]
 
 [[package]]

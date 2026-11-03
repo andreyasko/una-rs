@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content (id, kind, author_id, anonymous, context_id, audience, state, moderation,\n                              publish_at, published_at, comments_enabled)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CASE WHEN $7 = 'published'::content_state THEN now() END, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Bool",
+        "Int8",
+        {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "content_state",
+            "kind": {
+              "Enum": [
+                "draft",
+                "scheduled",
+                "processing",
+                "published",
+                "hidden",
+                "deleted"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "moderation_state",
+            "kind": {
+              "Enum": [
+                "approved",
+                "pending",
+                "rejected"
+              ]
+            }
+          }
+        },
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "07f9bdec08ac59e9a4268f89c4e565043a4fac5063dc0d9ddb8be028a4255b9f"
+}

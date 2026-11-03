@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.followee_id AS \"id: Id\", f.created_at FROM follows f JOIN profiles p ON p.id = f.followee_id\n           WHERE f.follower_id = $1 AND p.status = 'active'\n             AND ($2::timestamptz IS NULL OR (f.created_at, f.followee_id) < ($2, $3))\n           ORDER BY f.created_at DESC, f.followee_id DESC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "follows",
+            "name": "followee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "follows",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "08b722af8b0a99d386e04926862b8f7d5ba4ccfeabaa571b9a88fe1a984e0553"
+}

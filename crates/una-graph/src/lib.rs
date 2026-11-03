@@ -1,0 +1,99 @@
+//! The social graph: follows, friendships, blocks and mutes between person
+//! and organization profiles. Each relation is a plain table with indexes
+//! for both directions, and counters change in the same transaction.
+//!
+//! Becoming friends makes both profiles follow each other. A block removes
+//! every relation between the two profiles, both ways, and stops new ones.
+
+mod api;
+pub mod events;
+
+use sqlx::PgConnection;
+use una_core::{Id, Result};
+use una_kernel::{Manifest, Module, PermissionSpec, Quota, Registrar, roles};
+
+pub const CONNECT: &str = "graph.connect";
+
+pub struct GraphModule;
+
+impl Module for GraphModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "graph",
+            version: env!("CARGO_PKG_VERSION"),
+            core: true,
+            depends_on: &["identity"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.permission(PermissionSpec {
+            key: CONNECT,
+            description: "Follow, befriend, block and mute profiles.",
+            granted_to: roles::MEMBERS,
+            quota: Some(Quota {
+                count: 300,
+                period_secs: 3_600,
+            }),
+        });
+        r.routes(api::routes());
+        r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+/// Whether either profile blocks the other.
+pub async fn blocked_either(conn: &mut PgConnection, a: Id, b: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM blocks
+                          WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1))
+           AS "blocked!""#,
+        a.get(),
+        b.get(),
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Profiles `profile` follows; for fanning out to and filtering feeds.
+pub async fn following(conn: &mut PgConnection, profile: Id) -> Result<Vec<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT followee_id AS "id: Id" FROM follows WHERE follower_id = $1"#,
+        profile.get()
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Profiles `profile` has muted.
+pub async fn muted(conn: &mut PgConnection, profile: Id) -> Result<Vec<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT muted_id AS "id: Id" FROM mutes WHERE muter_id = $1"#,
+        profile.get()
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+pub(crate) async fn bump_stats(
+    conn: &mut PgConnection,
+    profile: Id,
+    followers: i32,
+    following: i32,
+    friends: i32,
+) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO profile_stats (profile_id, followers, following, friends)
+         VALUES ($1, GREATEST($2, 0), GREATEST($3, 0), GREATEST($4, 0))
+         ON CONFLICT (profile_id) DO UPDATE SET
+             followers = GREATEST(profile_stats.followers + $2, 0),
+             following = GREATEST(profile_stats.following + $3, 0),
+             friends = GREATEST(profile_stats.friends + $4, 0)",
+        profile.get(),
+        followers,
+        following,
+        friends,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}

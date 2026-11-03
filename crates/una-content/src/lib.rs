@@ -1,0 +1,421 @@
+//! Shared content rows and the one visibility policy every module uses.
+//!
+//! [`can_view`] states the policy for a single item. [`push_visible`] writes
+//! the same rule as a SQL predicate, so feeds and lists filter in the
+//! database and pages are never short. A randomized test checks that the
+//! two agree.
+//!
+//! UNA packed privacy, a membership level or a negative context id into one
+//! `allow_view_to` string and checked most lists in PHP after the query.
+//! Here those are separate typed columns, and list queries never re-check
+//! visibility in application code.
+
+use std::sync::{Arc, RwLock};
+
+use chrono::{DateTime, Utc};
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use sqlx::{PgConnection, Postgres, QueryBuilder};
+use una_core::{Error, Id, Result};
+use una_db::Db;
+use una_identity::MaybeViewer;
+use una_kernel::{AppState, Manifest, Module, Registrar};
+use utoipa::ToSchema;
+
+pub struct ContentModule;
+
+impl Module for ContentModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "content",
+            version: env!("CARGO_PKG_VERSION"),
+            core: true,
+            depends_on: &["identity", "graph"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.extension(|_state: AppState| async { Ok(Contexts::default()) });
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "audience", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum Audience {
+    Public,
+    /// Anyone signed in.
+    Members,
+    /// The author's followers and friends.
+    Followers,
+    Friends,
+    /// Members of the context it was posted into.
+    Context,
+    /// Only the author.
+    Private,
+}
+
+impl Audience {
+    pub const ALL: [Self; 6] = [
+        Self::Public,
+        Self::Members,
+        Self::Followers,
+        Self::Friends,
+        Self::Context,
+        Self::Private,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "content_state", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum ContentState {
+    Draft,
+    /// Waiting for `publish_at`.
+    Scheduled,
+    /// Waiting for media processing.
+    Processing,
+    Published,
+    /// Hidden by its author.
+    Hidden,
+    Deleted,
+}
+
+impl ContentState {
+    pub const ALL: [Self; 6] = [
+        Self::Draft,
+        Self::Scheduled,
+        Self::Processing,
+        Self::Published,
+        Self::Hidden,
+        Self::Deleted,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "moderation_state", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum Moderation {
+    Approved,
+    Pending,
+    Rejected,
+}
+
+impl Moderation {
+    pub const ALL: [Self; 3] = [Self::Approved, Self::Pending, Self::Rejected];
+}
+
+/// The columns visibility and shared features need.
+#[derive(Debug, Clone)]
+pub struct ContentMeta {
+    pub id: Id,
+    pub kind: String,
+    pub author_id: Id,
+    pub anonymous: bool,
+    pub context_id: Option<Id>,
+    pub audience: Audience,
+    pub state: ContentState,
+    pub moderation: Moderation,
+    pub comments_enabled: bool,
+    pub published_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// What a visibility decision needs to know about the requester.
+#[derive(Debug, Clone, Default)]
+pub struct ViewerCtx {
+    pub signed_in: bool,
+    /// The profile the request acts as; graph relations are its relations.
+    pub acting: Option<Id>,
+    /// Every profile of the requester's account: they see their own content
+    /// whichever profile they act as.
+    pub owned: Vec<Id>,
+    /// Moderators and admins see everything that isn't deleted.
+    pub staff: bool,
+    /// Contexts the acting profile is an active member of.
+    pub contexts: Vec<Id>,
+}
+
+impl ViewerCtx {
+    pub fn guest() -> Self {
+        Self::default()
+    }
+
+    pub async fn load(state: &AppState, viewer: &MaybeViewer) -> Result<Self> {
+        let Some(viewer) = &viewer.0 else {
+            return Ok(Self::guest());
+        };
+        let owned = una_identity::owned_profile_ids(state.db(), viewer.account_id).await?;
+        let contexts = match viewer.profile_id {
+            Some(profile) => state.ext::<Contexts>().memberships(state, profile).await?,
+            None => Vec::new(),
+        };
+        Ok(Self {
+            signed_in: true,
+            acting: viewer.profile_id,
+            owned,
+            staff: viewer.roles.is_staff(),
+            contexts,
+        })
+    }
+
+    pub fn owns(&self, author: Id) -> bool {
+        self.owned.contains(&author)
+    }
+}
+
+/// How the acting profile relates to an item's author.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ties {
+    pub follows_author: bool,
+    pub friends_with_author: bool,
+    /// Either blocks the other.
+    pub blocked: bool,
+}
+
+/// The visibility policy for one item.
+pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
+    if item.state == ContentState::Deleted {
+        return false;
+    }
+    if viewer.staff || viewer.owns(item.author_id) {
+        return true;
+    }
+    if item.state != ContentState::Published || item.moderation != Moderation::Approved {
+        return false;
+    }
+    let acting = viewer.acting.is_some();
+    if acting && ties.blocked {
+        return false;
+    }
+    match item.audience {
+        Audience::Public => true,
+        Audience::Members => viewer.signed_in,
+        Audience::Followers => acting && (ties.follows_author || ties.friends_with_author),
+        Audience::Friends => acting && ties.friends_with_author,
+        Audience::Context => item
+            .context_id
+            .is_some_and(|c| viewer.contexts.contains(&c)),
+        Audience::Private => false,
+    }
+}
+
+/// Appends [`can_view`] as a SQL boolean expression over the `content` row
+/// aliased `alias`. Every value is bound, never interpolated.
+///
+/// # Panics
+/// If `alias` isn't a plain lowercase identifier.
+pub fn push_visible(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: &ViewerCtx) {
+    assert!(
+        !alias.is_empty() && alias.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
+        "unsafe SQL alias `{alias}`"
+    );
+    let acting = viewer.acting.map(Id::get);
+    let owned: Vec<i64> = viewer.owned.iter().map(|id| id.get()).collect();
+    let contexts: Vec<i64> = viewer.contexts.iter().map(|id| id.get()).collect();
+    let c = alias;
+
+    query.push(format!("({c}.state <> 'deleted' AND ("));
+    query.push(if viewer.staff { "TRUE" } else { "FALSE" });
+    query
+        .push(format!(" OR {c}.author_id = ANY("))
+        .push_bind(owned)
+        .push(")");
+    query.push(format!(
+        " OR ({c}.state = 'published' AND {c}.moderation = 'approved'"
+    ));
+    query
+        .push(" AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ")
+        .push(format!("{c}.author_id AND b.blocked_id = "))
+        .push_bind(acting)
+        .push(") OR (b.blocker_id = ")
+        .push_bind(acting)
+        .push(format!(" AND b.blocked_id = {c}.author_id))"));
+    query.push(format!(" AND ({c}.audience = 'public'"));
+    query
+        .push(format!(" OR ({c}.audience = 'members' AND "))
+        .push_bind(viewer.signed_in)
+        .push(")");
+    query
+        .push(format!(" OR ({c}.audience = 'followers' AND ("))
+        .push("EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ")
+        .push_bind(acting)
+        .push(format!(" AND f.followee_id = {c}.author_id) OR "));
+    push_friendship(query, c, acting);
+    query.push("))");
+    query.push(format!(" OR ({c}.audience = 'friends' AND "));
+    push_friendship(query, c, acting);
+    query.push(")");
+    query
+        .push(format!(
+            " OR ({c}.audience = 'context' AND {c}.context_id = ANY("
+        ))
+        .push_bind(contexts)
+        .push("))");
+    query.push("))))");
+}
+
+fn push_friendship(query: &mut QueryBuilder<Postgres>, c: &str, acting: Option<i64>) {
+    query
+        .push("EXISTS (SELECT 1 FROM friendships fr WHERE ")
+        .push_bind(acting)
+        .push("::bigint IS NOT NULL AND fr.a_id = LEAST(")
+        .push_bind(acting)
+        .push(format!("::bigint, {c}.author_id) AND fr.b_id = GREATEST("))
+        .push_bind(acting)
+        .push(format!("::bigint, {c}.author_id))"));
+}
+
+const META_COLUMNS: &str = "c.id, c.kind, c.author_id, c.anonymous, c.context_id, c.audience, c.state, \
+                            c.moderation, c.comments_enabled, c.published_at, c.created_at";
+
+#[derive(sqlx::FromRow)]
+struct MetaRow {
+    id: i64,
+    kind: String,
+    author_id: i64,
+    anonymous: bool,
+    context_id: Option<i64>,
+    audience: Audience,
+    state: ContentState,
+    moderation: Moderation,
+    comments_enabled: bool,
+    published_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
+impl From<MetaRow> for ContentMeta {
+    fn from(r: MetaRow) -> Self {
+        Self {
+            id: Id::from_raw(r.id),
+            kind: r.kind,
+            author_id: Id::from_raw(r.author_id),
+            anonymous: r.anonymous,
+            context_id: r.context_id.map(Id::from_raw),
+            audience: r.audience,
+            state: r.state,
+            moderation: r.moderation,
+            comments_enabled: r.comments_enabled,
+            published_at: r.published_at,
+            created_at: r.created_at,
+        }
+    }
+}
+
+/// An item `viewer` may see, or `NotFound` (never `Forbidden`, which would
+/// confirm that something hidden exists).
+pub async fn visible(db: &Db, viewer: &ViewerCtx, id: Id) -> Result<ContentMeta> {
+    let mut query = QueryBuilder::new(format!(
+        "SELECT {META_COLUMNS} FROM content c WHERE c.id = "
+    ));
+    query.push_bind(id.get()).push(" AND ");
+    push_visible(&mut query, "c", viewer);
+    let row: Option<MetaRow> = query.build_query_as().fetch_optional(db.ro()).await?;
+    row.map(ContentMeta::from)
+        .ok_or(Error::not_found("content"))
+}
+
+/// Ids among `ids` that `viewer` may see.
+pub async fn visible_ids(db: &Db, viewer: &ViewerCtx, ids: &[Id]) -> Result<Vec<Id>> {
+    let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let mut query = QueryBuilder::new("SELECT c.id FROM content c WHERE c.id = ANY(");
+    query.push_bind(ids).push(") AND ");
+    push_visible(&mut query, "c", viewer);
+    let rows: Vec<i64> = query.build_query_scalar().fetch_all(db.ro()).await?;
+    Ok(rows.into_iter().map(Id::from_raw).collect())
+}
+
+/// A row of `content` without visibility checks, for owners and jobs.
+pub async fn load(conn: &mut PgConnection, id: Id) -> Result<Option<ContentMeta>> {
+    let mut query = QueryBuilder::new(format!(
+        "SELECT {META_COLUMNS} FROM content c WHERE c.id = "
+    ));
+    query.push_bind(id.get());
+    let row: Option<MetaRow> = query.build_query_as().fetch_optional(conn).await?;
+    Ok(row.map(ContentMeta::from))
+}
+
+#[derive(Debug, Clone)]
+pub struct NewContent {
+    pub kind: &'static str,
+    pub author_id: Id,
+    pub anonymous: bool,
+    pub context_id: Option<Id>,
+    pub audience: Audience,
+    pub state: ContentState,
+    pub moderation: Moderation,
+    pub publish_at: Option<DateTime<Utc>>,
+    pub comments_enabled: bool,
+}
+
+/// Inserts the shared row and its counters; the module inserts its own row
+/// with the same id in the same transaction.
+pub async fn insert(conn: &mut PgConnection, id: Id, new: &NewContent) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO content (id, kind, author_id, anonymous, context_id, audience, state, moderation,
+                              publish_at, published_at, comments_enabled)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CASE WHEN $7 = 'published'::content_state THEN now() END, $10)",
+        id.get(),
+        new.kind,
+        new.author_id.get(),
+        new.anonymous,
+        new.context_id.map(Id::get),
+        new.audience as Audience,
+        new.state as ContentState,
+        new.moderation as Moderation,
+        new.publish_at,
+        new.comments_enabled,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO content_stats (content_id) VALUES ($1)",
+        id.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Moves an item to `state`, stamping `published_at` the first time it's published.
+pub async fn set_state(conn: &mut PgConnection, id: Id, state: ContentState) -> Result<()> {
+    sqlx::query!(
+        "UPDATE content SET state = $2, updated_at = now(),
+             published_at = CASE WHEN $2 = 'published'::content_state THEN COALESCE(published_at, now())
+                                 ELSE published_at END
+         WHERE id = $1",
+        id.get(),
+        state as ContentState,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Context memberships, provided by the module that owns contexts (groups).
+pub trait ContextProvider: Send + Sync + 'static {
+    fn memberships<'a>(
+        &'a self,
+        state: &'a AppState,
+        profile: Id,
+    ) -> BoxFuture<'a, Result<Vec<Id>>>;
+}
+
+/// Where [`ViewerCtx::load`] learns context memberships. Empty until a
+/// module installs a provider.
+#[derive(Default)]
+pub struct Contexts(RwLock<Option<Arc<dyn ContextProvider>>>);
+
+impl Contexts {
+    pub fn install(&self, provider: Arc<dyn ContextProvider>) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = Some(provider);
+    }
+
+    pub async fn memberships(&self, state: &AppState, profile: Id) -> Result<Vec<Id>> {
+        let provider = self.0.read().unwrap_or_else(|e| e.into_inner()).clone();
+        match provider {
+            Some(provider) => provider.memberships(state, profile).await,
+            None => Ok(Vec::new()),
+        }
+    }
+}

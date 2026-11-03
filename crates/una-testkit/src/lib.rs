@@ -1,0 +1,185 @@
+//! An in-process app for module integration tests: the real router and
+//! kernel on a per-test database, a manual clock, captured email and
+//! helpers to create signed-in members.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use chrono::{TimeZone, Utc};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use una_core::{Clock, Id, ManualClock};
+use una_db::Db;
+use una_kernel::{AppState, Config, Kernel, KernelOptions, Module, Registry};
+use una_mail::{Mailer, SentEmail};
+
+pub use serde_json;
+
+/// The core modules every test app starts with.
+pub fn core_modules() -> Vec<Arc<dyn Module>> {
+    vec![
+        Arc::new(una_api::SystemModule),
+        Arc::new(una_acl::AclModule),
+        Arc::new(una_mail::MailModule),
+        Arc::new(una_identity::IdentityModule),
+    ]
+}
+
+pub struct TestApp {
+    pub router: Router,
+    pub kernel: Kernel,
+    pub clock: Arc<ManualClock>,
+}
+
+/// How a request authenticates.
+#[derive(Debug, Clone)]
+pub enum Auth {
+    None,
+    Bearer(String),
+}
+
+/// A signed-in native client and its active profile.
+#[derive(Debug, Clone)]
+pub struct Member {
+    pub auth: Auth,
+    pub account_id: Id,
+    pub profile_id: Id,
+}
+
+#[derive(Debug)]
+pub struct Reply {
+    pub status: StatusCode,
+    pub body: Value,
+}
+
+impl Reply {
+    pub fn code(&self) -> Option<&str> {
+        self.body["code"].as_str()
+    }
+}
+
+impl TestApp {
+    /// `modules` come after the core modules, in dependency order.
+    pub async fn new(pool: &PgPool, modules: Vec<Arc<dyn Module>>) -> Self {
+        let mut config = Config::for_tests();
+        config
+            .sections
+            .insert("mail".into(), json!({ "transport": "capture" }));
+        config.http.app_url = Some("https://app.example".into());
+        let mut all = core_modules();
+        all.extend(modules);
+        let clock = Arc::new(ManualClock::new(
+            Utc.with_ymd_and_hms(2026, 11, 3, 12, 0, 0).unwrap(),
+        ));
+        let options = KernelOptions {
+            clock: Some(clock.clone() as Arc<dyn Clock>),
+            metrics: None,
+        };
+        let mut kernel = Kernel::new(
+            config,
+            Registry::build(&all).unwrap(),
+            Db::from_pool(pool.clone()),
+            options,
+        )
+        .await
+        .unwrap();
+        let router = una_api::app(&mut kernel);
+        Self {
+            router,
+            kernel,
+            clock,
+        }
+    }
+
+    pub fn state(&self) -> &AppState {
+        self.kernel.state()
+    }
+
+    /// Runs queued jobs, then returns every email sent so far.
+    pub async fn emails(&self) -> Vec<SentEmail> {
+        self.kernel.run_pending().await.unwrap();
+        self.state().ext::<Mailer>().captured()
+    }
+
+    pub async fn call(&self, method: Method, uri: &str, auth: &Auth, body: Option<Value>) -> Reply {
+        let mut request = Request::builder().method(method).uri(uri);
+        if let Auth::Bearer(token) = auth {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        }
+        .unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        Reply {
+            status,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
+
+    pub async fn get(&self, uri: &str, auth: &Auth) -> Reply {
+        self.call(Method::GET, uri, auth, None).await
+    }
+
+    pub async fn post(&self, uri: &str, auth: &Auth, body: Value) -> Reply {
+        self.call(Method::POST, uri, auth, Some(body)).await
+    }
+
+    pub async fn put(&self, uri: &str, auth: &Auth, body: Value) -> Reply {
+        self.call(Method::PUT, uri, auth, Some(body)).await
+    }
+
+    pub async fn patch(&self, uri: &str, auth: &Auth, body: Value) -> Reply {
+        self.call(Method::PATCH, uri, auth, Some(body)).await
+    }
+
+    pub async fn delete(&self, uri: &str, auth: &Auth) -> Reply {
+        self.call(Method::DELETE, uri, auth, None).await
+    }
+
+    /// Registers and verifies a member whose handle is `name`.
+    pub async fn member(&self, name: &str) -> Member {
+        let reply = self
+            .post(
+                "/api/v1/auth/register",
+                &Auth::None,
+                json!({
+                    "email": format!("{name}@example.com"),
+                    "password": "a long passphrase",
+                    "display_name": name,
+                    "handle": name,
+                    "client": "native",
+                }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        let account_id: Id = serde_json::from_value(reply.body["account_id"].clone()).unwrap();
+        let profile_id: Id = serde_json::from_value(reply.body["profile"]["id"].clone()).unwrap();
+        una_identity::mark_email_verified(self.state().db(), account_id)
+            .await
+            .unwrap();
+        Member {
+            auth: Auth::Bearer(reply.body["session"]["token"].as_str().unwrap().to_owned()),
+            account_id,
+            profile_id,
+        }
+    }
+
+    /// Gives a member's account a role, such as `moderator`.
+    pub async fn grant(&self, member: &Member, role: &str) {
+        una_acl::assign_role(self.state().db(), member.account_id, role, None, None)
+            .await
+            .unwrap();
+    }
+}

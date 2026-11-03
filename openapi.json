@@ -495,6 +495,49 @@
         }
       }
     },
+    "/api/v1/me/friend-requests": {
+      "get": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Friend requests waiting for the acting profile, newest first.",
+        "operationId": "listFriendRequests",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Connected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/password": {
       "post": {
         "tags": [
@@ -784,6 +827,392 @@
         }
       }
     },
+    "/api/v1/profiles/{id}/block": {
+      "post": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Blocks a profile: removes every relation between the two and prevents new ones.",
+        "operationId": "block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      },
+      "delete": {
+        "tags": [
+          "graph"
+        ],
+        "operationId": "unblock",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/connections": {
+      "get": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Counts for a profile, and the viewer's relation to it.",
+        "operationId": "getConnections",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connections"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/follow": {
+      "post": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Follows a profile.",
+        "operationId": "follow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "`blocked`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Stops following a profile.",
+        "operationId": "unfollow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/followers": {
+      "get": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Profiles following this one, newest first.",
+        "operationId": "listFollowers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Connected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/following": {
+      "get": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Profiles this one follows, newest first.",
+        "operationId": "listFollowing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Connected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/friend": {
+      "post": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Sends a friend request, or accepts one the other profile sent. Friends\nfollow each other.",
+        "operationId": "befriend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FriendResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`blocked`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Cancels a request, declines one, or ends a friendship. Follows stay.",
+        "operationId": "unfriend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/friends": {
+      "get": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "This profile's friends, newest friendship first.",
+        "operationId": "listFriends",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Connected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/mute": {
+      "post": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Mutes a profile: it stays connected but leaves your feeds.",
+        "operationId": "mute",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      },
+      "delete": {
+        "tags": [
+          "graph"
+        ],
+        "operationId": "unmute",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
     "/api/v1/system/info": {
       "get": {
         "tags": [
@@ -868,6 +1297,56 @@
           "native"
         ]
       },
+      "Connected": {
+        "type": "object",
+        "description": "A connected profile and when the connection was made.",
+        "required": [
+          "profile",
+          "since"
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Connections": {
+        "type": "object",
+        "required": [
+          "followers",
+          "following",
+          "friends"
+        ],
+        "properties": {
+          "followers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "following": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "friends": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Relation",
+                "description": "How the acting profile relates to this one; absent for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "CreateProfileRequest": {
         "type": "object",
         "required": [
@@ -922,6 +1401,24 @@
             "type": "string"
           }
         }
+      },
+      "FriendResult": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/FriendStatus"
+          }
+        }
+      },
+      "FriendStatus": {
+        "type": "string",
+        "enum": [
+          "requested",
+          "friends"
+        ]
       },
       "Id": {
         "type": "string",
@@ -1089,6 +1586,41 @@
           "organization"
         ]
       },
+      "Page_Connected": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A connected profile and when the connection was made.",
+              "required": [
+                "profile",
+                "since"
+              ],
+              "properties": {
+                "profile": {
+                  "$ref": "#/components/schemas/Profile"
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "An error response body (RFC 9457).",
@@ -1252,6 +1784,41 @@
           },
           "session": {
             "$ref": "#/components/schemas/SessionInfo"
+          }
+        }
+      },
+      "Relation": {
+        "type": "object",
+        "required": [
+          "following",
+          "followed_by",
+          "friends",
+          "request_sent",
+          "request_received",
+          "blocking",
+          "muting"
+        ],
+        "properties": {
+          "following": {
+            "type": "boolean"
+          },
+          "followed_by": {
+            "type": "boolean"
+          },
+          "friends": {
+            "type": "boolean"
+          },
+          "request_sent": {
+            "type": "boolean"
+          },
+          "request_received": {
+            "type": "boolean"
+          },
+          "blocking": {
+            "type": "boolean"
+          },
+          "muting": {
+            "type": "boolean"
           }
         }
       },
@@ -1490,6 +2057,10 @@
     {
       "name": "profiles",
       "description": "Person and organization profiles."
+    },
+    {
+      "name": "graph",
+      "description": "Follows, friendships, blocks and mutes."
     }
   ]
 }

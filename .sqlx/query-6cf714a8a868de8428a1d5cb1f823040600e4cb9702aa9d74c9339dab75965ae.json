@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET state = $2, updated_at = now(),\n             published_at = CASE WHEN $2 = 'published'::content_state THEN COALESCE(published_at, now())\n                                 ELSE published_at END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        {
+          "Custom": {
+            "name": "content_state",
+            "kind": {
+              "Enum": [
+                "draft",
+                "scheduled",
+                "processing",
+                "published",
+                "hidden",
+                "deleted"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6cf714a8a868de8428a1d5cb1f823040600e4cb9702aa9d74c9339dab75965ae"
+}

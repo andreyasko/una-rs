@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account_id: Id\", p.kind AS \"kind: ProfileKind\",\n                  p.handle::text AS handle, p.display_name, p.about, p.status AS \"status: ProfileStatus\", p.created_at\n           FROM profiles p\n           WHERE p.status = 'active' AND p.kind <> 'group'\n             AND (p.display_name ILIKE '%' || $1 || '%' OR p.handle::text ILIKE $1 || '%' OR p.display_name % $2)\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)\n                                                    OR (b.blocker_id = $3 AND b.blocked_id = p.id))\n           ORDER BY (p.handle::text = lower($2)) DESC, similarity(p.display_name, $2) DESC, p.id\n           LIMIT $4",
+  "query": "UPDATE profiles SET\n               display_name = COALESCE($2, display_name),\n               handle = CASE WHEN $3 THEN ($4::text)::citext ELSE handle END,\n               about = COALESCE($5, about),\n               updated_at = now()\n           WHERE id = $1\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                     handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,28 @@
       },
       {
         "ordinal": 7,
+        "name": "avatar: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "avatar_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "cover: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "cover_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -111,10 +133,11 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
         "Int8",
-        "Int8"
+        "Text",
+        "Bool",
+        "Text",
+        "Text"
       ]
     },
     "nullable": [
@@ -125,8 +148,10 @@
       false,
       false,
       false,
+      true,
+      true,
       false
     ]
   },
-  "hash": "64e723c84431a8cbf73260d174e7f3422662470c9720cb16b99dedf896e30575"
+  "hash": "8d90d04bf543266acf8596973b5cb61a10ace2ac9537c57b65abeac4d935fa5b"
 }

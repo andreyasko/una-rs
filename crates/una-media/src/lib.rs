@@ -13,6 +13,7 @@
 
 mod api;
 mod process;
+mod profile_images;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -71,7 +72,7 @@ impl Module for MediaModule {
             "0 */15 * * * *",
             process::PruneUploads,
         );
-        r.routes(api::routes());
+        r.routes(api::routes().merge(profile_images::routes()));
     }
 }
 

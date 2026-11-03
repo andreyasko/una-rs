@@ -1,14 +1,26 @@
 /**
- * Typed client for the una-rs API. `schema.ts` is generated from una-rs's
- * OpenAPI document (`yarn workspace una-rs-client generate`); don't edit it.
+ * Typed client for the una-rs API. `schema.ts` and `blocks.ts` are generated
+ * from una-rs's OpenAPI document (`yarn workspace una-rs-client generate`);
+ * don't edit them.
  */
 import createClient, { type ClientOptions } from 'openapi-fetch';
+import type { BlockData, BlockKind } from './blocks';
 import type { components, paths } from './schema';
 
 export type { components, paths } from './schema';
+export { BLOCK_ENDPOINTS, PAGED_BLOCKS, type BlockData, type BlockKind } from './blocks';
 
 /** A schema from the una-rs API document, by name: `Schema<'Post'>`. */
 export type Schema<Name extends keyof components['schemas']> = components['schemas'][Name];
+
+/**
+ * A block of a resolved page with its `data` typed by `kind`; narrow on
+ * `kind` to get that kind's data. A server newer than this client can send
+ * kinds it doesn't list, so check `kind` against `BlockData` before casting.
+ */
+export type TypedBlock<K extends BlockKind = BlockKind> = K extends BlockKind
+    ? Omit<Schema<'ResolvedBlock'>, 'kind' | 'data'> & { kind: K; data?: BlockData[K] | null }
+    : never;
 
 /**
  * A client for una-rs at `baseUrl` (the origin; paths start with

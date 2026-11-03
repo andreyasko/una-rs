@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO profiles (id, account_id, kind, handle, display_name, status)\n           VALUES ($1, $2, $3, $4::text, $5, $6)\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                     handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\", created_at",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at\n           FROM profiles WHERE account_id = $1 ORDER BY id",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,28 @@
       },
       {
         "ordinal": 7,
+        "name": "avatar: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "avatar_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "cover: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "cover_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -111,34 +133,7 @@
     ],
     "parameters": {
       "Left": [
-        "Int8",
-        "Int8",
-        {
-          "Custom": {
-            "name": "profile_kind",
-            "kind": {
-              "Enum": [
-                "person",
-                "organization",
-                "group"
-              ]
-            }
-          }
-        },
-        "Text",
-        "Text",
-        {
-          "Custom": {
-            "name": "profile_status",
-            "kind": {
-              "Enum": [
-                "active",
-                "pending",
-                "suspended"
-              ]
-            }
-          }
-        }
+        "Int8"
       ]
     },
     "nullable": [
@@ -149,8 +144,10 @@
       false,
       false,
       false,
+      true,
+      true,
       false
     ]
   },
-  "hash": "dbd9e83358d866e17e2e900aad00ad8e35e28da93a3e404630e0a148023a7782"
+  "hash": "130a4ddf58fe320b7d15a579cad8e51350af00836c3e18a59640e03320b84347"
 }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_content::{ViewerCtx, push_visible};
 use una_core::{Error, Id, Page, PageRequest};
-use una_identity::{MaybeViewer, Profile, ProfileKind, ProfileStatus};
+use una_identity::{ImagePath, MaybeViewer, Profile, ProfileKind, ProfileStatus};
 use una_kernel::http::{ApiResult, Json, Query};
 use una_kernel::{AppState, Manifest, Module, Registrar};
 use utoipa::{IntoParams, ToSchema};
@@ -140,7 +140,8 @@ async fn search_profiles(
     let profiles = sqlx::query_as!(
         Profile,
         r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
-                  p.handle::text AS handle, p.display_name, p.about, p.status AS "status: ProfileStatus", p.created_at
+                  p.handle::text AS handle, p.display_name, p.about, p.status AS "status: ProfileStatus",
+                  p.avatar_media_id AS "avatar: ImagePath", p.cover_media_id AS "cover: ImagePath", p.created_at
            FROM profiles p
            WHERE p.status = 'active' AND p.kind <> 'group'
              AND (p.display_name ILIKE '%' || $1 || '%' OR p.handle::text ILIKE $1 || '%' OR p.display_name % $2)

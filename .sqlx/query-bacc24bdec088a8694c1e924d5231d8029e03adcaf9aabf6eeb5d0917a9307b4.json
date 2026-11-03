@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\", created_at\n           FROM profiles WHERE handle = ($1::text)::citext",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at\n           FROM profiles WHERE id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,28 @@
       },
       {
         "ordinal": 7,
+        "name": "avatar: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "avatar_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "cover: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "cover_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -111,7 +133,7 @@
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Int8Array"
       ]
     },
     "nullable": [
@@ -122,8 +144,10 @@
       false,
       false,
       false,
+      true,
+      true,
       false
     ]
   },
-  "hash": "ba2c37f8e5c1e25a2db1f4bee436f36d94ad030f1554bfd1c1a3cb6e5cef595d"
+  "hash": "bacc24bdec088a8694c1e924d5231d8029e03adcaf9aabf6eeb5d0917a9307b4"
 }

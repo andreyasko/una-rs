@@ -33,6 +33,19 @@ const RESERVED_HANDLES: &[&str] = &[
     "una",
 ];
 
+/// An image served at a stable path, `/api/v1/images/{id}`, relative to the
+/// API's origin. Add `?size=thumb`, `medium` or `large` for a smaller copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, ToSchema)]
+#[sqlx(transparent)]
+#[schema(value_type = String, example = "/api/v1/images/1203897410298712064")]
+pub struct ImagePath(pub Id);
+
+impl Serialize for ImagePath {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&format!("/api/v1/images/{}", self.0))
+    }
+}
+
 /// A profile as anyone allowed to see it sees it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Profile {
@@ -44,6 +57,10 @@ pub struct Profile {
     pub display_name: String,
     pub about: String,
     pub status: ProfileStatus,
+    /// Square picture, if set.
+    pub avatar: Option<ImagePath>,
+    /// Wide banner, if set.
+    pub cover: Option<ImagePath>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -51,7 +68,8 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
     Ok(sqlx::query_as!(
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
-                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at
+                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
            FROM profiles WHERE account_id = $1 ORDER BY id"#,
         account_id.get(),
     )
@@ -63,7 +81,8 @@ pub async fn load_profile(db: &Db, id: Id) -> Result<Option<Profile>> {
     Ok(sqlx::query_as!(
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
-                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at
+                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
            FROM profiles WHERE id = $1"#,
         id.get(),
     )
@@ -75,7 +94,8 @@ pub(crate) async fn load_profile_by_handle(db: &Db, handle: &str) -> Result<Opti
     Ok(sqlx::query_as!(
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
-                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at
+                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
            FROM profiles WHERE handle = ($1::text)::citext"#,
         handle,
     )
@@ -416,7 +436,8 @@ pub async fn load_profiles_by_ids(db: &Db, ids: &[Id]) -> Result<Vec<Profile>> {
     Ok(sqlx::query_as!(
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
-                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at
+                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
            FROM profiles WHERE id = ANY($1)"#,
         &ids,
     )

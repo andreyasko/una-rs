@@ -275,3 +275,99 @@ async fn unattached_uploads_expire(pool: PgPool) {
         "the stored object is gone too"
     );
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn profiles_claim_uploads_as_public_avatars(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let bob = app.member("bob").await;
+    let avatar_url = format!("/api/v1/profiles/{}/avatar", ana.profile_id);
+
+    let upload = |auth: Auth, bytes: Vec<u8>, name: &'static str| {
+        let app = &app;
+        async move {
+            app.upload(&auth, name, &bytes).await.body["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    };
+    let picture = upload(ana.auth.clone(), jpeg(800, 800), "me.jpg").await;
+    app.kernel.run_pending().await.unwrap();
+
+    // Someone else's profile, someone else's upload, and nothing at all are refused.
+    let theirs = app
+        .put(
+            &format!("/api/v1/profiles/{}/avatar", bob.profile_id),
+            &ana.auth,
+            serde_json::json!({ "media_id": picture }),
+        )
+        .await;
+    assert_eq!(theirs.status, StatusCode::FORBIDDEN);
+    let bobs = upload(bob.auth.clone(), jpeg(10, 10), "b.jpg").await;
+    let foreign = app
+        .put(
+            &avatar_url,
+            &ana.auth,
+            serde_json::json!({ "media_id": bobs }),
+        )
+        .await;
+    assert_eq!(foreign.body["errors"][0]["code"], "unknown_media");
+    let guest = app
+        .put(
+            &avatar_url,
+            &Auth::None,
+            serde_json::json!({ "media_id": picture }),
+        )
+        .await;
+    assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
+
+    let set = app
+        .put(
+            &avatar_url,
+            &ana.auth,
+            serde_json::json!({ "media_id": picture }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    let path = set.body["avatar"].as_str().unwrap().to_owned();
+    assert_eq!(path, format!("/api/v1/images/{picture}"));
+
+    // Public, resized, cacheable, and no longer an expiring upload.
+    let (status, headers, bytes) = app.raw(&format!("{path}?size=thumb")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "image/jpeg");
+    assert!(
+        headers["cache-control"]
+            .to_str()
+            .unwrap()
+            .starts_with("public")
+    );
+    assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 320);
+    let expires: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT expires_at FROM media WHERE id = $1")
+            .bind(picture.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(expires.is_none());
+
+    // Another upload that isn't a picture of a profile isn't served here.
+    let loose = upload(ana.auth.clone(), jpeg(10, 10), "x.jpg").await;
+    assert_eq!(
+        app.raw(&format!("/api/v1/images/{loose}")).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Replacing the avatar lets the old picture expire; clearing removes it.
+    let cleared = app.delete(&avatar_url, &ana.auth).await;
+    assert!(cleared.body["avatar"].is_null());
+    assert_eq!(app.raw(&path).await.0, StatusCode::NOT_FOUND);
+    let expires: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT expires_at FROM media WHERE id = $1")
+            .bind(picture.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(expires.is_some());
+}

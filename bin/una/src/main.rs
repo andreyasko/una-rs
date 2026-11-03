@@ -356,6 +356,23 @@ mod tests {
         assert!(missing.is_empty(), "undefined schemas: {missing:?}");
     }
 
+    /// Every block type in `x-una-blocks` names a GET route of the document,
+    /// so clients can type block data from it.
+    #[test]
+    fn block_endpoints_are_documented() {
+        let registry = una_kernel::Registry::build(&super::modules::all()).unwrap();
+        let doc = serde_json::to_value(una_api::openapi(registry)).unwrap();
+        let blocks = doc["x-una-blocks"].as_object().unwrap();
+        assert!(!blocks.is_empty());
+        for (kind, block) in blocks {
+            let endpoint = block["endpoint"].as_str().unwrap();
+            assert!(
+                doc["paths"][endpoint]["get"].is_object(),
+                "{kind}: no GET {endpoint}"
+            );
+        }
+    }
+
     /// No two `ToSchema` types share a schema name. utoipa keeps one of
     /// them silently, so the other's routes are documented with the wrong
     /// shape. Rename one with `#[schema(as = …)]`.

@@ -1,0 +1,269 @@
+//! Avatars and covers: uploads a profile claims as its pictures, and the
+//! stable route that serves them.
+
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
+use futures::TryStreamExt;
+use object_store::ObjectStoreExt;
+use object_store::path::Path as StorePath;
+use serde::Deserialize;
+use una_core::{Error, Id};
+use una_identity::{
+    Profile, ProfileImage, Viewer, load_profile, profile_to_edit, set_profile_image,
+};
+use una_kernel::AppState;
+use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::Storage;
+use crate::api::StoredVariant;
+
+/// Caches may keep an image this long; a new picture has a new id.
+const CACHE_SECS: u32 = 24 * 60 * 60;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(set_avatar, clear_avatar))
+        .routes(routes!(set_cover, clear_cover))
+        .routes(routes!(image))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ProfileImageRequest {
+    /// An image the account uploaded and hasn't attached to anything else.
+    pub media_id: Id,
+}
+
+/// Makes an upload the profile's avatar.
+#[utoipa::path(
+    put, path = "/profiles/{id}/avatar", tag = "profiles", operation_id = "setProfileAvatar",
+    params(("id" = Id, Path)), request_body = ProfileImageRequest,
+    responses(
+        (status = 200, body = Profile),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`unknown_media` or `not_an_image`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn set_avatar(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(request): Json<ProfileImageRequest>,
+) -> ApiResult<Json<Profile>> {
+    set(
+        &state,
+        &viewer,
+        id,
+        ProfileImage::Avatar,
+        Some(request.media_id),
+    )
+    .await
+}
+
+/// Removes the profile's avatar.
+#[utoipa::path(
+    delete, path = "/profiles/{id}/avatar", tag = "profiles", operation_id = "clearProfileAvatar",
+    params(("id" = Id, Path)),
+    responses((status = 200, body = Profile), (status = 403, body = Problem, content_type = "application/problem+json")),
+)]
+async fn clear_avatar(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Profile>> {
+    set(&state, &viewer, id, ProfileImage::Avatar, None).await
+}
+
+/// Makes an upload the profile's cover.
+#[utoipa::path(
+    put, path = "/profiles/{id}/cover", tag = "profiles", operation_id = "setProfileCover",
+    params(("id" = Id, Path)), request_body = ProfileImageRequest,
+    responses(
+        (status = 200, body = Profile),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`unknown_media` or `not_an_image`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn set_cover(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(request): Json<ProfileImageRequest>,
+) -> ApiResult<Json<Profile>> {
+    set(
+        &state,
+        &viewer,
+        id,
+        ProfileImage::Cover,
+        Some(request.media_id),
+    )
+    .await
+}
+
+/// Removes the profile's cover.
+#[utoipa::path(
+    delete, path = "/profiles/{id}/cover", tag = "profiles", operation_id = "clearProfileCover",
+    params(("id" = Id, Path)),
+    responses((status = 200, body = Profile), (status = 403, body = Problem, content_type = "application/problem+json")),
+)]
+async fn clear_cover(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Profile>> {
+    set(&state, &viewer, id, ProfileImage::Cover, None).await
+}
+
+async fn set(
+    state: &AppState,
+    viewer: &Viewer,
+    id: Id,
+    image: ProfileImage,
+    media_id: Option<Id>,
+) -> ApiResult<Json<Profile>> {
+    let profile = profile_to_edit(state, viewer, id).await?;
+    let previous = match image {
+        ProfileImage::Avatar => profile.avatar,
+        ProfileImage::Cover => profile.cover,
+    }
+    .map(|p| p.0);
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if let Some(media_id) = media_id {
+        // The account's own unattached image, or this profile's current one.
+        let kind = sqlx::query_scalar!(
+            r#"UPDATE media SET expires_at = NULL
+               WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND state <> 'failed'
+               RETURNING kind::text AS "kind!""#,
+            media_id.get(),
+            profile.account_id.get(),
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+        match kind.as_deref() {
+            None => {
+                return Err(Error::invalid(
+                    "media_id",
+                    "unknown_media",
+                    "The upload doesn't exist or is already used.",
+                )
+                .into());
+            }
+            Some("image") => {}
+            Some(_) => {
+                return Err(Error::invalid("media_id", "not_an_image", "Upload an image.").into());
+            }
+        }
+    }
+    set_profile_image(&mut tx, state, id, image, media_id).await?;
+    if let Some(old) = previous.filter(|old| Some(*old) != media_id) {
+        // No longer a picture anywhere: let the cleanup job remove it.
+        sqlx::query!(
+            "UPDATE media SET expires_at = now() + interval '1 hour'
+             WHERE id = $1 AND content_id IS NULL
+               AND NOT EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = $1)
+               AND NOT EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = $1)",
+            old.get(),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    let updated = load_profile(state.db(), id)
+        .await?
+        .ok_or(Error::not_found("profile"))?;
+    Ok(Json(updated))
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ImageSize {
+    Thumb,
+    Medium,
+    Large,
+    /// The upload as stored.
+    #[default]
+    Original,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ImageQuery {
+    /// A resized copy, when one exists; otherwise the original.
+    #[serde(default)]
+    #[param(inline)]
+    pub size: ImageSize,
+}
+
+/// Serves a profile's avatar or cover. Profile pictures are public: anyone
+/// may load the pictures of an active profile.
+#[utoipa::path(
+    get, path = "/images/{id}", tag = "media", operation_id = "getImage",
+    params(("id" = Id, Path), ImageQuery),
+    responses((status = 200, description = "The image."), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn image(
+    State(state): State<AppState>,
+    Path(id): Path<Id>,
+    Query(query): Query<ImageQuery>,
+) -> ApiResult<Response> {
+    let row = sqlx::query!(
+        r#"SELECT m.storage_key, m.mime, m.variants FROM media m
+           WHERE m.id = $1 AND m.kind = 'image' AND m.state <> 'failed'
+             AND (EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = $1 AND status = 'active')
+                  OR EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = $1 AND status = 'active'))"#,
+        id.get(),
+    )
+    .fetch_optional(state.db().ro())
+    .await
+    .map_err(Error::from)?
+    .ok_or(Error::not_found("image"))?;
+    let name = match query.size {
+        ImageSize::Thumb => Some("thumb"),
+        ImageSize::Medium => Some("medium"),
+        ImageSize::Large => Some("large"),
+        ImageSize::Original => None,
+    };
+    let variant = name
+        .and_then(|n| row.variants.get(n).cloned())
+        .and_then(|v| serde_json::from_value::<StoredVariant>(v).ok());
+    let (key, mime) = match variant {
+        Some(v) => (v.key, v.mime),
+        None => (row.storage_key, row.mime),
+    };
+    if !mime.starts_with("image/") || mime == "image/svg+xml" {
+        return Err(Error::not_found("image").into());
+    }
+    let object = state
+        .ext::<Storage>()
+        .store
+        .get(&StorePath::from(key.as_str()))
+        .await
+        .map_err(|_| Error::not_found("image"))?;
+    let length = object.meta.size;
+    let stream = object.into_stream().map_err(std::io::Error::other);
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CONTENT_LENGTH, length.to_string()),
+            (
+                header::CACHE_CONTROL,
+                format!("public, max-age={CACHE_SECS}"),
+            ),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox".to_owned(),
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
+}

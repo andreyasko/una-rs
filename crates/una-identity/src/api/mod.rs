@@ -1,6 +1,7 @@
 mod account;
 
 pub use account::{CONFIRM_WINDOW_SECS, recently_confirmed};
+pub use profiles::{ProfileImage, profile_to_edit, set_profile_image};
 mod auth;
 mod profiles;
 

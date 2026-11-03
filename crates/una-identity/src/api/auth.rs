@@ -19,7 +19,7 @@ use super::{ClientKind, SessionInfo, client_info, session_parts, with_cookies};
 use crate::crypto::{self, PasswordCheck};
 use crate::events::{AccountRegistered, ProfileCreated};
 use crate::model::{AccountStatus, ProfileKind, ProfileStatus, SessionKind, TokenPurpose};
-use crate::service::{self, Profile, Validator};
+use crate::service::{self, ImagePath, Profile, Validator};
 use crate::viewer::{MaybeViewer, Viewer, clear_cookies};
 use crate::{Identity, IdentitySettings, totp};
 
@@ -198,7 +198,8 @@ pub(crate) async fn insert_profile(
         r#"INSERT INTO profiles (id, account_id, kind, handle, display_name, status)
            VALUES ($1, $2, $3, $4::text, $5, $6)
            RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
-                     handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at"#,
+                     handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at"#,
         id.get(),
         account_id.get(),
         kind as ProfileKind,

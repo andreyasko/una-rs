@@ -138,6 +138,11 @@ impl Registry {
 
     /// Every module's routes merged without runtime gates. Used to export the
     /// OpenAPI document without a database.
+    /// Every block type, for describing them in the API document.
+    pub fn blocks(&self) -> &[BlockSpec] {
+        &self.blocks
+    }
+
     pub fn into_routes(self) -> OpenApiRouter<AppState> {
         self.routes
             .into_iter()

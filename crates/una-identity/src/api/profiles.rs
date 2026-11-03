@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 use super::auth::insert_profile;
 use crate::events::{ProfileCreated, ProfileUpdated};
 use crate::model::{ProfileKind, ProfileStatus};
-use crate::service::{self, Profile, Validator};
+use crate::service::{self, ImagePath, Profile, Validator};
 use crate::viewer::{MaybeViewer, Viewer};
 use crate::{IdentitySettings, permissions};
 
@@ -217,15 +217,7 @@ pub(crate) async fn update_profile(
     Path(id): Path<Id>,
     Json(request): Json<UpdateProfileRequest>,
 ) -> ApiResult<Json<Profile>> {
-    let current = service::load_profile(state.db(), id)
-        .await?
-        .filter(|p| p.kind != ProfileKind::Group)
-        .ok_or(Error::not_found("profile"))?;
-    if current.account_id != viewer.account_id {
-        state
-            .ext::<Acl>()
-            .check(&viewer.roles, permissions::PROFILES_EDIT_ANY)?;
-    }
+    profile_to_edit(&state, &viewer, id).await?;
 
     let mut v = Validator::default();
     let display_name = request
@@ -257,7 +249,8 @@ pub(crate) async fn update_profile(
                updated_at = now()
            WHERE id = $1
            RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
-                     handle::text AS handle, display_name, about, status AS "status: ProfileStatus", created_at"#,
+                     handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at"#,
         id.get(),
         display_name,
         handle.is_some(),
@@ -275,4 +268,58 @@ pub(crate) async fn update_profile(
     publish(&mut tx, state.ids(), &ProfileUpdated { profile_id: id }).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(profile))
+}
+
+/// A person or organization profile the viewer may edit: their own, or any
+/// with `edit_any`. Groups are edited through the groups module.
+pub async fn profile_to_edit(
+    state: &AppState,
+    viewer: &Viewer,
+    id: Id,
+) -> una_core::Result<Profile> {
+    let profile = service::load_profile(state.db(), id)
+        .await?
+        .filter(|p| p.kind != ProfileKind::Group)
+        .ok_or(Error::not_found("profile"))?;
+    if profile.account_id != viewer.account_id {
+        state
+            .ext::<Acl>()
+            .check(&viewer.roles, permissions::PROFILES_EDIT_ANY)?;
+    }
+    Ok(profile)
+}
+
+/// Which picture of a profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileImage {
+    Avatar,
+    Cover,
+}
+
+/// Sets or clears a profile's avatar or cover in the caller's transaction and
+/// announces the change. The caller has checked the profile and the upload.
+pub async fn set_profile_image(
+    tx: &mut sqlx::PgConnection,
+    state: &AppState,
+    profile_id: Id,
+    image: ProfileImage,
+    media_id: Option<Id>,
+) -> una_core::Result<()> {
+    let media = media_id.map(Id::get);
+    match image {
+        ProfileImage::Avatar => sqlx::query!(
+            "UPDATE profiles SET avatar_media_id = $2, updated_at = now() WHERE id = $1",
+            profile_id.get(),
+            media,
+        ),
+        ProfileImage::Cover => sqlx::query!(
+            "UPDATE profiles SET cover_media_id = $2, updated_at = now() WHERE id = $1",
+            profile_id.get(),
+            media,
+        ),
+    }
+    .execute(&mut *tx)
+    .await?;
+    publish(tx, state.ids(), &ProfileUpdated { profile_id }).await?;
+    Ok(())
 }

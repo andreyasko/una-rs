@@ -1321,6 +1321,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/images/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Serves a profile's avatar or cover. Profile pictures are public: anyone
+         *     may load the pictures of an active profile.
+         */
+        get: operations["getImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/layout/menus/{name}": {
         parameters: {
             query?: never;
@@ -1878,6 +1898,24 @@ export interface paths {
         patch: operations["updateProfile"];
         trace?: never;
     };
+    "/api/v1/profiles/{id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Makes an upload the profile's avatar. */
+        put: operations["setProfileAvatar"];
+        post?: never;
+        /** Removes the profile's avatar. */
+        delete: operations["clearProfileAvatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profiles/{id}/block": {
         parameters: {
             query?: never;
@@ -1907,6 +1945,24 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profiles/{id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Makes an upload the profile's cover. */
+        put: operations["setProfileCover"];
+        post?: never;
+        /** Removes the profile's cover. */
+        delete: operations["clearProfileCover"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2503,6 +2559,12 @@ export interface components {
          * @example 1203897410298712064
          */
         Id: string;
+        /**
+         * @description An image served at a stable path, `/api/v1/images/{id}`, relative to the
+         *     API's origin. Add `?size=thumb`, `medium` or `large` for a smaller copy.
+         * @example /api/v1/images/1203897410298712064
+         */
+        ImagePath: string;
         InviteLink: {
             id: components["schemas"]["Id"];
             /** @description Shown once. Send it as `token` to join. */
@@ -3209,8 +3271,14 @@ export interface components {
             display_name: string;
             about: string;
             status: components["schemas"]["ProfileStatus"];
+            avatar?: components["schemas"]["ImagePath"] | null;
+            cover?: components["schemas"]["ImagePath"] | null;
             /** Format: date-time */
             created_at: string;
+        };
+        ProfileImageRequest: {
+            /** @description An image the account uploaded and hasn't attached to anything else. */
+            media_id: components["schemas"]["Id"];
         };
         /** @enum {string} */
         ProfileKind: "person" | "organization" | "group";
@@ -3286,8 +3354,8 @@ export interface components {
             title: string;
             title_key?: string | null;
             /**
-             * @description Where the data came from, under `/api/v1`; for paged blocks, fetch
-             *     more by adding `cursor`.
+             * @description The path the data came from, starting with `/api/v1` and with its
+             *     query; for paged blocks, fetch more by adding `cursor`.
              */
             endpoint?: string | null;
             paged: boolean;
@@ -6523,6 +6591,37 @@ export interface operations {
             };
         };
     };
+    getImage: {
+        parameters: {
+            query?: {
+                /** @description A resized copy, when one exists; otherwise the original. */
+                size?: "thumb" | "medium" | "large" | "original";
+            };
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getMenu: {
         parameters: {
             query?: {
@@ -7559,6 +7658,85 @@ export interface operations {
             };
         };
     };
+    setProfileAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileImageRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `unknown_media` or `not_an_image`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    clearProfileAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     block: {
         parameters: {
             query?: never;
@@ -7617,6 +7795,85 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setProfileCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileImageRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `unknown_media` or `not_an_image`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    clearProfileCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

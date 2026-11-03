@@ -29,11 +29,13 @@ use una_kernel::{
     AppState, Job, Manifest, Module, PermissionSpec, Registrar, SettingsGroup, roles,
 };
 
-pub use api::{CONFIRM_WINDOW_SECS, recently_confirmed};
+pub use api::{
+    CONFIRM_WINDOW_SECS, ProfileImage, profile_to_edit, recently_confirmed, set_profile_image,
+};
 pub use crypto::hash_password;
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
 pub use service::{
-    Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
+    ImagePath, Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
     mark_email_verified, owned_profile_ids,
 };
 pub use viewer::{MaybeViewer, Viewer, profile_roles};

@@ -55,8 +55,8 @@ pub struct ResolvedBlock {
     pub kind: String,
     pub title: String,
     pub title_key: Option<String>,
-    /// Where the data came from, under `/api/v1`; for paged blocks, fetch
-    /// more by adding `cursor`.
+    /// The path the data came from, starting with `/api/v1` and with its
+    /// query; for paged blocks, fetch more by adding `cursor`.
     pub endpoint: Option<String>,
     pub paged: bool,
     /// The endpoint's response body: the block's first page.

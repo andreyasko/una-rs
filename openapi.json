@@ -4079,6 +4079,54 @@
         }
       }
     },
+    "/api/v1/images/{id}": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Serves a profile's avatar or cover. Profile pictures are public: anyone\nmay load the pictures of an active profile.",
+        "operationId": "getImage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "A resized copy, when one exists; otherwise the original.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "thumb",
+                "medium",
+                "large",
+                "original"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/layout/menus/{name}": {
       "get": {
         "tags": [
@@ -5503,6 +5551,111 @@
         }
       }
     },
+    "/api/v1/profiles/{id}/avatar": {
+      "put": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Makes an upload the profile's avatar.",
+        "operationId": "setProfileAvatar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileImageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`unknown_media` or `not_an_image`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Removes the profile's avatar.",
+        "operationId": "clearProfileAvatar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/profiles/{id}/block": {
       "post": {
         "tags": [
@@ -5572,6 +5725,111 @@
             }
           },
           "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/cover": {
+      "put": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Makes an upload the profile's cover.",
+        "operationId": "setProfileCover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileImageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`unknown_media` or `not_an_image`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Removes the profile's cover.",
+        "operationId": "clearProfileCover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7428,6 +7686,11 @@
         "type": "string",
         "description": "Time-ordered identifier, encoded in JSON as a decimal string.",
         "example": "1203897410298712064"
+      },
+      "ImagePath": {
+        "type": "string",
+        "description": "An image served at a stable path, `/api/v1/images/{id}`, relative to the\nAPI's origin. Add `?size=thumb`, `medium` or `large` for a smaller copy.",
+        "example": "/api/v1/images/1203897410298712064"
       },
       "InviteLink": {
         "type": "object",
@@ -10157,9 +10420,43 @@
           "status": {
             "$ref": "#/components/schemas/ProfileStatus"
           },
+          "avatar": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImagePath",
+                "description": "Square picture, if set."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImagePath",
+                "description": "Wide banner, if set."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ProfileImageRequest": {
+        "type": "object",
+        "required": [
+          "media_id"
+        ],
+        "properties": {
+          "media_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "An image the account uploaded and hasn't attached to anything else."
           }
         }
       },
@@ -10456,7 +10753,7 @@
               "string",
               "null"
             ],
-            "description": "Where the data came from, under `/api/v1`; for paged blocks, fetch\nmore by adding `cursor`."
+            "description": "The path the data came from, starting with `/api/v1` and with its\nquery; for paged blocks, fetch more by adding `cursor`."
           },
           "paged": {
             "type": "boolean"
@@ -11204,5 +11501,71 @@
       "name": "layout",
       "description": "Server-driven pages and menus, form schemas, and their editing for Studio."
     }
-  ]
+  ],
+  "x-una-blocks": {
+    "discussions.categories": {
+      "endpoint": "/api/v1/discussions/categories",
+      "paged": false
+    },
+    "discussions.list": {
+      "endpoint": "/api/v1/discussions",
+      "paged": true
+    },
+    "discussions.participants": {
+      "endpoint": "/api/v1/discussions/{id}/participants",
+      "paged": false
+    },
+    "discussions.view": {
+      "endpoint": "/api/v1/discussions/{id}",
+      "paged": false
+    },
+    "groups.list": {
+      "endpoint": "/api/v1/groups",
+      "paged": true
+    },
+    "groups.view": {
+      "endpoint": "/api/v1/groups/{id}",
+      "paged": false
+    },
+    "identity.profile": {
+      "endpoint": "/api/v1/profiles/{id}",
+      "paged": false
+    },
+    "notify.list": {
+      "endpoint": "/api/v1/notifications",
+      "paged": true
+    },
+    "posts.list": {
+      "endpoint": "/api/v1/posts",
+      "paged": true
+    },
+    "posts.view": {
+      "endpoint": "/api/v1/posts/{id}",
+      "paged": false
+    },
+    "social.comments": {
+      "endpoint": "/api/v1/content/{id}/comments",
+      "paged": true
+    },
+    "timeline.for_you": {
+      "endpoint": "/api/v1/feeds/for-you",
+      "paged": true
+    },
+    "timeline.home": {
+      "endpoint": "/api/v1/feeds/home",
+      "paged": true
+    },
+    "timeline.hot": {
+      "endpoint": "/api/v1/feeds/hot",
+      "paged": true
+    },
+    "timeline.profile": {
+      "endpoint": "/api/v1/profiles/{id}/timeline",
+      "paged": true
+    },
+    "timeline.public": {
+      "endpoint": "/api/v1/feeds/public",
+      "paged": true
+    }
+  }
 }

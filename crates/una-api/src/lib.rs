@@ -62,8 +62,26 @@ pub fn admin_app(state: AppState) -> Router {
 }
 
 /// The OpenAPI document for a set of modules, without a database.
+/// The API document. Besides the routes, `x-una-blocks` lists every block
+/// type with its endpoint, so clients can type each block's `data` as that
+/// endpoint's response.
 pub fn openapi(registry: Registry) -> OpenApiDoc {
-    document(registry.into_routes()).into_openapi()
+    let blocks: serde_json::Map<String, serde_json::Value> = registry
+        .blocks()
+        .iter()
+        .map(|b| {
+            let endpoint = format!("{API_PREFIX}{}", b.endpoint);
+            (
+                b.kind.to_owned(),
+                serde_json::json!({ "endpoint": endpoint, "paged": b.paged }),
+            )
+        })
+        .collect();
+    let mut doc = document(registry.into_routes()).into_openapi();
+    doc.extensions
+        .get_or_insert_with(Default::default)
+        .insert("x-una-blocks".to_owned(), serde_json::Value::Object(blocks));
+    doc
 }
 
 fn document(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

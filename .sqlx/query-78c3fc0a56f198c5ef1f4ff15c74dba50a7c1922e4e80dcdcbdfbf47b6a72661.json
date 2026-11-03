@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE profiles SET\n               display_name = COALESCE($2, display_name),\n               handle = CASE WHEN $3 THEN ($4::text)::citext ELSE handle END,\n               about = COALESCE($5, about),\n               updated_at = now()\n           WHERE id = $1\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                     handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\", created_at",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at\n           FROM profiles WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,28 @@
       },
       {
         "ordinal": 7,
+        "name": "avatar: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "avatar_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "cover: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "cover_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -111,11 +133,7 @@
     ],
     "parameters": {
       "Left": [
-        "Int8",
-        "Text",
-        "Bool",
-        "Text",
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
@@ -126,8 +144,10 @@
       false,
       false,
       false,
+      true,
+      true,
       false
     ]
   },
-  "hash": "1e990ce3a49515c98a3579d5aa9a1fb4865287d718ce902f850b0585c4884ca7"
+  "hash": "78c3fc0a56f198c5ef1f4ff15c74dba50a7c1922e4e80dcdcbdfbf47b6a72661"
 }

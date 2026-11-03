@@ -73,7 +73,12 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
     let (mut shown, mut hidden) = (0, 0);
     for seed in 0..SCENARIOS {
         let mut rng = StdRng::seed_from_u64(seed);
-        sqlx::query("TRUNCATE follows, friendships, blocks, content CASCADE")
+        // Not `TRUNCATE ... CASCADE`: through media, it would empty `profiles` too.
+        sqlx::query("TRUNCATE follows, friendships, blocks")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM content")
             .execute(&pool)
             .await
             .unwrap();

@@ -3816,6 +3816,7 @@ dependencies = [
  "una-content",
  "una-core",
  "una-db",
+ "una-discussions",
  "una-graph",
  "una-groups",
  "una-identity",
@@ -3930,6 +3931,35 @@ dependencies = [
  "serde",
  "sqlx",
  "tracing",
+]
+
+[[package]]
+name = "una-discussions"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-graph",
+ "una-groups",
+ "una-identity",
+ "una-kernel",
+ "una-media",
+ "una-notify",
+ "una-realtime",
+ "una-search",
+ "una-social",
+ "una-testkit",
+ "utoipa",
+ "utoipa-axum",
 ]
 
 [[package]]

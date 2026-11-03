@@ -1,0 +1,850 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use una_testkit::{Auth, Member, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+            Arc::new(una_media::MediaModule),
+            Arc::new(una_realtime::RealtimeModule),
+            Arc::new(una_notify::NotifyModule),
+            Arc::new(una_search::SearchModule),
+            Arc::new(una_groups::GroupsModule),
+            Arc::new(una_discussions::DiscussionsModule),
+        ],
+    )
+    .await
+}
+
+async fn start(app: &TestApp, who: &Member, body: Value) -> String {
+    let reply = app.post("/api/v1/discussions", &who.auth, body).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+fn simple(title: &str) -> Value {
+    json!({ "title": title, "body_html": format!("<p>About {title}</p>") })
+}
+
+async fn reply(app: &TestApp, who: &Member, discussion: &str, body: &str) -> una_testkit::Reply {
+    app.post(
+        &format!("/api/v1/content/{discussion}/comments"),
+        &who.auth,
+        json!({ "body": body }),
+    )
+    .await
+}
+
+async fn replied(app: &TestApp, who: &Member, discussion: &str, body: &str) -> String {
+    let r = reply(app, who, discussion, body).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    r.body["id"].as_str().unwrap().to_owned()
+}
+
+async fn get(app: &TestApp, who: &Auth, discussion: &str) -> una_testkit::Reply {
+    app.get(&format!("/api/v1/discussions/{discussion}"), who)
+        .await
+}
+
+fn titles(page: &Value) -> Vec<String> {
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["title"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+async fn list(app: &TestApp, who: &Auth, query: &str) -> Vec<String> {
+    let reply = app.get(&format!("/api/v1/discussions?{query}"), who).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    titles(&reply.body)
+}
+
+/// Kind and actor count of each notification, newest first.
+async fn notes(app: &TestApp, who: &Member) -> Vec<(String, i64)> {
+    app.kernel.run_pending().await.unwrap();
+    let list = app.get("/api/v1/notifications", &who.auth).await.body;
+    list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                n["kind"].as_str().unwrap().to_owned(),
+                n["actors"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn starting_and_editing(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let id = start(
+        &app,
+        &ana,
+        json!({ "title": "  Tokio or async-std?  ", "body_html": "<p onclick=\"x()\">Which runtime?</p><script>1</script>" }),
+    )
+    .await;
+    let seen = get(&app, &ana.auth, &id).await.body;
+    assert_eq!(seen["title"], "Tokio or async-std?");
+    assert_eq!(seen["body_html"], "<p>Which runtime?</p>");
+    assert_eq!(seen["excerpt"], "Which runtime?");
+    assert_eq!(seen["author"]["handle"], "ana");
+    assert_eq!(
+        seen["viewer"],
+        json!({ "subscribed": true, "seen": true, "unread_replies": 0, "can_edit": true, "can_moderate": false })
+    );
+    assert!(get(&app, &Auth::None, &id).await.body["viewer"].is_null());
+
+    let path = format!("/api/v1/discussions/{id}");
+    let by_bob = app
+        .patch(&path, &bob.auth, json!({ "title": "Mine" }))
+        .await;
+    assert_eq!(by_bob.code(), Some("permission_denied"));
+    let by_ana = app
+        .patch(&path, &ana.auth, json!({ "title": "Tokio" }))
+        .await;
+    assert_eq!(by_ana.body["title"], "Tokio");
+    let by_mod = app
+        .patch(&path, &mod_.auth, json!({ "body_html": "<p>Edited</p>" }))
+        .await;
+    assert_eq!(
+        (
+            by_mod.body["title"].as_str(),
+            by_mod.body["body_html"].as_str()
+        ),
+        (Some("Tokio"), Some("<p>Edited</p>"))
+    );
+
+    assert_eq!(
+        app.delete(&path, &bob.auth).await.code(),
+        Some("permission_denied")
+    );
+    assert_eq!(
+        app.delete(&path, &ana.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        get(&app, &bob.auth, &id).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn replies_move_the_last_reply(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let first = start(&app, &ana, simple("First")).await;
+    app.clock.advance(chrono::Duration::seconds(5));
+    let second = start(&app, &ana, simple("Second")).await;
+    assert_eq!(list(&app, &Auth::None, "").await, ["Second", "First"]);
+    assert_eq!(
+        list(&app, &Auth::None, "filter=unreplied").await,
+        ["Second", "First"]
+    );
+
+    let one = replied(&app, &bob, &first, "one").await;
+    let two = replied(&app, &cyd, &first, "two").await;
+    // Activity order: the replied discussion comes first.
+    assert_eq!(list(&app, &Auth::None, "").await, ["First", "Second"]);
+    assert_eq!(
+        list(&app, &Auth::None, "sort=recent").await,
+        ["Second", "First"]
+    );
+    assert_eq!(
+        list(&app, &Auth::None, "filter=unreplied").await,
+        ["Second"]
+    );
+    let seen = get(&app, &Auth::None, &first).await.body;
+    assert_eq!(seen["stats"]["replies"], 2);
+    assert_eq!(seen["last_reply"]["id"], two.as_str());
+    assert_eq!(seen["last_reply"]["author"]["handle"], "cyd");
+
+    // Deleting the last reply falls back to the one before it.
+    let deleted = app
+        .delete(&format!("/api/v1/comments/{two}"), &cyd.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let seen = get(&app, &Auth::None, &first).await.body;
+    assert_eq!(
+        (
+            seen["last_reply"]["id"].as_str(),
+            seen["stats"]["replies"].as_i64()
+        ),
+        (Some(one.as_str()), Some(1))
+    );
+    app.delete(&format!("/api/v1/comments/{one}"), &bob.auth)
+        .await;
+    let seen = get(&app, &Auth::None, &first).await.body;
+    assert!(seen["last_reply"].is_null());
+    assert_eq!(seen["last_activity_at"], seen["created_at"]);
+    assert_eq!(
+        list(&app, &Auth::None, "filter=unreplied").await,
+        ["Second", "First"]
+    );
+
+    let participants = app
+        .get(
+            &format!("/api/v1/discussions/{second}/participants"),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(participants.body, json!([]));
+    replied(&app, &bob, &second, "a").await;
+    replied(&app, &bob, &second, "b").await;
+    replied(&app, &cyd, &second, "c").await;
+    let participants = app
+        .get(
+            &format!("/api/v1/discussions/{second}/participants"),
+            &Auth::None,
+        )
+        .await
+        .body;
+    let counts: Vec<(&str, i64)> = participants
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["profile"]["handle"].as_str().unwrap(),
+                p["replies"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(counts, [("bob", 2), ("cyd", 1)]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn locking_closes_replies_and_edits(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let id = start(&app, &ana, simple("Heated")).await;
+    let lock = format!("/api/v1/discussions/{id}/lock");
+    assert_eq!(
+        app.post(&lock, &ana.auth, json!({})).await.code(),
+        Some("permission_denied")
+    );
+    let locked = app.post(&lock, &mod_.auth, json!({})).await;
+    assert_eq!(locked.body["locked"], true);
+    assert_eq!(
+        app.post(&lock, &mod_.auth, json!({})).await.status,
+        StatusCode::OK
+    );
+
+    assert_eq!(
+        reply(&app, &bob, &id, "no").await.code(),
+        Some("discussion_locked")
+    );
+    let edit = app
+        .patch(
+            &format!("/api/v1/discussions/{id}"),
+            &ana.auth,
+            json!({ "title": "Calm" }),
+        )
+        .await;
+    assert_eq!(edit.code(), Some("discussion_locked"));
+
+    let unlocked = app.delete(&lock, &mod_.auth).await;
+    assert_eq!(unlocked.body["locked"], false);
+    assert_eq!(
+        reply(&app, &bob, &id, "yes").await.status,
+        StatusCode::CREATED
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pinned_discussions_lead_the_first_page(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, mod_) = (app.member("ana").await, app.member("mod").await);
+    app.grant(&mod_, "moderator").await;
+    let mut ids = Vec::new();
+    for title in ["A", "B", "C", "D"] {
+        ids.push(start(&app, &ana, simple(title)).await);
+        app.clock.advance(chrono::Duration::seconds(1));
+    }
+    let pin = format!("/api/v1/discussions/{}/pin", ids[0]);
+    assert_eq!(
+        app.post(&pin, &ana.auth, json!({})).await.code(),
+        Some("permission_denied")
+    );
+    assert_eq!(
+        app.post(&pin, &mod_.auth, json!({})).await.body["pinned"],
+        true
+    );
+
+    let first = app
+        .get("/api/v1/discussions?limit=2", &Auth::None)
+        .await
+        .body;
+    assert_eq!(titles(&first), ["A", "D", "C"]);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let second = app
+        .get(
+            &format!("/api/v1/discussions?limit=2&cursor={cursor}"),
+            &Auth::None,
+        )
+        .await
+        .body;
+    assert_eq!(titles(&second), ["B"]);
+    // Other orders and filters keep the pinned one in its place.
+    assert_eq!(
+        list(&app, &Auth::None, "filter=unreplied").await,
+        ["D", "C", "B", "A"]
+    );
+
+    app.delete(&pin, &mod_.auth).await;
+    assert_eq!(list(&app, &Auth::None, "").await, ["D", "C", "B", "A"]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn questions_get_resolved(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let chat = start(&app, &ana, simple("Chat")).await;
+    let question = start(
+        &app,
+        &ana,
+        json!({ "title": "How?", "body_html": "<p>How do I?</p>", "resolvable": true }),
+    )
+    .await;
+    let other = start(
+        &app,
+        &ana,
+        json!({ "title": "Other", "body_html": "<p>x</p>", "resolvable": true }),
+    )
+    .await;
+    let answer = replied(&app, &bob, &question, "Like this").await;
+    let elsewhere = replied(&app, &bob, &other, "Unrelated").await;
+
+    let resolve = |id: &str| format!("/api/v1/discussions/{id}/resolution");
+    assert_eq!(
+        app.post(&resolve(&chat), &ana.auth, json!({})).await.code(),
+        Some("not_resolvable")
+    );
+    assert_eq!(
+        app.post(&resolve(&question), &bob.auth, json!({}))
+            .await
+            .code(),
+        Some("permission_denied")
+    );
+    let wrong = app
+        .post(
+            &resolve(&question),
+            &ana.auth,
+            json!({ "answer_id": elsewhere }),
+        )
+        .await;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let done = app
+        .post(
+            &resolve(&question),
+            &ana.auth,
+            json!({ "answer_id": answer }),
+        )
+        .await;
+    assert_eq!(
+        (
+            done.body["resolved"].as_bool(),
+            done.body["answer_id"].as_str()
+        ),
+        (Some(true), Some(answer.as_str()))
+    );
+    assert_eq!(list(&app, &Auth::None, "filter=resolved").await, ["How?"]);
+    assert_eq!(
+        list(&app, &Auth::None, "filter=unresolved").await,
+        ["Other"]
+    );
+
+    // Deleting the answer keeps the question resolved, without an answer.
+    app.delete(&format!("/api/v1/comments/{answer}"), &bob.auth)
+        .await;
+    let seen = get(&app, &Auth::None, &question).await.body;
+    assert_eq!(
+        (seen["resolved"].as_bool(), seen["answer_id"].is_null()),
+        (Some(true), true)
+    );
+
+    let undone = app.delete(&resolve(&question), &ana.auth).await;
+    assert_eq!(undone.body["resolved"], false);
+    app.post(&resolve(&question), &ana.auth, json!({})).await;
+    let plain = app
+        .patch(
+            &format!("/api/v1/discussions/{question}"),
+            &ana.auth,
+            json!({ "resolvable": false }),
+        )
+        .await;
+    assert_eq!(
+        (
+            plain.body["resolvable"].as_bool(),
+            plain.body["resolved"].as_bool()
+        ),
+        (Some(false), Some(false))
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn subscribers_hear_about_replies(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dan) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dan").await,
+    );
+    let id = start(&app, &ana, simple("Rust 2027")).await;
+    let subscription = format!("/api/v1/discussions/{id}/subscription");
+    assert_eq!(
+        app.put(&subscription, &cyd.auth, json!({})).await.status,
+        StatusCode::NO_CONTENT
+    );
+
+    replied(&app, &bob, &id, "first").await;
+    // The author hears through the usual comment note, once.
+    assert_eq!(notes(&app, &ana).await, [("social.comment".to_owned(), 1)]);
+    assert_eq!(
+        notes(&app, &cyd).await,
+        [("discussions.reply".to_owned(), 1)]
+    );
+    assert_eq!(notes(&app, &bob).await, []);
+
+    // Replying subscribed bob; replies coalesce per discussion.
+    replied(&app, &dan, &id, "second").await;
+    assert_eq!(
+        notes(&app, &cyd).await,
+        [("discussions.reply".to_owned(), 2)]
+    );
+    assert_eq!(
+        notes(&app, &bob).await,
+        [("discussions.reply".to_owned(), 1)]
+    );
+
+    assert_eq!(
+        app.delete(&subscription, &cyd.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    replied(&app, &bob, &id, "third").await;
+    assert_eq!(
+        notes(&app, &cyd).await,
+        [("discussions.reply".to_owned(), 2)]
+    );
+    assert_eq!(
+        notes(&app, &dan).await,
+        [("discussions.reply".to_owned(), 1)]
+    );
+
+    let mine = list(&app, &cyd.auth, "filter=subscribed").await;
+    assert!(mine.is_empty());
+    assert_eq!(
+        list(&app, &dan.auth, "filter=partaken").await,
+        ["Rust 2027"]
+    );
+    assert_eq!(
+        list(&app, &cyd.auth, "filter=partaken").await,
+        Vec::<String>::new()
+    );
+    let guest = app
+        .get("/api/v1/discussions?filter=subscribed", &Auth::None)
+        .await;
+    assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn unread_replies_are_tracked(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let id = start(&app, &ana, simple("Unread")).await;
+    start(&app, &ana, simple("Quiet")).await;
+    let count = |who: &Member| {
+        let auth = who.auth.clone();
+        let app = &app;
+        async move {
+            app.get("/api/v1/me/discussions/unread-count", &auth)
+                .await
+                .body["discussions"]
+                .as_i64()
+                .unwrap()
+        }
+    };
+    assert_eq!(count(&ana).await, 0);
+
+    let first = replied(&app, &bob, &id, "one").await;
+    replied(&app, &bob, &id, "two").await;
+    let state = get(&app, &ana.auth, &id).await.body["viewer"].clone();
+    assert_eq!(
+        (state["seen"].as_bool(), state["unread_replies"].as_i64()),
+        (Some(true), Some(2))
+    );
+    assert_eq!(count(&ana).await, 1);
+    assert_eq!(list(&app, &ana.auth, "filter=unread").await, ["Unread"]);
+    // Bob's own replies are read; cyd never opened it.
+    assert_eq!(count(&bob).await, 0);
+    let fresh = get(&app, &cyd.auth, &id).await.body["viewer"].clone();
+    assert_eq!(
+        (fresh["seen"].as_bool(), fresh["unread_replies"].as_i64()),
+        (Some(false), Some(0))
+    );
+    assert_eq!(count(&cyd).await, 0);
+
+    let read = format!("/api/v1/discussions/{id}/read");
+    let partly = app
+        .put(&read, &ana.auth, json!({ "reply_id": first }))
+        .await;
+    assert_eq!(partly.body["unread_replies"], 1);
+    let all = app.put(&read, &ana.auth, json!({})).await;
+    assert_eq!(all.body["unread_replies"], 0);
+    // An older position doesn't undo the newer one.
+    let back = app
+        .put(&read, &ana.auth, json!({ "reply_id": first }))
+        .await;
+    assert_eq!(back.body["unread_replies"], 0);
+    assert_eq!(count(&ana).await, 0);
+    assert!(list(&app, &ana.auth, "filter=unread").await.is_empty());
+
+    // Cyd reads it now and hears of the next reply.
+    app.put(&read, &cyd.auth, json!({})).await;
+    replied(&app, &bob, &id, "three").await;
+    assert_eq!(count(&cyd).await, 1);
+    assert_eq!(count(&ana).await, 1);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn limited_categories_hide_their_discussions(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, boss) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("boss").await,
+    );
+    app.grant(&boss, "admin").await;
+    app.grant(&ana, "premium").await;
+    let category = |body: Value| {
+        let app = &app;
+        let auth = boss.auth.clone();
+        async move {
+            let reply = app
+                .post("/api/v1/admin/discussions/categories", &auth, body)
+                .await;
+            assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+            reply.body["id"].as_str().unwrap().to_owned()
+        }
+    };
+    let general = category(json!({ "slug": "general", "name": "General" })).await;
+    let lounge =
+        category(json!({ "slug": "lounge", "name": "Lounge", "visible_to": ["premium"] })).await;
+    let corner = category(json!({ "slug": "corner", "name": "Corner", "parent_id": lounge })).await;
+    let denied = app
+        .post(
+            "/api/v1/admin/discussions/categories",
+            &ana.auth,
+            json!({ "slug": "x", "name": "X" }),
+        )
+        .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+
+    let slugs = |who: Auth| {
+        let app = &app;
+        async move {
+            app.get("/api/v1/discussions/categories", &who)
+                .await
+                .body
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["slug"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        slugs(ana.auth.clone()).await,
+        ["corner", "general", "lounge"]
+    );
+    assert_eq!(slugs(bob.auth.clone()).await, ["general"]);
+    assert_eq!(slugs(Auth::None).await, ["general"]);
+
+    let refused = app
+        .post(
+            "/api/v1/discussions",
+            &bob.auth,
+            json!({ "title": "Sneak", "body_html": "<p>x</p>", "category_id": corner }),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let secret = start(
+        &app,
+        &ana,
+        json!({ "title": "Members lounge", "body_html": "<p>tokio secrets</p>", "category_id": corner }),
+    )
+    .await;
+    start(
+        &app,
+        &bob,
+        json!({ "title": "Open", "body_html": "<p>tokio basics</p>", "category_id": general }),
+    )
+    .await;
+    replied(&app, &ana, &secret, "premium talk").await;
+
+    // Hidden from bob everywhere: the discussion, its replies, lists and search.
+    assert_eq!(
+        get(&app, &bob.auth, &secret).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let comments = app
+        .get(&format!("/api/v1/content/{secret}/comments"), &bob.auth)
+        .await;
+    assert_eq!(comments.status, StatusCode::NOT_FOUND);
+    assert_eq!(list(&app, &bob.auth, "").await, ["Open"]);
+    assert_eq!(
+        list(&app, &bob.auth, &format!("category={lounge}")).await,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        list(&app, &ana.auth, &format!("category={lounge}")).await,
+        ["Members lounge"]
+    );
+    let found = app
+        .get("/api/v1/search/content?q=tokio", &bob.auth)
+        .await
+        .body;
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    let found = app
+        .get("/api/v1/search/content?q=tokio", &ana.auth)
+        .await
+        .body;
+    assert_eq!(found["items"].as_array().unwrap().len(), 2);
+
+    // Opening the parent opens the subcategory's discussions too.
+    let open = app
+        .put(
+            &format!("/api/v1/admin/discussions/categories/{lounge}"),
+            &boss.auth,
+            json!({ "slug": "lounge", "name": "Lounge" }),
+        )
+        .await;
+    assert_eq!(open.status, StatusCode::OK, "{}", open.body);
+    assert_eq!(get(&app, &bob.auth, &secret).await.status, StatusCode::OK);
+
+    // And limiting the subcategory hides them again.
+    app.put(
+        &format!("/api/v1/admin/discussions/categories/{corner}"),
+        &boss.auth,
+        json!({ "slug": "corner", "name": "Corner", "parent_id": lounge, "visible_to": ["premium"] }),
+    )
+    .await;
+    assert_eq!(
+        get(&app, &bob.auth, &secret).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Moving it out of the limited category shows it.
+    let moved = app
+        .patch(
+            &format!("/api/v1/discussions/{secret}"),
+            &ana.auth,
+            json!({ "category_id": general }),
+        )
+        .await;
+    assert_eq!(moved.body["category"]["slug"], "general");
+    assert_eq!(get(&app, &bob.auth, &secret).await.status, StatusCode::OK);
+
+    let delete =
+        |id: &str, query: &str| format!("/api/v1/admin/discussions/categories/{id}{query}");
+    assert_eq!(
+        app.delete(&delete(&lounge, ""), &boss.auth).await.code(),
+        Some("has_subcategories")
+    );
+    assert_eq!(
+        app.delete(&delete(&general, ""), &boss.auth).await.code(),
+        Some("category_not_empty")
+    );
+    let gone = app
+        .delete(&delete(&general, &format!("?move_to={corner}")), &boss.auth)
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    // Its discussions took the new category's limit; bob still sees his own.
+    assert_eq!(list(&app, &Auth::None, "").await, Vec::<String>::new());
+    assert_eq!(list(&app, &bob.auth, "").await, ["Open"]);
+    assert_eq!(list(&app, &ana.auth, "").await.len(), 2);
+
+    let cycle = app
+        .put(
+            &format!("/api/v1/admin/discussions/categories/{lounge}"),
+            &boss.auth,
+            json!({ "slug": "lounge", "name": "Lounge", "parent_id": corner }),
+        )
+        .await;
+    assert_eq!(cycle.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn discussions_in_groups(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Rustaceans", "handle": "rustaceans", "visibility": "closed" }),
+        )
+        .await;
+    assert_eq!(group.status, StatusCode::CREATED, "{}", group.body);
+    let group = group.body["id"].as_str().unwrap().to_owned();
+    let outside = app
+        .post(
+            "/api/v1/discussions",
+            &bob.auth,
+            json!({ "title": "Hi", "body_html": "<p>x</p>", "context_id": group }),
+        )
+        .await;
+    assert_eq!(outside.code(), Some("not_a_member"));
+    for who in [&bob, &cyd] {
+        let joined = app
+            .post(
+                &format!("/api/v1/groups/{group}/membership"),
+                &who.auth,
+                json!({}),
+            )
+            .await;
+        assert!(joined.status.is_success(), "{}", joined.body);
+    }
+    let id = start(
+        &app,
+        &bob,
+        json!({ "title": "Inside", "body_html": "<p>x</p>", "context_id": group }),
+    )
+    .await;
+    let seen = get(&app, &bob.auth, &id).await.body;
+    assert_eq!(seen["audience"], "context");
+    let stranger = app.member("dan").await;
+    assert_eq!(
+        get(&app, &stranger.auth, &id).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        list(&app, &cyd.auth, &format!("context={group}")).await,
+        ["Inside"]
+    );
+
+    // The group's owner moderates it: lock and pin, but not elsewhere.
+    let elsewhere = start(&app, &bob, simple("Elsewhere")).await;
+    assert_eq!(
+        get(&app, &ana.auth, &id).await.body["viewer"]["can_moderate"],
+        true
+    );
+    let lock = app
+        .post(
+            &format!("/api/v1/discussions/{id}/lock"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(lock.body["locked"], true);
+    let other = app
+        .post(
+            &format!("/api/v1/discussions/{elsewhere}/lock"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(other.code(), Some("permission_denied"));
+    assert_eq!(
+        app.post(
+            &format!("/api/v1/discussions/{id}/lock"),
+            &cyd.auth,
+            json!({})
+        )
+        .await
+        .code(),
+        Some("permission_denied")
+    );
+    let deleted = app
+        .delete(&format!("/api/v1/discussions/{id}"), &ana.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn subscribers_who_lose_access_hear_nothing(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, boss) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("boss").await,
+    );
+    app.grant(&boss, "admin").await;
+    for who in [&ana, &bob, &cyd] {
+        app.grant(who, "premium").await;
+    }
+    let lounge = app
+        .post(
+            "/api/v1/admin/discussions/categories",
+            &boss.auth,
+            json!({ "slug": "lounge", "name": "Lounge", "visible_to": ["premium"] }),
+        )
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let id = start(
+        &app,
+        &ana,
+        json!({ "title": "Premium", "body_html": "<p>x</p>", "category_id": lounge }),
+    )
+    .await;
+    let subscription = format!("/api/v1/discussions/{id}/subscription");
+    app.put(&subscription, &cyd.auth, json!({})).await;
+    replied(&app, &bob, &id, "one").await;
+    assert_eq!(
+        notes(&app, &cyd).await,
+        [("discussions.reply".to_owned(), 1)]
+    );
+
+    una_acl::revoke_role(app.state().db(), cyd.account_id, "premium")
+        .await
+        .unwrap();
+    app.post("/api/v1/notifications/read", &cyd.auth, json!({}))
+        .await;
+    replied(&app, &bob, &id, "two").await;
+    app.kernel.run_pending().await.unwrap();
+    let unread = app
+        .get("/api/v1/notifications?unread_only=true", &cyd.auth)
+        .await
+        .body;
+    assert_eq!(unread["items"], json!([]));
+}

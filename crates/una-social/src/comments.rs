@@ -18,7 +18,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::CommentCreated;
-use crate::{CommentGates, SocialSettings, permissions, tags};
+use crate::{CommentChange, CommentRegistry, SocialSettings, permissions, tags};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -218,10 +218,10 @@ async fn create_comment(
     if !target.comments_enabled {
         return Err(Error::forbidden("comments_closed").into());
     }
-    state
-        .ext::<CommentGates>()
-        .check(&state, &target.kind, target.id)
-        .await?;
+    let hooks = state.ext::<CommentRegistry>().hooks(&target.kind);
+    if let Some(hooks) = &hooks {
+        hooks.check(&state, target.id).await?;
+    }
     let body = validate_body(&request.body)?;
     state
         .ext::<Acl>()
@@ -304,6 +304,15 @@ async fn create_comment(
     .await
     .map_err(Error::from)?;
     tags::index_text(&mut tx, &state, comment_id, author, &body).await?;
+    if let Some(hooks) = &hooks {
+        let change = CommentChange {
+            comment_id,
+            target_id: target.id,
+            parent_id,
+            author_id: author,
+        };
+        hooks.created(&state, &mut tx, change).await?;
+    }
     publish(
         &mut tx,
         state.ids(),
@@ -423,6 +432,15 @@ async fn delete_comment(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&target.kind) {
+        let change = CommentChange {
+            comment_id: id,
+            target_id,
+            parent_id: parent,
+            author_id: comment.author_id,
+        };
+        hooks.deleted(&state, &mut tx, change).await?;
+    }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }

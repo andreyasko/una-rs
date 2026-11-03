@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discussions SET title = $2, body_html = $3, body_text = $4, category_id = $5, resolvable = $6,\n                                resolved_at = CASE WHEN $6 THEN resolved_at END,\n                                resolved_by = CASE WHEN $6 THEN resolved_by END,\n                                answer_id = CASE WHEN $6 THEN answer_id END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0dc33b45d0db669b06a772a9ccfecd2b198e7dbedf7706dc0f7fdf32e1f2b5bd"
+}

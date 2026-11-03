@@ -1,0 +1,348 @@
+//! Discussions: forum threads in a tree of categories, with pinning,
+//! locking, resolving, subscriptions and unread tracking. Replies are
+//! comments on the discussion.
+//!
+//! Deliberate differences from UNA:
+//! - Subscribers are notified of new replies, coalesced per discussion.
+//!   UNA kept a subscribers list but only ever emailed the author.
+//! - A category limited to some roles hides its discussions through the
+//!   shared visibility rule, so search, comments and notifications respect
+//!   it too. UNA checked the limit only on two pages.
+//! - Each profile has a read position per discussion, so lists show
+//!   unread replies. UNA had no unread tracking.
+//! - The last reply and activity time change in the transaction that
+//!   writes or deletes the reply. UNA also re-wrote every comment's text
+//!   into the discussion row on each reply, which grew quadratically; here
+//!   replies are indexed for search on their own.
+
+mod api;
+mod browse;
+mod categories;
+pub mod events;
+mod view;
+
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::PgConnection;
+use una_core::{Error, FieldError, Id, Result};
+use una_kernel::{
+    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+};
+use una_notify::Note;
+use una_social::events::CommentCreated;
+use una_social::{CommentChange, CommentHooks, CommentRegistry};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+
+pub const KIND: &str = "discussion";
+
+/// Subscribers notified per query while fanning out a reply.
+const FAN_OUT_BATCH: i64 = 500;
+
+pub mod permissions {
+    pub const CREATE: &str = "discussions.create";
+    /// Pin, lock, resolve, edit and delete any discussion.
+    pub const MODERATE: &str = "discussions.moderate";
+    pub const MANAGE_CATEGORIES: &str = "discussions.manage_categories";
+}
+
+pub struct DiscussionsModule;
+
+impl Module for DiscussionsModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "discussions",
+            version: env!("CARGO_PKG_VERSION"),
+            core: false,
+            depends_on: &["content", "social", "notify"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<DiscussionsSettings>();
+        r.extension(|state: AppState| async move {
+            state
+                .ext::<CommentRegistry>()
+                .install(KIND, Arc::new(Replies));
+            Ok(DiscussionsInstalled)
+        });
+        let permission = |key, description, granted_to, quota| PermissionSpec {
+            key,
+            description,
+            granted_to,
+            quota,
+        };
+        r.permission(permission(
+            permissions::CREATE,
+            "Start discussions.",
+            roles::MEMBERS,
+            Some(Quota {
+                count: 20,
+                period_secs: 3_600,
+            }),
+        ));
+        r.permission(permission(
+            permissions::MODERATE,
+            "Pin, lock, resolve, edit and delete any discussion.",
+            roles::STAFF,
+            None,
+        ));
+        r.permission(permission(
+            permissions::MANAGE_CATEGORIES,
+            "Manage discussion categories.",
+            &[roles::ADMIN],
+            None,
+        ));
+        r.on(
+            "reply_subscribers",
+            |state: AppState, e: Envelope<CommentCreated>| async move {
+                notify_subscribers(&state, e).await
+            },
+        );
+        r.routes(
+            OpenApiRouter::new()
+                .merge(api::routes())
+                .merge(browse::routes())
+                .merge(categories::routes()),
+        );
+        r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+/// Marker extension: the comment hooks are installed.
+pub struct DiscussionsInstalled;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct DiscussionsSettings {
+    /// Subscribe people to the discussions they start.
+    pub subscribe_authors: bool,
+    /// Subscribe people to the discussions they reply to.
+    pub subscribe_repliers: bool,
+    /// Pinned discussions shown above the first page.
+    pub max_pinned: u32,
+}
+
+impl Default for DiscussionsSettings {
+    fn default() -> Self {
+        Self {
+            subscribe_authors: true,
+            subscribe_repliers: true,
+            max_pinned: 10,
+        }
+    }
+}
+
+impl SettingsGroup for DiscussionsSettings {
+    const KEY: &'static str = "discussions";
+
+    fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
+        if (0..=50).contains(&self.max_pinned) {
+            Ok(())
+        } else {
+            Err(vec![FieldError::new(
+                "max_pinned",
+                "out_of_range",
+                "Must be 0 to 50.",
+            )])
+        }
+    }
+}
+
+pub(crate) async fn subscribe(conn: &mut PgConnection, discussion: Id, profile: Id) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO discussion_subscriptions (discussion_id, profile_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        discussion.get(),
+        profile.get(),
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Moves `profile`'s read position forward to `reply` (0: the opening
+/// post); it never moves back.
+pub(crate) async fn mark_read(
+    conn: &mut PgConnection,
+    discussion: Id,
+    profile: Id,
+    reply: i64,
+) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO discussion_reads (profile_id, discussion_id, last_read_id) VALUES ($1, $2, $3)
+         ON CONFLICT (profile_id, discussion_id) DO UPDATE
+         SET last_read_id = GREATEST(discussion_reads.last_read_id, EXCLUDED.last_read_id), read_at = now()",
+        profile.get(),
+        discussion.get(),
+        reply,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Keeps replies in step with their discussion.
+struct Replies;
+
+impl CommentHooks for Replies {
+    fn check<'a>(&'a self, state: &'a AppState, target: Id) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let locked = sqlx::query_scalar!(
+                r#"SELECT locked_at IS NOT NULL AS "locked!" FROM discussions WHERE id = $1"#,
+                target.get()
+            )
+            .fetch_optional(state.db().rw())
+            .await?;
+            if locked == Some(true) {
+                return Err(Error::forbidden("discussion_locked"));
+            }
+            Ok(())
+        })
+    }
+
+    fn created<'a>(
+        &'a self,
+        state: &'a AppState,
+        conn: &'a mut PgConnection,
+        change: CommentChange,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            // Ids are time-ordered; the guard keeps the newest reply when
+            // two commit out of order.
+            sqlx::query!(
+                "UPDATE discussions SET last_reply_id = $2, last_reply_by = $3, last_activity_at = now()
+                 WHERE id = $1 AND (last_reply_id IS NULL OR last_reply_id < $2)",
+                change.target_id.get(),
+                change.comment_id.get(),
+                change.author_id.get(),
+            )
+            .execute(&mut *conn)
+            .await?;
+            mark_read(
+                conn,
+                change.target_id,
+                change.author_id,
+                change.comment_id.get(),
+            )
+            .await?;
+            if state
+                .settings()
+                .get::<DiscussionsSettings>()
+                .subscribe_repliers
+            {
+                subscribe(conn, change.target_id, change.author_id).await?;
+            }
+            Ok(())
+        })
+    }
+
+    fn deleted<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut PgConnection,
+        change: CommentChange,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE discussions SET answer_id = NULL WHERE id = $1 AND answer_id = $2",
+                change.target_id.get(),
+                change.comment_id.get(),
+            )
+            .execute(&mut *conn)
+            .await?;
+            sqlx::query!(
+                "UPDATE discussions d
+                 SET last_reply_id = latest.id, last_reply_by = latest.author_id,
+                     last_activity_at = COALESCE(latest.created_at, c.created_at)
+                 FROM content c
+                 LEFT JOIN LATERAL (
+                     SELECT cm.id, cc.author_id, cc.created_at FROM comments cm JOIN content cc ON cc.id = cm.id
+                     WHERE cm.target_id = $1 AND cc.state = 'published'
+                     ORDER BY cm.id DESC LIMIT 1
+                 ) latest ON true
+                 WHERE d.id = $1 AND c.id = d.id AND d.last_reply_id = $2",
+                change.target_id.get(),
+                change.comment_id.get(),
+            )
+            .execute(&mut *conn)
+            .await?;
+            Ok(())
+        })
+    }
+}
+
+/// Tells subscribers about a reply. The discussion's author and the author
+/// of the comment replied to already hear about it from notifications'
+/// own comment and reply notes.
+async fn notify_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> anyhow::Result<()> {
+    let CommentCreated {
+        comment_id,
+        target_id,
+        parent_id,
+        author_id,
+    } = e.event;
+    let Some(discussion) = sqlx::query!(
+        r#"SELECT c.author_id AS "author_id: Id", d.title FROM discussions d JOIN content c ON c.id = d.id
+           WHERE d.id = $1 AND c.state = 'published'"#,
+        target_id.get()
+    )
+    .fetch_optional(state.db().ro())
+    .await?
+    else {
+        return Ok(());
+    };
+    let parent_author = match parent_id {
+        Some(parent) => {
+            sqlx::query_scalar!(
+                r#"SELECT author_id AS "id: Id" FROM content WHERE id = $1"#,
+                parent.get()
+            )
+            .fetch_optional(state.db().ro())
+            .await?
+        }
+        None => None,
+    };
+    let skip: Vec<i64> = [Some(author_id), Some(discussion.author_id), parent_author]
+        .into_iter()
+        .flatten()
+        .map(Id::get)
+        .collect();
+    let mut after = 0_i64;
+    loop {
+        let batch: Vec<Id> = sqlx::query_scalar!(
+            r#"SELECT profile_id AS "id: Id" FROM discussion_subscriptions
+               WHERE discussion_id = $1 AND profile_id > $2 AND profile_id <> ALL($3)
+               ORDER BY profile_id LIMIT $4"#,
+            target_id.get(),
+            after,
+            &skip,
+            FAN_OUT_BATCH,
+        )
+        .fetch_all(state.db().ro())
+        .await?;
+        let Some(last) = batch.last() else {
+            break;
+        };
+        after = last.get();
+        for recipient in &batch {
+            let note = Note {
+                object_id: Some(target_id),
+                data: json!({ "comment_id": comment_id, "title": discussion.title }),
+                ..Note::new(
+                    *recipient,
+                    "discussions.reply",
+                    author_id,
+                    format!("discussions.reply:{target_id}"),
+                )
+            };
+            una_notify::deliver(state, e.id, note).await?;
+        }
+        if batch.len() < FAN_OUT_BATCH as usize {
+            break;
+        }
+    }
+    Ok(())
+}

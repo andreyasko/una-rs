@@ -20,5 +20,6 @@ pub fn all() -> Vec<Arc<dyn Module>> {
         Arc::new(una_admin::AdminModule),
         Arc::new(una_groups::GroupsModule),
         Arc::new(una_posts::PostsModule),
+        Arc::new(una_discussions::DiscussionsModule),
     ]
 }

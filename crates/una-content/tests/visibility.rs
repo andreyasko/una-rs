@@ -151,6 +151,13 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
             };
             let id = Id::from_raw(1_000 + i as i64);
             una_content::insert(&mut conn, id, &new).await.unwrap();
+            if rng.random_bool(0.2) {
+                let roles = pick(&mut rng, &[&["premium"][..], &["guest", "premium"], &[]]);
+                let roles: Vec<String> = roles.iter().map(|r| (*r).to_owned()).collect();
+                una_content::set_allowed_roles(&mut conn, &[id], Some(&roles))
+                    .await
+                    .unwrap();
+            }
             items.push(una_content::load(&mut conn, id).await.unwrap().unwrap());
         }
         drop(conn);
@@ -159,6 +166,7 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
             ViewerCtx::guest(),
             ViewerCtx {
                 signed_in: true,
+                roles: vec!["member".into()],
                 ..ViewerCtx::guest()
             },
             ViewerCtx {
@@ -167,6 +175,7 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                 owned: vec![Id::from_raw(4)],
                 staff: true,
                 contexts: vec![],
+                roles: vec!["admin".into(), "member".into()],
             },
         ];
         for me in 1..=PEOPLE {
@@ -186,6 +195,11 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                 owned,
                 staff: false,
                 contexts,
+                roles: if rng.random_bool(0.3) {
+                    vec!["member".into(), "premium".into()]
+                } else {
+                    vec!["member".into()]
+                },
             });
         }
         // Account 1 acting as its organization.

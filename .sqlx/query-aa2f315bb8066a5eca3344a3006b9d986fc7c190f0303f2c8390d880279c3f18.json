@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET allowed_roles = $2 WHERE id = ANY($1) AND allowed_roles IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aa2f315bb8066a5eca3344a3006b9d986fc7c190f0303f2c8390d880279c3f18"
+}

@@ -119,6 +119,8 @@ pub struct ContentMeta {
     pub state: ContentState,
     pub moderation: Moderation,
     pub comments_enabled: bool,
+    /// Roles that may see it, on top of its audience; `None` for anyone.
+    pub allowed_roles: Option<Vec<String>>,
     pub published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -136,11 +138,16 @@ pub struct ViewerCtx {
     pub staff: bool,
     /// Contexts the acting profile is an active member of.
     pub contexts: Vec<Id>,
+    /// The requester's roles, for content limited to some roles.
+    pub roles: Vec<String>,
 }
 
 impl ViewerCtx {
     pub fn guest() -> Self {
-        Self::default()
+        Self {
+            roles: vec![una_kernel::roles::GUEST.to_owned()],
+            ..Self::default()
+        }
     }
 
     pub async fn load(state: &AppState, viewer: &MaybeViewer) -> Result<Self> {
@@ -158,6 +165,7 @@ impl ViewerCtx {
             owned,
             staff: viewer.roles.is_staff(),
             contexts,
+            roles: viewer.roles.iter().map(str::to_owned).collect(),
         })
     }
 
@@ -190,6 +198,11 @@ pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
     if acting && ties.blocked {
         return false;
     }
+    if let Some(allowed) = &item.allowed_roles
+        && !allowed.iter().any(|r| viewer.roles.contains(r))
+    {
+        return false;
+    }
     match item.audience {
         Audience::Public => true,
         Audience::Members => viewer.signed_in,
@@ -215,6 +228,7 @@ pub fn push_visible(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: &Vi
     let acting = viewer.acting.map(Id::get);
     let owned: Vec<i64> = viewer.owned.iter().map(|id| id.get()).collect();
     let contexts: Vec<i64> = viewer.contexts.iter().map(|id| id.get()).collect();
+    let roles = viewer.roles.clone();
     let c = alias;
 
     query.push(format!("({c}.state <> 'deleted' AND ("));
@@ -233,6 +247,12 @@ pub fn push_visible(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: &Vi
         .push(") OR (b.blocker_id = ")
         .push_bind(acting)
         .push(format!(" AND b.blocked_id = {c}.author_id))"));
+    query
+        .push(format!(
+            " AND ({c}.allowed_roles IS NULL OR {c}.allowed_roles && "
+        ))
+        .push_bind(roles)
+        .push("::text[])");
     query.push(format!(" AND ({c}.audience = 'public'"));
     query
         .push(format!(" OR ({c}.audience = 'members' AND "))
@@ -269,7 +289,7 @@ fn push_friendship(query: &mut QueryBuilder<Postgres>, c: &str, acting: Option<i
 }
 
 const META_COLUMNS: &str = "c.id, c.kind, c.author_id, c.anonymous, c.context_id, c.audience, c.state, \
-                            c.moderation, c.comments_enabled, c.published_at, c.created_at";
+                            c.moderation, c.comments_enabled, c.allowed_roles, c.published_at, c.created_at";
 
 #[derive(sqlx::FromRow)]
 struct MetaRow {
@@ -282,6 +302,7 @@ struct MetaRow {
     state: ContentState,
     moderation: Moderation,
     comments_enabled: bool,
+    allowed_roles: Option<Vec<String>>,
     published_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
 }
@@ -298,6 +319,7 @@ impl From<MetaRow> for ContentMeta {
             state: r.state,
             moderation: r.moderation,
             comments_enabled: r.comments_enabled,
+            allowed_roles: r.allowed_roles,
             published_at: r.published_at,
             created_at: r.created_at,
         }
@@ -375,6 +397,24 @@ pub async fn insert(conn: &mut PgConnection, id: Id, new: &NewContent) -> Result
         id.get()
     )
     .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Limits who may see items to `roles` (on top of their audience), or
+/// lifts the limit with `None`. Staff and authors always see their items.
+pub async fn set_allowed_roles(
+    conn: &mut PgConnection,
+    ids: &[Id],
+    roles: Option<&[String]>,
+) -> Result<()> {
+    let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    sqlx::query!(
+        "UPDATE content SET allowed_roles = $2 WHERE id = ANY($1) AND allowed_roles IS DISTINCT FROM $2",
+        &ids,
+        roles as Option<&[String]>,
+    )
+    .execute(conn)
     .await?;
     Ok(())
 }

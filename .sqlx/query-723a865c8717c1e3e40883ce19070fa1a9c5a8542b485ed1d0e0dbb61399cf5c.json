@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.author_id AS \"author_id: Id\", count(*) AS \"replies!\"\n           FROM comments cm JOIN content c ON c.id = cm.id\n           WHERE cm.target_id = $1 AND c.state = 'published'\n           GROUP BY c.author_id ORDER BY count(*) DESC, c.author_id LIMIT 20",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "author_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "replies!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "723a865c8717c1e3e40883ce19070fa1a9c5a8542b485ed1d0e0dbb61399cf5c"
+}

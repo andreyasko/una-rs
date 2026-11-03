@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                       SELECT 1 FROM discussions d JOIN content c ON c.id = d.id\n                       WHERE d.category_id = $1 AND c.state <> 'deleted'\n                   ) AS \"e!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "e!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3805c62bc6b52661390d6a669589cd0c4c023af9129bade638e196fa938c6659"
+}

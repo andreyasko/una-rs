@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discussions SET locked_at = CASE WHEN $2 THEN COALESCE(locked_at, now()) END WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "15fccc591daafee4c94127b1d75b2cbf2d5ad0a3bbb7dc48b25dd2a3267f4a25"
+}

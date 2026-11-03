@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discussions SET resolved_at = NULL, resolved_by = NULL, answer_id = NULL WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5f3e5dbe8b1092cfee92a072dc8dc6d13931c2c219d9245ef7e066b89dec51f2"
+}

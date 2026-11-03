@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discussion_reads (profile_id, discussion_id, last_read_id) VALUES ($1, $2, $3)\n         ON CONFLICT (profile_id, discussion_id) DO UPDATE\n         SET last_read_id = GREATEST(discussion_reads.last_read_id, EXCLUDED.last_read_id), read_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "61dc6a5f4d756a92be18e907a7a65ad275ab2dd1a7d4e02c2478012d27d8fc72"
+}

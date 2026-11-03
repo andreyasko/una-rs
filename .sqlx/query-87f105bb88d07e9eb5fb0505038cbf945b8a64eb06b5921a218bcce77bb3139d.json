@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content c SET allowed_roles = $2 FROM discussions d\n             WHERE d.id = c.id AND d.category_id = $1 AND c.allowed_roles IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "87f105bb88d07e9eb5fb0505038cbf945b8a64eb06b5921a218bcce77bb3139d"
+}

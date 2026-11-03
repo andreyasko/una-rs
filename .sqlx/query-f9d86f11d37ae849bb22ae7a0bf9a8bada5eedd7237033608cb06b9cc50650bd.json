@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discussions SET resolved_at = COALESCE(resolved_at, now()), resolved_by = $2, answer_id = $3\n         WHERE id = $1 AND resolvable",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f9d86f11d37ae849bb22ae7a0bf9a8bada5eedd7237033608cb06b9cc50650bd"
+}

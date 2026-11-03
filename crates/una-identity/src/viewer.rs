@@ -176,6 +176,38 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
     }))
 }
 
+/// The roles a request acting as `profile` would have, for decisions made
+/// outside a request (what a notification's recipient may see).
+pub async fn profile_roles(state: &AppState, profile: Id) -> Result<RoleSet> {
+    let Some(row) = sqlx::query!(
+        r#"SELECT a.status AS "account_status: AccountStatus",
+                  a.email_verified_at IS NOT NULL AS "email_verified!",
+                  p.status AS "profile_status: ProfileStatus",
+                  ARRAY(SELECT r.role FROM account_roles r
+                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now()))
+                      AS "roles!"
+           FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE p.id = $1"#,
+        profile.get(),
+    )
+    .fetch_optional(state.db().ro())
+    .await?
+    else {
+        return Ok(RoleSet::guest());
+    };
+    let settings = state.settings().get::<IdentitySettings>();
+    Ok(Standing {
+        signed_in: true,
+        account_suspended: row.account_status != AccountStatus::Active,
+        email_verified: row.email_verified,
+        require_verified_email: settings.require_verified_email,
+        profile_pending: row.profile_status == ProfileStatus::Pending,
+        profile_suspended: row.profile_status == ProfileStatus::Suspended,
+        assigned: row.roles,
+    }
+    .roles())
+}
+
 async fn lookup(state: &AppState, token: &str) -> Result<Option<SessionRow>> {
     Ok(sqlx::query_as!(
         SessionRow,

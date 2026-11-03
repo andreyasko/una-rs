@@ -223,6 +223,11 @@ async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx
             .ext::<una_content::Contexts>()
             .memberships(state, profile)
             .await?,
+        roles: una_identity::profile_roles(state, profile)
+            .await?
+            .iter()
+            .map(str::to_owned)
+            .collect(),
     }))
 }
 

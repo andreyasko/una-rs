@@ -1,0 +1,442 @@
+//! Categories: a tree of sections, each optionally limited to some roles.
+//!
+//! A discussion copies its category's limit (narrowed by every ancestor's)
+//! into `content.allowed_roles`, so the shared visibility rule hides it
+//! everywhere: lists, search, comments, reactions and notifications. UNA
+//! checked the limit only on the category page and the discussion page.
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use una_acl::Acl;
+use una_content::ViewerCtx;
+use una_core::{Error, FieldError, Id, Result};
+use una_identity::{MaybeViewer, Viewer};
+use una_kernel::AppState;
+use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::permissions;
+
+const MAX_DEPTH: usize = 4;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list_categories))
+        .routes(routes!(create_category))
+        .routes(routes!(update_category, delete_category))
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Category {
+    pub id: Id,
+    pub parent_id: Option<Id>,
+    pub slug: String,
+    pub name: String,
+    pub description: String,
+    /// Roles that see it and its discussions; absent for everyone.
+    pub visible_to: Option<Vec<String>>,
+    pub position: i32,
+}
+
+/// Every category, loaded whole: sites have tens of them, not thousands.
+pub(crate) struct Tree(Vec<Category>);
+
+impl Tree {
+    pub(crate) async fn load(conn: &mut PgConnection) -> Result<Self> {
+        Ok(Self(
+            sqlx::query_as!(
+                Category,
+                r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", slug::text AS "slug!", name,
+                          description, visible_to, position
+                   FROM discussion_categories ORDER BY position, name"#
+            )
+            .fetch_all(conn)
+            .await?,
+        ))
+    }
+
+    pub(crate) fn get(&self, id: Id) -> Option<&Category> {
+        self.0.iter().find(|c| c.id == id)
+    }
+
+    /// `id` and its ancestors, nearest first.
+    fn lineage(&self, id: Id) -> Vec<&Category> {
+        let mut chain = Vec::new();
+        let mut next = self.get(id);
+        while let Some(category) = next
+            && chain.len() <= self.0.len()
+        {
+            chain.push(category);
+            next = category.parent_id.and_then(|p| self.get(p));
+        }
+        chain
+    }
+
+    /// Roles that see `id`: those every limit on the way to the root
+    /// allows. `None` when nothing limits it.
+    pub(crate) fn effective(&self, id: Id) -> Option<Vec<String>> {
+        self.lineage(id)
+            .into_iter()
+            .filter_map(|c| c.visible_to.as_ref())
+            .fold(None, |acc: Option<Vec<String>>, limit| {
+                Some(match acc {
+                    None => limit.clone(),
+                    Some(acc) => acc.into_iter().filter(|r| limit.contains(r)).collect(),
+                })
+            })
+    }
+
+    pub(crate) fn visible(&self, id: Id, ctx: &ViewerCtx) -> bool {
+        ctx.staff
+            || self
+                .effective(id)
+                .is_none_or(|allowed| allowed.iter().any(|r| ctx.roles.contains(r)))
+    }
+
+    /// `id` and everything under it.
+    pub(crate) fn subtree(&self, id: Id) -> Vec<Id> {
+        let mut all = vec![id];
+        let mut i = 0;
+        while let Some(&current) = all.get(i) {
+            for child in self.0.iter().filter(|c| c.parent_id == Some(current)) {
+                if !all.contains(&child.id) {
+                    all.push(child.id);
+                }
+            }
+            i += 1;
+        }
+        all
+    }
+}
+
+/// A category a new or moved discussion may go into, with the roles it
+/// will be limited to. Holds a share lock on the categories so an admin
+/// can't change the limits until the discussion is written.
+pub(crate) async fn check_target(
+    conn: &mut PgConnection,
+    ctx: &ViewerCtx,
+    category: Option<Id>,
+) -> Result<Option<Vec<String>>> {
+    let Some(id) = category else {
+        return Ok(None);
+    };
+    sqlx::query!("LOCK TABLE discussion_categories IN SHARE MODE")
+        .execute(&mut *conn)
+        .await?;
+    let tree = Tree::load(conn).await?;
+    if tree.get(id).is_none() || !tree.visible(id, ctx) {
+        return Err(Error::invalid(
+            "category_id",
+            "unknown_category",
+            "That category doesn't exist.",
+        ));
+    }
+    Ok(tree.effective(id))
+}
+
+/// Gives every discussion under `root` its category's current limit.
+async fn apply_limits(conn: &mut PgConnection, tree: &Tree, root: Id) -> Result<()> {
+    for id in tree.subtree(root) {
+        let roles = tree.effective(id);
+        sqlx::query!(
+            "UPDATE content c SET allowed_roles = $2 FROM discussions d
+             WHERE d.id = c.id AND d.category_id = $1 AND c.allowed_roles IS DISTINCT FROM $2",
+            id.get(),
+            roles.as_deref() as Option<&[String]>,
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Categories the viewer may see, in display order. Build the tree from
+/// `parent_id`.
+#[utoipa::path(get, path = "/discussions/categories", tag = "discussions", operation_id = "listDiscussionCategories", responses((status = 200, body = Vec<Category>)))]
+async fn list_categories(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+) -> ApiResult<Json<Vec<Category>>> {
+    let ctx = ViewerCtx::load(&state, &viewer).await?;
+    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let tree = Tree::load(&mut conn).await?;
+    let visible = tree
+        .0
+        .iter()
+        .filter(|c| tree.visible(c.id, &ctx))
+        .cloned()
+        .collect();
+    Ok(Json(visible))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CategoryInput {
+    pub slug: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub parent_id: Option<Id>,
+    /// Roles that see it; omit for everyone. An empty list leaves it to
+    /// staff.
+    pub visible_to: Option<Vec<String>>,
+    #[serde(default)]
+    pub position: i32,
+}
+
+fn validate(input: &CategoryInput) -> Result<()> {
+    let mut errors = Vec::new();
+    if !(1..=48).contains(&input.slug.len())
+        || !input
+            .slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        errors.push(FieldError::new(
+            "slug",
+            "invalid_slug",
+            "Use 1 to 48 lowercase letters, digits or dashes.",
+        ));
+    }
+    if !(1..=80).contains(&input.name.trim().chars().count()) {
+        errors.push(FieldError::new(
+            "name",
+            "invalid_length",
+            "Use 1 to 80 characters.",
+        ));
+    }
+    if input.description.chars().count() > 500 {
+        errors.push(FieldError::new(
+            "description",
+            "too_long",
+            "Use at most 500 characters.",
+        ));
+    }
+    let role_ok = |r: &String| {
+        (1..=32).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+    };
+    if let Some(roles) = &input.visible_to
+        && (roles.len() > 16 || !roles.iter().all(role_ok))
+    {
+        errors.push(FieldError::new(
+            "visible_to",
+            "invalid_roles",
+            "Use up to 16 role names.",
+        ));
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Invalid(errors))
+    }
+}
+
+/// The parent is real, isn't the category itself or under it, and the
+/// tree stays shallow.
+fn check_parent(tree: &Tree, id: Option<Id>, parent: Option<Id>) -> Result<()> {
+    let Some(parent) = parent else {
+        return Ok(());
+    };
+    let unknown = || Error::invalid("parent_id", "invalid_parent", "Choose another parent.");
+    if tree.get(parent).is_none() {
+        return Err(unknown());
+    }
+    let below = id.map_or(1, |id| {
+        if tree.subtree(id).contains(&parent) {
+            usize::MAX
+        } else {
+            depth_below(tree, id)
+        }
+    });
+    if below == usize::MAX || tree.lineage(parent).len() + below > MAX_DEPTH {
+        return Err(unknown());
+    }
+    Ok(())
+}
+
+/// Levels from `id` down to its deepest descendant, counting `id`.
+fn depth_below(tree: &Tree, id: Id) -> usize {
+    tree.subtree(id)
+        .iter()
+        .map(|d| {
+            tree.lineage(*d)
+                .iter()
+                .position(|c| c.id == id)
+                .map_or(1, |p| p + 1)
+        })
+        .max()
+        .unwrap_or(1)
+}
+
+fn slug_conflict(e: sqlx::Error) -> Error {
+    match &e {
+        sqlx::Error::Database(db) if db.is_unique_violation() => Error::conflict("slug_taken"),
+        _ => e.into(),
+    }
+}
+
+async fn admin_tx(
+    state: &AppState,
+    viewer: &Viewer,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>> {
+    state
+        .ext::<Acl>()
+        .check(&viewer.roles, permissions::MANAGE_CATEGORIES)?;
+    let mut tx = state.db().rw().begin().await?;
+    sqlx::query!("LOCK TABLE discussion_categories IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+#[utoipa::path(
+    post, path = "/admin/discussions/categories", tag = "discussions", operation_id = "createDiscussionCategory",
+    request_body = CategoryInput,
+    responses((status = 201, body = Category), (status = 409, description = "`slug_taken`.", body = Problem, content_type = "application/problem+json")),
+)]
+async fn create_category(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(input): Json<CategoryInput>,
+) -> ApiResult<(StatusCode, Json<Category>)> {
+    validate(&input)?;
+    let mut tx = admin_tx(&state, &viewer).await?;
+    check_parent(&Tree::load(&mut tx).await?, None, input.parent_id)?;
+    let category = sqlx::query_as!(
+        Category,
+        r#"INSERT INTO discussion_categories (id, parent_id, slug, name, description, visible_to, position)
+           VALUES ($1, $2, $3::text, $4, $5, $6, $7)
+           RETURNING id AS "id: Id", parent_id AS "parent_id: Id", slug::text AS "slug!", name,
+                     description, visible_to, position"#,
+        state.new_id().get(),
+        input.parent_id.map(Id::get),
+        input.slug,
+        input.name.trim(),
+        input.description.trim(),
+        input.visible_to.as_deref() as Option<&[String]>,
+        input.position,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(slug_conflict)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((StatusCode::CREATED, Json(category)))
+}
+
+/// Changes a category. A new limit or parent applies to its discussions
+/// and its subcategories' discussions at once.
+#[utoipa::path(
+    put, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "updateDiscussionCategory",
+    params(("id" = Id, Path)), request_body = CategoryInput,
+    responses((status = 200, body = Category), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn update_category(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(input): Json<CategoryInput>,
+) -> ApiResult<Json<Category>> {
+    validate(&input)?;
+    let mut tx = admin_tx(&state, &viewer).await?;
+    let tree = Tree::load(&mut tx).await?;
+    if tree.get(id).is_none() {
+        return Err(Error::not_found("category").into());
+    }
+    check_parent(&tree, Some(id), input.parent_id)?;
+    let category = sqlx::query_as!(
+        Category,
+        r#"UPDATE discussion_categories
+           SET parent_id = $2, slug = $3::text, name = $4, description = $5, visible_to = $6, position = $7
+           WHERE id = $1
+           RETURNING id AS "id: Id", parent_id AS "parent_id: Id", slug::text AS "slug!", name,
+                     description, visible_to, position"#,
+        id.get(),
+        input.parent_id.map(Id::get),
+        input.slug,
+        input.name.trim(),
+        input.description.trim(),
+        input.visible_to.as_deref() as Option<&[String]>,
+        input.position,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(slug_conflict)?;
+    let tree = Tree::load(&mut tx).await?;
+    apply_limits(&mut tx, &tree, id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(category))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DeleteQuery {
+    /// Where its discussions go. Required when it has any, so deleting a
+    /// limited category never opens its discussions to everyone.
+    pub move_to: Option<Id>,
+}
+
+#[utoipa::path(
+    delete, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "deleteDiscussionCategory",
+    params(("id" = Id, Path), DeleteQuery),
+    responses(
+        (status = 204),
+        (status = 409, description = "`has_subcategories` or `category_not_empty`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn delete_category(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Query(query): Query<DeleteQuery>,
+) -> ApiResult<StatusCode> {
+    let mut tx = admin_tx(&state, &viewer).await?;
+    let tree = Tree::load(&mut tx).await?;
+    if tree.get(id).is_none() {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if tree.subtree(id).len() > 1 {
+        return Err(Error::conflict("has_subcategories").into());
+    }
+    match query.move_to {
+        Some(target) if target == id || tree.get(target).is_none() => {
+            return Err(
+                Error::invalid("move_to", "invalid_category", "Choose another category.").into(),
+            );
+        }
+        Some(target) => {
+            sqlx::query!(
+                "UPDATE discussions SET category_id = $2 WHERE category_id = $1",
+                id.get(),
+                target.get()
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+            apply_limits(&mut tx, &tree, target).await?;
+        }
+        None => {
+            let used = sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                       SELECT 1 FROM discussions d JOIN content c ON c.id = d.id
+                       WHERE d.category_id = $1 AND c.state <> 'deleted'
+                   ) AS "e!""#,
+                id.get()
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+            if used {
+                return Err(Error::conflict("category_not_empty").into());
+            }
+        }
+    }
+    sqlx::query!("DELETE FROM discussion_categories WHERE id = $1", id.get())
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}

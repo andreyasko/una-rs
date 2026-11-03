@@ -52,6 +52,132 @@
         }
       }
     },
+    "/api/v1/admin/discussions/categories": {
+      "post": {
+        "tags": [
+          "discussions"
+        ],
+        "operationId": "createDiscussionCategory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`slug_taken`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/discussions/categories/{id}": {
+      "put": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Changes a category. A new limit or parent applies to its discussions\nand its subcategories' discussions at once.",
+        "operationId": "updateDiscussionCategory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "discussions"
+        ],
+        "operationId": "deleteDiscussionCategory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "move_to",
+            "in": "query",
+            "description": "Where its discussions go. Required when it has any, so deleting a\nlimited category never opens its discussions to everyone.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "409": {
+            "description": "`has_subcategories` or `category_not_empty`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/modules": {
       "get": {
         "tags": [
@@ -1289,6 +1415,678 @@
         }
       }
     },
+    "/api/v1/discussions": {
+      "get": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Discussions the viewer may see. With the default listing (no filter,\nsorted by activity or recency) the first page starts with the pinned\ndiscussions, which then don't appear again further down.",
+        "operationId": "listDiscussions",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Sort"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Filter"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "This category and its subcategories.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "description": "Only discussions in this group.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Discussion"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Starts a discussion. The author is subscribed to it unless the site\nturned that off.",
+        "operationId": "createDiscussion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDiscussion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discussion"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discussions/categories": {
+      "get": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Categories the viewer may see, in display order. Build the tree from\n`parent_id`.",
+        "operationId": "listDiscussionCategories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discussions/{id}": {
+      "get": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "A discussion the viewer may see, with its body. Reading it doesn't\nmark it read: clients call `PUT /discussions/{id}/read` once the\nreplies have been shown.",
+        "operationId": "getDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discussion"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Deletes a discussion: its author, a moderator of its group, or staff.",
+        "operationId": "deleteDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Edits a discussion: its author while it's unlocked, or a moderator.",
+        "operationId": "updateDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscussionChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discussion"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`discussion_locked` or `permission_denied`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discussions/{id}/lock": {
+      "post": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Locks a discussion: nobody can reply, and its author can't edit it.\nStaff, or a moderator of its group.",
+        "operationId": "lockDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discussion"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "discussions"
+        ],
+        "operationId": "unlockDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discussion"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discussions/{id}/participants": {
+      "get": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "The people replying most, up to 20.",
+        "operationId": "listDiscussionParticipants",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Participant"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discussions/{id}/pin": {
+      "post": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Pins a discussion above the others in lists. Staff, or a moderator of\nits group.",
+        "operationId": "pinDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discussion"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "discussions"
+        ],
+        "operationId": "unpinDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discussion"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discussions/{id}/read": {
+      "put": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Moves the acting profile's read position forward. It never moves back,\nso a client showing an older page can't undo a newer read.",
+        "operationId": "markDiscussionRead",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadPosition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewerState"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discussions/{id}/resolution": {
+      "post": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Marks a question resolved, optionally by one of its replies. Its author\nor a moderator.",
+        "operationId": "resolveDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Resolution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discussion"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_resolvable`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`unknown_answer`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "discussions"
+        ],
+        "operationId": "unresolveDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discussion"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discussions/{id}/subscription": {
+      "put": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Subscribes the acting profile to new replies.",
+        "operationId": "subscribeToDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "discussions"
+        ],
+        "operationId": "unsubscribeFromDiscussion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
     "/api/v1/files/m/{media}/{name}": {
       "get": {
         "tags": [
@@ -2296,6 +3094,26 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/discussions/unread-count": {
+      "get": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "How many discussions have replies the acting profile hasn't read.",
+        "operationId": "countUnreadDiscussions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCount"
                 }
               }
             }
@@ -4085,6 +4903,25 @@
           }
         }
       },
+      "CategoryRef": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": [
@@ -4276,6 +5113,208 @@
           "approve",
           "reject"
         ]
+      },
+      "Discussion": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "excerpt",
+          "audience",
+          "pinned",
+          "locked",
+          "resolvable",
+          "resolved",
+          "featured",
+          "stats",
+          "last_activity_at",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string"
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "Plain text from the start of the body."
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sanitized HTML. Only on single-discussion responses."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The group it was started in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategoryRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "resolvable": {
+            "type": "boolean"
+          },
+          "resolved": {
+            "type": "boolean"
+          },
+          "answer_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The reply that resolved it, if one was chosen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/DiscussionStats"
+          },
+          "last_reply": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastReply"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was started, or last replied to."
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ViewerState",
+                "description": "Absent for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DiscussionChanges": {
+        "type": "object",
+        "description": "Fields to change; omitted ones stay.",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolvable": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Turning this off also clears a resolution."
+          }
+        }
+      },
+      "DiscussionStats": {
+        "type": "object",
+        "required": [
+          "replies",
+          "reactions",
+          "views"
+        ],
+        "properties": {
+          "replies": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Replies at every depth."
+          },
+          "reactions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "EditComment": {
         "type": "object",
@@ -4619,6 +5658,27 @@
         "properties": {
           "status": {
             "$ref": "#/components/schemas/Status"
+          }
+        }
+      },
+      "LastReply": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -4998,6 +6058,51 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "NewDiscussion": {
+        "type": "object",
+        "required": [
+          "title",
+          "body_html"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body_html": {
+            "type": "string",
+            "description": "Rich text; sanitized to an allowlist of formatting tags."
+          },
+          "category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "A group to start it in; the author must be allowed to post there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers."
+          },
+          "resolvable": {
+            "type": "boolean",
+            "description": "A question that can be marked resolved."
           }
         }
       },
@@ -5421,6 +6526,158 @@
                 },
                 "kind": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_Discussion": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "excerpt",
+                "audience",
+                "pinned",
+                "locked",
+                "resolvable",
+                "resolved",
+                "featured",
+                "stats",
+                "last_activity_at",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string",
+                  "description": "Plain text from the start of the body."
+                },
+                "body_html": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Sanitized HTML. Only on single-discussion responses."
+                },
+                "author": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "audience": {
+                  "$ref": "#/components/schemas/Audience"
+                },
+                "context_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id",
+                      "description": "The group it was started in."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "category": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CategoryRef"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "locked": {
+                  "type": "boolean"
+                },
+                "resolvable": {
+                  "type": "boolean"
+                },
+                "resolved": {
+                  "type": "boolean"
+                },
+                "answer_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id",
+                      "description": "The reply that resolved it, if one was chosen."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "featured": {
+                  "type": "boolean"
+                },
+                "stats": {
+                  "$ref": "#/components/schemas/DiscussionStats"
+                },
+                "last_reply": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/LastReply"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_activity_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When it was started, or last replied to."
+                },
+                "viewer": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ViewerState",
+                      "description": "Absent for guests."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               }
             }
@@ -5981,6 +7238,22 @@
           }
         }
       },
+      "Participant": {
+        "type": "object",
+        "required": [
+          "profile",
+          "replies"
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PermissionInfo": {
         "type": "object",
         "required": [
@@ -6418,6 +7691,22 @@
           "at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ReadPosition": {
+        "type": "object",
+        "properties": {
+          "reply_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The last reply shown. Omit to mark every reply read."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -7057,6 +8346,38 @@
           }
         }
       },
+      "ViewerState": {
+        "type": "object",
+        "description": "What the signed-in viewer has to do with a discussion.",
+        "required": [
+          "subscribed",
+          "seen",
+          "unread_replies",
+          "can_edit",
+          "can_moderate"
+        ],
+        "properties": {
+          "subscribed": {
+            "type": "boolean"
+          },
+          "seen": {
+            "type": "boolean",
+            "description": "The viewer has opened it before."
+          },
+          "unread_replies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Replies since the viewer last read it, up to 1000; 0 when unseen."
+          },
+          "can_edit": {
+            "type": "boolean"
+          },
+          "can_moderate": {
+            "type": "boolean",
+            "description": "Lock, pin and delete: staff, or a moderator of its group."
+          }
+        }
+      },
       "Visibility": {
         "type": "string",
         "enum": [
@@ -7136,6 +8457,10 @@
     {
       "name": "groups",
       "description": "Groups, membership, roles, invitations and group content."
+    },
+    {
+      "name": "discussions",
+      "description": "Forum threads: categories, replies, pinning, locking, resolving, subscriptions and unread tracking."
     }
   ]
 }

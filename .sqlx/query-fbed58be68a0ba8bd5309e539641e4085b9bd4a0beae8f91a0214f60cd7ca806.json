@@ -1,0 +1,269 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id AS \"id: Id\", d.title, left(d.body_text, 280) AS \"excerpt!\", d.body_html,\n                  d.category_id AS \"category_id: Id\", d.pinned_at IS NOT NULL AS \"pinned!\",\n                  d.locked_at IS NOT NULL AS \"locked!\", d.resolvable, d.resolved_at IS NOT NULL AS \"resolved!\",\n                  d.answer_id AS \"answer_id: Id\", d.last_reply_id AS \"last_reply_id: Id\",\n                  d.last_reply_by AS \"last_reply_by: Id\", d.last_activity_at,\n                  c.author_id AS \"author_id: Id\", c.audience AS \"audience: Audience\",\n                  c.context_id AS \"context_id: Id\", c.featured_at IS NOT NULL AS \"featured!\",\n                  c.created_at, c.updated_at, s.comments, s.reactions, s.views\n           FROM discussions d JOIN content c ON c.id = d.id JOIN content_stats s ON s.content_id = d.id\n           WHERE d.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "discussions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discussions",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "excerpt!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "body_html",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discussions",
+            "name": "body_html"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "category_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "discussions",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "pinned!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "locked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "resolvable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "discussions",
+            "name": "resolvable"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "resolved!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "answer_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "discussions",
+            "name": "answer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "last_reply_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "discussions",
+            "name": "last_reply_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "last_reply_by: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "discussions",
+            "name": "last_reply_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "last_activity_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "discussions",
+            "name": "last_activity_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "author_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "audience: Audience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "audience"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "context_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "context_id"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "comments",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "comments"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "reactions",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "reactions"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "views",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "views"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      true,
+      null,
+      null,
+      false,
+      null,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fbed58be68a0ba8bd5309e539641e4085b9bd4a0beae8f91a0214f60cd7ca806"
+}

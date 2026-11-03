@@ -17,6 +17,7 @@ use std::sync::{Arc, RwLock};
 
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use una_core::{FieldError, Id, Result};
 use una_kernel::{
     AppState, Job, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
@@ -47,7 +48,7 @@ impl Module for SocialModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<SocialSettings>();
-        r.extension(|_state: AppState| async { Ok(CommentGates::default()) });
+        r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
         let permission = |key, description, granted_to, quota| PermissionSpec {
             key,
             description,
@@ -156,35 +157,61 @@ impl SettingsGroup for SocialSettings {
     }
 }
 
-/// Lets the module that owns a content kind refuse new comments, for
-/// example on a locked discussion.
-pub trait CommentGate: Send + Sync + 'static {
-    /// `Err` with a `Forbidden` reason closes comments on `target`.
-    fn check<'a>(&'a self, state: &'a AppState, target: Id) -> BoxFuture<'a, Result<()>>;
+/// A comment that was just written or deleted.
+#[derive(Debug, Clone, Copy)]
+pub struct CommentChange {
+    pub comment_id: Id,
+    pub target_id: Id,
+    pub parent_id: Option<Id>,
+    pub author_id: Id,
 }
 
-#[derive(Default)]
-pub struct CommentGates(RwLock<HashMap<String, Arc<dyn CommentGate>>>);
+/// Lets the module that owns a content kind take part in comments on it:
+/// refuse new ones (a locked discussion) and keep its own data in step,
+/// inside the transaction that writes the comment.
+pub trait CommentHooks: Send + Sync + 'static {
+    /// `Err` with a `Forbidden` reason closes comments on `target`.
+    fn check<'a>(&'a self, state: &'a AppState, target: Id) -> BoxFuture<'a, Result<()>>;
 
-impl CommentGates {
-    pub fn install(&self, kind: &str, gate: Arc<dyn CommentGate>) {
+    /// After a comment on an item of this kind was inserted.
+    fn created<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _change: CommentChange,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// After a comment on an item of this kind was marked deleted.
+    fn deleted<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _change: CommentChange,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// Comment hooks by content kind.
+#[derive(Default)]
+pub struct CommentRegistry(RwLock<HashMap<String, Arc<dyn CommentHooks>>>);
+
+impl CommentRegistry {
+    pub fn install(&self, kind: &str, hooks: Arc<dyn CommentHooks>) {
         self.0
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(kind.to_owned(), gate);
+            .insert(kind.to_owned(), hooks);
     }
 
-    pub(crate) async fn check(&self, state: &AppState, kind: &str, target: Id) -> Result<()> {
-        let gate = self
-            .0
+    pub(crate) fn hooks(&self, kind: &str) -> Option<Arc<dyn CommentHooks>> {
+        self.0
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .get(kind)
-            .cloned();
-        match gate {
-            Some(gate) => gate.check(state, target).await,
-            None => Ok(()),
-        }
+            .cloned()
     }
 }
 

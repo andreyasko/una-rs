@@ -34,7 +34,7 @@ pub use service::{
     Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
     mark_email_verified, owned_profile_ids,
 };
-pub use viewer::{MaybeViewer, Viewer};
+pub use viewer::{MaybeViewer, Viewer, profile_roles};
 
 pub mod permissions {
     pub const PROFILES_CREATE: &str = "identity.profiles.create";

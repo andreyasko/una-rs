@@ -29,6 +29,7 @@ use utoipa::OpenApi;
         (name = "admin", description = "Settings, modules, permissions and the audit log, for Studio."),
         (name = "posts", description = "Posts with drafts, scheduling, revisions and categories."),
         (name = "groups", description = "Groups, membership, roles, invitations and group content."),
+        (name = "discussions", description = "Forum threads: categories, replies, pinning, locking, resolving, subscriptions and unread tracking."),
     ),
     components(schemas(Problem, FieldError)),
 )]

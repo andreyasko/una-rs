@@ -16,8 +16,9 @@ A Rust rewrite of the [UNA](https://github.com/unacms/UNA) community platform se
 | M2 Social core | Done: follows, friends, blocks, mutes; one visibility policy as Rust and SQL, checked against each other; comments, reactions, votes, favorites, reports, views, featuring, tags, mentions; uploads with image variants and signed URLs; coalesced notifications; WebSocket push; search |
 | M3 Posts | Done: drafts, scheduling, moderation, anonymous posts, sanitized rich text, covers and attachments, categories, revisions, reading time, five browse orders; plus the admin API Studio builds on |
 | M4 Groups | Done: public, closed and secret groups; open, approval and invite-only joining; owner, admin, moderator and member roles; bans; invitations and invite links; posting into groups checked on submit; group content filtered by the shared visibility rule |
-| M5 Discussions | Next |
-| M6–M10 | Planned; M10 is the Studio app |
+| M5 Discussions | Done: categories in a tree, each optionally limited to some roles; pinning, locking, resolving with an answer; last reply kept in step with replies; subscriptions that notify; read positions and unread counts; discussions in groups |
+| M6 Timeline | Next |
+| M7–M10 | Planned; M10 is the Studio app |
 
 ## Quick start
 

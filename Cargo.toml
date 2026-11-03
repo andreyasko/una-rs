@@ -28,6 +28,7 @@ una-acl = { path = "crates/una-acl" }
 una-admin = { path = "crates/una-admin" }
 una-posts = { path = "modules/posts" }
 una-groups = { path = "modules/groups" }
+una-discussions = { path = "modules/discussions" }
 una-identity = { path = "crates/una-identity" }
 una-graph = { path = "crates/una-graph" }
 una-content = { path = "crates/una-content" }

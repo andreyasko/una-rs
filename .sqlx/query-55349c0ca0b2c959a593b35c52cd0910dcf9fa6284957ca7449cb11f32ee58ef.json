@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discussions SET last_reply_id = $2, last_reply_by = $3, last_activity_at = now()\n                 WHERE id = $1 AND (last_reply_id IS NULL OR last_reply_id < $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "55349c0ca0b2c959a593b35c52cd0910dcf9fa6284957ca7449cb11f32ee58ef"
+}

@@ -3,9 +3,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{
-    Audience, ContentMeta, ContentState, Contexts, Moderation, NewContent, ViewerCtx,
-};
+use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, Json, Path, Problem};
@@ -46,6 +44,8 @@ pub struct NewFeedPost {
     pub audience: Audience,
     /// A group to post into; the author must be allowed to post there.
     pub context_id: Option<Id>,
+    /// A poll; a post with one needs no text.
+    pub poll: Option<una_social::NewPoll>,
 }
 
 fn public() -> Audience {
@@ -135,7 +135,13 @@ async fn create_feed_post(
         )
         .into());
     }
-    let body = validate_body(&input.body_html, !input.media_ids.is_empty())?;
+    let body = validate_body(
+        &input.body_html,
+        !input.media_ids.is_empty() || input.poll.is_some(),
+    )?;
+    if let Some(poll) = &input.poll {
+        una_social::check_poll(poll, "poll")?;
+    }
     let audience = match input.context_id {
         Some(context) => {
             state
@@ -167,6 +173,12 @@ async fn create_feed_post(
     let id = state.new_id();
     let activity = state.new_id();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let checked = una_social::Checked {
+        viewer: &viewer,
+        text: &body.text,
+        existing: None,
+    };
+    let moderation = una_social::check_content(&mut tx, &state, checked).await?;
     una_content::insert(
         &mut tx,
         id,
@@ -177,7 +189,7 @@ async fn create_feed_post(
             context_id: input.context_id,
             audience,
             state: ContentState::Published,
-            moderation: Moderation::Approved,
+            moderation,
             publish_at: None,
             comments_enabled: true,
         },
@@ -193,6 +205,9 @@ async fn create_feed_post(
     .await
     .map_err(Error::from)?;
     una_media::attach(&mut tx, viewer.account_id, id, &input.media_ids).await?;
+    if let Some(poll) = &input.poll {
+        una_social::create_poll(&mut tx, &state, id, poll, "poll").await?;
+    }
     una_social::index_text(&mut tx, &state, id, author, &body.text).await?;
     let posted = Posted {
         object_id: id,
@@ -246,7 +261,8 @@ async fn update_feed_post(
         return Err(Error::not_found("feed_post").into());
     }
     let has_media = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM media WHERE content_id = $1) AS "e!""#,
+        r#"SELECT EXISTS (SELECT 1 FROM media WHERE content_id = $1)
+                  OR EXISTS (SELECT 1 FROM polls WHERE content_id = $1) AS "e!""#,
         id.get()
     )
     .fetch_one(state.db().rw())
@@ -270,6 +286,7 @@ async fn update_feed_post(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    una_social::check_edit(&mut tx, &state, &viewer, id, &body.text).await?;
     una_social::index_text(&mut tx, &state, id, item.author_id, &body.text).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(one(&state, &ctx, activity).await?))

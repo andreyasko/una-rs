@@ -1,0 +1,442 @@
+//! Polls: a question with options that any item can carry, at most one per
+//! item. A profile votes once and can't change its vote, as in UNA. With
+//! hidden results, counts are shown only to people who voted, the item's
+//! author and staff. Who voted for what is never shown.
+
+use std::collections::HashMap;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use una_acl::{Acl, RoleSet};
+use una_content::ViewerCtx;
+use una_core::{Error, FieldError, Id, Result};
+use una_identity::{MaybeViewer, Viewer};
+use una_kernel::AppState;
+use una_kernel::http::{ApiResult, Json, Path, Problem};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::{permissions, visible_item};
+
+const MAX_OPTIONS: usize = 10;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(get_poll, delete_poll))
+        .routes(routes!(vote))
+        .routes(routes!(add_poll))
+}
+
+/// A poll to create with an item.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct NewPoll {
+    pub question: String,
+    /// 2 to 10 answers, in display order.
+    pub options: Vec<String>,
+    /// Show counts only to people who voted.
+    #[serde(default)]
+    #[schema(default = false)]
+    pub hidden_results: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PollOption {
+    pub id: Id,
+    pub title: String,
+    /// Absent while the results are hidden from the viewer.
+    pub votes: Option<i32>,
+}
+
+/// The viewer's part in a poll; absent for guests.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PollViewer {
+    /// The option they chose.
+    pub voted: Option<Id>,
+    pub can_vote: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Poll {
+    pub id: Id,
+    /// The item the poll is on.
+    pub content_id: Id,
+    pub question: String,
+    pub options: Vec<PollOption>,
+    /// How many people voted; always shown.
+    pub voters: i32,
+    pub hidden_results: bool,
+    /// Whether `votes` are filled for this viewer.
+    pub results_visible: bool,
+    pub viewer: Option<PollViewer>,
+}
+
+struct Validated {
+    question: String,
+    options: Vec<String>,
+}
+
+fn validate(poll: &NewPoll, field: &str) -> Result<Validated> {
+    let mut errors = Vec::new();
+    let question = poll.question.trim().to_owned();
+    if !(1..=300).contains(&question.chars().count()) {
+        errors.push(FieldError::new(
+            format!("{field}.question"),
+            "invalid_length",
+            "Use 1 to 300 characters.",
+        ));
+    }
+    let options: Vec<String> = poll
+        .options
+        .iter()
+        .map(|o| o.trim().to_owned())
+        .filter(|o| !o.is_empty())
+        .collect();
+    if !(2..=MAX_OPTIONS).contains(&options.len()) {
+        errors.push(FieldError::new(
+            format!("{field}.options"),
+            "invalid_count",
+            "Give 2 to 10 answers.",
+        ));
+    } else if options.iter().any(|o| o.chars().count() > 200) {
+        errors.push(FieldError::new(
+            format!("{field}.options"),
+            "too_long",
+            "Use at most 200 characters per answer.",
+        ));
+    } else {
+        let mut seen: Vec<String> = options.iter().map(|o| o.to_lowercase()).collect();
+        seen.sort();
+        seen.dedup();
+        if seen.len() != options.len() {
+            errors.push(FieldError::new(
+                format!("{field}.options"),
+                "duplicate",
+                "Each answer must be different.",
+            ));
+        }
+    }
+    if errors.is_empty() {
+        Ok(Validated { question, options })
+    } else {
+        Err(Error::Invalid(errors))
+    }
+}
+
+/// Checks a poll before anything is written, so its errors come with the
+/// item's other field errors. `field` is the request field holding it.
+pub fn check_poll(poll: &NewPoll, field: &str) -> Result<()> {
+    validate(poll, field).map(|_| ())
+}
+
+/// Adds a poll to `content_id` in the caller's transaction. Fails with
+/// `poll_exists` when the item already has one.
+pub async fn create_poll(
+    conn: &mut PgConnection,
+    state: &AppState,
+    content_id: Id,
+    poll: &NewPoll,
+    field: &str,
+) -> Result<Id> {
+    let valid = validate(poll, field)?;
+    let id = state.new_id();
+    let inserted = sqlx::query!(
+        "INSERT INTO polls (id, content_id, question, hidden_results) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (content_id) DO NOTHING",
+        id.get(),
+        content_id.get(),
+        valid.question,
+        poll.hidden_results,
+    )
+    .execute(&mut *conn)
+    .await?;
+    if inserted.rows_affected() == 0 {
+        return Err(Error::conflict("poll_exists"));
+    }
+    let ids: Vec<i64> = valid.options.iter().map(|_| state.new_id().get()).collect();
+    let positions: Vec<i16> = (0..valid.options.len() as i16).collect();
+    sqlx::query!(
+        "INSERT INTO poll_options (id, poll_id, position, title)
+         SELECT o.id, $1, o.position, o.title FROM unnest($2::bigint[], $3::smallint[], $4::text[]) AS o(id, position, title)",
+        id.get(),
+        &ids,
+        &positions,
+        &valid.options,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+/// Polls on `content_ids`, which the caller has checked the viewer may see,
+/// by item. Three queries at most.
+pub async fn polls_for(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    content_ids: &[Id],
+) -> Result<HashMap<Id, Poll>> {
+    if content_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let raw: Vec<i64> = content_ids.iter().map(|id| id.get()).collect();
+    let polls = sqlx::query!(
+        r#"SELECT p.id AS "id: Id", p.content_id AS "content_id: Id", p.question, p.hidden_results, p.voters,
+                  c.author_id AS "author_id: Id"
+           FROM polls p JOIN content c ON c.id = p.content_id WHERE p.content_id = ANY($1)"#,
+        &raw,
+    )
+    .fetch_all(state.db().ro())
+    .await?;
+    if polls.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let poll_ids: Vec<i64> = polls.iter().map(|p| p.id.get()).collect();
+    let options = async {
+        Ok::<_, Error>(
+            sqlx::query!(
+                r#"SELECT id AS "id: Id", poll_id AS "poll_id: Id", title, votes
+                   FROM poll_options WHERE poll_id = ANY($1) ORDER BY poll_id, position"#,
+                &poll_ids,
+            )
+            .fetch_all(state.db().ro())
+            .await?,
+        )
+    };
+    let votes = async {
+        let Some(me) = ctx.acting else {
+            return Ok(HashMap::new());
+        };
+        Ok::<_, Error>(
+            sqlx::query!(
+                r#"SELECT poll_id AS "poll_id: Id", option_id AS "option_id: Id"
+                   FROM poll_votes WHERE profile_id = $1 AND poll_id = ANY($2)"#,
+                me.get(),
+                &poll_ids,
+            )
+            .fetch_all(state.db().ro())
+            .await?
+            .into_iter()
+            .map(|v| (v.poll_id, v.option_id))
+            .collect::<HashMap<Id, Id>>(),
+        )
+    };
+    let (options, votes) = futures::try_join!(options, votes)?;
+    let mut by_poll: HashMap<Id, Vec<(Id, String, i32)>> = HashMap::new();
+    for o in options {
+        by_poll
+            .entry(o.poll_id)
+            .or_default()
+            .push((o.id, o.title, o.votes));
+    }
+    let may_vote = ctx.acting.is_some()
+        && state.ext::<Acl>().allows(
+            &RoleSet::from_names(ctx.roles.iter().cloned()),
+            permissions::REACT,
+        );
+    Ok(polls
+        .into_iter()
+        .map(|p| {
+            let voted = votes.get(&p.id).copied();
+            let visible =
+                !p.hidden_results || voted.is_some() || ctx.staff || ctx.owns(p.author_id);
+            let poll = Poll {
+                id: p.id,
+                content_id: p.content_id,
+                question: p.question,
+                options: by_poll
+                    .remove(&p.id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(id, title, votes)| PollOption {
+                        id,
+                        title,
+                        votes: visible.then_some(votes),
+                    })
+                    .collect(),
+                voters: p.voters,
+                hidden_results: p.hidden_results,
+                results_visible: visible,
+                viewer: ctx.signed_in.then_some(PollViewer {
+                    voted,
+                    can_vote: may_vote && voted.is_none(),
+                }),
+            };
+            (p.content_id, poll)
+        })
+        .collect())
+}
+
+/// The item a poll is on, if the viewer may see it.
+async fn poll_item(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<una_content::ContentMeta> {
+    let content_id = sqlx::query_scalar!(
+        r#"SELECT content_id AS "id: Id" FROM polls WHERE id = $1"#,
+        id.get()
+    )
+    .fetch_optional(state.db().ro())
+    .await?
+    .ok_or(Error::not_found("poll"))?;
+    visible_item(state, ctx, content_id)
+        .await
+        .map_err(|_| Error::not_found("poll"))
+}
+
+async fn load_poll(state: &AppState, ctx: &ViewerCtx, content_id: Id) -> Result<Poll> {
+    polls_for(state, ctx, &[content_id])
+        .await?
+        .remove(&content_id)
+        .ok_or(Error::not_found("poll"))
+}
+
+#[utoipa::path(
+    get, path = "/polls/{id}", tag = "social", operation_id = "getPoll",
+    params(("id" = Id, Path)),
+    responses((status = 200, body = Poll), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_poll(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Poll>> {
+    let ctx = ViewerCtx::load(&state, &viewer).await?;
+    let item = poll_item(&state, &ctx, id).await?;
+    Ok(Json(load_poll(&state, &ctx, item.id).await?))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PollVote {
+    pub option_id: Id,
+}
+
+/// Votes for one option. Votes are final.
+#[utoipa::path(
+    put, path = "/polls/{id}/vote", tag = "social", operation_id = "votePoll",
+    params(("id" = Id, Path)),
+    request_body = PollVote,
+    responses(
+        (status = 200, description = "The poll with the vote counted.", body = Poll),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`already_voted`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`unknown_option`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn vote(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(request): Json<PollVote>,
+) -> ApiResult<Json<Poll>> {
+    let actor = viewer.require_profile()?;
+    state
+        .ext::<Acl>()
+        .check(&viewer.roles, permissions::REACT)?;
+    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
+    let item = poll_item(&state, &ctx, id).await?;
+
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let option = sqlx::query_scalar!(
+        "SELECT id FROM poll_options WHERE id = $1 AND poll_id = $2",
+        request.option_id.get(),
+        id.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Error::from)?
+    .ok_or(Error::invalid(
+        "option_id",
+        "unknown_option",
+        "Choose one of the poll's answers.",
+    ))?;
+    let inserted = sqlx::query!(
+        "INSERT INTO poll_votes (poll_id, profile_id, option_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        id.get(),
+        actor.get(),
+        option,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if inserted.rows_affected() == 0 {
+        return Err(Error::conflict("already_voted").into());
+    }
+    sqlx::query!(
+        "UPDATE poll_options SET votes = votes + 1 WHERE id = $1",
+        option
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE polls SET voters = voters + 1 WHERE id = $1",
+        id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(load_poll(&state, &ctx, item.id).await?))
+}
+
+/// Adds a poll to an item that has none. Only its author may.
+#[utoipa::path(
+    post, path = "/content/{id}/poll", tag = "social", operation_id = "addPoll",
+    params(("id" = Id, Path)),
+    request_body = NewPoll,
+    responses(
+        (status = 201, body = Poll),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`poll_exists`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn add_poll(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(request): Json<NewPoll>,
+) -> ApiResult<(StatusCode, Json<Poll>)> {
+    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
+    let item = visible_item(&state, &ctx, id).await?;
+    if !ctx.owns(item.author_id) {
+        return Err(Error::forbidden("not_author").into());
+    }
+    if item.kind == "comment" {
+        return Err(Error::forbidden("polls_not_allowed").into());
+    }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    create_poll(&mut tx, &state, id, &request, "poll").await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(load_poll(&state, &ctx, id).await?),
+    ))
+}
+
+/// Removes a poll and its votes. The item's author and staff may.
+#[utoipa::path(
+    delete, path = "/polls/{id}", tag = "social", operation_id = "deletePoll",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn delete_poll(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
+    let item = poll_item(&state, &ctx, id).await?;
+    if !ctx.staff && !ctx.owns(item.author_id) {
+        return Err(Error::forbidden("not_author").into());
+    }
+    sqlx::query!("DELETE FROM polls WHERE id = $1", id.get())
+        .execute(state.db().rw())
+        .await
+        .map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}

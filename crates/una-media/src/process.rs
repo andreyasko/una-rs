@@ -107,13 +107,7 @@ type Rendered = Vec<(String, Vec<u8>, &'static str, u32, u32)>;
 /// stands in for the larger ones. Never upscales. Re-encoding drops EXIF and
 /// other metadata, so even a small image gets a copy clients can show.
 fn render(original: &[u8]) -> anyhow::Result<(u32, u32, Rendered)> {
-    let mut reader = ImageReader::new(Cursor::new(original)).with_guessed_format()?;
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_DIMENSION);
-    limits.max_image_height = Some(MAX_DIMENSION);
-    limits.max_alloc = Some(MAX_DECODE_BYTES);
-    reader.limits(limits);
-    let image = reader.decode()?;
+    let image = decode(original)?;
     let (width, height) = (image.width(), image.height());
     let mut out = Vec::new();
     for (name, edge) in VARIANTS {
@@ -136,6 +130,31 @@ fn render(original: &[u8]) -> anyhow::Result<(u32, u32, Rendered)> {
         }
     }
     Ok((width, height, out))
+}
+
+/// Decodes any supported image with dimension and memory limits.
+fn decode(original: &[u8]) -> anyhow::Result<DynamicImage> {
+    let mut reader = ImageReader::new(Cursor::new(original)).with_guessed_format()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_DIMENSION);
+    limits.max_image_height = Some(MAX_DIMENSION);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    reader.limits(limits);
+    Ok(reader.decode()?)
+}
+
+/// An image re-encoded to fit `edge` (never upscaled), without metadata:
+/// the bytes, their type, width and height. CPU-bound; call it from a
+/// blocking task.
+pub fn thumbnail(original: &[u8], edge: u32) -> anyhow::Result<(Vec<u8>, &'static str, u32, u32)> {
+    let image = decode(original)?;
+    let image = if image.width().max(image.height()) > edge {
+        image.resize(edge, edge, FilterType::Lanczos3)
+    } else {
+        image
+    };
+    let (bytes, mime) = encode(&image)?;
+    Ok((bytes, mime, image.width(), image.height()))
 }
 
 fn encode(image: &DynamicImage) -> anyhow::Result<(Vec<u8>, &'static str)> {

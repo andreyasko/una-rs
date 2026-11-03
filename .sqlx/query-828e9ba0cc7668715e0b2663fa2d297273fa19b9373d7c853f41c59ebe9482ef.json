@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO link_previews (id, url) SELECT * FROM unnest($1::bigint[], $2::text[])\n             ON CONFLICT (url) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "828e9ba0cc7668715e0b2663fa2d297273fa19b9373d7c853f41c59ebe9482ef"
+}

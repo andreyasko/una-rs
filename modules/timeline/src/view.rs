@@ -42,6 +42,9 @@ pub struct Item {
     pub context_id: Option<Id>,
     pub card: Card,
     pub media: Vec<Media>,
+    pub poll: Option<una_social::Poll>,
+    /// Previews of links in the item's text.
+    pub links: Vec<una_social::LinkPreview>,
     pub stats: ItemStats,
     pub published_at: Option<DateTime<Utc>>,
     /// What the viewer did with the item and may do; absent for guests.
@@ -133,12 +136,14 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
     // Independent lookups run at once: a page costs one round trip of
     // latency for them, not five.
     let card_sources = state.ext::<Cards>();
-    let (profiles, cards, media, marks, reposted) = futures::try_join!(
+    let (profiles, cards, media, marks, reposted, polls, links) = futures::try_join!(
         una_identity::load_profiles_by_ids(state.db(), &profile_ids),
         card_sources.load(state, &objects),
         una_media::for_content(state, &object_ids),
         ViewerMarks::load(state, ctx, &object_ids),
         reposts_of(state, ctx, &object_ids),
+        una_social::polls_for(state, ctx, &object_ids),
+        una_social::links_for(state, &object_ids),
     )?;
     let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
 
@@ -170,6 +175,8 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
                     // Several activities in a page can share an object.
                     card: cards.get(&r.object_id).cloned().unwrap_or_default(),
                     media: media.get(&r.object_id).cloned().unwrap_or_default(),
+                    poll: polls.get(&r.object_id).cloned(),
+                    links: links.get(&r.object_id).cloned().unwrap_or_default(),
                     stats: ItemStats {
                         comments: r.comments,
                         reactions: r.reactions,

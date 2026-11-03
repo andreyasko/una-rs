@@ -4,7 +4,8 @@
 //!   type are never trusted. SVG and other active formats are served as
 //!   downloads only.
 //! - Images are decoded with dimension and memory limits, then re-encoded
-//!   into variants, which drops EXIF and other metadata.
+//!   into variants, which drops EXIF and other metadata. Videos get an MP4
+//!   copy and a poster from ffmpeg in the worker.
 //! - Files are served through short-lived signed URLs, so serving needs no
 //!   database work and a URL can't be widened to another file.
 //! - An upload belongs to its uploader until a module attaches it to
@@ -14,6 +15,7 @@
 mod api;
 mod process;
 mod profile_images;
+mod video;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,9 +26,10 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::Utc;
 use hmac::{Hmac, KeyInit, Mac};
-use object_store::ObjectStore;
 use object_store::aws::AmazonS3Builder;
 use object_store::local::LocalFileSystem;
+use object_store::path::Path as StorePath;
+use object_store::{ObjectStore, ObjectStoreExt};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
@@ -38,6 +41,7 @@ use una_kernel::{
 use utoipa::ToSchema;
 
 pub use api::Media;
+pub use process::thumbnail;
 
 pub const UPLOAD: &str = "media.upload";
 
@@ -66,6 +70,7 @@ impl Module for MediaModule {
             }),
         });
         r.job::<process::ProcessImage>();
+        r.job::<video::ProcessVideo>();
         r.job::<process::PruneUploads>();
         r.cron(
             "media.prune_uploads",
@@ -91,6 +96,15 @@ pub struct MediaConfig {
     pub max_upload_mb: u64,
     /// How long signed file URLs stay valid.
     pub url_ttl_secs: u64,
+    /// Make an MP4 copy and a poster of every video. Off, or without
+    /// ffmpeg, videos are served as uploaded.
+    pub transcode_videos: bool,
+    pub ffmpeg: String,
+    pub ffprobe: String,
+    /// The tallest MP4 copy made, in lines.
+    pub video_max_height: u32,
+    /// Longer transcodes fail.
+    pub video_timeout_secs: u64,
 }
 
 impl Default for MediaConfig {
@@ -103,6 +117,11 @@ impl Default for MediaConfig {
             s3_region: None,
             max_upload_mb: 200,
             url_ttl_secs: 3_600,
+            transcode_videos: true,
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+            video_max_height: 720,
+            video_timeout_secs: 1_800,
         }
     }
 }
@@ -377,4 +396,70 @@ pub async fn replace_attachments(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Stores an object that isn't an upload (a link preview's image), under a
+/// key the caller owns.
+pub async fn put_object(state: &AppState, key: &str, bytes: Vec<u8>) -> Result<()> {
+    state
+        .ext::<Storage>()
+        .store
+        .put(&StorePath::from(key), bytes.into())
+        .await
+        .map_err(|e| Error::Internal(anyhow::anyhow!(e)))?;
+    Ok(())
+}
+
+/// Deletes an object stored with [`put_object`]; a missing one is fine.
+pub async fn delete_object(state: &AppState, key: &str) {
+    if let Err(e) = state
+        .ext::<Storage>()
+        .store
+        .delete(&StorePath::from(key))
+        .await
+    {
+        tracing::warn!(key, error = %e, "failed to delete a stored object");
+    }
+}
+
+/// Serves a stored image publicly, cached for `cache_secs`.
+pub async fn serve_image(
+    state: &AppState,
+    key: &str,
+    mime: &str,
+    cache_secs: u32,
+) -> Result<axum::response::Response> {
+    use axum::response::IntoResponse;
+    use futures::TryStreamExt;
+    if !mime.starts_with("image/") || mime == "image/svg+xml" {
+        return Err(Error::not_found("image"));
+    }
+    let object = state
+        .ext::<Storage>()
+        .store
+        .get(&StorePath::from(key))
+        .await
+        .map_err(|_| Error::not_found("image"))?;
+    let length = object.meta.size;
+    let stream = object.into_stream().map_err(std::io::Error::other);
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, mime.to_owned()),
+            (axum::http::header::CONTENT_LENGTH, length.to_string()),
+            (
+                axum::http::header::CACHE_CONTROL,
+                format!("public, max-age={cache_secs}"),
+            ),
+            (
+                axum::http::header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox".to_owned(),
+            ),
+            (
+                axum::http::header::X_CONTENT_TYPE_OPTIONS,
+                "nosniff".to_owned(),
+            ),
+        ],
+        axum::body::Body::from_stream(stream),
+    )
+        .into_response())
 }

@@ -75,6 +75,9 @@ pub struct Discussion {
     pub answer_id: Option<Id>,
     pub featured: bool,
     pub stats: DiscussionStats,
+    pub poll: Option<una_social::Poll>,
+    /// Previews of links in the text.
+    pub links: Vec<una_social::LinkPreview>,
     pub last_reply: Option<LastReply>,
     /// When it was started, or last replied to.
     pub last_activity_at: DateTime<Utc>,
@@ -202,7 +205,11 @@ pub(crate) async fn hydrate(
 
     let signed_in = viewer.0.as_ref().and_then(|v| v.profile_id.map(|p| (v, p)));
     let item_ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let marks = ViewerMarks::load(state, ctx, &item_ids).await?;
+    let (marks, mut polls, mut links) = futures::try_join!(
+        ViewerMarks::load(state, ctx, &item_ids),
+        una_social::polls_for(state, ctx, &item_ids),
+        una_social::links_for(state, &item_ids),
+    )?;
     let mut personal_state = HashMap::new();
     let mut moderated: HashMap<Id, bool> = HashMap::new();
     let mut staff = false;
@@ -272,6 +279,8 @@ pub(crate) async fn hydrate(
                     reactions: r.reactions,
                     views: r.views,
                 },
+                poll: polls.remove(&r.id),
+                links: links.remove(&r.id).unwrap_or_default(),
                 last_reply: r.last_reply_id.map(|id| LastReply {
                     id,
                     author: r.last_reply_by.and_then(|p| profiles.get(&p).cloned()),

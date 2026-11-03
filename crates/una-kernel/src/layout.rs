@@ -137,6 +137,8 @@ pub enum Widget {
     Media,
     /// A group the viewer may post into.
     Context,
+    /// A poll: a question and its answers.
+    Poll,
     Hidden,
 }
 

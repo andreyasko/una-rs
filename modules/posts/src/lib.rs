@@ -58,6 +58,9 @@ impl Module for PostsModule {
         r.settings::<PostsSettings>();
         r.extension(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(PostCards));
+            state
+                .ext::<una_social::ModerationRegistry>()
+                .install(KIND, Arc::new(PostModeration));
             Ok(PostsInstalled)
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
@@ -131,6 +134,7 @@ impl Module for PostsModule {
                     FieldHint::new("publish_at", Widget::DateTime),
                     FieldHint::new("anonymous", Widget::Toggle),
                     FieldHint::new("comments_enabled", Widget::Toggle),
+                    FieldHint::new("poll", Widget::Poll),
                 ]
             },
         ));
@@ -171,6 +175,33 @@ impl Module for PostsModule {
 
 /// Marker extension: the card source is installed.
 pub struct PostsInstalled;
+
+/// A held post approved in the shared queue is announced as published,
+/// once it's published.
+struct PostModeration;
+
+impl una_social::ModerationHooks for PostModeration {
+    fn approved<'a>(
+        &'a self,
+        state: &'a AppState,
+        conn: &'a mut sqlx::PgConnection,
+        item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(async move {
+            if item.state != una_content::ContentState::Published {
+                return Ok(());
+            }
+            let event = PostPublished {
+                post_id: item.id,
+                author_id: item.author_id,
+                anonymous: item.anonymous,
+                context_id: item.context_id,
+            };
+            una_kernel::publish(conn, state.ids(), &event).await?;
+            Ok(())
+        })
+    }
+}
 
 /// Feeds show a post's title and summary.
 struct PostCards;

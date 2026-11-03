@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO invite_requests (id, name, email, note) VALUES ($1, $2, $3::text, $4)\n         ON CONFLICT (email) WHERE status = 'pending' DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "288e25048cb7b42b5454062fa45315121e87fb3948b29988bfea58e55ba49103"
+}

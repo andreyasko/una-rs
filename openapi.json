@@ -1875,6 +1875,133 @@
         }
       }
     },
+    "/api/v1/content/{id}/links/{link_id}": {
+      "delete": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Removes a link's preview from an item. Only its author may; editing the\ntext keeps it removed.",
+        "operationId": "hideLinkPreview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content/{id}/poll": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Adds a poll to an item that has none. Only its author may.",
+        "operationId": "addPoll",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPoll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Poll"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`poll_exists`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/content/{id}/reaction": {
       "put": {
         "tags": [
@@ -4137,6 +4264,325 @@
         }
       }
     },
+    "/api/v1/invites": {
+      "get": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "The invitations the viewer sent, newest first.",
+        "operationId": "listMyInvites",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Invite"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Invites someone: emails them the sign-up link, or returns it to share.",
+        "operationId": "createInvite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedInvite"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invites/check": {
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Whether an invitation code can still be used, for the sign-up page.\nMarks the invitation seen.",
+        "operationId": "checkInvite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCheck"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invites/requests": {
+      "get": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Requests for invitations, newest first. Staff with `invites.manage`.",
+        "operationId": "listInviteRequests",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Pending by default.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_InvitationRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Asks for an invitation, while joining is invite-only and requests are\nopen. Answers the same whether or not the address already asked.",
+        "operationId": "requestInvite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewInvitationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Received."
+          },
+          "403": {
+            "description": "`requests_closed`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invites/requests/{id}": {
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Approves a request, which emails an invitation, or rejects it. Staff\nwith `invites.manage`.",
+        "operationId": "decideInviteRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideInvitationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationRequest"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No pending request with this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invites/{id}": {
+      "delete": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Revokes an unused invitation: the inviter's own, or any for staff.",
+        "operationId": "revokeInvite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/layout/menus/{name}": {
       "get": {
         "tags": [
@@ -4219,6 +4665,89 @@
                 }
               }
             }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/link-previews": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "A link's preview, fetched now if there's none yet, for showing it while\nwriting. Items get previews of their links by themselves.",
+        "operationId": "previewLink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The preview; `failed` when the page gave nothing to show.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_url`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/link-previews/{id}/image": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "A preview's picture. Previews come from public pages, so anyone may load it.",
+        "operationId": "getLinkPreviewImage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image."
           },
           "404": {
             "content": {
@@ -4795,6 +5324,59 @@
         }
       }
     },
+    "/api/v1/moderation/content/{id}": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Approves or rejects an item of any kind waiting for a moderator, such as\none the spam check held. Its module learns of an approval through its\nmoderation hook. Moderators only.",
+        "operationId": "decidePendingContent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Decided."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_pending`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moderation/pending": {
       "get": {
         "tags": [
@@ -5004,6 +5586,154 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UnreadCount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/polls/{id}": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "operationId": "getPoll",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Poll"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Removes a poll and its votes. The item's author and staff may.",
+        "operationId": "deletePoll",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/polls/{id}/vote": {
+      "put": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Votes for one option. Votes are final.",
+        "operationId": "votePoll",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PollVote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The poll with the vote counted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Poll"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_voted`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`unknown_option`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -6435,7 +7165,7 @@
         "tags": [
           "media"
         ],
-        "summary": "Uploads a file as multipart field `file`. Images are resized in the\nbackground; attach the upload to content within the site's time limit\nor it's deleted.",
+        "summary": "Uploads a file as multipart field `file`. Images are resized and\nvideos transcoded in the background; attach the upload to content within the site's time limit\nor it's deleted.",
         "operationId": "upload",
         "requestBody": {
           "content": {
@@ -6872,6 +7602,17 @@
           }
         }
       },
+      "CheckInvite": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      },
       "ClientKind": {
         "type": "string",
         "description": "Which kind of session to create.",
@@ -7084,12 +7825,50 @@
           }
         }
       },
+      "CreatedInvite": {
+        "type": "object",
+        "required": [
+          "invite",
+          "link"
+        ],
+        "properties": {
+          "invite": {
+            "$ref": "#/components/schemas/Invite"
+          },
+          "link": {
+            "type": "string",
+            "description": "The sign-up link with the invitation code. Shown only now."
+          }
+        }
+      },
+      "DecideInvitationRequest": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/InvitationRequestDecision"
+          }
+        }
+      },
       "Decision": {
         "type": "string",
         "enum": [
           "approve",
           "reject"
         ]
+      },
+      "DecisionRequest": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/ModerationDecision"
+          }
+        }
       },
       "Discussion": {
         "type": "object",
@@ -7104,6 +7883,7 @@
           "resolved",
           "featured",
           "stats",
+          "links",
           "last_activity_at",
           "created_at",
           "updated_at"
@@ -7188,6 +7968,23 @@
           },
           "stats": {
             "$ref": "#/components/schemas/DiscussionStats"
+          },
+          "poll": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Poll"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkPreview"
+            },
+            "description": "Previews of links in the text."
           },
           "last_reply": {
             "oneOf": [
@@ -7767,6 +8564,124 @@
         "description": "An image served at a stable path, `/api/v1/images/{id}`, relative to the\nAPI's origin. Add `?size=thumb`, `medium` or `large` for a smaller copy.",
         "example": "/api/v1/images/1203897410298712064"
       },
+      "InvitationRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "note",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InvitationRequestStatus"
+          },
+          "handled_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The staff member who decided it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InvitationRequestDecision": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "reject"
+        ]
+      },
+      "InvitationRequestStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected"
+        ]
+      },
+      "Invite": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "seen",
+          "expires_at",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it was emailed; absent for a link to share."
+          },
+          "status": {
+            "$ref": "#/components/schemas/InviteStatus"
+          },
+          "seen": {
+            "type": "boolean",
+            "description": "Whether the link was opened."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InviteCheck": {
+        "type": "object",
+        "required": [
+          "valid",
+          "invite_only"
+        ],
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address it was sent to, to fill in the sign-up form."
+          },
+          "invite_only": {
+            "type": "boolean",
+            "description": "Whether joining needs an invitation."
+          }
+        }
+      },
       "InviteLink": {
         "type": "object",
         "required": [
@@ -7824,6 +8739,15 @@
           }
         }
       },
+      "InviteStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "joined",
+          "expired",
+          "revoked"
+        ]
+      },
       "Item": {
         "type": "object",
         "description": "The posted or reposted item.",
@@ -7834,6 +8758,7 @@
           "audience",
           "card",
           "media",
+          "links",
           "stats"
         ],
         "properties": {
@@ -7879,6 +8804,23 @@
             "items": {
               "$ref": "#/components/schemas/Media"
             }
+          },
+          "poll": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Poll"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkPreview"
+            },
+            "description": "Previews of links in the item's text."
           },
           "stats": {
             "$ref": "#/components/schemas/ItemStats"
@@ -8046,6 +8988,28 @@
           "three_columns"
         ]
       },
+      "LinkImage": {
+        "type": "object",
+        "required": [
+          "path",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "A stable path on this server, `/api/v1/link-previews/{id}/image`."
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "LinkInput": {
         "type": "object",
         "required": [
@@ -8093,6 +9057,60 @@
             "type": "boolean"
           }
         }
+      },
+      "LinkPreview": {
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "host",
+          "state",
+          "title",
+          "description",
+          "site_name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "url": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string",
+            "description": "The URL's host, for showing where a link goes."
+          },
+          "state": {
+            "$ref": "#/components/schemas/LinkPreviewState"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "site_name": {
+            "type": "string"
+          },
+          "image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LinkPreviewState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "ready",
+          "failed"
+        ]
       },
       "LoginRequest": {
         "type": "object",
@@ -8262,13 +9280,21 @@
           "original_name": {
             "type": "string"
           },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "A video's length, once processed."
+          },
           "url": {
             "type": "string",
             "description": "The original file. Signed; valid for a limited time."
           },
           "variants": {
             "type": "object",
-            "description": "Resized images by name (`thumb`, `medium`, `large`), once processed.",
+            "description": "Copies by name, once processed: resized images (`thumb`, `medium`,\n`large`); for a video an MP4 to play (`mp4`) and a still (`poster`).",
             "additionalProperties": {
               "$ref": "#/components/schemas/Variant"
             },
@@ -8487,6 +9513,13 @@
           "rejected"
         ]
       },
+      "ModerationDecision": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "reject"
+        ]
+      },
       "ModerationRequest": {
         "type": "object",
         "required": [
@@ -8628,6 +9661,17 @@
           "resolvable": {
             "type": "boolean",
             "description": "A question that can be marked resolved."
+          },
+          "poll": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewPoll",
+                "description": "A poll to put on the discussion."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -8655,6 +9699,17 @@
               {
                 "$ref": "#/components/schemas/Id",
                 "description": "A group to post into; the author must be allowed to post there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "poll": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewPoll",
+                "description": "A poll; a post with one needs no text."
               },
               {
                 "type": "null"
@@ -8692,6 +9747,62 @@
           "post_policy": {
             "$ref": "#/components/schemas/PostPolicy",
             "default": "members"
+          }
+        }
+      },
+      "NewInvitationRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "email"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "description": "Why they'd like to join."
+          }
+        }
+      },
+      "NewInvite": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Email the invitation here; without one, share the link yourself."
+          }
+        }
+      },
+      "NewPoll": {
+        "type": "object",
+        "description": "A poll to create with an item.",
+        "required": [
+          "question",
+          "options"
+        ],
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "2 to 10 answers, in display order."
+          },
+          "hidden_results": {
+            "type": "boolean",
+            "description": "Show counts only to people who voted.",
+            "default": false
           }
         }
       },
@@ -8778,6 +9889,17 @@
             ],
             "format": "date-time",
             "description": "Required with `status: scheduled`."
+          },
+          "poll": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewPoll",
+                "description": "A poll to put on the post."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -9345,6 +10467,7 @@
                 "resolved",
                 "featured",
                 "stats",
+                "links",
                 "last_activity_at",
                 "created_at",
                 "updated_at"
@@ -9429,6 +10552,23 @@
                 },
                 "stats": {
                   "$ref": "#/components/schemas/DiscussionStats"
+                },
+                "poll": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Poll"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "links": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LinkPreview"
+                  },
+                  "description": "Previews of links in the text."
                 },
                 "last_reply": {
                   "oneOf": [
@@ -9611,6 +10751,122 @@
                 },
                 "kind": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_InvitationRequest": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "email",
+                "note",
+                "status",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/InvitationRequestStatus"
+                },
+                "handled_by": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id",
+                      "description": "The staff member who decided it."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_Invite": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "status",
+                "seen",
+                "expires_at",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Where it was emailed; absent for a link to share."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/InviteStatus"
+                },
+                "seen": {
+                  "type": "boolean",
+                  "description": "Whether the link was opened."
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               }
             }
@@ -9880,6 +11136,7 @@
                 "state",
                 "moderation",
                 "media",
+                "links",
                 "reading_minutes",
                 "comments_enabled",
                 "featured",
@@ -9953,6 +11210,23 @@
                   "items": {
                     "$ref": "#/components/schemas/Media"
                   }
+                },
+                "poll": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Poll"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "links": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LinkPreview"
+                  },
+                  "description": "Previews of links in the text."
                 },
                 "reading_minutes": {
                   "type": "integer",
@@ -10197,6 +11471,115 @@
           "native"
         ]
       },
+      "Poll": {
+        "type": "object",
+        "required": [
+          "id",
+          "content_id",
+          "question",
+          "options",
+          "voters",
+          "hidden_results",
+          "results_visible"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "content_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The item the poll is on."
+          },
+          "question": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PollOption"
+            }
+          },
+          "voters": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many people voted; always shown."
+          },
+          "hidden_results": {
+            "type": "boolean"
+          },
+          "results_visible": {
+            "type": "boolean",
+            "description": "Whether `votes` are filled for this viewer."
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PollViewer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PollOption": {
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string"
+          },
+          "votes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Absent while the results are hidden from the viewer."
+          }
+        }
+      },
+      "PollViewer": {
+        "type": "object",
+        "description": "The viewer's part in a poll; absent for guests.",
+        "required": [
+          "can_vote"
+        ],
+        "properties": {
+          "voted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The option they chose."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can_vote": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PollVote": {
+        "type": "object",
+        "required": [
+          "option_id"
+        ],
+        "properties": {
+          "option_id": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
       "Post": {
         "type": "object",
         "required": [
@@ -10208,6 +11591,7 @@
           "state",
           "moderation",
           "media",
+          "links",
           "reading_minutes",
           "comments_enabled",
           "featured",
@@ -10281,6 +11665,23 @@
             "items": {
               "$ref": "#/components/schemas/Media"
             }
+          },
+          "poll": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Poll"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkPreview"
+            },
+            "description": "Previews of links in the text."
           },
           "reading_minutes": {
             "type": "integer",
@@ -10496,6 +11897,17 @@
           "published",
           "hidden"
         ]
+      },
+      "PreviewRequest": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        }
       },
       "Problem": {
         "type": "object",
@@ -10743,6 +12155,13 @@
           },
           "client": {
             "$ref": "#/components/schemas/ClientKind"
+          },
+          "invite": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An invitation code, from the link in an invitation email."
           }
         }
       },
@@ -11583,6 +13002,7 @@
           "select",
           "media",
           "context",
+          "poll",
           "hidden"
         ]
       }
@@ -11611,11 +13031,11 @@
     },
     {
       "name": "social",
-      "description": "Comments, reactions, votes, favorites, views, reports and tags on any content."
+      "description": "Comments, reactions, votes, favorites, views, reports, tags, polls and link previews on any content."
     },
     {
       "name": "moderation",
-      "description": "Report review for moderators."
+      "description": "Reports and items waiting for review, for moderators."
     },
     {
       "name": "media",
@@ -11654,6 +13074,10 @@
       "description": "Feed posts, reposts, and the home, public, hot, For You and profile feeds."
     },
     {
+      "name": "invites",
+      "description": "Invitations to join, invite-only sign-up and requests for an invitation."
+    },
+    {
       "name": "layout",
       "description": "Server-driven pages and menus, form schemas, and their editing for Studio."
     }
@@ -11686,6 +13110,10 @@
     "identity.profile": {
       "endpoint": "/api/v1/profiles/{id}",
       "paged": false
+    },
+    "invites.mine": {
+      "endpoint": "/api/v1/invites",
+      "paged": true
     },
     "layout.form": {
       "endpoint": "/api/v1/forms/{name}",

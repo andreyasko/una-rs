@@ -1,0 +1,17 @@
+{
+  "invites.email.invite.subject": "{inviter} invited you to {site}",
+  "invites.email.invite.body": "Hi,\n\n{inviter} invited you to join {site}:\n\n{link}\n\nThe invitation expires in {days} days.",
+  "invites.email.site_invite.subject": "Your invitation to {site}",
+  "invites.email.site_invite.body": "Hi {name},\n\nYour request to join {site} was approved. Create your account here:\n\n{link}\n\nThe invitation expires in {days} days.",
+  "invites.email.request.subject": "{name} asked to join {site}",
+  "invites.email.request.body": "{name} ({email}) asked for an invitation to {site}.\n\nReview requests in Studio.",
+  "page.invite": "Invite friends",
+  "page.request_invite": "Request an invitation",
+  "block.invites.invite": "Invite someone",
+  "block.invites.request": "Request an invitation",
+  "block.invites.mine": "Your invitations",
+  "menu.account.invite": "Invite friends",
+  "problem.invite_required": "Joining needs an invitation.",
+  "problem.invite_invalid": "This invitation has expired or was already used.",
+  "problem.requests_closed": "Requests for invitations are closed."
+}

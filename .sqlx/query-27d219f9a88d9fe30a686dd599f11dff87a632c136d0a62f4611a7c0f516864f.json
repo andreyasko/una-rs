@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO polls (id, content_id, question, hidden_results) VALUES ($1, $2, $3, $4)\n         ON CONFLICT (content_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "27d219f9a88d9fe30a686dd599f11dff87a632c136d0a62f4611a7c0f516864f"
+}

@@ -67,7 +67,20 @@ impl Reply {
 impl TestApp {
     /// `modules` come after the core modules, in dependency order.
     pub async fn new(pool: &PgPool, modules: Vec<Arc<dyn Module>>) -> Self {
+        Self::with_config(pool, modules, |_| {}).await
+    }
+
+    /// Like [`TestApp::new`], with the configuration changed by `configure`.
+    pub async fn with_config(
+        pool: &PgPool,
+        modules: Vec<Arc<dyn Module>>,
+        configure: impl FnOnce(&mut Config),
+    ) -> Self {
         let mut config = Config::for_tests();
+        // Tests don't reach the internet; those that serve pages turn it on.
+        config
+            .sections
+            .insert("link_previews".into(), json!({ "fetch": false }));
         config
             .sections
             .insert("mail".into(), json!({ "transport": "capture" }));
@@ -77,6 +90,7 @@ impl TestApp {
             "media".into(),
             json!({ "local_path": media_dir.to_string_lossy() }),
         );
+        configure(&mut config);
         let mut all = core_modules();
         all.extend(modules);
         let clock = Arc::new(ManualClock::new(

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM link_previews l\n                   WHERE l.id IN (SELECT id FROM link_previews p\n                                  WHERE p.created_at < now() - interval '1 day'\n                                    AND NOT EXISTS (SELECT 1 FROM content_links cl WHERE cl.link_id = p.id)\n                                  LIMIT 500)\n                   RETURNING image_key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "image_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "link_previews",
+            "name": "image_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "decf7fb33a949a57fcf59a6124c1cc3e8c20241375fd72a3c407f0436538422d"
+}

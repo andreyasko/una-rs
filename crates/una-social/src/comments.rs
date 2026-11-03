@@ -301,6 +301,12 @@ async fn create_comment(
 
     let comment_id = state.new_id();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let checked = crate::Checked {
+        viewer: &viewer,
+        text: &body,
+        existing: None,
+    };
+    let moderation = crate::check_content(&mut tx, &state, checked).await?;
     una_content::insert(
         &mut tx,
         comment_id,
@@ -312,7 +318,7 @@ async fn create_comment(
             // Who can see a comment follows from its target.
             audience: Audience::Public,
             state: ContentState::Published,
-            moderation: Moderation::Approved,
+            moderation,
             publish_at: None,
             comments_enabled: false,
         },
@@ -346,7 +352,7 @@ async fn create_comment(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    tags::index_text(&mut tx, &state, comment_id, author, &body).await?;
+    tags::index_comment_text(&mut tx, &state, comment_id, author, &body).await?;
     if let Some(hooks) = &hooks {
         let change = CommentChange {
             comment_id,
@@ -356,17 +362,20 @@ async fn create_comment(
         };
         hooks.created(&state, &mut tx, change).await?;
     }
-    publish(
-        &mut tx,
-        state.ids(),
-        &CommentCreated {
-            comment_id,
-            target_id: target.id,
-            parent_id,
-            author_id: author,
-        },
-    )
-    .await?;
+    // A held comment notifies nobody.
+    if moderation == Moderation::Approved {
+        publish(
+            &mut tx,
+            state.ids(),
+            &CommentCreated {
+                comment_id,
+                target_id: target.id,
+                parent_id,
+                author_id: author,
+            },
+        )
+        .await?;
+    }
     tx.commit().await.map_err(Error::from)?;
 
     let row = load_row(&state, comment_id).await?;
@@ -418,7 +427,8 @@ async fn edit_comment(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    tags::index_text(&mut tx, &state, id, comment.author_id, &body).await?;
+    crate::check_edit(&mut tx, &state, &viewer, id, &body).await?;
+    tags::index_comment_text(&mut tx, &state, id, comment.author_id, &body).await?;
     tx.commit().await.map_err(Error::from)?;
     let row = load_row(&state, id).await?;
     Ok(Json(hydrate(&state, &ctx, vec![row]).await?.remove(0)))

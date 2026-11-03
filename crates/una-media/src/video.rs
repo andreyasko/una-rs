@@ -1,0 +1,311 @@
+//! Video transcoding in the worker, with ffmpeg as a subprocess.
+//!
+//! Every video gets an H.264/AAC MP4 copy that browsers and phones play
+//! (at most `video_max_height` lines, streamable from the start) and a
+//! poster frame, which is re-encoded like any image. ffmpeg reads only the
+//! local file, with the demuxer the sniffed type names: an upload can't make
+//! it open other files or URLs, as playlists would.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
+
+use anyhow::{Context, bail};
+use object_store::ObjectStoreExt;
+use object_store::path::Path as StorePath;
+use serde::{Deserialize, Serialize};
+use tokio::process::Command;
+use una_core::Id;
+use una_kernel::{AppState, Job};
+
+use crate::api::StoredVariant;
+use crate::{MediaState, Storage};
+
+const POSTER_EDGE: u32 = 1_280;
+
+/// Transcodes an uploaded video and stores its MP4 copy and poster.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct ProcessVideo {
+    pub(crate) media_id: Id,
+}
+
+impl Job for ProcessVideo {
+    const KIND: &'static str = "media.process_video";
+    const MAX_ATTEMPTS: i32 = 2;
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let Some(row) = sqlx::query!(
+            r#"SELECT storage_key, mime, state AS "state: MediaState" FROM media WHERE id = $1"#,
+            self.media_id.get(),
+        )
+        .fetch_optional(state.db().rw())
+        .await?
+        else {
+            return Ok(());
+        };
+        if row.state != MediaState::Processing {
+            return Ok(());
+        }
+        let storage = state.ext::<Storage>();
+        let config = storage.config.clone();
+        if !config.transcode_videos {
+            return mark(&state, self.media_id, MediaState::Ready).await;
+        }
+        let dir = tempfile::tempdir()?;
+        let input = dir.path().join("input");
+        let original = storage
+            .store
+            .get(&StorePath::from(row.storage_key.as_str()))
+            .await?
+            .bytes()
+            .await?;
+        tokio::fs::write(&input, &original).await?;
+        drop(original);
+
+        let timeout = Duration::from_secs(config.video_timeout_secs);
+        let result = tokio::time::timeout(
+            timeout,
+            transcode(
+                &config.ffmpeg,
+                &config.ffprobe,
+                &row.mime,
+                &input,
+                dir.path(),
+                config.video_max_height,
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out")));
+        let done = match result {
+            Ok(done) => done,
+            Err(e) if is_missing_tool(&e) => {
+                // Without ffmpeg the original is served as uploaded.
+                tracing::warn!(media = %self.media_id, "ffmpeg isn't installed; video served as uploaded");
+                return mark(&state, self.media_id, MediaState::Ready).await;
+            }
+            Err(e) => {
+                tracing::warn!(media = %self.media_id, error = format!("{e:#}"), "video couldn't be processed");
+                return mark(&state, self.media_id, MediaState::Failed).await;
+            }
+        };
+
+        let poster_bytes = tokio::fs::read(&done.poster).await?;
+        let poster =
+            tokio::task::spawn_blocking(move || crate::thumbnail(&poster_bytes, POSTER_EDGE))
+                .await
+                .context("poster task failed")?;
+        let mut variants = BTreeMap::new();
+        let mp4_key = format!("m/{}/video.mp4", self.media_id);
+        storage
+            .store
+            .put(
+                &StorePath::from(mp4_key.as_str()),
+                tokio::fs::read(&done.mp4).await?.into(),
+            )
+            .await?;
+        variants.insert(
+            "mp4".to_owned(),
+            StoredVariant {
+                key: mp4_key,
+                mime: "video/mp4".into(),
+                width: done.width,
+                height: done.height,
+            },
+        );
+        match poster {
+            Ok((bytes, mime, width, height)) => {
+                let extension = if mime == "image/png" { "png" } else { "jpg" };
+                let key = format!("m/{}/poster.{extension}", self.media_id);
+                storage
+                    .store
+                    .put(&StorePath::from(key.as_str()), bytes.into())
+                    .await?;
+                variants.insert(
+                    "poster".to_owned(),
+                    StoredVariant {
+                        key,
+                        mime: mime.to_owned(),
+                        width,
+                        height,
+                    },
+                );
+            }
+            Err(e) => {
+                tracing::warn!(media = %self.media_id, error = format!("{e:#}"), "video poster couldn't be made");
+            }
+        }
+        sqlx::query!(
+            "UPDATE media SET state = 'ready', width = $2, height = $3, duration_ms = $4, variants = $5
+             WHERE id = $1 AND state = 'processing'",
+            self.media_id.get(),
+            done.source_width as i32,
+            done.source_height as i32,
+            done.duration_ms,
+            serde_json::to_value(&variants)?,
+        )
+        .execute(state.db().rw())
+        .await?;
+        Ok(())
+    }
+}
+
+async fn mark(state: &AppState, id: Id, to: MediaState) -> anyhow::Result<()> {
+    sqlx::query!(
+        "UPDATE media SET state = $2 WHERE id = $1 AND state = 'processing'",
+        id.get(),
+        to as MediaState,
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(())
+}
+
+fn is_missing_tool(e: &anyhow::Error) -> bool {
+    e.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
+    })
+}
+
+struct Transcoded {
+    mp4: std::path::PathBuf,
+    poster: std::path::PathBuf,
+    width: u32,
+    height: u32,
+    source_width: u32,
+    source_height: u32,
+    duration_ms: Option<i32>,
+}
+
+/// The ffmpeg demuxer for a sniffed type.
+fn demuxer(mime: &str) -> anyhow::Result<&'static str> {
+    Ok(match mime {
+        "video/mp4" | "video/quicktime" => "mov",
+        "video/webm" => "matroska",
+        other => bail!("not a video type: {other}"),
+    })
+}
+
+#[derive(Deserialize)]
+struct Probe {
+    #[serde(default)]
+    streams: Vec<ProbeStream>,
+    format: Option<ProbeFormat>,
+}
+
+#[derive(Deserialize)]
+struct ProbeStream {
+    codec_type: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct ProbeFormat {
+    duration: Option<String>,
+}
+
+async fn run(command: &mut Command) -> anyhow::Result<Vec<u8>> {
+    let output = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .output()
+        .await?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", stderr.lines().last().unwrap_or("failed"));
+    }
+    Ok(output.stdout)
+}
+
+async fn transcode(
+    ffmpeg: &str,
+    ffprobe: &str,
+    mime: &str,
+    input: &Path,
+    dir: &Path,
+    max_height: u32,
+) -> anyhow::Result<Transcoded> {
+    let format = demuxer(mime)?;
+    let probed = run(Command::new(ffprobe)
+        .args(["-v", "error", "-protocol_whitelist", "file", "-f", format])
+        .args([
+            "-show_entries",
+            "format=duration:stream=codec_type,width,height",
+        ])
+        .args(["-of", "json"])
+        .arg(input))
+    .await?;
+    let probe: Probe = serde_json::from_slice(&probed)?;
+    let video = probe
+        .streams
+        .iter()
+        .find(|s| s.codec_type.as_deref() == Some("video"))
+        .context("no video stream")?;
+    let (source_width, source_height) = (video.width.unwrap_or(0), video.height.unwrap_or(0));
+    let duration = probe
+        .format
+        .and_then(|f| f.duration)
+        .and_then(|d| d.parse::<f64>().ok());
+
+    let mp4 = dir.join("video.mp4");
+    let scale = format!("scale=-2:'min({max_height},trunc(ih/2)*2)'");
+    run(Command::new(ffmpeg)
+        .args(["-nostdin", "-hide_banner", "-loglevel", "error"])
+        .args(["-protocol_whitelist", "file", "-f", format, "-i"])
+        .arg(input)
+        .args(["-map", "0:v:0", "-map", "0:a:0?", "-vf", &scale])
+        .args([
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+        ])
+        .args(["-c:a", "aac", "-b:a", "128k", "-ac", "2"])
+        .args(["-map_metadata", "-1", "-movflags", "+faststart", "-y"])
+        .arg(&mp4))
+    .await?;
+
+    let poster = dir.join("poster.png");
+    let at = duration.map_or(0.0, |d| (d / 3.0).min(1.0));
+    run(Command::new(ffmpeg)
+        .args(["-nostdin", "-hide_banner", "-loglevel", "error"])
+        .args([
+            "-protocol_whitelist",
+            "file",
+            "-ss",
+            &format!("{at:.2}"),
+            "-i",
+        ])
+        .arg(&mp4)
+        .args(["-frames:v", "1", "-y"])
+        .arg(&poster))
+    .await?;
+
+    let dimensions = run(Command::new(ffprobe)
+        .args(["-v", "error", "-protocol_whitelist", "file"])
+        .args([
+            "-show_entries",
+            "stream=codec_type,width,height",
+            "-of",
+            "json",
+        ])
+        .arg(&mp4))
+    .await?;
+    let out: Probe = serde_json::from_slice(&dimensions)?;
+    let stream = out
+        .streams
+        .iter()
+        .find(|s| s.codec_type.as_deref() == Some("video"))
+        .context("no video in the result")?;
+    Ok(Transcoded {
+        mp4,
+        poster,
+        width: stream.width.unwrap_or(0),
+        height: stream.height.unwrap_or(0),
+        source_width,
+        source_height,
+        duration_ms: duration.map(|d| (d * 1_000.0).round() as i32),
+    })
+}

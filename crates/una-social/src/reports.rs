@@ -15,13 +15,14 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::Reported;
-use crate::{permissions, visible_item};
+use crate::{ModerationRegistry, permissions, visible_item};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(report))
         .routes(routes!(open_reports))
         .routes(routes!(pending))
+        .routes(routes!(decide))
         .routes(routes!(resolve))
 }
 
@@ -295,4 +296,67 @@ async fn pending(
             .collect(),
         next_cursor: page.next_cursor,
     }))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = ModerationDecision)]
+pub enum Decision {
+    Approve,
+    Reject,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct DecisionRequest {
+    pub decision: Decision,
+}
+
+/// Approves or rejects an item of any kind waiting for a moderator, such as
+/// one the spam check held. Its module learns of an approval through its
+/// moderation hook. Moderators only.
+#[utoipa::path(
+    post, path = "/moderation/content/{id}", tag = "moderation", operation_id = "decidePendingContent",
+    params(("id" = Id, Path)), request_body = DecisionRequest,
+    responses(
+        (status = 204, description = "Decided."),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`not_pending`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn decide(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(request): Json<DecisionRequest>,
+) -> ApiResult<StatusCode> {
+    state
+        .ext::<Acl>()
+        .check(&viewer.roles, permissions::MODERATE)?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let item = una_content::load(&mut tx, id)
+        .await?
+        .filter(|item| item.state != ContentState::Deleted)
+        .ok_or(Error::not_found("content"))?;
+    if item.moderation != Moderation::Pending {
+        return Err(Error::conflict("not_pending").into());
+    }
+    let decision = match request.decision {
+        Decision::Approve => Moderation::Approved,
+        Decision::Reject => Moderation::Rejected,
+    };
+    sqlx::query!(
+        "UPDATE content SET moderation = $2, updated_at = now() WHERE id = $1",
+        id.get(),
+        decision as Moderation
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if decision == Moderation::Approved
+        && let Some(hooks) = state.ext::<ModerationRegistry>().hooks(&item.kind)
+    {
+        hooks.approved(&state, &mut tx, &item).await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
 }

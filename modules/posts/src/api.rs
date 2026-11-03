@@ -85,6 +85,8 @@ pub struct NewPost {
     pub status: Status,
     /// Required with `status: scheduled`.
     pub publish_at: Option<DateTime<Utc>>,
+    /// A poll to put on the post.
+    pub poll: Option<una_social::NewPoll>,
 }
 
 fn public() -> Audience {
@@ -282,6 +284,9 @@ async fn create_post(
         .into());
     }
     check_category(&state, input.category_id).await?;
+    if let Some(poll) = &input.poll {
+        una_social::check_poll(poll, "poll")?;
+    }
     let acl = state.ext::<Acl>();
     acl.consume(
         state.db(),
@@ -290,16 +295,22 @@ async fn create_post(
         permissions::CREATE,
     )
     .await?;
-    let moderation =
-        if settings.moderate_new_posts && !acl.allows(&viewer.roles, permissions::MODERATE) {
-            Moderation::Pending
-        } else {
-            Moderation::Approved
-        };
-
     let id = state.new_id();
     let state_now: ContentState = input.status.into();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let checked = una_social::Checked {
+        viewer: &viewer,
+        text: &document(&text),
+        existing: None,
+    };
+    let spam = una_social::check_content(&mut tx, &state, checked).await?;
+    let moderation = if spam == Moderation::Pending
+        || (settings.moderate_new_posts && !acl.allows(&viewer.roles, permissions::MODERATE))
+    {
+        Moderation::Pending
+    } else {
+        Moderation::Approved
+    };
     una_content::insert(
         &mut tx,
         id,
@@ -333,6 +344,9 @@ async fn create_post(
     .await
     .map_err(Error::from)?;
     save_revision(&mut tx, id, 1, author, &text).await?;
+    if let Some(poll) = &input.poll {
+        una_social::create_poll(&mut tx, &state, id, poll, "poll").await?;
+    }
     index(&mut tx, &state, id, author, &text).await?;
     if state_now == ContentState::Published && moderation == Moderation::Approved {
         publish(
@@ -382,8 +396,12 @@ async fn index(
     author: Id,
     text: &Validated,
 ) -> Result<()> {
-    let document = format!("{}\n{}\n{}", text.title, text.summary, text.body.text);
-    una_social::index_text(conn, state, id, author, &document).await
+    una_social::index_text(conn, state, id, author, &document(text)).await
+}
+
+/// The text a post is searched, tagged and checked by.
+fn document(text: &Validated) -> String {
+    format!("{}\n{}\n{}", text.title, text.summary, text.body.text)
 }
 
 /// A post the viewer may see, with its body.
@@ -564,13 +582,16 @@ async fn update_post(
     if new_state != item.state {
         una_content::set_state(&mut tx, id, new_state).await?;
     }
+    let mut held = false;
     if text_changed {
+        held = una_social::check_edit(&mut tx, &state, &viewer, id, &document(&text)).await?;
         save_revision(&mut tx, id, revision, editor, &text).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }
     if !was_published
         && new_state == ContentState::Published
         && item.moderation == Moderation::Approved
+        && !held
     {
         let event = PostPublished {
             post_id: id,

@@ -1,5 +1,6 @@
 //! Interactions shared by every kind of content: comments, reactions,
-//! votes, favorites, reports, views, featuring, tags and mentions.
+//! votes, favorites, reports, views, featuring, tags and mentions, plus
+//! polls, link previews and the spam check.
 //!
 //! Every endpoint first checks that the viewer may see the item (through
 //! the shared visibility policy), so none of them can probe hidden content.
@@ -8,8 +9,12 @@
 
 mod comments;
 pub mod events;
+mod fetch;
 mod interactions;
+mod links;
+mod polls;
 mod reports;
+pub mod spam;
 mod tags;
 mod viewer;
 
@@ -26,6 +31,11 @@ use una_kernel::{
 };
 use utoipa_axum::router::OpenApiRouter;
 
+pub use links::{
+    LinkImage, LinkPreview, LinkPreviewSettings, LinkPreviewState, extract_urls, links_for,
+};
+pub use polls::{NewPoll, Poll, PollOption, PollViewer, check_poll, create_poll, polls_for};
+pub use spam::{Checked, SpamSettings, check_content, check_edit};
 pub use tags::{extract_mentions, extract_tags, index_imported_text, index_text};
 pub use viewer::{ItemViewer, ViewerMarks};
 
@@ -51,7 +61,16 @@ impl Module for SocialModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<SocialSettings>();
+        r.settings::<LinkPreviewSettings>();
+        r.settings::<SpamSettings>();
         r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
+        r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
+        r.extension(|state: AppState| async move {
+            state
+                .ext::<una_identity::SignupChecks>()
+                .install(Arc::new(spam::SpamSignupCheck));
+            Ok(SpamSignupInstalled)
+        });
         let permission = |key, description, granted_to, quota| PermissionSpec {
             key,
             description,
@@ -96,6 +115,19 @@ impl Module for SocialModule {
         ));
         r.job::<PruneViewMarks>();
         r.cron("social.prune_view_marks", "0 20 2 * * *", PruneViewMarks);
+        r.job::<links::FetchLinkPreview>();
+        r.job::<links::PruneLinkPreviews>();
+        r.cron(
+            "social.prune_link_previews",
+            "0 40 3 * * *",
+            links::PruneLinkPreviews,
+        );
+        r.job::<spam::PruneFingerprints>();
+        r.cron(
+            "social.prune_spam_fingerprints",
+            "0 10 * * * *",
+            spam::PruneFingerprints,
+        );
         r.block(BlockSpec::new::<ItemListParams>(
             "social.comments",
             "Comments on an item, oldest first.",
@@ -119,12 +151,17 @@ impl Module for SocialModule {
             OpenApiRouter::new()
                 .merge(comments::routes())
                 .merge(interactions::routes())
+                .merge(links::routes())
+                .merge(polls::routes())
                 .merge(reports::routes())
                 .merge(tags::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
     }
 }
+
+/// Marker extension: the spam check's sign-up rules are installed.
+struct SpamSignupInstalled;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]
@@ -229,6 +266,40 @@ impl CommentRegistry {
     }
 
     pub(crate) fn hooks(&self, kind: &str) -> Option<Arc<dyn CommentHooks>> {
+        self.0
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(kind)
+            .cloned()
+    }
+}
+
+/// Lets the module that owns a content kind act when a moderator approves
+/// one of its items through the shared moderation queue, for example to
+/// announce a post that was held.
+pub trait ModerationHooks: Send + Sync + 'static {
+    /// In the transaction that approves `item`, which was pending.
+    fn approved<'a>(
+        &'a self,
+        state: &'a AppState,
+        conn: &'a mut PgConnection,
+        item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, Result<()>>;
+}
+
+/// Moderation hooks by content kind.
+#[derive(Default)]
+pub struct ModerationRegistry(RwLock<HashMap<String, Arc<dyn ModerationHooks>>>);
+
+impl ModerationRegistry {
+    pub fn install(&self, kind: &str, hooks: Arc<dyn ModerationHooks>) {
+        self.0
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(kind.to_owned(), hooks);
+    }
+
+    pub(crate) fn hooks(&self, kind: &str) -> Option<Arc<dyn ModerationHooks>> {
         self.0
             .read()
             .unwrap_or_else(|e| e.into_inner())

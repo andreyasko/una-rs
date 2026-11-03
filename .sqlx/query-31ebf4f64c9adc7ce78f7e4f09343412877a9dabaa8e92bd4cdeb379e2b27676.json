@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE invites SET seen_at = COALESCE(seen_at, now()) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "31ebf4f64c9adc7ce78f7e4f09343412877a9dabaa8e92bd4cdeb379e2b27676"
+}

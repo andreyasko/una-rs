@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO link_previews (id, url) VALUES ($1, $2) ON CONFLICT (url) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1efbd20bf8f19412c84ae12f0a4cf5ea42e7e0239af55c78db982828baa806e1"
+}

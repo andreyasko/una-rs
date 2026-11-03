@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO poll_options (id, poll_id, position, title)\n         SELECT o.id, $1, o.position, o.title FROM unnest($2::bigint[], $3::smallint[], $4::text[]) AS o(id, position, title)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int2Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "05d30f4e0aed95e8e846332d6a5334acb795a231a1d3708233371fe9ce81e283"
+}

@@ -87,7 +87,21 @@ pub async fn index_text(
     author_id: Id,
     text: &str,
 ) -> Result<()> {
-    index(conn, state, content_id, Some(author_id), text).await
+    index(conn, state, content_id, Some(author_id), text).await?;
+    crate::links::index_links(conn, state, content_id, text).await?;
+    crate::spam::remember(conn, author_id, content_id, text).await
+}
+
+/// Like [`index_text`] for a comment, which gets no link previews.
+pub(crate) async fn index_comment_text(
+    conn: &mut PgConnection,
+    state: &AppState,
+    content_id: Id,
+    author_id: Id,
+    text: &str,
+) -> Result<()> {
+    index(conn, state, content_id, Some(author_id), text).await?;
+    crate::spam::remember(conn, author_id, content_id, text).await
 }
 
 /// Like [`index_text`] but announcing nothing, for imported content whose
@@ -165,6 +179,17 @@ async fn index(
     let Some(author_id) = announce_as else {
         return Ok(());
     };
+    // Held items announce nothing; mentions in them stay quiet if approved later.
+    let approved = sqlx::query_scalar!(
+        r#"SELECT moderation = 'approved' AS "approved!" FROM content WHERE id = $1"#,
+        content_id.get()
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or(false);
+    if !approved {
+        return Ok(());
+    }
     for profile_id in new_mentions.into_iter().filter(|p| *p != author_id) {
         publish(
             conn,

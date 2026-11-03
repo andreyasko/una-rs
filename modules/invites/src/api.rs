@@ -1,0 +1,583 @@
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use una_acl::Acl;
+use una_core::{Error, Id, Page, PageRequest, Result};
+use una_identity::Viewer;
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::{AppState, rate};
+use una_mail::SendEmail;
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::{InvitesSettings, hash, link, new_token, permissions, usable};
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(create_invite, my_invites))
+        .routes(routes!(revoke_invite))
+        .routes(routes!(check_invite))
+        .routes(routes!(request_invite, list_requests))
+        .routes(routes!(decide_request))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum InviteStatus {
+    Pending,
+    Joined,
+    Expired,
+    Revoked,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Invite {
+    pub id: Id,
+    /// Where it was emailed; absent for a link to share.
+    pub email: Option<String>,
+    pub status: InviteStatus,
+    /// Whether the link was opened.
+    pub seen: bool,
+    pub expires_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CreatedInvite {
+    pub invite: Invite,
+    /// The sign-up link with the invitation code. Shown only now.
+    pub link: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewInvite {
+    /// Email the invitation here; without one, share the link yourself.
+    pub email: Option<String>,
+}
+
+fn valid_email(email: &str) -> Result<String> {
+    let email = email.trim();
+    let ok = email.len() <= 254
+        && email
+            .split_once('@')
+            .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.'))
+        && !email.contains(char::is_whitespace);
+    if ok {
+        Ok(email.to_owned())
+    } else {
+        Err(Error::invalid(
+            "email",
+            "invalid_email",
+            "Enter an email address.",
+        ))
+    }
+}
+
+fn status(
+    joined: bool,
+    revoked: bool,
+    expires_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> InviteStatus {
+    if joined {
+        InviteStatus::Joined
+    } else if revoked {
+        InviteStatus::Revoked
+    } else if expires_at <= now {
+        InviteStatus::Expired
+    } else {
+        InviteStatus::Pending
+    }
+}
+
+/// Invites someone: emails them the sign-up link, or returns it to share.
+#[utoipa::path(
+    post, path = "/invites", tag = "invites", operation_id = "createInvite",
+    request_body = NewInvite,
+    responses(
+        (status = 201, body = CreatedInvite),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn create_invite(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(input): Json<NewInvite>,
+) -> ApiResult<(StatusCode, Json<CreatedInvite>)> {
+    let inviter = viewer.require_profile()?;
+    let email = match input.email.as_deref().map(str::trim) {
+        Some(e) if !e.is_empty() => Some(valid_email(e)?),
+        _ => None,
+    };
+    state
+        .ext::<Acl>()
+        .consume(
+            state.db(),
+            viewer.account_id,
+            &viewer.roles,
+            permissions::INVITE,
+        )
+        .await?;
+    let settings = state.settings().get::<InvitesSettings>();
+    let token = new_token()?;
+    let id = state.new_id();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let row = sqlx::query!(
+        "INSERT INTO invites (id, inviter_id, email, token_hash, expires_at)
+         VALUES ($1, $2, $3::text, $4, now() + make_interval(days => $5))
+         RETURNING expires_at, created_at",
+        id.get(),
+        inviter.get(),
+        email,
+        hash(&token),
+        i32::from(settings.invite_days),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    let link = link(&state, &token);
+    if let Some(to) = &email {
+        let name = una_identity::load_profile(state.db(), inviter)
+            .await?
+            .map(|p| p.display_name)
+            .unwrap_or_default();
+        SendEmail {
+            to: to.clone(),
+            locale: viewer.locale.clone(),
+            template: "invites.email.invite".into(),
+            args: BTreeMap::from([
+                ("inviter".into(), name),
+                ("link".into(), link.clone()),
+                ("days".into(), settings.invite_days.to_string()),
+            ]),
+        }
+        .queue(&mut tx, state.ids())
+        .await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(CreatedInvite {
+            invite: Invite {
+                id,
+                email,
+                status: InviteStatus::Pending,
+                seen: false,
+                expires_at: row.expires_at,
+                created_at: row.created_at,
+            },
+            link,
+        }),
+    ))
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Cursor(Id);
+
+/// The invitations the viewer sent, newest first.
+#[utoipa::path(
+    get, path = "/invites", tag = "invites", operation_id = "listMyInvites",
+    params(PageRequest),
+    responses((status = 200, body = Page<Invite>)),
+)]
+async fn my_invites(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<Invite>>> {
+    let me = viewer.require_profile()?;
+    let after: Option<Cursor> = request.after()?;
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Id", email::text, joined_at IS NOT NULL AS "joined!", revoked_at IS NOT NULL AS "revoked!",
+                  seen_at IS NOT NULL AS "seen!", expires_at, created_at
+           FROM invites WHERE inviter_id = $1 AND id < $2 ORDER BY id DESC LIMIT $3"#,
+        me.get(),
+        after.map_or(i64::MAX, |c| c.0.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    let now = state.clock().now();
+    let invites: Vec<Invite> = rows
+        .into_iter()
+        .map(|r| Invite {
+            id: r.id,
+            email: r.email,
+            status: status(r.joined, r.revoked, r.expires_at, now),
+            seen: r.seen,
+            expires_at: r.expires_at,
+            created_at: r.created_at,
+        })
+        .collect();
+    Ok(Json(Page::from_overfetch(
+        invites,
+        request.limit(),
+        |i: &Invite| Cursor(i.id),
+    )))
+}
+
+/// Revokes an unused invitation: the inviter's own, or any for staff.
+#[utoipa::path(
+    delete, path = "/invites/{id}", tag = "invites", operation_id = "revokeInvite",
+    params(("id" = Id, Path)),
+    responses((status = 204, description = "Revoked."), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn revoke_invite(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let any = state
+        .ext::<Acl>()
+        .allows(&viewer.roles, permissions::MANAGE);
+    let revoked = sqlx::query!(
+        "UPDATE invites SET revoked_at = now()
+         WHERE id = $1 AND joined_at IS NULL AND revoked_at IS NULL AND ($2 OR inviter_id = $3)",
+        id.get(),
+        any,
+        viewer.profile_id.map(Id::get),
+    )
+    .execute(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    if revoked.rows_affected() == 0 {
+        return Err(Error::not_found("invite").into());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CheckInvite {
+    pub code: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InviteCheck {
+    pub valid: bool,
+    /// The address it was sent to, to fill in the sign-up form.
+    pub email: Option<String>,
+    /// Whether joining needs an invitation.
+    pub invite_only: bool,
+}
+
+/// Whether an invitation code can still be used, for the sign-up page.
+/// Marks the invitation seen.
+#[utoipa::path(
+    post, path = "/invites/check", tag = "invites", operation_id = "checkInvite",
+    request_body = CheckInvite,
+    responses((status = 200, body = InviteCheck), (status = 429, body = Problem, content_type = "application/problem+json")),
+)]
+async fn check_invite(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Json(input): Json<CheckInvite>,
+) -> ApiResult<Json<InviteCheck>> {
+    rate::hit(
+        state.db(),
+        &format!("invites.check:{}", ip.key()),
+        30,
+        Duration::from_secs(3_600),
+    )
+    .await?;
+    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    let found = usable(&mut conn, &input.code).await?;
+    if let Some((id, _)) = &found {
+        sqlx::query!(
+            "UPDATE invites SET seen_at = COALESCE(seen_at, now()) WHERE id = $1",
+            id.get()
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(Error::from)?;
+    }
+    Ok(Json(InviteCheck {
+        valid: found.is_some(),
+        email: found.and_then(|(_, email)| email),
+        invite_only: state.settings().get::<InvitesSettings>().invite_only,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = NewInvitationRequest)]
+pub struct NewRequest {
+    pub name: String,
+    pub email: String,
+    /// Why they'd like to join.
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Asks for an invitation, while joining is invite-only and requests are
+/// open. Answers the same whether or not the address already asked.
+#[utoipa::path(
+    post, path = "/invites/requests", tag = "invites", operation_id = "requestInvite",
+    request_body = NewRequest,
+    responses(
+        (status = 202, description = "Received."),
+        (status = 403, description = "`requests_closed`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+        (status = 429, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn request_invite(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Json(input): Json<NewRequest>,
+) -> ApiResult<StatusCode> {
+    let settings = state.settings().get::<InvitesSettings>();
+    if !settings.invite_only || !settings.requests_enabled {
+        return Err(Error::forbidden("requests_closed").into());
+    }
+    let mut errors = Vec::new();
+    let name = input.name.trim().to_owned();
+    if !(1..=100).contains(&name.chars().count()) {
+        errors.push(una_core::FieldError::new(
+            "name",
+            "invalid_length",
+            "Use 1 to 100 characters.",
+        ));
+    }
+    let email = match valid_email(&input.email) {
+        Ok(email) => Some(email),
+        Err(Error::Invalid(mut e)) => {
+            errors.append(&mut e);
+            None
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let note = input.note.trim().to_owned();
+    if note.chars().count() > 1_000 {
+        errors.push(una_core::FieldError::new(
+            "note",
+            "too_long",
+            "Use at most 1000 characters.",
+        ));
+    }
+    let (true, Some(email)) = (errors.is_empty(), email) else {
+        return Err(Error::Invalid(errors).into());
+    };
+    rate::hit(
+        state.db(),
+        &format!("invites.request:{}", ip.key()),
+        5,
+        Duration::from_secs(3_600),
+    )
+    .await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let inserted = sqlx::query!(
+        "INSERT INTO invite_requests (id, name, email, note) VALUES ($1, $2, $3::text, $4)
+         ON CONFLICT (email) WHERE status = 'pending' DO NOTHING",
+        state.new_id().get(),
+        name,
+        email,
+        note,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    let notify = settings.requests_email.trim();
+    if inserted.rows_affected() > 0 && !notify.is_empty() {
+        let locale = state
+            .settings()
+            .get::<una_kernel::SiteSettings>()
+            .default_locale
+            .clone();
+        SendEmail {
+            to: notify.to_owned(),
+            locale,
+            template: "invites.email.request".into(),
+            args: BTreeMap::from([("name".into(), name), ("email".into(), email)]),
+        }
+        .queue(&mut tx, state.ids())
+        .await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "invite_request_status", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+#[schema(as = InvitationRequestStatus)]
+pub enum RequestStatus {
+    Pending,
+    Approved,
+    Rejected,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = InvitationRequest)]
+pub struct InviteRequest {
+    pub id: Id,
+    pub name: String,
+    pub email: String,
+    pub note: String,
+    pub status: RequestStatus,
+    /// The staff member who decided it.
+    pub handled_by: Option<Id>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RequestsQuery {
+    /// Pending by default.
+    pub status: Option<String>,
+    pub cursor: Option<String>,
+    pub limit: Option<u32>,
+}
+
+/// Requests for invitations, newest first. Staff with `invites.manage`.
+#[utoipa::path(
+    get, path = "/invites/requests", tag = "invites", operation_id = "listInviteRequests",
+    params(RequestsQuery),
+    responses((status = 200, body = Page<InviteRequest>), (status = 403, body = Problem, content_type = "application/problem+json")),
+)]
+async fn list_requests(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(query): Query<RequestsQuery>,
+) -> ApiResult<Json<Page<InviteRequest>>> {
+    state
+        .ext::<Acl>()
+        .check(&viewer.roles, permissions::MANAGE)?;
+    let status = match query.status.as_deref() {
+        None | Some("pending") => RequestStatus::Pending,
+        Some("approved") => RequestStatus::Approved,
+        Some("rejected") => RequestStatus::Rejected,
+        Some(_) => {
+            return Err(Error::invalid(
+                "status",
+                "invalid_status",
+                "Use pending, approved or rejected.",
+            )
+            .into());
+        }
+    };
+    let request = PageRequest {
+        cursor: query.cursor,
+        limit: query.limit,
+    };
+    let after: Option<Cursor> = request.after()?;
+    let rows = sqlx::query_as!(
+        InviteRequest,
+        r#"SELECT id AS "id: Id", name, email::text AS "email!", note, status AS "status: RequestStatus",
+                  handled_by AS "handled_by: Id", created_at
+           FROM invite_requests WHERE status = $1 AND id < $2 ORDER BY id DESC LIMIT $3"#,
+        status as RequestStatus,
+        after.map_or(i64::MAX, |c| c.0.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    Ok(Json(Page::from_overfetch(
+        rows,
+        request.limit(),
+        |r: &InviteRequest| Cursor(r.id),
+    )))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = InvitationRequestDecision)]
+pub enum Decision {
+    /// Email them an invitation from the site.
+    Approve,
+    Reject,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = DecideInvitationRequest)]
+pub struct DecideRequest {
+    pub decision: Decision,
+}
+
+/// Approves a request, which emails an invitation, or rejects it. Staff
+/// with `invites.manage`.
+#[utoipa::path(
+    post, path = "/invites/requests/{id}", tag = "invites", operation_id = "decideInviteRequest",
+    params(("id" = Id, Path)), request_body = DecideRequest,
+    responses(
+        (status = 200, body = InviteRequest),
+        (status = 404, description = "No pending request with this id.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn decide_request(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(input): Json<DecideRequest>,
+) -> ApiResult<Json<InviteRequest>> {
+    state
+        .ext::<Acl>()
+        .check(&viewer.roles, permissions::MANAGE)?;
+    let settings = state.settings().get::<InvitesSettings>();
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let pending = sqlx::query!(
+        r#"SELECT name, email::text AS "email!" FROM invite_requests WHERE id = $1 AND status = 'pending' FOR UPDATE"#,
+        id.get()
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Error::from)?
+    .ok_or(Error::not_found("invite_request"))?;
+    let (status, invite) = match input.decision {
+        Decision::Reject => (RequestStatus::Rejected, None),
+        Decision::Approve => {
+            let token = new_token()?;
+            let invite = state.new_id();
+            sqlx::query!(
+                "INSERT INTO invites (id, email, token_hash, expires_at)
+                 VALUES ($1, $2::text, $3, now() + make_interval(days => $4))",
+                invite.get(),
+                pending.email,
+                hash(&token),
+                i32::from(settings.invite_days),
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+            let locale = state
+                .settings()
+                .get::<una_kernel::SiteSettings>()
+                .default_locale
+                .clone();
+            SendEmail {
+                to: pending.email.clone(),
+                locale,
+                template: "invites.email.site_invite".into(),
+                args: BTreeMap::from([
+                    ("name".into(), pending.name.clone()),
+                    ("link".into(), link(&state, &token)),
+                    ("days".into(), settings.invite_days.to_string()),
+                ]),
+            }
+            .queue(&mut tx, state.ids())
+            .await?;
+            (RequestStatus::Approved, Some(invite))
+        }
+    };
+    let row = sqlx::query_as!(
+        InviteRequest,
+        r#"UPDATE invite_requests SET status = $2, invite_id = $3, handled_by = $4 WHERE id = $1
+           RETURNING id AS "id: Id", name, email::text AS "email!", note, status AS "status: RequestStatus",
+                     handled_by AS "handled_by: Id", created_at"#,
+        id.get(),
+        status as RequestStatus,
+        invite.map(Id::get),
+        viewer.account_id.get(),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(row))
+}

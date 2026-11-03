@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET moderation = 'pending' WHERE id = $1 AND moderation = 'approved'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9d04a0671efec4e44709e879544086fb53e00a741609fa026749d806fb20554d"
+}

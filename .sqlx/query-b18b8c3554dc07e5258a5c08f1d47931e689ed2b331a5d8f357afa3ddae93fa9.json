@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (SELECT 1 FROM media WHERE content_id = $1) AS \"e!\"",
+  "query": "SELECT moderation = 'approved' AS \"approved!\" FROM content WHERE id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "e!",
+        "name": "approved!",
         "type_info": "Bool",
         "origin": "Expression"
       }
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "d55d4ff05b7060a1eea06c88b34873128f0625a9e5e9a593c84f80221da79335"
+  "hash": "b18b8c3554dc07e5258a5c08f1d47931e689ed2b331a5d8f357afa3ddae93fa9"
 }

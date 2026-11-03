@@ -28,6 +28,7 @@ utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
+una-invites = { workspace = true }
 una-discussions = { workspace = true }
 una-graph = { workspace = true }
 una-groups = { workspace = true }

@@ -18,6 +18,7 @@ mod crypto;
 pub mod events;
 mod model;
 mod service;
+mod signup;
 mod totp;
 mod viewer;
 
@@ -38,6 +39,7 @@ pub use service::{
     ImagePath, Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
     mark_email_verified, owned_profile_ids,
 };
+pub use signup::{SignupAttempt, SignupCheck, SignupChecks};
 pub use viewer::{MaybeViewer, Viewer, profile_roles};
 
 pub mod permissions {
@@ -61,6 +63,7 @@ impl Module for IdentityModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<IdentitySettings>();
         r.extension(|state: AppState| async move { Identity::new(&state).await });
+        r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
         r.permission(PermissionSpec {
             key: permissions::PROFILES_CREATE,
             description: "Create more profiles, such as an organization.",

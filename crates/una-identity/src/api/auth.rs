@@ -20,6 +20,7 @@ use crate::crypto::{self, PasswordCheck};
 use crate::events::{AccountRegistered, ProfileCreated};
 use crate::model::{AccountStatus, ProfileKind, ProfileStatus, SessionKind, TokenPurpose};
 use crate::service::{self, ImagePath, Profile, Validator};
+use crate::signup::{SignupAttempt, SignupChecks};
 use crate::viewer::{MaybeViewer, Viewer, clear_cookies};
 use crate::{Identity, IdentitySettings, totp};
 
@@ -39,6 +40,8 @@ pub struct RegisterRequest {
     pub locale: Option<String>,
     #[serde(default)]
     pub client: ClientKind,
+    /// An invitation code, from the link in an invitation email.
+    pub invite: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -102,6 +105,16 @@ pub(crate) async fn register(
     let (Some(email), Some(display_name), Some(locale)) = (email, display_name, locale) else {
         unreachable!("validated above");
     };
+    let attempt = SignupAttempt {
+        email: email.clone(),
+        ip: ip.0.map(|ip| ip.to_string()),
+        invite: request
+            .invite
+            .clone()
+            .filter(|code| !code.trim().is_empty()),
+    };
+    let checks = state.ext::<SignupChecks>();
+    checks.check(&state, &attempt).await?;
 
     let password_hash = crypto::hash_password(request.password).await?;
     let account_id = state.new_id();
@@ -140,6 +153,9 @@ pub(crate) async fn register(
     )
     .await?;
 
+    checks
+        .joined(&state, &mut tx, &attempt, account_id, profile_id)
+        .await?;
     send_verification(&mut tx, &state, account_id, &email, &display_name, &locale).await?;
     let session = service::create_session(
         &mut tx,

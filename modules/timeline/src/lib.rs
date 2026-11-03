@@ -225,6 +225,7 @@ impl Module for TimelineModule {
                     FieldHint::new("media_ids", Widget::Media),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("poll", Widget::Poll),
                 ]
             },
         ));

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE link_previews SET state = 'ready', title = $2, description = $3, site_name = $4,\n             image_key = $5, image_mime = $6, image_width = $7, image_height = $8,\n             attempts = attempts + 1, fetched_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddd95f26d938a7f73d8eae54d291e15afacc54d9305ed49a3a013a87e2efaeff"
+}

@@ -3822,6 +3822,7 @@ dependencies = [
  "una-groups",
  "una-identity",
  "una-importer",
+ "una-invites",
  "una-kernel",
  "una-layout",
  "una-mail",
@@ -4028,6 +4029,7 @@ dependencies = [
  "chacha20poly1305",
  "chrono",
  "data-encoding",
+ "futures",
  "getrandom 0.4.3",
  "hmac",
  "http-body-util",
@@ -4080,6 +4082,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "una-invites"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "futures",
+ "getrandom 0.4.3",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tokio",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-graph",
+ "una-identity",
+ "una-kernel",
+ "una-mail",
+ "una-media",
+ "una-notify",
+ "una-realtime",
+ "una-social",
+ "una-testkit",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "una-kernel"
 version = "0.1.0"
 dependencies = [
@@ -4128,6 +4162,7 @@ dependencies = [
  "una-graph",
  "una-groups",
  "una-identity",
+ "una-invites",
  "una-kernel",
  "una-media",
  "una-notify",
@@ -4172,6 +4207,7 @@ dependencies = [
  "sha2 0.11.1",
  "sqlx",
  "subtle",
+ "tempfile",
  "tokio",
  "tracing",
  "una-acl",
@@ -4286,9 +4322,14 @@ dependencies = [
  "axum",
  "chrono",
  "futures",
+ "image",
+ "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "sqlx",
+ "tokio",
+ "tracing",
  "una-acl",
  "una-content",
  "una-core",
@@ -4296,6 +4337,7 @@ dependencies = [
  "una-graph",
  "una-identity",
  "una-kernel",
+ "una-media",
  "una-testkit",
  "utoipa",
  "utoipa-axum",

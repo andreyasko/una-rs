@@ -22,6 +22,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::process::ProcessImage;
+use crate::video::ProcessVideo;
 use crate::{MediaKind, MediaSettings, MediaState, Storage, UPLOAD, classify};
 
 const SNIFF_BYTES: usize = 8 * 1024;
@@ -53,9 +54,12 @@ pub struct Media {
     pub height: Option<i32>,
     pub state: MediaState,
     pub original_name: String,
+    /// A video's length, once processed.
+    pub duration_ms: Option<i32>,
     /// The original file. Signed; valid for a limited time.
     pub url: String,
-    /// Resized images by name (`thumb`, `medium`, `large`), once processed.
+    /// Copies by name, once processed: resized images (`thumb`, `medium`,
+    /// `large`); for a video an MP4 to play (`mp4`) and a still (`poster`).
     pub variants: BTreeMap<String, Variant>,
 }
 
@@ -75,6 +79,7 @@ pub(crate) struct MediaRow {
     pub(crate) size: i64,
     pub(crate) width: Option<i32>,
     pub(crate) height: Option<i32>,
+    pub(crate) duration_ms: Option<i32>,
     pub(crate) original_name: String,
     pub(crate) storage_key: String,
     pub(crate) state: MediaState,
@@ -94,6 +99,7 @@ pub(crate) fn to_media(storage: &Storage, row: MediaRow) -> Media {
         width: row.width,
         height: row.height,
         state: row.state,
+        duration_ms: row.duration_ms,
         original_name: row.original_name,
         variants: variants
             .into_iter()
@@ -115,7 +121,7 @@ pub(crate) fn to_media(storage: &Storage, row: MediaRow) -> Media {
 async fn load_row(state: &AppState, id: Id) -> Result<Option<MediaRow>> {
     Ok(sqlx::query_as!(
         MediaRow,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: MediaKind", mime, size, width, height,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: MediaKind", mime, size, width, height, duration_ms,
                   original_name, storage_key, state AS "state: MediaState", variants, content_id
            FROM media WHERE id = $1"#,
         id.get(),
@@ -127,7 +133,7 @@ async fn load_row(state: &AppState, id: Id) -> Result<Option<MediaRow>> {
 pub(crate) async fn load_rows_for_content(state: &AppState, ids: &[i64]) -> Result<Vec<MediaRow>> {
     Ok(sqlx::query_as!(
         MediaRow,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: MediaKind", mime, size, width, height,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: MediaKind", mime, size, width, height, duration_ms,
                   original_name, storage_key, state AS "state: MediaState", variants, content_id
            FROM media WHERE content_id = ANY($1) ORDER BY content_id, position"#,
         ids,
@@ -157,8 +163,8 @@ struct UploadForm {
     file: String,
 }
 
-/// Uploads a file as multipart field `file`. Images are resized in the
-/// background; attach the upload to content within the site's time limit
+/// Uploads a file as multipart field `file`. Images are resized and
+/// videos transcoded in the background; attach the upload to content within the site's time limit
 /// or it's deleted.
 #[utoipa::path(
     post, path = "/uploads", tag = "media", operation_id = "upload",
@@ -268,7 +274,7 @@ async fn upload(
     }
     writer.finish().await.map_err(anyhow::Error::from)?;
 
-    let processing = kind == MediaKind::Image;
+    let processing = matches!(kind, MediaKind::Image | MediaKind::Video);
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
         "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state, expires_at)
@@ -287,11 +293,13 @@ async fn upload(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    if processing {
-        Enqueue::new(&ProcessImage { media_id: id })?
-            .send(&mut tx, state.ids())
-            .await
-            .map_err(Error::from)?;
+    let job = match kind {
+        MediaKind::Image => Some(Enqueue::new(&ProcessImage { media_id: id })?),
+        MediaKind::Video => Some(Enqueue::new(&ProcessVideo { media_id: id })?),
+        _ => None,
+    };
+    if let Some(job) = job {
+        job.send(&mut tx, state.ids()).await.map_err(Error::from)?;
     }
     tx.commit().await.map_err(Error::from)?;
 

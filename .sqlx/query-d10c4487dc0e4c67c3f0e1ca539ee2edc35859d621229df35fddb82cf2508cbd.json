@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM content_links WHERE content_id = $1 AND NOT (link_id = ANY($2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d10c4487dc0e4c67c3f0e1ca539ee2edc35859d621229df35fddb82cf2508cbd"
+}

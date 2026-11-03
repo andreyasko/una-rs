@@ -14,6 +14,7 @@ una-posts = { workspace = true }
 una-groups = { workspace = true }
 una-discussions = { workspace = true }
 una-timeline = { workspace = true }
+una-invites = { workspace = true }
 una-layout = { workspace = true }
 una-importer = { workspace = true }
 una-api = { workspace = true }

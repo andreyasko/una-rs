@@ -40,6 +40,7 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
                 FieldHint::new("password", Widget::Password),
                 FieldHint::new("locale", Widget::Hidden),
                 FieldHint::new("client", Widget::Hidden),
+                FieldHint::new("invite", Widget::Hidden),
             ]
         },
     ));

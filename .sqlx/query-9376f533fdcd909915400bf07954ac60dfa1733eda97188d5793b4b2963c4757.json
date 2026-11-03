@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO spam_log (id, verdict, rule, detail) VALUES ($1, 'refused', $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9376f533fdcd909915400bf07954ac60dfa1733eda97188d5793b4b2963c4757"
+}

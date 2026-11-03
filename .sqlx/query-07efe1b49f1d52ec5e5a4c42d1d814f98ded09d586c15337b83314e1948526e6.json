@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT image_key AS \"key!\", image_mime AS \"mime!\" FROM link_previews\n           WHERE id = $1 AND state = 'ready' AND image_key IS NOT NULL AND image_mime IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "link_previews",
+            "name": "image_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "mime!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "link_previews",
+            "name": "image_mime"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "07efe1b49f1d52ec5e5a4c42d1d814f98ded09d586c15337b83314e1948526e6"
+}

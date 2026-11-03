@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_links (content_id, link_id, position)\n         SELECT $1, * FROM unnest($2::bigint[], $3::smallint[])\n         ON CONFLICT (content_id, link_id) DO UPDATE SET position = EXCLUDED.position",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ebc58429b9c42f9e7f0c0437cf817c194ba2fb1cbc9fa2fe2690133b836c6270"
+}

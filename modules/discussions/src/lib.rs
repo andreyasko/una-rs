@@ -140,6 +140,7 @@ impl Module for DiscussionsModule {
                     FieldHint::new("context_id", Widget::Context),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("resolvable", Widget::Toggle),
+                    FieldHint::new("poll", Widget::Poll),
                 ]
             },
         ));

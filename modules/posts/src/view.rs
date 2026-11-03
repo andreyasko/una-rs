@@ -45,6 +45,9 @@ pub struct Post {
     pub category: Option<Category>,
     pub cover: Option<Media>,
     pub media: Vec<Media>,
+    pub poll: Option<una_social::Poll>,
+    /// Previews of links in the text.
+    pub links: Vec<una_social::LinkPreview>,
     pub reading_minutes: i16,
     pub comments_enabled: bool,
     pub featured: bool,
@@ -135,9 +138,11 @@ pub(crate) async fn hydrate(
     .map(|c| (c.id, c))
     .collect();
     let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let (mut media, marks) = futures::try_join!(
+    let (mut media, marks, mut polls, mut links) = futures::try_join!(
         una_media::for_content(state, &ids),
         ViewerMarks::load(state, ctx, &ids),
+        una_social::polls_for(state, ctx, &ids),
+        una_social::links_for(state, &ids),
     )?;
     let delete_any = state.ext::<una_acl::Acl>().allows(
         &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
@@ -173,6 +178,8 @@ pub(crate) async fn hydrate(
                     .into_iter()
                     .filter(|m| Some(m.id) != r.cover_media_id)
                     .collect(),
+                poll: polls.remove(&r.id),
+                links: links.remove(&r.id).unwrap_or_default(),
                 reading_minutes: r.reading_minutes,
                 comments_enabled: r.comments_enabled,
                 featured: r.featured,

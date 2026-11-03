@@ -4,9 +4,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{
-    Audience, ContentMeta, ContentState, Contexts, Moderation, NewContent, ViewerCtx,
-};
+use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::http::{ApiResult, Json, Path, Problem};
@@ -51,6 +49,8 @@ pub struct NewDiscussion {
     /// A question that can be marked resolved.
     #[serde(default)]
     pub resolvable: bool,
+    /// A poll to put on the discussion.
+    pub poll: Option<una_social::NewPoll>,
 }
 
 fn public() -> Audience {
@@ -124,8 +124,12 @@ async fn index(
     author: Id,
     text: &Text,
 ) -> Result<()> {
-    let document = format!("{}\n{}", text.title, text.body.text);
-    una_social::index_text(conn, state, id, author, &document).await
+    una_social::index_text(conn, state, id, author, &document(text)).await
+}
+
+/// The text a discussion is searched, tagged and checked by.
+fn document(text: &Text) -> String {
+    format!("{}\n{}", text.title, text.body.text)
 }
 
 async fn ctx_of(state: &AppState, viewer: &Viewer) -> Result<(MaybeViewer, ViewerCtx)> {
@@ -208,6 +212,9 @@ async fn create_discussion(
     let text = validate_text(&input.title, &input.body_html)?;
     let audience = resolve_audience(&state, author, input.context_id, input.audience).await?;
     let (maybe, ctx) = ctx_of(&state, &viewer).await?;
+    if let Some(poll) = &input.poll {
+        una_social::check_poll(poll, "poll")?;
+    }
     state
         .ext::<Acl>()
         .consume(
@@ -221,6 +228,12 @@ async fn create_discussion(
     let id = state.new_id();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
+    let checked = una_social::Checked {
+        viewer: &viewer,
+        text: &document(&text),
+        existing: None,
+    };
+    let moderation = una_social::check_content(&mut tx, &state, checked).await?;
     una_content::insert(
         &mut tx,
         id,
@@ -231,7 +244,7 @@ async fn create_discussion(
             context_id: input.context_id,
             audience,
             state: ContentState::Published,
-            moderation: Moderation::Approved,
+            moderation,
             publish_at: None,
             comments_enabled: true,
         },
@@ -253,6 +266,9 @@ async fn create_discussion(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    if let Some(poll) = &input.poll {
+        una_social::create_poll(&mut tx, &state, id, poll, "poll").await?;
+    }
     index(&mut tx, &state, id, author, &text).await?;
     mark_read(&mut tx, id, author, 0).await?;
     if state
@@ -391,6 +407,7 @@ async fn update_discussion(
     .await
     .map_err(Error::from)?;
     if text_changed {
+        una_social::check_edit(&mut tx, &state, &viewer, id, &document(&text)).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }
     publish(

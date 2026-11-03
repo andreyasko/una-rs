@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE link_previews SET state = 'failed', attempts = attempts + 1, fetched_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "660518e05f2c81d84aee1e621c07b94b4a230dd9bf4d0e63dc5588cbdebf1296"
+}

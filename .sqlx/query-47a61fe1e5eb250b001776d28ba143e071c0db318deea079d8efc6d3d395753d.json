@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: MediaKind\", mime, size, width, height,\n                  original_name, storage_key, state AS \"state: MediaState\", variants, content_id\n           FROM media WHERE content_id = ANY($1) ORDER BY content_id, position",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: MediaKind\", mime, size, width, height, duration_ms,\n                  original_name, storage_key, state AS \"state: MediaState\", variants, content_id\n           FROM media WHERE content_id = ANY($1) ORDER BY content_id, position",
   "describe": {
     "columns": [
       {
@@ -94,6 +94,17 @@
       },
       {
         "ordinal": 7,
+        "name": "duration_ms",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "original_name",
         "type_info": "Text",
         "origin": {
@@ -104,7 +115,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "storage_key",
         "type_info": "Text",
         "origin": {
@@ -115,7 +126,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "state: MediaState",
         "type_info": {
           "Custom": {
@@ -137,7 +148,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "variants",
         "type_info": "Jsonb",
         "origin": {
@@ -148,7 +159,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "content_id",
         "type_info": "Int8",
         "origin": {
@@ -172,6 +183,7 @@
       false,
       true,
       true,
+      true,
       false,
       false,
       false,
@@ -179,5 +191,5 @@
       true
     ]
   },
-  "hash": "d5977311a665fb7759280ba2fbc37ab642bd93ce164caff1fd11d0f96fb5f6b1"
+  "hash": "47a61fe1e5eb250b001776d28ba143e071c0db318deea079d8efc6d3d395753d"
 }

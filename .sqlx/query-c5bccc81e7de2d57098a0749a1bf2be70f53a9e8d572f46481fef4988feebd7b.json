@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE invites SET joined_at = now(), joined_account_id = $2\n                   WHERE token_hash = $1 AND joined_at IS NULL AND revoked_at IS NULL AND expires_at > now()\n                   RETURNING id AS \"id: Id\", inviter_id AS \"inviter_id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "invites",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "inviter_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "invites",
+            "name": "inviter_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "c5bccc81e7de2d57098a0749a1bf2be70f53a9e8d572f46481fef4988feebd7b"
+}

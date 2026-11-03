@@ -35,7 +35,7 @@ export const SYSTEM_APPS: App[] = [
     { id: 'audit', title: 'Audit log', description: 'Every administrative change.', href: '/audit', icon: 'audit', group: 'oversight', needs: ADMIN },
 ];
 
-export type ModuleExtra = 'categories';
+export type ModuleExtra = 'categories' | 'requests';
 
 type ModuleLook = { title: string; description: string; icon: IconName; extras?: ModuleExtra[] };
 
@@ -49,6 +49,7 @@ const MODULES: Record<string, ModuleLook> = {
     groups: { title: 'Groups', description: 'Communities with members and roles.', icon: 'groups' },
     timeline: { title: 'Timeline', description: 'Feeds, reposts and the hot list.', icon: 'timeline' },
     search: { title: 'Search', description: 'Full-text search of content and profiles.', icon: 'search' },
+    invites: { title: 'Invitations', description: 'Invite-only joining and requests for an invitation.', icon: 'module', extras: ['requests'] },
 };
 
 /** Titles for settings groups that live in the Settings app, in display order. */
@@ -57,6 +58,8 @@ export const SETTINGS_TITLES: Record<string, string> = {
     identity: 'Accounts',
     admin: 'Administration',
     social: 'Social',
+    spam: 'Spam check',
+    link_previews: 'Link previews',
     media: 'Media',
     kernel: 'System',
 };

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { CategoriesEditor, type CategoryModule } from '@/components/categories-editor';
+import { InviteRequests } from '@/components/invite-requests';
 import { LoadError } from '@/components/load-error';
 import { PermissionGrid } from '@/components/permission-grid';
 import { SettingsEditor } from '@/components/settings-editor';
@@ -20,6 +21,7 @@ const SECTION_TITLES: Record<Section, string> = {
     permissions: 'Permissions',
     blocks: 'Blocks',
     categories: 'Categories',
+    requests: 'Requests',
 };
 
 /** A module's own app: its settings, permissions, block types and extras. */
@@ -143,6 +145,7 @@ export default function ModuleApp() {
                 </div>
             )}
             {section === 'categories' && (name === 'posts' || name === 'discussions') && <CategoriesEditor module={name as CategoryModule} />}
+            {section === 'requests' && name === 'invites' && <InviteRequests />}
         </>
     );
 }

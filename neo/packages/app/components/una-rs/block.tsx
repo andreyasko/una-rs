@@ -14,7 +14,7 @@ import { refreshLists } from 'app/lib/una-rs/actions';
 import { layoutForList } from 'app/customization/functions';
 import { rs, type BlockData, type BlockKind, type Page, type TypedBlock } from 'app/lib/una-rs/client';
 import { CommentComposer, FeedComposer } from './actions';
-import { ActivityCard, CommentItem, DiscussionCard, GroupCard, NotificationItem, PostCard } from './cards';
+import { ActivityCard, CommentItem, DiscussionCard, GroupCard, InviteItem, NotificationItem, PostCard } from './cards';
 import { FormBlock } from './form';
 import { RsListBlock } from './list-block';
 import {
@@ -129,6 +129,7 @@ const LISTS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'timeline.profile': feed<'timeline.profile'>(),
     'social.comments': CommentsBlock,
     'notify.list': NotificationsBlock,
+    'invites.mine': list<'invites.mine'>(InviteItem, 'w-full', 'You haven\'t invited anyone yet.'),
 };
 
 const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {

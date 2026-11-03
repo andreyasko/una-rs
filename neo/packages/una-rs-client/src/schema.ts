@@ -606,6 +606,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/{id}/links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes a link's preview from an item. Only its author may; editing the
+         *     text keeps it removed.
+         */
+        delete: operations["hideLinkPreview"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/{id}/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds a poll to an item that has none. Only its author may. */
+        post: operations["addPoll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/content/{id}/reaction": {
         parameters: {
             query?: never;
@@ -1341,6 +1378,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The invitations the viewer sent, newest first. */
+        get: operations["listMyInvites"];
+        put?: never;
+        /** Invites someone: emails them the sign-up link, or returns it to share. */
+        post: operations["createInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Whether an invitation code can still be used, for the sign-up page.
+         *     Marks the invitation seen.
+         */
+        post: operations["checkInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Requests for invitations, newest first. Staff with `invites.manage`. */
+        get: operations["listInviteRequests"];
+        put?: never;
+        /**
+         * Asks for an invitation, while joining is invite-only and requests are
+         *     open. Answers the same whether or not the address already asked.
+         */
+        post: operations["requestInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves a request, which emails an invitation, or rejects it. Staff
+         *     with `invites.manage`.
+         */
+        post: operations["decideInviteRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revokes an unused invitation: the inviter's own, or any for staff. */
+        delete: operations["revokeInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/layout/menus/{name}": {
         parameters: {
             query?: never;
@@ -1371,6 +1504,43 @@ export interface paths {
          *     fails carries the error instead.
          */
         get: operations["resolvePage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/link-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A link's preview, fetched now if there's none yet, for showing it while
+         *     writing. Items get previews of their links by themselves.
+         */
+        post: operations["previewLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/link-previews/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A preview's picture. Previews come from public pages, so anyone may load it. */
+        get: operations["getLinkPreviewImage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1645,6 +1815,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moderation/content/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves or rejects an item of any kind waiting for a moderator, such as
+         *     one the spam check held. Its module learns of an approval through its
+         *     moderation hook. Moderators only.
+         */
+        post: operations["decidePendingContent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moderation/pending": {
         parameters: {
             query?: never;
@@ -1742,6 +1933,40 @@ export interface paths {
         };
         get: operations["getUnreadCount"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/polls/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPoll"];
+        put?: never;
+        post?: never;
+        /** Removes a poll and its votes. The item's author and staff may. */
+        delete: operations["deletePoll"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/polls/{id}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Votes for one option. Votes are final. */
+        put: operations["votePoll"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2218,8 +2443,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Uploads a file as multipart field `file`. Images are resized in the
-         *     background; attach the upload to content within the site's time limit
+         * Uploads a file as multipart field `file`. Images are resized and
+         *     videos transcoded in the background; attach the upload to content within the site's time limit
          *     or it's deleted.
          */
         post: operations["upload"];
@@ -2337,6 +2562,9 @@ export interface components {
             current_password: string;
             new_password: string;
         };
+        CheckInvite: {
+            code: string;
+        };
         /**
          * @description Which kind of session to create.
          * @enum {string}
@@ -2400,8 +2628,19 @@ export interface components {
             display_name: string;
             handle?: string | null;
         };
+        CreatedInvite: {
+            invite: components["schemas"]["Invite"];
+            /** @description The sign-up link with the invitation code. Shown only now. */
+            link: string;
+        };
+        DecideInvitationRequest: {
+            decision: components["schemas"]["InvitationRequestDecision"];
+        };
         /** @enum {string} */
         Decision: "approve" | "reject";
+        DecisionRequest: {
+            decision: components["schemas"]["ModerationDecision"];
+        };
         Discussion: {
             id: components["schemas"]["Id"];
             title: string;
@@ -2420,6 +2659,9 @@ export interface components {
             answer_id?: components["schemas"]["Id"] | null;
             featured: boolean;
             stats: components["schemas"]["DiscussionStats"];
+            poll?: components["schemas"]["Poll"] | null;
+            /** @description Previews of links in the text. */
+            links: components["schemas"]["LinkPreview"][];
             last_reply?: components["schemas"]["LastReply"] | null;
             /**
              * Format: date-time
@@ -2593,6 +2835,39 @@ export interface components {
          * @example /api/v1/images/1203897410298712064
          */
         ImagePath: string;
+        InvitationRequest: {
+            id: components["schemas"]["Id"];
+            name: string;
+            email: string;
+            note: string;
+            status: components["schemas"]["InvitationRequestStatus"];
+            handled_by?: components["schemas"]["Id"] | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        InvitationRequestDecision: "approve" | "reject";
+        /** @enum {string} */
+        InvitationRequestStatus: "pending" | "approved" | "rejected";
+        Invite: {
+            id: components["schemas"]["Id"];
+            /** @description Where it was emailed; absent for a link to share. */
+            email?: string | null;
+            status: components["schemas"]["InviteStatus"];
+            /** @description Whether the link was opened. */
+            seen: boolean;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        InviteCheck: {
+            valid: boolean;
+            /** @description The address it was sent to, to fill in the sign-up form. */
+            email?: string | null;
+            /** @description Whether joining needs an invitation. */
+            invite_only: boolean;
+        };
         InviteLink: {
             id: components["schemas"]["Id"];
             /** @description Shown once. Send it as `token` to join. */
@@ -2613,6 +2888,8 @@ export interface components {
         InviteRequest: {
             profile_id: components["schemas"]["Id"];
         };
+        /** @enum {string} */
+        InviteStatus: "pending" | "joined" | "expired" | "revoked";
         /** @description The posted or reposted item. */
         Item: {
             id: components["schemas"]["Id"];
@@ -2624,6 +2901,9 @@ export interface components {
             context_id?: components["schemas"]["Id"] | null;
             card: components["schemas"]["Card"];
             media: components["schemas"]["Media"][];
+            poll?: components["schemas"]["Poll"] | null;
+            /** @description Previews of links in the item's text. */
+            links: components["schemas"]["LinkPreview"][];
             stats: components["schemas"]["ItemStats"];
             /** Format: date-time */
             published_at?: string | null;
@@ -2672,6 +2952,14 @@ export interface components {
         };
         /** @enum {string} */
         Layout: "single" | "sidebar_right" | "sidebar_left" | "three_columns";
+        LinkImage: {
+            /** @description A stable path on this server, `/api/v1/link-previews/{id}/image`. */
+            path: string;
+            /** Format: int32 */
+            width: number;
+            /** Format: int32 */
+            height: number;
+        };
         LinkInput: {
             label: string;
             label_key?: string | null;
@@ -2681,6 +2969,19 @@ export interface components {
             platforms?: components["schemas"]["Platform"][] | null;
             enabled?: boolean;
         };
+        LinkPreview: {
+            id: components["schemas"]["Id"];
+            url: string;
+            /** @description The URL's host, for showing where a link goes. */
+            host: string;
+            state: components["schemas"]["LinkPreviewState"];
+            title: string;
+            description: string;
+            site_name: string;
+            image?: components["schemas"]["LinkImage"] | null;
+        };
+        /** @enum {string} */
+        LinkPreviewState: "pending" | "ready" | "failed";
         LoginRequest: {
             email: string;
             password: string;
@@ -2721,9 +3022,17 @@ export interface components {
             height?: number | null;
             state: components["schemas"]["MediaState"];
             original_name: string;
+            /**
+             * Format: int32
+             * @description A video's length, once processed.
+             */
+            duration_ms?: number | null;
             /** @description The original file. Signed; valid for a limited time. */
             url: string;
-            /** @description Resized images by name (`thumb`, `medium`, `large`), once processed. */
+            /**
+             * @description Copies by name, once processed: resized images (`thumb`, `medium`,
+             *     `large`); for a video an MP4 to play (`mp4`) and a still (`poster`).
+             */
             variants: {
                 [key: string]: components["schemas"]["Variant"];
             };
@@ -2782,6 +3091,8 @@ export interface components {
         };
         /** @enum {string} */
         Moderation: "approved" | "pending" | "rejected";
+        /** @enum {string} */
+        ModerationDecision: "approve" | "reject";
         ModerationRequest: {
             decision: components["schemas"]["Decision"];
         };
@@ -2820,6 +3131,7 @@ export interface components {
             audience?: components["schemas"]["Audience"];
             /** @description A question that can be marked resolved. */
             resolvable?: boolean;
+            poll?: components["schemas"]["NewPoll"] | null;
         };
         NewFeedPost: {
             /** @description Rich text; sanitized to an allowlist of formatting tags. */
@@ -2833,6 +3145,7 @@ export interface components {
              */
             audience?: components["schemas"]["Audience"];
             context_id?: components["schemas"]["Id"] | null;
+            poll?: components["schemas"]["NewPoll"] | null;
         };
         NewGroup: {
             display_name: string;
@@ -2844,6 +3157,27 @@ export interface components {
             join_policy?: components["schemas"]["JoinPolicy"];
             /** @default members */
             post_policy?: components["schemas"]["PostPolicy"];
+        };
+        NewInvitationRequest: {
+            name: string;
+            email: string;
+            /** @description Why they'd like to join. */
+            note?: string;
+        };
+        NewInvite: {
+            /** @description Email the invitation here; without one, share the link yourself. */
+            email?: string | null;
+        };
+        /** @description A poll to create with an item. */
+        NewPoll: {
+            question: string;
+            /** @description 2 to 10 answers, in display order. */
+            options: string[];
+            /**
+             * @description Show counts only to people who voted.
+             * @default false
+             */
+            hidden_results?: boolean;
         };
         NewPost: {
             title: string;
@@ -2872,6 +3206,7 @@ export interface components {
              * @description Required with `status: scheduled`.
              */
             publish_at?: string | null;
+            poll?: components["schemas"]["NewPoll"] | null;
         };
         /** @enum {string} */
         NewProfileKind: "person" | "organization";
@@ -3024,6 +3359,9 @@ export interface components {
                 answer_id?: components["schemas"]["Id"] | null;
                 featured: boolean;
                 stats: components["schemas"]["DiscussionStats"];
+                poll?: components["schemas"]["Poll"] | null;
+                /** @description Previews of links in the text. */
+                links: components["schemas"]["LinkPreview"][];
                 last_reply?: components["schemas"]["LastReply"] | null;
                 /**
                  * Format: date-time
@@ -3072,6 +3410,36 @@ export interface components {
             items: {
                 content_id: components["schemas"]["Id"];
                 kind: string;
+            }[];
+            next_cursor?: string | null;
+        };
+        /** @description A page of results. `next_cursor` is absent on the last page. */
+        Page_InvitationRequest: {
+            items: {
+                id: components["schemas"]["Id"];
+                name: string;
+                email: string;
+                note: string;
+                status: components["schemas"]["InvitationRequestStatus"];
+                handled_by?: components["schemas"]["Id"] | null;
+                /** Format: date-time */
+                created_at: string;
+            }[];
+            next_cursor?: string | null;
+        };
+        /** @description A page of results. `next_cursor` is absent on the last page. */
+        Page_Invite: {
+            items: {
+                id: components["schemas"]["Id"];
+                /** @description Where it was emailed; absent for a link to share. */
+                email?: string | null;
+                status: components["schemas"]["InviteStatus"];
+                /** @description Whether the link was opened. */
+                seen: boolean;
+                /** Format: date-time */
+                expires_at: string;
+                /** Format: date-time */
+                created_at: string;
             }[];
             next_cursor?: string | null;
         };
@@ -3157,6 +3525,9 @@ export interface components {
                 category?: components["schemas"]["PostCategory"] | null;
                 cover?: components["schemas"]["Media"] | null;
                 media: components["schemas"]["Media"][];
+                poll?: components["schemas"]["Poll"] | null;
+                /** @description Previews of links in the text. */
+                links: components["schemas"]["LinkPreview"][];
                 /** Format: int32 */
                 reading_minutes: number;
                 comments_enabled: boolean;
@@ -3224,6 +3595,39 @@ export interface components {
         };
         /** @enum {string} */
         Platform: "web" | "native";
+        Poll: {
+            id: components["schemas"]["Id"];
+            /** @description The item the poll is on. */
+            content_id: components["schemas"]["Id"];
+            question: string;
+            options: components["schemas"]["PollOption"][];
+            /**
+             * Format: int32
+             * @description How many people voted; always shown.
+             */
+            voters: number;
+            hidden_results: boolean;
+            /** @description Whether `votes` are filled for this viewer. */
+            results_visible: boolean;
+            viewer?: components["schemas"]["PollViewer"] | null;
+        };
+        PollOption: {
+            id: components["schemas"]["Id"];
+            title: string;
+            /**
+             * Format: int32
+             * @description Absent while the results are hidden from the viewer.
+             */
+            votes?: number | null;
+        };
+        /** @description The viewer's part in a poll; absent for guests. */
+        PollViewer: {
+            voted?: components["schemas"]["Id"] | null;
+            can_vote: boolean;
+        };
+        PollVote: {
+            option_id: components["schemas"]["Id"];
+        };
         Post: {
             id: components["schemas"]["Id"];
             title: string;
@@ -3238,6 +3642,9 @@ export interface components {
             category?: components["schemas"]["PostCategory"] | null;
             cover?: components["schemas"]["Media"] | null;
             media: components["schemas"]["Media"][];
+            poll?: components["schemas"]["Poll"] | null;
+            /** @description Previews of links in the text. */
+            links: components["schemas"]["LinkPreview"][];
             /** Format: int32 */
             reading_minutes: number;
             comments_enabled: boolean;
@@ -3298,6 +3705,9 @@ export interface components {
          * @enum {string}
          */
         PostStatus: "draft" | "scheduled" | "published" | "hidden";
+        PreviewRequest: {
+            url: string;
+        };
         /** @description An error response body (RFC 9457). */
         Problem: {
             /** @description URI of the problem type, `urn:una:problem:<code>`. */
@@ -3365,6 +3775,8 @@ export interface components {
             handle?: string | null;
             locale?: string | null;
             client?: components["schemas"]["ClientKind"];
+            /** @description An invitation code, from the link in an invitation email. */
+            invite?: string | null;
         };
         Registered: {
             account_id: components["schemas"]["Id"];
@@ -3622,7 +4034,7 @@ export interface components {
          * @description How a client should render one field.
          * @enum {string}
          */
-        Widget: "text" | "textarea" | "rich_text" | "email" | "password" | "number" | "toggle" | "date_time" | "select" | "media" | "context" | "hidden";
+        Widget: "text" | "textarea" | "rich_text" | "email" | "password" | "number" | "toggle" | "date_time" | "select" | "media" | "context" | "poll" | "hidden";
     };
     responses: never;
     parameters: never;
@@ -5112,6 +5524,101 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    hideLinkPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+                link_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addPoll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPoll"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Poll"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `poll_exists`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -6682,6 +7189,241 @@ export interface operations {
             };
         };
     };
+    listMyInvites: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Invite"];
+                };
+            };
+        };
+    };
+    createInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewInvite"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedInvite"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckInvite"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCheck"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listInviteRequests: {
+        parameters: {
+            query?: {
+                /** @description Pending by default. */
+                status?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_InvitationRequest"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    requestInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description Received. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `requests_closed`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    decideInviteRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideInvitationRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationRequest"];
+                };
+            };
+            /** @description No pending request with this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revokeInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getMenu: {
         parameters: {
             query?: {
@@ -6733,6 +7475,75 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ResolvedPage"];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The preview; `failed` when the page gave nothing to show. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkPreview"];
+                };
+            };
+            /** @description `invalid_url`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getLinkPreviewImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -7190,6 +8001,47 @@ export interface operations {
             };
         };
     };
+    decidePendingContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Decided. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_pending`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listPendingContent: {
         parameters: {
             query?: {
@@ -7328,6 +8180,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnreadCount"];
+                };
+            };
+        };
+    };
+    getPoll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Poll"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePoll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    votePoll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PollVote"];
+            };
+        };
+        responses: {
+            /** @description The poll with the vote counted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Poll"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `already_voted`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `unknown_option`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

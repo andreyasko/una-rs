@@ -89,9 +89,9 @@ function Pending() {
     );
     const [actionError, setActionError] = useState<unknown>(null);
 
-    const decide = async (id: string, decision: Schema<'Decision'>) => {
+    const decide = async (id: string, decision: Schema<'ModerationDecision'>) => {
         setActionError(null);
-        const { error } = await api.POST('/api/v1/posts/{id}/moderation', { params: { path: { id } }, body: { decision } });
+        const { error } = await api.POST('/api/v1/moderation/content/{id}', { params: { path: { id } }, body: { decision } });
         if (error) setActionError(error);
         await reload();
     };
@@ -111,14 +111,10 @@ function Pending() {
                     </div>
                     {item.card.title && <div className="font-medium">{item.card.title}</div>}
                     <p className="line-clamp-4 text-sm text-muted">{item.card.text}</p>
-                    {item.kind === 'post' ? (
-                        <div className="flex gap-2">
-                            <Button tone="primary" onClick={() => void decide(item.id, 'approve')}>Approve</Button>
-                            <Button tone="danger" onClick={() => void decide(item.id, 'reject')}>Reject</Button>
-                        </div>
-                    ) : (
-                        <p className="text-xs text-muted">Studio can’t approve {item.kind} items yet.</p>
-                    )}
+                    <div className="flex gap-2">
+                        <Button tone="primary" onClick={() => void decide(item.id, 'approve')}>Approve</Button>
+                        <Button tone="danger" onClick={() => void decide(item.id, 'reject')}>Reject</Button>
+                    </div>
                 </Card>
             ))}
             {data.next_cursor && <Button onClick={() => setCursor(data.next_cursor ?? undefined)}>Older items</Button>}

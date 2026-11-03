@@ -5,22 +5,24 @@
  * a code; edit forms come with the item's values and send only what changed.
  */
 import { createElement, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import { Platform } from 'react-native';
+import { Platform, Share } from 'react-native';
 import { FormProvider, useForm } from 'react-hook-form';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { components } from 'app/components/registry';
 import { useCurrentUser } from 'app/context/user';
 import { NeoButton } from 'app/design/controls';
 import { Text } from 'app/design/typography';
-import { View } from 'app/design/view';
+import { Row, View } from 'app/design/view';
 import { redirectTo, useLocalSearchParams, useRouter } from 'app/lib/hooks/router';
 import { playCue } from 'app/lib/sound';
 import { getPath, paths, type Schema, type TypedBlock } from 'app/lib/una-rs/client';
 import { unaRsRequest } from 'app/lib/una-rs/http';
-import { useCatalog } from 'app/lib/una-rs/i18n';
+import { refreshLists } from 'app/lib/una-rs/actions';
+import { useCatalog } from 'app/lib/una-rs/use-catalog';
 import { toUser } from 'app/lib/una-rs/page';
 import { SESSION_CLIENT, saveSession } from 'app/lib/una-rs/session';
+import { EMPTY_POLL, RsPollField, pollBody } from './attachments';
 import { ProfileImages, RsMediaField } from './media';
 
 type FormDoc = Schema<'Form'>;
@@ -109,7 +111,7 @@ function describe(form: FormDoc): FieldDesc[] {
 
 /** Fields drawn here; the group picker comes later. */
 const SHOWN: ReadonlySet<FieldDesc['widget']> = new Set([
-    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'select', 'media',
+    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'select', 'media', 'poll',
 ]);
 
 /** "body_html" → "Body", "category_id" → "Category". */
@@ -129,6 +131,7 @@ function toPickerTime(iso: unknown): string {
 
 /** A field's value as NEO's field component takes it. */
 function toFieldValue(field: FieldDesc, value: unknown): unknown {
+    if (field.widget === 'poll') return EMPTY_POLL;
     if (field.widget === 'toggle') return value ? 1 : 0;
     if (field.widget === 'media' && field.prop.type === 'array') return Array.isArray(value) ? value.map(String) : [];
     if (field.widget === 'date_time') return toPickerTime(value);
@@ -138,6 +141,7 @@ function toFieldValue(field: FieldDesc, value: unknown): unknown {
 
 /** A field's value as una-rs takes it; `undefined` leaves it out. */
 function toBodyValue(field: FieldDesc, value: unknown): unknown {
+    if (field.widget === 'poll') return pollBody(value);
     if (field.widget === 'toggle') return !!Number(value);
     if (field.widget === 'media' && field.prop.type === 'array') return Array.isArray(value) ? value : [];
     const empty = value === undefined || value === null || value === '';
@@ -225,6 +229,10 @@ const MESSAGES: Record<string, string> = {
     invalid_token: 'This sign-in took too long. Start again.',
     account_suspended: 'This account is suspended.',
     registration_closed: 'New accounts aren\'t open right now.',
+    invite_required: 'Joining needs an invitation.',
+    invite_invalid: 'This invitation has expired or was already used.',
+    email_domain_blocked: 'Use another email address.',
+    spam: 'This looks like spam, so it wasn\'t posted.',
     email_taken: 'An account with this email already exists.',
     handle_taken: 'This handle is taken.',
     rate_limited: 'Too many attempts. Try again later.',
@@ -324,6 +332,9 @@ export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
                         if (field.widget === 'media') {
                             return <RsMediaField key={field.name} name={field.name} caption={base.caption} multiple={field.prop.type === 'array'} />;
                         }
+                        if (field.widget === 'poll') {
+                            return <RsPollField key={field.name} name={field.name} error={errors[field.name]?.message as string | undefined} />;
+                        }
                         const { Field, props } = fieldElement(field, base, choices(field), form.name);
                         return Field ? <Field key={field.name} {...props} /> : null;
                     })}
@@ -376,6 +387,7 @@ const DONE: Record<string, string> = {
     'identity.verify_email': 'Your email address is confirmed.',
     'identity.forgot_password': 'If an account uses that address, we\'ve emailed it a link to set a new password.',
     'identity.reset_password': 'Your password is changed. Sign in with the new one.',
+    'invites.request': 'Thanks. We\'ll email you if your request is approved.',
 };
 
 const SUBMIT_LABELS: Record<string, string> = {
@@ -388,6 +400,8 @@ const SUBMIT_LABELS: Record<string, string> = {
     'posts.new': 'Publish',
     'discussions.new': 'Start discussion',
     'groups.new': 'Create group',
+    'invites.invite': 'Invite',
+    'invites.request': 'Send request',
 };
 
 /** The sign-in form outside a page, for NEO's sign-in dialog. */
@@ -403,11 +417,20 @@ export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'd
     const { t } = useTranslation();
     const router = useRouter();
     const { currentUser, setCurrentUser } = useCurrentUser();
+    const qc = useQueryClient();
     const query = useQueryValues();
+    // An invitation link: tell people whether it still works (and mark it seen).
+    const inviteCode = block.data?.name === 'identity.register' ? query.invite : undefined;
+    const invited = useQuery(['una-rs', 'invite-check', inviteCode], async () => {
+        const r = await unaRsRequest<Schema<'InviteCheck'>>('/api/v1/invites/check', { method: 'POST', body: { code: inviteCode } });
+        return r.status === 200 ? r.body : null;
+    }, { enabled: !!inviteCode, staleTime: Infinity });
     const [step, setStep] = useState<{ form: FormDoc; hidden: Record<string, unknown> } | null>(null);
     const [done, setDone] = useState('');
+    const [invite, setInvite] = useState<{ link: string; email?: string | null } | null>(null);
     const form = step?.form ?? block.data;
     if (!form) return null;
+    if (invite) return <InviteSent {...invite} onAgain={() => setInvite(null)} />;
     if (done) {
         return (
             <View className="gap-4">
@@ -449,6 +472,11 @@ export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'd
         }
         if (form.name === 'identity.register') return signedIn(body?.session);
         playCue('success', { emphasis: 'subtle' });
+        if (form.name === 'invites.invite') {
+            setInvite({ link: body?.link ?? '', email: body?.invite?.email });
+            await refreshLists(qc, (endpoint) => endpoint.includes('/invites'));
+            return;
+        }
         if (DONE[form.name]) {
             if (form.name === 'identity.verify_email' && currentUser) setCurrentUser({ confirmed: true });
             // A new password ends every session, this one too.
@@ -475,6 +503,11 @@ export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'd
                 </Text>
             ) : null}
             {form.name === 'identity.profile' && profileOf(form) ? <ProfileImages profileId={profileOf(form)} /> : null}
+            {invited.data ? (
+                <Text accessibilityRole={invited.data.valid ? undefined : 'alert'} className={`text-sm ${invited.data.valid ? 'text-muted-foreground' : 'text-destructive'}`}>
+                    {invited.data.valid ? t('You were invited. Create your account to join.') : t(MESSAGES.invite_invalid!)}
+                </Text>
+            ) : null}
             <RsForm
                 key={form.name}
                 form={form}
@@ -488,8 +521,43 @@ export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'd
                     <NeoButton style="link" label={t('Create an account')} onPress={() => router.push('/register')} />
                 </View>
             ) : form.name === 'identity.register' ? (
-                <NeoButton style="link" label={t('I have an account')} onPress={() => router.push('/login')} />
+                <View className="items-start">
+                    <NeoButton style="link" label={t('I have an account')} onPress={() => router.push('/login')} />
+                    {!hidden.invite && <NeoButton style="link" label={t('Request an invitation')} onPress={() => router.push('/request-invite')} />}
+                </View>
             ) : null}
+        </View>
+    );
+}
+
+/** After inviting: the link to share, copied on web and shared from the phone. */
+function InviteSent({ link, email, onAgain }: { link: string; email?: string | null; onAgain: () => void }) {
+    const { t } = useTranslation();
+    const [copied, setCopied] = useState(false);
+    const web = Platform.OS === 'web';
+    const copy = async () => {
+        if (!web) {
+            await Share.share({ message: link });
+            return;
+        }
+        await navigator.clipboard.writeText(link);
+        setCopied(true);
+    };
+    return (
+        <View className="gap-3">
+            <Text accessibilityRole="alert" className="text-base text-foreground">
+                {email ? t('Invitation sent to {{email}}. You can also share this link:', { email }) : t('Share this link. It works once.')}
+            </Text>
+            <Text selectable className="rounded-lg bg-muted p-3 text-sm text-foreground">{link}</Text>
+            <Row className="gap-2">
+                <NeoButton
+                    style="borderedProminent"
+                    image={copied ? 'Check' : web ? 'Copy' : 'Share'}
+                    label={copied ? t('Copied') : web ? t('Copy link') : t('Share link')}
+                    onPress={() => void copy()}
+                />
+                <NeoButton style="bordered" label={t('Invite someone else')} onPress={onAgain} />
+            </Row>
         </View>
     );
 }

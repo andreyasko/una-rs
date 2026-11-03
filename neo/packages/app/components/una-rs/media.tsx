@@ -20,16 +20,17 @@ import { mediaUrl } from './common';
 
 type Media = Schema<'Media'>;
 
-/** Picks images and uploads them one by one; reports the stored ones together, and the first problem. */
-function usePickAndUpload(multiple: boolean) {
+/** Picks images (and videos, with `videos`) and uploads them one by one; reports the stored ones together, and the first problem. */
+function usePickAndUpload(multiple: boolean, videos = false) {
     const { t } = useTranslation();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     // Picks shown from the device until una-rs has made its resized copies.
     const [local, setLocal] = useState<Record<string, string>>({});
+    const [kinds, setKinds] = useState<Record<string, Media['kind']>>({});
     const pick = async (onStored: (media: Media[]) => void) => {
         setError('');
-        const picked = await pickLibraryMedia(['images'], multiple);
+        const picked = await pickLibraryMedia(videos ? ['images', 'videos'] : ['images'], multiple);
         if (!picked) return;
         if (picked.unsupported) setError(t(UPLOAD_MESSAGES.unsupported_type!));
         setBusy(true);
@@ -42,36 +43,41 @@ function usePickAndUpload(multiple: boolean) {
                 break;
             }
             stored.push(result.media);
-            setLocal((prev) => ({ ...prev, [result.media.id]: asset.uri }));
+            setKinds((prev) => ({ ...prev, [result.media.id]: result.media.kind }));
+            if (result.media.kind === 'image') setLocal((prev) => ({ ...prev, [result.media.id]: asset.uri }));
         }
         setBusy(false);
         if (stored.length) onStored(stored);
     };
-    return { pick, busy, error, local };
+    return { pick, busy, error, local, kinds };
 }
 
-/** The display URL of a stored upload: a resized copy, else the device's picture. */
+/** The display URL of a stored upload: a resized copy or a video's poster, else the device's picture. */
 function previewOf(media: Media | undefined, local: string | undefined) {
+    if (media?.kind === 'video') {
+        const poster = media.variants?.poster?.url;
+        return poster ? mediaUrl({ ...media, variants: { thumb: media.variants.poster! } }, 'thumb') : '';
+    }
     const url = media ? mediaUrl(media, 'thumb') : '';
     return media && Object.keys(media.variants ?? {}).length ? url : (local ?? url);
 }
 
 /**
- * A form field holding upload ids: one (`cover_media_id`) or a list
- * (`media_ids`). Images only for now.
+ * A form field holding upload ids: one (`cover_media_id`), an image, or a
+ * list (`media_ids`), images and videos.
  */
 export function RsMediaField({ name, caption, multiple }: { name: string; caption: string; multiple: boolean }) {
     const { t } = useTranslation();
     const { field, fieldState } = useController({ name });
     const ids: string[] = multiple ? ((field.value as string[] | undefined) ?? []) : field.value ? [String(field.value)] : [];
-    const { pick, busy, error, local } = usePickAndUpload(multiple);
+    const { pick, busy, error, local, kinds } = usePickAndUpload(multiple, multiple);
     // Uploads already on the item (an edit) are looked up for their pictures.
     const looked = useQueries({
         queries: ids.map((id) => ({
             queryKey: ['una-rs', 'media', id],
             queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<Media>(`/api/v1/media/${id}`, signal),
             staleTime: 5 * 60_000,
-            enabled: !local[id],
+            enabled: !local[id] && !kinds[id],
         })),
     });
     const remove = (id: string) => field.onChange(multiple ? ids.filter((i) => i !== id) : '');
@@ -85,10 +91,13 @@ export function RsMediaField({ name, caption, multiple }: { name: string; captio
             <Text className="font-semibold text-sm text-card-foreground">{caption}</Text>
             <Row className="flex-wrap gap-2">
                 {ids.map((id, i) => {
-                    const src = previewOf(looked[i]?.data, local[id]);
+                    const media = looked[i]?.data;
+                    const src = previewOf(media, local[id]);
+                    const video = (media?.kind ?? kinds[id]) === 'video';
                     return (
-                        <View key={id} className="h-24 w-24 overflow-hidden rounded-xl bg-muted">
-                            {!!src && <Image src={src} alt="" view="cover" className="absolute h-full w-full" sizes="96px" />}
+                        <View key={id} className="h-24 w-24 items-center justify-center overflow-hidden rounded-xl bg-muted">
+                            {!!src && !(video && !media?.variants?.poster) && <Image src={src} alt="" view="cover" className="absolute h-full w-full" sizes="96px" />}
+                            {video && <Icon icon="Play" size={22} className="text-muted-foreground" />}
                             <View className="absolute right-1 top-1">
                                 <NeoButton
                                     style="glass"
@@ -106,7 +115,7 @@ export function RsMediaField({ name, caption, multiple }: { name: string; captio
                     <NeoButton
                         style="bordered"
                         image={<Icon icon="ImagePlus" size={18} />}
-                        label={multiple ? t('Add images') : t('Choose an image')}
+                        label={multiple ? t('Add images or videos') : t('Choose an image')}
                         loading={busy}
                         disabled={busy}
                         onPress={() => void pick(add)}

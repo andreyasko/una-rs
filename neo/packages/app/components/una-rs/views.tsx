@@ -10,6 +10,7 @@ import Profile from 'app/ui/molecules/profile/profile';
 import { imageUrl, paths, profileProps, type BlockData } from 'app/lib/una-rs/client';
 import { useCurrentUser } from 'app/context/user';
 import { EditLink, FollowBar, ItemActions, JoinButton, SubscribeButton } from './actions';
+import { RsLinks, RsPoll, RsVideos } from './attachments';
 import { RsAuthor, RsBadge, RsGallery, RsHtml, mediaUrl, useCount } from './common';
 
 export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
@@ -32,7 +33,10 @@ export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
                 </Row>
             </Row>
             {!!post.body_html && <RsHtml html={post.body_html} />}
+            {post.poll && <RsPoll poll={post.poll} />}
             <RsGallery media={post.media} />
+            <RsVideos media={post.media} />
+            <RsLinks links={post.links} />
             <ItemActions id={post.id} viewer={post.viewer} stats={post.stats} edit={paths.edit(paths.post(post.id))} />
         </View>
     );
@@ -57,6 +61,8 @@ export function DiscussionView({ data: d }: { data: BlockData['discussions.view'
                 <Text className="shrink-0 text-xs text-muted-foreground">{count(d.stats.replies, '{{count}} reply', '{{count}} replies')}</Text>
             </Row>
             {!!d.body_html && <RsHtml html={d.body_html} />}
+            {d.poll && <RsPoll poll={d.poll} />}
+            <RsLinks links={d.links} />
             <Row className="items-center gap-2">
                 <View className="flex-1 min-w-0">
                     <ItemActions

@@ -15,6 +15,7 @@ import { removeCached, refreshLists } from 'app/lib/una-rs/actions';
 import { paths, profileProps, rs, unix, type Schema } from 'app/lib/una-rs/client';
 import { useRsList } from 'app/lib/una-rs/use-list';
 import { CommentComposer, ItemActions, ReactButton } from './actions';
+import { RsLinks, RsPoll, RsVideos } from './attachments';
 import { RsAuthor, RsBadge, RsHtml, mediaUrl, useCount } from './common';
 
 export function PostCard({ item: post, index = 0 }: { item: Schema<'Post'>; index?: number }) {
@@ -120,12 +121,15 @@ export function ActivityCard({ item: activity, index = 0 }: { item: Schema<'Acti
                     )}
                 </Row>
                 {href ? <Link href={href}>{content}</Link> : content}
+                {object.poll && <RsPoll poll={object.poll} />}
                 {image && (
                     <View className="aspect-video w-full overflow-hidden rounded-xl bg-muted">
                         {/* The first cards are often above the fold, and their picture the page's largest paint. */}
                         <Image src={mediaUrl(image)} alt="" view="cover" className="u-cover absolute" priority={index < 3} sizes="(max-width: 768px) 100vw, 640px" />
                     </View>
                 )}
+                {!image && <RsVideos media={object.media.slice(0, 1)} />}
+                {!image && <RsLinks links={object.links.slice(0, 1)} />}
                 <ItemActions id={object.id} viewer={object.viewer} stats={object.stats} href={href || undefined} activity={activity} />
             </View>
         </UnitWrapper>
@@ -257,6 +261,7 @@ const NOTICES: Record<string, string> = {
     'graph.followed': 'followed you',
     'graph.friend_requested': 'wants to be friends',
     'graph.befriended': 'accepted your friend request',
+    'invites.joined': 'joined with your invitation',
     'social.reacted': 'reacted to your post',
     'social.mentioned': 'mentioned you',
     'social.comment': 'commented on your post',
@@ -279,6 +284,36 @@ export function NotificationItem({ item: n }: { item: Schema<'Notification'> }) 
                 </Text>
                 <ElementTime ts={unix(n.updated_at)} addClassName="text-xs text-muted-foreground" />
             </View>
+        </Row>
+    );
+}
+
+const INVITE_STATUS: Record<Schema<'InviteStatus'>, string> = {
+    pending: 'Waiting',
+    joined: 'Joined',
+    expired: 'Expired',
+    revoked: 'Revoked',
+};
+
+/** An invitation the viewer sent, which they can revoke while it's unused. */
+export function InviteItem({ item: invite }: { item: Schema<'Invite'> }) {
+    const { t } = useTranslation();
+    const [status, setStatus] = useState(invite.status);
+    const revoke = async () => {
+        const { error } = await rs().DELETE('/api/v1/invites/{id}', { params: { path: { id: invite.id } } });
+        if (!error) setStatus('revoked');
+    };
+    return (
+        <Row className="items-center gap-3 px-3 py-2">
+            <Icon icon={invite.email ? 'Mail' : 'Link'} size={18} className="text-muted-foreground" />
+            <View className="flex-1 min-w-0">
+                <Text className="text-sm text-foreground" numberOfLines={1}>{invite.email ?? t('Shared link')}</Text>
+                <ElementTime ts={unix(invite.created_at)} addClassName="text-xs text-muted-foreground" />
+            </View>
+            <RsBadge>{t(INVITE_STATUS[status])}</RsBadge>
+            {status === 'pending' && (
+                <NeoButton style="borderless" controlSize="small" role="destructive" label={t('Revoke')} onPress={() => void revoke()} />
+            )}
         </Row>
     );
 }

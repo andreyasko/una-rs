@@ -1,0 +1,299 @@
+//! Compile-time modules and what they contribute to the server.
+//!
+//! A module is a Rust crate implementing [`Module`]. Its code is always
+//! compiled in; a site enables or disables it at runtime through the
+//! `modules` table. Nothing is loaded from class names or file paths stored
+//! in the database.
+
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::sync::Arc;
+
+use arc_swap::ArcSwap;
+use serde_json::Value;
+use una_db::Db;
+use utoipa_axum::router::OpenApiRouter;
+
+use crate::builtin::KernelModule;
+use crate::cron::CronSpec;
+use crate::events::{DomainEvent, Envelope, Subscriber, subscriber_entry};
+use crate::jobs::{Job, JobEntry};
+use crate::listener;
+use crate::settings::{SettingsEntry, SettingsGroup};
+use crate::state::AppState;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Manifest {
+    /// Unique, stable name, for example `posts`.
+    pub name: &'static str,
+    pub version: &'static str,
+    /// Core modules can't be disabled.
+    pub core: bool,
+    pub depends_on: &'static [&'static str],
+}
+
+pub trait Module: Send + Sync + 'static {
+    fn manifest(&self) -> Manifest;
+
+    /// Declares the module's routes, jobs, event subscribers, cron entries,
+    /// settings and translations.
+    fn register(&self, r: &mut Registrar<'_>);
+}
+
+/// What a module registers, collected before the server connects to anything.
+pub struct Registry {
+    pub(crate) manifests: Vec<Manifest>,
+    pub(crate) routes: Vec<(&'static str, OpenApiRouter<AppState>)>,
+    pub(crate) jobs: HashMap<String, JobEntry>,
+    pub(crate) subscribers: HashMap<&'static str, Vec<Subscriber>>,
+    pub(crate) cron: Vec<CronSpec>,
+    pub(crate) settings: Vec<SettingsEntry>,
+    pub(crate) translations: Vec<(&'static str, &'static str)>,
+    errors: Vec<String>,
+}
+
+impl Registry {
+    /// Collects the kernel's own module followed by `modules`, checking names
+    /// and dependencies.
+    pub fn build(modules: &[Arc<dyn Module>]) -> anyhow::Result<Self> {
+        let all: Vec<Arc<dyn Module>> = std::iter::once(Arc::new(KernelModule) as Arc<dyn Module>)
+            .chain(modules.iter().cloned())
+            .collect();
+        let mut registry = Self {
+            manifests: Vec::new(),
+            routes: Vec::new(),
+            jobs: HashMap::new(),
+            subscribers: HashMap::new(),
+            cron: Vec::new(),
+            settings: Vec::new(),
+            translations: Vec::new(),
+            errors: Vec::new(),
+        };
+
+        let mut names = HashSet::new();
+        for module in &all {
+            let name = module.manifest().name;
+            if !names.insert(name) {
+                registry
+                    .errors
+                    .push(format!("module `{name}` is registered twice"));
+            }
+        }
+        for module in &all {
+            let manifest = module.manifest();
+            for dep in manifest.depends_on {
+                if !names.contains(dep) {
+                    registry.errors.push(format!(
+                        "module `{}` depends on missing module `{dep}`",
+                        manifest.name
+                    ));
+                }
+            }
+            registry.manifests.push(manifest);
+            module.register(&mut Registrar {
+                module: manifest.name,
+                registry: &mut registry,
+            });
+        }
+
+        if registry.errors.is_empty() {
+            Ok(registry)
+        } else {
+            anyhow::bail!("invalid module registry: {}", registry.errors.join("; "))
+        }
+    }
+
+    pub fn manifests(&self) -> &[Manifest] {
+        &self.manifests
+    }
+
+    /// Every module's routes merged without runtime gates. Used to export the
+    /// OpenAPI document without a database.
+    pub fn into_routes(self) -> OpenApiRouter<AppState> {
+        self.routes
+            .into_iter()
+            .fold(OpenApiRouter::new(), |all, (_, routes)| all.merge(routes))
+    }
+
+    fn add_job(&mut self, module: &str, kind: String, entry: JobEntry) {
+        if self.jobs.insert(kind.clone(), entry).is_some() {
+            self.errors.push(format!(
+                "module `{module}` registers job kind `{kind}` twice"
+            ));
+        }
+    }
+}
+
+/// A module's view of the [`Registry`] while it registers.
+pub struct Registrar<'a> {
+    module: &'static str,
+    registry: &'a mut Registry,
+}
+
+impl Registrar<'_> {
+    pub fn module(&self) -> &'static str {
+        self.module
+    }
+
+    /// Adds HTTP routes, mounted under `/api/v1`. Every route must be
+    /// declared with `#[utoipa::path]` so it appears in the API document.
+    pub fn routes(&mut self, routes: OpenApiRouter<AppState>) {
+        self.registry.routes.push((self.module, routes));
+    }
+
+    pub fn job<J: Job>(&mut self) {
+        self.registry
+            .add_job(self.module, J::KIND.to_owned(), JobEntry::of::<J>());
+    }
+
+    /// Subscribes `handler` to events of type `E`. Each delivery runs as its
+    /// own job, so a failing subscriber retries without affecting others.
+    /// Delivery is at least once; use `Envelope::id` to deduplicate.
+    pub fn on<E, F, Fut>(&mut self, handler: &'static str, f: F)
+    where
+        E: DomainEvent,
+        F: Fn(AppState, Envelope<E>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        let kind = format!("event:{}:{}.{handler}", E::TYPE, self.module);
+        let entry = subscriber_entry(f);
+        let subscriber = Subscriber {
+            kind: kind.clone(),
+            max_attempts: entry.max_attempts,
+        };
+        self.registry.add_job(self.module, kind, entry);
+        self.registry
+            .subscribers
+            .entry(E::TYPE)
+            .or_default()
+            .push(subscriber);
+    }
+
+    /// Runs `job` on a schedule. `expression` has six fields, seconds first:
+    /// `sec min hour day-of-month month day-of-week`, evaluated in UTC.
+    pub fn cron<J: Job>(&mut self, name: &'static str, expression: &str, job: J) {
+        if self.registry.cron.iter().any(|s| s.name == name) {
+            self.registry
+                .errors
+                .push(format!("cron entry `{name}` is registered twice"));
+            return;
+        }
+        match CronSpec::new(name, expression, &job) {
+            Ok(spec) => self.registry.cron.push(spec),
+            Err(e) => self
+                .registry
+                .errors
+                .push(format!("cron entry `{name}`: {e:#}")),
+        }
+    }
+
+    pub fn settings<S: SettingsGroup>(&mut self) {
+        self.registry.settings.push(SettingsEntry::of::<S>());
+    }
+
+    /// Adds a flat JSON object of message keys to strings for `locale`.
+    /// Keys should be prefixed with the module name.
+    pub fn translations(&mut self, locale: &'static str, json: &'static str) {
+        self.registry.translations.push((locale, json));
+    }
+}
+
+/// Installed modules and which of them are enabled on this site.
+pub struct Modules {
+    manifests: Vec<Manifest>,
+    enabled: ArcSwap<HashSet<&'static str>>,
+}
+
+impl Modules {
+    pub(crate) fn new(manifests: Vec<Manifest>) -> Self {
+        let enabled = manifests.iter().map(|m| m.name).collect();
+        Self {
+            manifests,
+            enabled: ArcSwap::from_pointee(enabled),
+        }
+    }
+
+    pub fn manifests(&self) -> &[Manifest] {
+        &self.manifests
+    }
+
+    pub fn is_enabled(&self, name: &str) -> bool {
+        self.enabled.load().contains(name)
+    }
+
+    /// Records the compiled-in versions and loads the enabled flags.
+    pub(crate) async fn sync(&self, db: &Db) -> anyhow::Result<()> {
+        let names: Vec<String> = self.manifests.iter().map(|m| m.name.to_owned()).collect();
+        let versions: Vec<String> = self
+            .manifests
+            .iter()
+            .map(|m| m.version.to_owned())
+            .collect();
+        sqlx::query!(
+            "INSERT INTO modules (name, version)
+             SELECT * FROM UNNEST($1::text[], $2::text[])
+             ON CONFLICT (name) DO UPDATE
+                 SET version = EXCLUDED.version, updated_at = now()
+                 WHERE modules.version <> EXCLUDED.version",
+            &names,
+            &versions,
+        )
+        .execute(db.rw())
+        .await?;
+        self.reload(db).await
+    }
+
+    pub(crate) async fn reload(&self, db: &Db) -> anyhow::Result<()> {
+        let disabled: HashSet<String> =
+            sqlx::query_scalar!("SELECT name FROM modules WHERE NOT enabled")
+                .fetch_all(db.rw())
+                .await?
+                .into_iter()
+                .collect();
+        let enabled = self
+            .manifests
+            .iter()
+            .filter(|m| m.core || !disabled.contains(m.name))
+            .map(|m| m.name)
+            .collect();
+        self.enabled.store(Arc::new(enabled));
+        Ok(())
+    }
+
+    /// Enables or disables a module on every node.
+    pub async fn set_enabled(&self, db: &Db, name: &str, enabled: bool) -> una_core::Result<()> {
+        let manifest = self
+            .manifests
+            .iter()
+            .find(|m| m.name == name)
+            .ok_or(una_core::Error::not_found("module"))?;
+        if manifest.core && !enabled {
+            return Err(una_core::Error::conflict("core_module"));
+        }
+        let mut tx = db.rw().begin().await?;
+        sqlx::query!(
+            "UPDATE modules SET enabled = $2, updated_at = now() WHERE name = $1",
+            name,
+            enabled,
+        )
+        .execute(&mut *tx)
+        .await?;
+        listener::notify_change(&mut tx, listener::MODULES_CHANGED).await?;
+        tx.commit().await?;
+        self.reload(db).await?;
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for Modules {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Modules")
+            .field("enabled", &self.enabled.load())
+            .finish()
+    }
+}
+
+/// A JSON payload for a job, produced by registration-time code.
+pub(crate) fn to_payload<T: serde::Serialize>(value: &T) -> anyhow::Result<Value> {
+    Ok(serde_json::to_value(value)?)
+}

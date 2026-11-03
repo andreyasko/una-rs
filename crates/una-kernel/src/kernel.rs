@@ -1,0 +1,201 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use anyhow::bail;
+use axum::extract::{Request, State};
+use axum::middleware::{self, Next};
+use axum::response::IntoResponse;
+use metrics_exporter_prometheus::PrometheusHandle;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+use tracing::warn;
+use una_core::{Clock, IdGenerator, SystemClock};
+use una_db::Db;
+use utoipa_axum::router::OpenApiRouter;
+
+use crate::config::Config;
+use crate::cron::{CronSpec, Scheduler};
+use crate::events::{Dispatcher, Subscriber};
+use crate::http::ApiError;
+use crate::i18n::{DEFAULT_LOCALE, I18n};
+use crate::jobs::{JobEntry, Worker};
+use crate::listener::{self, Signals};
+use crate::module::{Modules, Registry};
+use crate::settings::Settings;
+use crate::state::AppState;
+
+/// Upper bound on `run_pending` rounds, to stop jobs that keep queueing jobs.
+const MAX_PENDING_ROUNDS: usize = 1_000;
+
+#[derive(Default)]
+pub struct KernelOptions {
+    /// Defaults to the system clock.
+    pub clock: Option<Arc<dyn Clock>>,
+    pub metrics: Option<PrometheusHandle>,
+}
+
+/// What a process runs besides HTTP.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Roles {
+    /// Jobs, event dispatch and cron.
+    pub worker: bool,
+}
+
+/// A registry wired to a database: the running core of a `una` process.
+pub struct Kernel {
+    state: AppState,
+    routes: Vec<(&'static str, OpenApiRouter<AppState>)>,
+    jobs: Arc<HashMap<String, JobEntry>>,
+    subscribers: Arc<HashMap<&'static str, Vec<Subscriber>>>,
+    cron: Arc<Vec<CronSpec>>,
+    signals: Signals,
+}
+
+impl Kernel {
+    /// Fails if migrations are pending: schema changes are a release step.
+    pub async fn new(
+        config: Config,
+        registry: Registry,
+        db: Db,
+        options: KernelOptions,
+    ) -> anyhow::Result<Self> {
+        config.validate()?;
+        let pending = db.pending_migrations().await?;
+        if !pending.is_empty() {
+            bail!(
+                "{} database migration(s) pending; run `una migrate` first",
+                pending.len()
+            );
+        }
+
+        let modules = Modules::new(registry.manifests.clone());
+        modules.sync(&db).await?;
+        let settings = Settings::new(registry.settings)?;
+        settings.load_all(&db).await?;
+        let i18n = I18n::new(DEFAULT_LOCALE, &registry.translations)?;
+        let clock = options.clock.unwrap_or_else(|| Arc::new(SystemClock));
+        let ids = IdGenerator::new(config.node_id, clock.clone());
+        let state = AppState::new(
+            config,
+            db,
+            clock,
+            ids,
+            settings,
+            modules,
+            i18n,
+            options.metrics,
+        );
+
+        Ok(Self {
+            state,
+            routes: registry.routes,
+            jobs: Arc::new(registry.jobs),
+            subscribers: Arc::new(registry.subscribers),
+            cron: Arc::new(registry.cron),
+            signals: Signals::default(),
+        })
+    }
+
+    pub fn state(&self) -> &AppState {
+        &self.state
+    }
+
+    /// The modules' routes, each answering 404 while its module is disabled.
+    /// Mount them under `/api/v1`.
+    pub fn take_routes(&mut self) -> OpenApiRouter<AppState> {
+        let mut merged = OpenApiRouter::new();
+        for (module, routes) in self.routes.drain(..) {
+            if routes.get_openapi().paths.paths.is_empty() {
+                warn!(
+                    module,
+                    "module registered routes without OpenAPI paths; skipping them"
+                );
+                continue;
+            }
+            let gated = routes.route_layer(middleware::from_fn_with_state(
+                self.state.clone(),
+                move |State(state): State<AppState>, request: Request, next: Next| async move {
+                    if state.modules().is_enabled(module) {
+                        next.run(request).await
+                    } else {
+                        ApiError::not_found().into_response()
+                    }
+                },
+            ));
+            merged = merged.merge(gated);
+        }
+        merged
+    }
+
+    /// Starts background tasks. They stop when `shutdown` is cancelled.
+    pub fn spawn(&self, roles: Roles, shutdown: CancellationToken) -> JoinSet<()> {
+        let mut tasks = JoinSet::new();
+        tasks.spawn(listener::run(
+            self.state.clone(),
+            self.signals.clone(),
+            shutdown.clone(),
+        ));
+        if roles.worker {
+            tasks.spawn(self.worker().run(shutdown.clone()));
+            tasks.spawn(self.dispatcher().run(shutdown.clone()));
+            tasks.spawn(
+                Scheduler {
+                    state: self.state.clone(),
+                    specs: self.cron.clone(),
+                }
+                .run(shutdown),
+            );
+        }
+        tasks
+    }
+
+    /// Dispatches pending events and runs ready jobs, in this task, until
+    /// nothing is left. A deterministic stand-in for the background worker
+    /// in tests and one-off tools. Returns how many jobs ran.
+    pub async fn run_pending(&self) -> anyhow::Result<usize> {
+        let dispatcher = self.dispatcher();
+        let worker = self.worker();
+        let mut ran = 0;
+        for _ in 0..MAX_PENDING_ROUNDS {
+            let dispatched = dispatcher.dispatch_batch().await?;
+            let executed = worker.run_ready(100).await?;
+            ran += executed;
+            if dispatched == 0 && executed == 0 {
+                return Ok(ran);
+            }
+        }
+        bail!("jobs were still producing work after {MAX_PENDING_ROUNDS} rounds")
+    }
+
+    /// Cron entries, for inspection.
+    pub fn cron_entries(&self) -> &[CronSpec] {
+        &self.cron
+    }
+
+    fn worker(&self) -> Worker {
+        Worker::new(
+            self.state.clone(),
+            self.jobs.clone(),
+            self.signals.jobs.clone(),
+        )
+    }
+
+    fn dispatcher(&self) -> Dispatcher {
+        Dispatcher {
+            state: self.state.clone(),
+            subscribers: self.subscribers.clone(),
+            wake: self.signals.outbox.clone(),
+        }
+    }
+
+    #[doc(hidden)]
+    /// Runs the cron scheduler; exposed for integration tests.
+    pub async fn run_scheduler(&self, shutdown: CancellationToken) {
+        Scheduler {
+            state: self.state.clone(),
+            specs: self.cron.clone(),
+        }
+        .run(shutdown)
+        .await;
+    }
+}

@@ -1,0 +1,88 @@
+# una-rs
+
+A Rust rewrite of the [UNA](https://github.com/unacms/UNA) community platform server. It aims to match UNA's behavior for the core and for Timeline, Posts, Groups and Discussions, and to scale horizontally. It doesn't carry over the PHP code's architecture.
+
+- **Stack:** tokio, axum, PostgreSQL through sqlx, OpenAPI 3.1 through utoipa.
+- **Shape:** a modular monolith. Modules are compiled in and enabled per site at runtime.
+- **API:** a versioned REST API at `/api/v1`, with cursor pagination and RFC 9457 problem documents for errors.
+- **Plan:** [docs/rewrite-plan.md](docs/rewrite-plan.md) has the architecture, data model and milestones.
+
+## Status
+
+| Milestone | State |
+|---|---|
+| M0 Foundation | Done: workspace, config, telemetry, ids, cursors, database pools, migrations, outbox, job queue, cron, settings, i18n, HTTP stack, OpenAPI, CI |
+| M1 Identity | Next |
+| M2–M9 | Planned |
+
+## Quick start
+
+You need Docker and Rust. The toolchain version is pinned in `rust-toolchain.toml` and installed automatically by rustup.
+
+```bash
+docker compose up -d --wait
+```
+
+```bash
+cp .env.example .env
+```
+
+```bash
+cargo run -p una -- migrate
+```
+
+```bash
+cargo run -p una -- serve --with-worker
+```
+
+Then open:
+
+- `http://localhost:8080/docs` for the interactive API reference (outside production only)
+- `http://localhost:8080/api/v1/openapi.json` for the OpenAPI document
+- `http://localhost:8080/healthz` and `http://localhost:8080/readyz` for the health probes
+- `http://127.0.0.1:9464/metrics` for Prometheus metrics (on the admin listener only)
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `una serve [--with-worker] [--migrate]` | HTTP API, optionally with background work in the same process |
+| `una worker` | Jobs, event dispatch and the cron scheduler |
+| `una migrate` | Applies pending migrations. Servers refuse to start while any are pending. |
+| `una openapi [--out openapi.json]` | Writes the OpenAPI document. No database needed. |
+
+Configuration is layered: compiled defaults, then `una.toml` (see [una.example.toml](una.example.toml)), then environment variables such as `UNA_DATABASE__URL` or `UNA_HTTP__BIND`.
+
+## Layout
+
+```
+bin/una/          the binary and the list of compiled-in modules
+crates/una-core/  ids, cursors, clock, domain errors
+crates/una-db/    pools and embedded migrations
+crates/una-kernel module system, config, outbox, jobs, cron, settings, i18n, HTTP errors
+crates/una-api/   app assembly, middleware, OpenAPI document, system module
+migrations/       one ordered directory of SQL migrations for every module
+.sqlx/            offline query data for compile-time checked SQL
+```
+
+## Development
+
+```bash
+cargo test --workspace
+```
+
+```bash
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Tests need the compose Postgres: each `#[sqlx::test]` gets its own throwaway database. After changing SQL in `query!` macros, refresh the offline data:
+
+```bash
+cargo sqlx prepare --workspace -- --all-targets
+```
+
+After changing routes or schemas, regenerate the OpenAPI document. CI fails when it is stale.
+
+```bash
+cargo run -p una -- openapi
+```

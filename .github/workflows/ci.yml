@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Compile against the checked-in .sqlx query data; tests use the live database.
+  SQLX_OFFLINE: "true"
+  DATABASE_URL: postgres://una:una@localhost:5432/una
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: una
+          POSTGRES_PASSWORD: una
+          POSTGRES_DB: una
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U una -d una"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Install sqlx-cli
+        run: cargo install sqlx-cli --version 0.9.0 --no-default-features --features rustls,postgres --locked
+      - name: Migrate
+        run: sqlx migrate run
+      - name: Query data is current
+        run: SQLX_OFFLINE=false cargo sqlx prepare --workspace --check -- --all-targets
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: OpenAPI document is current
+        run: |
+          cargo run --quiet --locked -p una -- openapi --out openapi.json
+          git diff --exit-code openapi.json
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2

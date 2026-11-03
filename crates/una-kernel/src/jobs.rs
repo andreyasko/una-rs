@@ -1,0 +1,462 @@
+//! Durable background jobs on Postgres.
+//!
+//! Workers claim ready jobs with `FOR UPDATE SKIP LOCKED` and lease them for
+//! `worker.lease_secs`, renewing the lease while a job runs, so the jobs of a
+//! crashed worker return to the queue once the lease expires. Failures back
+//! off exponentially with jitter; after `max_attempts` a job is marked dead
+//! and kept for inspection. Successful jobs are deleted.
+//!
+//! Delivery is at least once: handlers must be idempotent.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, anyhow};
+use chrono::{DateTime, Utc};
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::PgConnection;
+use tokio::sync::Notify;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, info, warn};
+use una_core::{Id, IdGenerator};
+use una_db::Db;
+
+use crate::state::AppState;
+
+const REAP_INTERVAL: Duration = Duration::from_secs(30);
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
+const MAX_ERROR_LEN: i32 = 4_000;
+
+pub trait Job: Serialize + DeserializeOwned + Send + 'static {
+    /// Unique, stable name, prefixed with the module name: `posts.publish_scheduled`.
+    const KIND: &'static str;
+    const MAX_ATTEMPTS: i32 = 10;
+
+    fn run(self, state: AppState) -> impl Future<Output = anyhow::Result<()>> + Send;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "job_status", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum JobStatus {
+    Queued,
+    Running,
+    Dead,
+}
+
+pub(crate) type Handler =
+    Arc<dyn Fn(AppState, Value) -> BoxFuture<'static, anyhow::Result<()>> + Send + Sync>;
+
+#[derive(Clone)]
+pub(crate) struct JobEntry {
+    pub(crate) handler: Handler,
+    pub(crate) max_attempts: i32,
+}
+
+impl JobEntry {
+    pub(crate) fn of<J: Job>() -> Self {
+        Self {
+            max_attempts: J::MAX_ATTEMPTS,
+            handler: Arc::new(|state, payload| {
+                Box::pin(async move {
+                    let job: J = serde_json::from_value(payload).context("decoding job payload")?;
+                    job.run(state).await
+                })
+            }),
+        }
+    }
+}
+
+/// A job about to be queued.
+#[derive(Debug, Clone)]
+pub struct Enqueue {
+    kind: Cow<'static, str>,
+    payload: Value,
+    run_at: Option<DateTime<Utc>>,
+    max_attempts: i32,
+    unique_key: Option<String>,
+}
+
+impl Enqueue {
+    pub fn new<J: Job>(job: &J) -> anyhow::Result<Self> {
+        Ok(Self::raw(
+            J::KIND,
+            serde_json::to_value(job)?,
+            J::MAX_ATTEMPTS,
+        ))
+    }
+
+    pub(crate) fn raw(
+        kind: impl Into<Cow<'static, str>>,
+        payload: Value,
+        max_attempts: i32,
+    ) -> Self {
+        Self {
+            kind: kind.into(),
+            payload,
+            run_at: None,
+            max_attempts,
+            unique_key: None,
+        }
+    }
+
+    /// Delays the job until `at`.
+    pub fn run_at(mut self, at: DateTime<Utc>) -> Self {
+        self.run_at = Some(at);
+        self
+    }
+
+    /// While a queued or running job has this key, enqueueing another is a no-op.
+    pub fn unique_key(mut self, key: impl Into<String>) -> Self {
+        self.unique_key = Some(key.into());
+        self
+    }
+
+    /// Queues the job on `conn`, normally inside the transaction whose
+    /// changes the job acts on. Returns `None` if the unique key was taken.
+    pub async fn send(
+        self,
+        conn: &mut PgConnection,
+        ids: &IdGenerator,
+    ) -> sqlx::Result<Option<Id>> {
+        let id = sqlx::query_scalar!(
+            r#"INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key)
+               VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6)
+               ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'
+               DO NOTHING
+               RETURNING id AS "id: Id""#,
+            ids.next_id().get(),
+            &*self.kind,
+            self.payload,
+            self.run_at,
+            self.max_attempts,
+            self.unique_key,
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
+        if id.is_some() {
+            sqlx::query("SELECT pg_notify('una_jobs', '')")
+                .execute(&mut *conn)
+                .await?;
+        }
+        Ok(id)
+    }
+}
+
+#[derive(Debug)]
+struct Claimed {
+    id: Id,
+    kind: String,
+    payload: Value,
+    attempts: i32,
+}
+
+/// Runs jobs until `shutdown`, at most `worker.concurrency` at a time.
+pub(crate) struct Worker {
+    pub(crate) state: AppState,
+    pub(crate) jobs: Arc<HashMap<String, JobEntry>>,
+    pub(crate) wake: Arc<Notify>,
+    pub(crate) worker_id: String,
+}
+
+impl Worker {
+    pub(crate) fn new(
+        state: AppState,
+        jobs: Arc<HashMap<String, JobEntry>>,
+        wake: Arc<Notify>,
+    ) -> Self {
+        let worker_id = format!("node{}-pid{}", state.config().node_id, std::process::id());
+        Self {
+            state,
+            jobs,
+            wake,
+            worker_id,
+        }
+    }
+
+    pub(crate) async fn run(self, shutdown: CancellationToken) {
+        let config = self.state.config().worker.clone();
+        let poll = Duration::from_millis(config.poll_interval_ms);
+        let mut running = JoinSet::new();
+        let mut next_reap = Instant::now();
+        info!(worker = %self.worker_id, concurrency = config.concurrency, "job worker started");
+
+        while !shutdown.is_cancelled() {
+            while running.try_join_next().is_some() {}
+            if Instant::now() >= next_reap {
+                if let Err(e) = reap(self.state.db()).await {
+                    warn!(error = %e, "failed to requeue expired job leases");
+                }
+                next_reap = Instant::now() + REAP_INTERVAL;
+            }
+
+            let free = config.concurrency.saturating_sub(running.len());
+            if free == 0 {
+                tokio::select! {
+                    _ = running.join_next() => {}
+                    () = shutdown.cancelled() => break,
+                }
+                continue;
+            }
+
+            let claimed = match self.claim(free).await {
+                Ok(claimed) => claimed,
+                Err(e) => {
+                    warn!(error = %e, "failed to claim jobs");
+                    tokio::select! {
+                        () = tokio::time::sleep(poll) => {}
+                        () = shutdown.cancelled() => break,
+                    }
+                    continue;
+                }
+            };
+            let got = claimed.len();
+            for job in claimed {
+                running.spawn(execute(
+                    self.state.clone(),
+                    self.jobs.clone(),
+                    self.worker_id.clone(),
+                    job,
+                ));
+            }
+            if got < free {
+                tokio::select! {
+                    () = self.wake.notified() => {}
+                    () = tokio::time::sleep(poll) => {}
+                    Some(_) = running.join_next(), if !running.is_empty() => {}
+                    () = shutdown.cancelled() => break,
+                }
+            }
+        }
+
+        info!(in_flight = running.len(), "job worker stopping");
+        let drain = async { while running.join_next().await.is_some() {} };
+        if tokio::time::timeout(SHUTDOWN_GRACE, drain).await.is_err() {
+            warn!("abandoning in-flight jobs; they retry once their leases expire");
+        }
+    }
+
+    /// Claims and runs ready jobs one after another. Returns how many ran.
+    pub(crate) async fn run_ready(&self, limit: usize) -> anyhow::Result<usize> {
+        let claimed = self.claim(limit).await?;
+        let count = claimed.len();
+        for job in claimed {
+            execute(
+                self.state.clone(),
+                self.jobs.clone(),
+                self.worker_id.clone(),
+                job,
+            )
+            .await;
+        }
+        Ok(count)
+    }
+
+    async fn claim(&self, limit: usize) -> sqlx::Result<Vec<Claimed>> {
+        let lease = self.state.config().worker.lease_secs as f64;
+        sqlx::query_as!(
+            Claimed,
+            r#"UPDATE jobs
+               SET status = 'running', attempts = attempts + 1, locked_by = $1,
+                   locked_until = now() + make_interval(secs => $2), updated_at = now()
+               WHERE id IN (
+                   SELECT id FROM jobs
+                   WHERE status = 'queued' AND run_at <= now()
+                   ORDER BY run_at, id
+                   LIMIT $3
+                   FOR UPDATE SKIP LOCKED
+               )
+               RETURNING id AS "id: Id", kind, payload, attempts"#,
+            self.worker_id,
+            lease,
+            limit as i64,
+        )
+        .fetch_all(self.state.db().rw())
+        .await
+    }
+}
+
+async fn execute(
+    state: AppState,
+    jobs: Arc<HashMap<String, JobEntry>>,
+    worker_id: String,
+    job: Claimed,
+) {
+    let started = Instant::now();
+    let Claimed {
+        id,
+        kind,
+        payload,
+        attempts,
+    } = job;
+    // Dropped (and so stopped) even if this task is aborted mid-job.
+    let heartbeat = AbortOnDrop(tokio::spawn(heartbeat(
+        state.clone(),
+        id,
+        worker_id.clone(),
+    )));
+
+    let outcome = match jobs.get(&kind) {
+        Some(entry) => {
+            let run = (entry.handler)(state.clone(), payload);
+            match AssertUnwindSafe(run).catch_unwind().await {
+                Ok(result) => result,
+                Err(panic) => Err(anyhow!("job panicked: {}", panic_message(panic.as_ref()))),
+            }
+        }
+        None => Err(anyhow!("no handler is registered for job kind `{kind}`")),
+    };
+    drop(heartbeat);
+
+    let recorded = match &outcome {
+        Ok(()) => complete(state.db(), id, &worker_id).await.map(|()| "ok"),
+        Err(e) => fail(state.db(), id, attempts, &worker_id, &format!("{e:#}"))
+            .await
+            .map(|status| {
+                if status == Some(JobStatus::Dead) {
+                    "dead"
+                } else {
+                    "retry"
+                }
+            }),
+    };
+    match recorded {
+        Ok(label) => {
+            metrics::counter!("una_jobs_total", "kind" => kind.clone(), "outcome" => label)
+                .increment(1);
+            metrics::histogram!("una_job_duration_seconds", "kind" => kind.clone())
+                .record(started.elapsed().as_secs_f64());
+            match &outcome {
+                Ok(()) => debug!(job = %id, kind, "job done"),
+                Err(e) => {
+                    warn!(job = %id, kind, attempts, outcome = label, error = format!("{e:#}"), "job failed")
+                }
+            }
+        }
+        Err(e) => warn!(job = %id, kind, error = %e, "failed to record job outcome"),
+    }
+}
+
+async fn complete(db: &Db, id: Id, worker_id: &str) -> sqlx::Result<()> {
+    sqlx::query!(
+        "DELETE FROM jobs WHERE id = $1 AND locked_by = $2",
+        id.get(),
+        worker_id
+    )
+    .execute(db.rw())
+    .await
+    .map(|_| ())
+}
+
+async fn fail(
+    db: &Db,
+    id: Id,
+    attempts: i32,
+    worker_id: &str,
+    error: &str,
+) -> sqlx::Result<Option<JobStatus>> {
+    sqlx::query_scalar!(
+        r#"UPDATE jobs
+           SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::job_status
+                             ELSE 'queued'::job_status END,
+               run_at = now() + make_interval(secs => $3),
+               last_error = left($4, $5),
+               locked_by = NULL, locked_until = NULL, updated_at = now()
+           WHERE id = $1 AND locked_by = $2
+           RETURNING status AS "status: JobStatus""#,
+        id.get(),
+        worker_id,
+        backoff(attempts).as_secs_f64(),
+        error,
+        MAX_ERROR_LEN,
+    )
+    .fetch_optional(db.rw())
+    .await
+}
+
+/// Requeues jobs whose worker stopped renewing their lease.
+async fn reap(db: &Db) -> sqlx::Result<()> {
+    let result = sqlx::query!(
+        r#"UPDATE jobs
+           SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::job_status
+                             ELSE 'queued'::job_status END,
+               last_error = COALESCE(last_error, 'lease expired'),
+               locked_by = NULL, locked_until = NULL, updated_at = now()
+           WHERE status = 'running' AND locked_until < now()"#,
+    )
+    .execute(db.rw())
+    .await?;
+    if result.rows_affected() > 0 {
+        warn!(
+            count = result.rows_affected(),
+            "requeued jobs with expired leases"
+        );
+    }
+    Ok(())
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn heartbeat(state: AppState, id: Id, worker_id: String) {
+    let lease = state.config().worker.lease_secs;
+    let every = Duration::from_secs((lease / 3).max(1));
+    loop {
+        tokio::time::sleep(every).await;
+        let renewed = sqlx::query!(
+            "UPDATE jobs SET locked_until = now() + make_interval(secs => $3)
+             WHERE id = $1 AND locked_by = $2",
+            id.get(),
+            worker_id,
+            lease as f64,
+        )
+        .execute(state.db().rw())
+        .await;
+        if let Err(e) = renewed {
+            warn!(job = %id, error = %e, "failed to renew job lease");
+        }
+    }
+}
+
+/// 2^attempts seconds, capped at an hour, with ±25% jitter.
+fn backoff(attempts: i32) -> Duration {
+    let base = 2_f64.powi(attempts.clamp(0, 12)).min(3_600.0);
+    Duration::from_secs_f64(base * rand::random_range(0.75..1.25))
+}
+
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
+    panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("non-string panic payload")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_grows_and_is_capped() {
+        for _ in 0..100 {
+            let first = backoff(1).as_secs_f64();
+            assert!((1.5..=2.5).contains(&first));
+            let late = backoff(30).as_secs_f64();
+            assert!((2_700.0..=4_500.0).contains(&late));
+        }
+    }
+}

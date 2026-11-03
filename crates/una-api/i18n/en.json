@@ -1,0 +1,10 @@
+{
+  "problem.bad_request": "The request couldn't be understood.",
+  "problem.conflict": "That conflicts with the current state. Refresh and try again.",
+  "problem.forbidden": "You don't have permission to do that.",
+  "problem.internal": "Something went wrong on our side. Try again in a moment.",
+  "problem.invalid_input": "Some fields need attention.",
+  "problem.not_found": "That doesn't exist or isn't available to you.",
+  "problem.rate_limited": "Too many attempts. Wait a moment and try again.",
+  "problem.unauthenticated": "Sign in to continue."
+}

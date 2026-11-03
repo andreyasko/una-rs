@@ -1,0 +1,80 @@
+[workspace]
+resolver = "3"
+members = ["bin/una", "crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[workspace.dependencies]
+una-api = { path = "crates/una-api" }
+una-core = { path = "crates/una-core" }
+una-db = { path = "crates/una-db" }
+una-kernel = { path = "crates/una-kernel" }
+
+anyhow = "1.0.104"
+arc-swap = "1.9.3"
+axum = { version = "0.8.9", features = ["macros"] }
+base64 = "0.23.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
+clap = { version = "4.6.7", features = ["derive", "env"] }
+cron = "0.17.0"
+figment = { version = "0.10.19", features = ["env", "toml"] }
+futures = "0.3.34"
+http-body-util = "0.1.5"
+metrics = "0.24.6"
+metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
+rand = "0.10.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sqlx = { version = "0.9.0", default-features = false, features = [
+    "chrono",
+    "json",
+    "macros",
+    "migrate",
+    "postgres",
+    "runtime-tokio",
+    "tls-rustls",
+] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = "0.7.20"
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = [
+    "catch-panic",
+    "compression-br",
+    "compression-gzip",
+    "cors",
+    "limit",
+    "propagate-header",
+    "request-id",
+    "sensitive-headers",
+    "set-header",
+    "timeout",
+    "trace",
+] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "json"] }
+utoipa = { version = "6.0.0", features = ["axum_extras", "chrono", "preserve_order"] }
+utoipa-axum = "0.3.0"
+utoipa-scalar = { version = "0.4.0", features = ["axum"] }
+
+insta = { version = "1.49.0", features = ["json"] }
+proptest = "1.12.0"
+
+[profile.release]
+lto = "thin"
+debug = "line-tables-only"

@@ -1,0 +1,163 @@
+//! Process configuration, layered as: compiled defaults, then `una.toml` (or
+//! the file given on the command line), then environment variables.
+//!
+//! Environment variables use the `UNA_` prefix with `__` between sections,
+//! for example `UNA_DATABASE__URL` or `UNA_HTTP__BIND`. `DATABASE_URL` is
+//! honored too, since sqlx tooling expects it.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::Path;
+
+use anyhow::{Context, bail};
+use figment::Figment;
+use figment::providers::{Env, Format, Serialized, Toml};
+use serde::{Deserialize, Serialize};
+use una_core::id::MAX_NODE;
+use una_db::DbConfig;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Environment {
+    #[default]
+    Development,
+    Test,
+    Production,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub environment: Environment,
+    /// Embedded in generated ids, so it must be unique per running process (0-511).
+    pub node_id: u16,
+    pub http: HttpConfig,
+    pub database: DbConfig,
+    pub telemetry: TelemetryConfig,
+    pub worker: WorkerConfig,
+}
+
+impl Config {
+    pub fn load(path: Option<&Path>) -> anyhow::Result<Self> {
+        let mut figment = Figment::from(Serialized::defaults(Self::default()));
+        figment = match path {
+            Some(path) if !path.exists() => bail!("config file {} not found", path.display()),
+            Some(path) => figment.merge(Toml::file(path)),
+            None => figment.merge(Toml::file("una.toml")),
+        };
+        let config: Self = figment
+            .merge(
+                Env::raw()
+                    .only(&["DATABASE_URL"])
+                    .map(|_| "database.url".into()),
+            )
+            .merge(Env::prefixed("UNA_").split("__"))
+            .extract()
+            .context("invalid configuration")?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Defaults suitable for tests.
+    pub fn for_tests() -> Self {
+        Self {
+            environment: Environment::Test,
+            ..Self::default()
+        }
+    }
+
+    pub fn validate(&self) -> anyhow::Result<()> {
+        if self.node_id > MAX_NODE {
+            bail!("node_id must be at most {MAX_NODE}, got {}", self.node_id);
+        }
+        if self.worker.concurrency == 0 {
+            bail!("worker.concurrency must be at least 1");
+        }
+        if self.database.url.is_empty() {
+            bail!("database.url is required");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HttpConfig {
+    pub bind: SocketAddr,
+    /// Listener for `/metrics`. Keep it off the public network.
+    pub admin_bind: Option<SocketAddr>,
+    /// Externally visible base URL, used to build absolute links.
+    pub public_url: String,
+    /// Origins allowed to call the API from a browser with credentials.
+    pub cors_origins: Vec<String>,
+    pub request_timeout_ms: u64,
+    pub body_limit_bytes: usize,
+    /// Serve the interactive API reference at `/docs`. Defaults to on outside production.
+    pub docs: Option<bool>,
+}
+
+impl HttpConfig {
+    pub fn docs_enabled(&self, environment: Environment) -> bool {
+        self.docs.unwrap_or(environment != Environment::Production)
+    }
+}
+
+impl Default for HttpConfig {
+    fn default() -> Self {
+        Self {
+            bind: SocketAddr::from((Ipv4Addr::UNSPECIFIED, 8080)),
+            admin_bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 9464))),
+            public_url: "http://localhost:8080".into(),
+            cors_origins: Vec::new(),
+            request_timeout_ms: 30_000,
+            body_limit_bytes: 2 * 1024 * 1024,
+            docs: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogFormat {
+    Json,
+    Pretty,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TelemetryConfig {
+    /// `tracing` filter directives; `RUST_LOG` overrides it when set.
+    pub log_filter: String,
+    /// Defaults to JSON in production and pretty output elsewhere.
+    pub log_format: Option<LogFormat>,
+}
+
+impl Default for TelemetryConfig {
+    fn default() -> Self {
+        Self {
+            log_filter: "info,una=debug,sqlx=warn".into(),
+            log_format: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkerConfig {
+    /// Jobs run concurrently by one worker process.
+    pub concurrency: usize,
+    /// Fallback polling interval; new work normally wakes the worker at once.
+    pub poll_interval_ms: u64,
+    /// How long a claimed job is reserved before another worker may retry it.
+    /// Running jobs renew their lease, so this bounds recovery after a crash.
+    pub lease_secs: u64,
+}
+
+impl Default for WorkerConfig {
+    fn default() -> Self {
+        Self {
+            concurrency: 16,
+            poll_interval_ms: 1_000,
+            lease_secs: 300,
+        }
+    }
+}

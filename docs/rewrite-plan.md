@@ -1,0 +1,347 @@
+# UNA server rewrite in Rust (`una-rs`)
+
+## Context
+
+UNA's PHP server (`/Users/yasko/Projects/UNA`) works, but its architecture limits scale and safety:
+
+- **Request model.** Every request loads all of `sys_options` and the whole alerts table, and it dispatches services by reflection from strings stored in DB rows. State lives in globals.
+- **Database.** MyISAM, `sql_mode=''`, no transactions or foreign keys. Counters and quotas are updated by read-modify-write.
+- **Privacy.** Visibility is packed into one varchar (`allow_view_to`: group id, `mlN` level or a negative context id). Most feeds filter privacy in PHP after the query, so pages come back short and N+1 queries pile up.
+- **Timeline SQL.** Feeds are UNIONs of up to 9 parts with offset pagination. The slice table and the hot table are rebuilt by TRUNCATE.
+- **Security.**
+  - Passwords are hashed with `sha1(md5(pw).salt)`.
+  - `mt_rand` generates session ids and tokens, and sessions are not rotated at login.
+  - 2FA can be bypassed through the API.
+  - CSRF checks are off in API mode, and many mutations are GETs.
+  - Several "safe" services leak raw rows (`GetInfo`).
+- **API contract.** RPC over `api.php?r=module/method` with untyped positional params, HTML inside JSON, no pagination standard, no versioning, and public unauthenticated socket channels.
+
+**Goal:** a new Rust backend, `una-rs`, that matches UNA features for the **core** plus **Timeline, Posts, Groups and Discussions** (`bx_forum`), built for high concurrency and horizontal scale, and fixing these problems rather than porting them.
+
+**Decisions:**
+
+| Topic | Decision |
+|---|---|
+| Database | New PostgreSQL schema, plus a re-runnable incremental importer from UNA MariaDB |
+| API | Versioned REST `/api/v1` with OpenAPI 3.1, and a generated TypeScript client for NEO |
+| Migration | Per-site cutover. PHP is used only for dev-time parity comparison, never as a live fallback |
+| Pages | Keep server-driven pages, blocks and menus, rebuilt as typed descriptors that NEO renders generically |
+| Location | Separate sibling repo `/Users/yasko/Projects/una-rs`; the UNA repo stays a read-only reference |
+
+## Tech stack
+
+- **Runtime and HTTP:** Rust stable (edition 2024), tokio, axum 0.8, tower and tower-http (trace, request-id, CORS, compression, timeouts, body limits, concurrency limits).
+- **Database:** Postgres 17+ through `sqlx` (compile-time checked queries, offline mode in CI, migrations in `migrations/`). No ORM. Separate primary and read-replica pools; PgBouncer-compatible.
+- **Cache, pub/sub and rate limits:** Redis/Valkey through `fred`.
+- **API contract:** `utoipa` and `utoipa-axum` generate OpenAPI 3.1, served with a Scalar UI in dev. Validation with `garde`. Errors are RFC 9457 `application/problem+json`.
+- **Security libraries:**
+  - `argon2` (argon2id) for passwords and `rand`/`getrandom` for every token.
+  - `totp-rs` for 2FA.
+  - `ammonia` for HTML sanitizing.
+  - An SSRF-guarded `reqwest` for link previews and OAuth provider calls.
+- **Jobs:** Postgres-backed queue (`FOR UPDATE SKIP LOCKED`) plus a transactional outbox. The cron leader is chosen with `pg_try_advisory_lock`.
+- **Media:**
+  - `object_store` for S3, GCS, Azure or local disk.
+  - `image` + `fast_image_resize` produce WebP/AVIF variants and strip EXIF.
+  - ffmpeg runs as a subprocess in the worker.
+- **Email and push:** `lettre` (async SMTP) with `minijinja` templates. Push goes through a `PushProvider` trait (FCM v1, APNs, OneSignal adapter).
+- **Observability:** `tracing` (JSON logs), OpenTelemetry OTLP traces, Prometheus metrics, `/healthz` and `/readyz`.
+- **Tests and tooling:** `sqlx::test` (a database per test), `insta` snapshots, `proptest`, `goose` or k6 load tests, `cargo-deny` and `cargo-audit`.
+
+## Architecture: modular monolith, compile-time modules
+
+There is no dynamic class loading from DB rows. Modules are Rust crates, registered at compile time and enabled per site at runtime through the `modules` table.
+
+```
+una-rs/
+  Cargo.toml                 # workspace; one binary `una` with subcommands
+  bin/una/                   # serve | worker | migrate | import | seed | openapi
+  crates/
+    una-core/      # ids (time-ordered i64), Viewer/Actor, errors, cursor pagination, clock, Audience
+    una-db/        # pools (rw/ro), tx helpers, migration runner, test fixtures
+    una-kernel/    # Module trait + registry, outbox/event bus, job queue, cron, settings registry, i18n
+    una-auth/      # accounts, sessions, passwords, 2FA, email verify, password reset, rate limits, CSRF
+    una-profiles/  # profiles (person/org/group-as-context), active profile, follows/friends/blocks/mutes
+    una-acl/       # roles, permissions, quotas, Policy engine (authorize(actor, action, resource))
+    una-privacy/   # visibility policy: can_view() + equivalent SQL predicate builder
+    una-social/    # comments, reactions, votes, favorites, reports, views, featured, tags, mentions, labels, categories, polls, link previews
+    una-media/     # upload sessions, storage, image variants, video transcode jobs, signed URLs
+    una-notify/    # in-app notifications, email queue, push
+    una-realtime/  # WebSocket gateway with authorized channels, Redis fan-out across nodes
+    una-layout/    # pages, blocks, menus (typed server-driven UI), page resolution
+    una-search/    # Postgres FTS + pg_trgm behind a SearchIndex trait
+    una-api/       # axum app: routers from modules, extractors (Viewer, Idempotency-Key), middleware, OpenAPI assembly
+    una-importer/  # MariaDB → Postgres (sqlx mysql), PHP unserialize, id maps, checksums
+    modules/
+      posts/  groups/  discussions/  timeline/
+  migrations/  openapi.json (committed, CI-diffed)  docker-compose.yml (postgres, redis, minio, mailpit)
+  parity/      # scenario harness comparing PHP api.php vs una-rs results
+```
+
+Each module crate implements `trait Module`, which declares:
+- its manifest: name, version, dependencies;
+- its routes, migrations and settings struct (typed, with defaults and validation);
+- its permissions and their default role grants;
+- its event subscribers, jobs and cron entries;
+- its block types for the layout system;
+- a `ContentType` implementation for each content kind it owns, which tells the generic layer how to hydrate a card, its policy hooks, and its search document.
+
+**Replacements for UNA patterns:**
+
+| UNA pattern | `una-rs` replacement |
+|---|---|
+| `sys_alerts` with synchronous handlers and by-reference overrides | Typed domain events written to `outbox` in the same transaction, dispatched by the worker to idempotent subscribers (at least once). Policy hooks become explicit traits such as `ContentType` and `PolicyExtension`, not mutable event payloads. |
+| `BxDolService::call` with string dispatch and memoized mutations | Plain Rust function calls between crates through service structs; HTTP only at the edge. |
+| `sys_options` loaded on every request | Typed settings per module, stored as `settings(module, key, jsonb)`, held in an in-memory `ArcSwap` snapshot and invalidated through `LISTEN/NOTIFY`. |
+| `sys_objects_*` registries holding raw SQL and class paths | Code-defined registries. The DB holds only admin-editable data: pages, menus, roles, categories, labels. |
+| Forms that generate INSERT/UPDATE statements from UI definitions | Typed request DTOs per endpoint. `GET /forms/{name}` serves a form schema generated from the DTO plus UI hints, for NEO's generic form renderer. |
+| A separate table set per module for votes, comments and the rest (about 30 tables per module) | One polymorphic `content` supertable that other tables reference through real foreign keys. |
+| Request identity read from globals | An explicit `Viewer` extractor (account, active profile, roles, request id) passed down. |
+| `mt_rand` everywhere | CSPRNG for every token, id seed and code. |
+
+## Data model (PostgreSQL)
+
+- **IDs and timestamps.**
+  - IDs are time-ordered 63-bit integers in Snowflake layout (ms timestamp, node, sequence). The importer keeps old→new id maps so legacy URLs can redirect.
+  - IDs appear in JSON as strings.
+  - Timestamps are `timestamptz`, and strings are UTF-8 `text`/`citext` throughout.
+
+**Identity and access**
+- `accounts`: email (citext, unique), verified timestamp, phone, `password_hash`, `password_algo`.
+  - `password_algo` is `argon2id` or `una_legacy`. A legacy hash is verified once and immediately rehashed with argon2id.
+  - `status` enum and locale.
+- `sessions`: `token_hash` (SHA-256 of a 256-bit token), `account_id`, **`active_profile_id`**, kind (web cookie or native bearer), IP, user agent, `last_seen`, `expires_at`, `revoked_at`.
+  - The active profile moves from the account to the session, so devices no longer share it.
+  - The token is rotated at login and on privilege change.
+- `auth_tokens`: purpose enum, hash, expiry, `used_at`. Each token is single-use and checked against its scope. This replaces the scope-blind `sys_keys`.
+- `totp_credentials` and `recovery_codes`. Login attempts are rate-limited in Redis by IP and by account, with no permanent lockout flag.
+- `profiles`: kind (person, organization or group), handle, display name, avatar and cover media, status, created by.
+  - Per-kind tables `persons`, `organizations` and `groups` share its id.
+  - Groups stay context profiles, as in UNA's sound core idea, but with typed membership.
+- `roles` (no 31-level bitmask cap), `role_permissions` (permission, quota, quota period), `profile_roles` (starts, expires, source).
+- `permission_usage`, decremented atomically: `UPDATE … WHERE used < quota RETURNING`.
+- Graph tables:
+  - `follows(follower, followee)` PK plus a reverse index;
+  - `friend_requests`;
+  - `friendships(a < b)`;
+  - `blocks`;
+  - `mutes(scope)`.
+
+**Content (shared)**
+- `content`:
+  - Identity: `id`, `kind` (post, discussion, feed_post, comment), `author_id`, `show_as_anonymous`, `context_id` (FK to a group profile).
+  - Visibility: `audience` (public, members, followers, friends, context, list, private), `audience_list_id`, and **`effective_audience`** (denormalized, used in SQL filters).
+  - **Separate state enums:**
+    - `state`: draft, scheduled, processing, published, hidden, deleted;
+    - `moderation`: approved, pending, rejected.
+    - This fixes UNA's overloaded `awaiting` status.
+  - Dates and flags: `publish_at`, `published_at`, `featured_at`, `comments_enabled`.
+  - Search: a `tsv` generated column.
+  - Indexes are partial and composite on (author, published_at), (context, id) and (kind, id) where the item is published.
+- `content_stats`: comments, reactions, reposts, views, favorites, reports, score up and score down. It is a separate row so hot counter updates don't churn `content`. Counters are atomic increments inside the same transaction as the track row.
+- `content_reaction_counts(content_id, kind)` and `content_revisions`. Revisions are an edit history, which UNA does not have.
+- `comments`: id FK to `content`, so comments get reactions and reports uniformly. Also `target_id`, `parent_id`, `root_id`, `depth`, `body_html`, `pinned_at`.
+- `reactions(target, profile)` PK, so each profile has one reaction per target and likes are just a reaction kind. Also `votes(target, profile, ±1)`.
+- `favorites` and `favorite_lists`; `reports` (unique per reporter and target, with a moderation status); `tags`/`content_tags`; `mentions`; `content_locations`; `labels` (a tree) and `content_labels`; module `categories`; `polls`, `poll_options` and `poll_votes` (unique per voter); `link_previews`/`content_links`.
+- Views are deduplicated per viewer per day in Redis, with counts flushed periodically. There is no per-view row write.
+- `media`: owner, kind, MIME (sniffed), size, dimensions or duration, storage key, state, variants (jsonb), `attached_to`, and `expires_at` for unattached uploads. This replaces ghosts.
+- `content_media` links media to content with a role (cover, attachment, inline) and an order.
+
+**Modules**
+- **Posts.** `posts(id → content)`: title, summary, `body_html` (sanitized), `body_text`, cover, category, `reading_time_s` (new).
+- **Groups.**
+  - `groups(id → profiles)`: about text, `join_policy` (open, approval, invite), `visibility` (public, closed, secret), `post_policy`, category, member count.
+  - `group_members(group, profile)`: `role` (owner, admin, moderator, member), `status` (pending, invited, active, banned), `joined_at`, `expires_at`.
+  - `group_role_permissions`: overrides, replacing the serialized PHP in `sys_form_pre_values`.
+  - `group_invitations`: hashed token, expiry, indexed.
+- **Discussions.**
+  - `discussions(id → content)`: title, body, category, `locked`, `pinned_at`, `resolvable`, `resolved_at`, `last_reply_{at,by,id}`, `reply_count`.
+  - `discussion_categories` (a tree with role visibility).
+  - `discussion_subscriptions`, which now actually deliver notifications.
+  - `discussion_reads`, for unread tracking (new).
+  - `text_comments` is dropped (it was O(n²)); comments are indexed for search separately.
+- **Timeline.**
+  - `activities`: actor, verb (posted, reposted…), `object_id → content`, `owner_id` (the timeline it belongs to), `context_id`, `effective_audience`, `pinned_at`, `sticky_at`, `promoted_at`, state.
+  - Indexes on (owner, id desc), (actor, id desc) and (context, id desc), plus a partial public index.
+  - `feed_inbox(profile_id, activity_id, actor_id, reason)`, hash-partitioned on `profile_id`.
+  - `hot_scores(activity_id, score)`.
+  - A repost is an activity with unique (actor, object).
+- **Notifications (core).** `notifications(recipient, kind, actor, object, context, payload, read_at)`.
+  - Fan-out on write with coalescing ("A and 5 others"); UNA fans out on read.
+  - Also `notification_prefs` and `push_devices`.
+- **Layout.**
+  - `pages(uri, module, layout, access roles, meta)` and `page_blocks(page, cell, position, block jsonb, roles, platforms, enabled)`.
+  - The `block` column is a serde-tagged enum validated in Rust.
+  - `menus` and `menu_items`. Each item has a `target` jsonb: a route, a URL or an API action.
+
+## Visibility and authorization
+
+**Visibility**
+- One policy, `una-privacy::can_view(&ViewerCtx, &ContentMeta) -> bool`, has an equivalent `visibility_predicate(&ViewerCtx)` that emits a SQL fragment with bind params:
+  - always: author is the viewer, or the item is published and approved (moderators bypass);
+  - `public`;
+  - `members` for any member;
+  - `followers` or `friends` through `EXISTS` on the graph;
+  - `context` when `context_id` is one of the viewer's active memberships (`EXISTS` on `group_members`);
+  - `list` through `EXISTS` on the list members;
+  - always: exclude authors in a block relation in either direction.
+- A proptest generates random social graphs and content and asserts that the SQL predicate and `can_view` agree.
+- Feeds and browse lists filter in SQL. As a safety net, if a page comes back short after the final check, the query refills it. Pages are never short.
+- **Group content.**
+  - `effective_audience` is derived from the group's visibility when content is written: public group → public; closed or secret → context members.
+  - A job recomputes it when a group changes visibility.
+  - This replaces UNA's per-item recursive `check_space_privacy_for_profile` service calls.
+
+**Authorization**
+- `una-acl::authorize(actor, Action, Resource) -> Result<(), Denied { reason_code }>` combines, in this order:
+  1. site role permissions and quotas;
+  2. group role permissions;
+  3. ownership;
+  4. moderator status.
+- `Action` is a typed enum, and every write handler calls it.
+- This replaces UNA's "0 or a localized error string" convention and its three copies of the context-admin logic.
+- **Posting into a context** is re-checked on submit (`can_post_in(context)`). This closes the PHP gap where a crafted `allow_view_to=-gid` could post into a closed group.
+
+## Feed architecture (Timeline at scale)
+
+- **Home / following feed, hybrid fan-out:**
+  1. An `ActivityCreated` event triggers a fan-out job. It batches `INSERT … SELECT` of `feed_inbox` rows for followers, plus members of the context when the post is in a group.
+  2. Fan-out skips authors and groups above a threshold (about 10k followers; configurable) and accounts inactive for more than 30 days.
+  3. On read, the inbox is merged with "pull" queries over the activities of the large accounts the viewer follows.
+  4. Inactive users get their inbox rebuilt lazily on return.
+  - Pagination is a keyset on `activity_id`. Inbox rows are trimmed to the last 1000 or 30 days.
+  - Unfollow, block and leave-group trigger cleanup jobs.
+- **Other feeds:** each is a single indexed keyset query; no UNION-of-9 and no offsets.
+  - Profile timeline: `(owner_id, id)`.
+  - Group feed: `(context_id, id)`.
+  - Public: the partial public index.
+- **Hot:** a score built from reactions, comments and reposts, decayed by age. It is recomputed incrementally by a debounced job on engagement events and pruned periodically. There is no TRUNCATE gap.
+- **For You** (`feed_and_hot`): a `FeedRanker` trait interleaves inbox, hot and recommended items. The v1 ranker is deterministic interleaving; the trait is the extension point for ML or Jev-style ranking.
+- **Pinned, sticky, promoted:** small separate queries on the first page only. Mutes are applied as `NOT EXISTS` on `mutes`.
+- **Hydration:**
+  - Content, profiles, stats, the viewer's reactions and media are batch-loaded per page, one query per kind (DataLoader style), so there is no N+1.
+  - Hydrated cards are cached per item in Redis without viewer data, and viewer-specific overlays (my reaction, can-edit) are added on top. This lets the cache work in API mode, unlike UNA's item cache.
+- **Realtime:** new activities are pushed through the WebSocket gateway to the owner, context and public channels the viewer is authorized for.
+
+## API surface (`/api/v1`, OpenAPI-generated)
+
+**Conventions**
+- Lists are cursor-paginated, returning `{items, next_cursor}`, with a maximum `limit`.
+- Clients get only DTO-whitelisted filters, so there is no client-controlled `moderator` or `status`.
+- `ETag`/`If-None-Match` on GETs and `Idempotency-Key` on POST creates.
+- Mutations use only POST, PATCH, PUT or DELETE.
+- Rich text appears only in explicitly named `*_html` fields (sanitized). There is no other HTML in JSON.
+- Anonymous posts never expose the real author.
+
+**Auth**
+- Web: HttpOnly, Secure, SameSite=Lax cookie, with CSRF protection by a double-submit header and an Origin check on unsafe methods.
+- Native: `Authorization: Bearer` with an opaque session token.
+- OAuth 2.1 (auth code + PKCE) for third parties comes later.
+- Social login verifies provider tokens on the server. The PHP Google connector does not.
+
+**Endpoints**
+
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /auth/{register,login,logout,2fa/verify,password/forgot,password/reset,email/verify}`, `GET/DELETE /auth/sessions`, `GET /me`, `PUT /me/active-profile` |
+| Profiles and graph | `GET/PATCH /profiles/{id}`, `/profiles/{id}/{followers,following,friends}`, `POST/DELETE /profiles/{id}/{follow,friend-request,block,mute}` |
+| Social | `/content/{id}/{comments,reactions,votes,favorite,report,view}`, `/comments/{id}`, `/polls/{id}/vote`, `/tags/{tag}` |
+| Media | `POST /uploads` (presigned URL or direct), `POST /uploads/{id}/complete`, `GET /media/{id}` (signed variant URLs via HMAC with expiry, no DB write) |
+| Posts | `GET/POST /posts`, `GET/PATCH/DELETE /posts/{id}`, with filters `author`, `context`, `category`, `sort=recent\|popular\|top\|updated\|featured` |
+| Groups | CRUD `/groups`, `/groups/{id}/members` (join, leave, approve, role, ban), `/groups/{id}/invitations`, `/groups/{id}/feed` |
+| Discussions | CRUD `/discussions`, `POST /discussions/{id}/{lock,pin,resolve}` (and their reverses), `/discussions/{id}/subscription`, `/discussions/categories`, unread counts |
+| Timeline | `GET /feeds/{home,public,hot,for-you}`, `/profiles/{id}/timeline`, `POST /feed-posts`, `POST /activities/{id}/{repost,pin,stick,promote}` |
+| Notifications | `GET /notifications`, `/notifications/unread-count`, `POST /notifications/read` |
+| Layout | `GET /layout/resolve?path=…` (page, cells, typed blocks, each with its `data` endpoint and **inline first page**, so there's no second round trip; per-block errors don't break the page), `GET /layout/menus/{name}`, `GET /forms/{name}` |
+| Realtime | `GET /realtime` (WebSocket; subscribe messages are authorized per channel; SSE fallback) |
+| Admin | settings, modules, roles and permissions, moderation queue, pages and menus editing |
+| i18n | `GET /i18n/{locale}/{namespace}` bundles. Strings are named-argument messages: defaults ship as per-module JSON, overrides live in the DB, and imported UNA `{0}` placeholders become `{arg0}`. |
+
+## Importer and cutover (`una import`)
+
+- Reads UNA MariaDB through `sqlx` (mysql) and parses PHP-serialized columns with a small dedicated parser. The affected columns are the timeline `content`, `labels`, `location`, role data and session data.
+- Order:
+  1. languages and settings for the ported modules
+  2. accounts (legacy hash kept as `una_legacy`)
+  3. profiles
+  4. roles and memberships
+  5. follows, friends and blocks
+  6. media (storage keys reused, so files aren't copied when the bucket is shared)
+  7. groups, members, roles and invites
+  8. posts
+  9. discussions and categories
+  10. comments
+  11. reactions, votes and counters
+  12. timeline events → activities. Events from unported modules are skipped and reported.
+  13. recent notifications
+  14. pages, blocks and menus with `active_api=1` for core and the four modules, mapped through a `service-call → BlockType` table. Unknown blocks are logged.
+- **Incremental:** each entity keeps a high-water mark on id or `changed`, and writes are idempotent upserts. It can run repeatedly until the cutover window closes.
+- Prints per-entity counts, checksums and orphan reports.
+- Sessions are not migrated. An optional bridge accepts a legacy `memberSession` once and exchanges it for a new session; otherwise users sign in again.
+- **Cutover runbook:**
+  1. freeze writes on PHP;
+  2. final delta import;
+  3. verification report;
+  4. switch NEO's backend URL;
+  5. keep the PHP database read-only for rollback.
+
+## Milestones
+
+Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offline check, `openapi.json` diff, cargo-deny).
+
+| Milestone | Scope |
+|---|---|
+| **M0 Foundation** | Workspace, `una` binary, config (env + figment), telemetry, health, error model, id generator, cursor type, rw/ro pools, migrations runner, outbox + job queue + cron, settings registry, i18n, OpenAPI pipeline, docker-compose, CI |
+| **M1 Identity** | Accounts, sessions (cookie and bearer), argon2id with legacy rehash, register, login, logout, email verification, password reset, TOTP 2FA, rate limits, CSRF, email queue (lettre), profiles (person, org), active profile, roles, permissions, quotas, Policy engine |
+| **M2 Social core** | Follows, friends, blocks, mutes; visibility policy, SQL predicate and proptests; comments, reactions, votes, favorites, reports, views, featured, tags, mentions, labels, categories, polls, link previews (SSRF-guarded); uploads, image variants and video jobs; notifications; realtime gateway; FTS search |
+| **M3 Posts** | Full CRUD, scheduling, drafts, anonymous posting, covers and attachments, categories, browse sorts, revisions, reading time |
+| **M4 Groups** | Group profiles, join policies, membership lifecycle, roles and overrides, invitations, bans, posting in context, effective-audience recompute |
+| **M5 Discussions** | Categories, lock, pin, resolve, last reply, subscriptions with delivery, unread tracking |
+| **M6 Timeline** | Activities from events of the other modules, feed posts, reposts, fan-out, all feed types, hot, For You, pin/stick/promote, mutes, live push |
+| **M7 Layout and admin** | Pages, blocks, menus, typed block registry, `/layout/resolve`, form schemas, admin APIs |
+| **M8 Migration and scale** | Importer, parity harness, `una seed` (synthetic data at 1M users and 50M activities), goose/k6 load tests, tuning |
+| **M9 NEO adapter** | In the UNA repo, `neo/`: generated client package (openapi-typescript + openapi-fetch), a layout-source adapter that maps typed blocks onto the existing element renderers, and a pilot site switch |
+
+**Performance targets** (single Postgres primary plus a replica, at M8 data scale):
+- feed page p99 < 50 ms;
+- entity reads p99 < 15 ms;
+- at least 10k rps per API node for cached reads.
+
+## UNA files to port behavior from (reference only)
+
+- **Permission chain:** `modules/base/general/classes/BxBaseModGeneralModule.php` (around lines 3509, 3585-3715, 3799).
+- **Privacy:** `inc/classes/BxDolPrivacy.php` (`_check` around line 974) and `modules/base/groups/classes/BxBaseModGroupsPrivacy*.php`.
+- **Timeline:** `modules/boonex/timeline/classes/BxTimelineDb.php` (feed types around lines 1017-1529, ordering around 930), `BxTimelineResponse.php`, `BxTimelineCronHot.php`, and `BxTimelineModule.php` (repost, pin, stick, promote around 5895-5995).
+- **Groups:** `modules/base/groups/classes/BxBaseModGroupsModule.php` (membership around 591-722, roles around 2006-2168).
+- **Discussions:** `modules/boonex/forum/classes/BxForumModule.php`, `BxForumCmts.php` and `BxForumAlertsResponse.php`.
+- **Posts and text base:** `modules/base/text/classes/BxBaseModTextModule.php` and `BxBaseModGeneralFormEntry.php`.
+- **Comments, votes, connections:** `inc/classes/BxDolCmts.php`, `BxDolVote*.php` and `BxDolConnection.php`.
+- **Auth:** `inc/profiles.inc.php`, `template/scripts/BxBaseServiceLogin.php` and `BxBaseServiceAccount.php`.
+- **Page API shape** (for the NEO adapter): `template/scripts/BxBasePage.php` (`getPageAPI` around line 528) and `neo/packages/app/components/elements/_map.js`.
+- **Schemas:** `install/sql/system.sql` and `modules/boonex/{timeline,posts,groups,forum}/install/sql/{install,enable,enable-app}.sql`.
+- **Behavior fixtures:** `tests/integration/{login,account,privacy,vote,cmts,page}/` and `tests/integration/modules/boonex/{timeline,forum}/`.
+
+## Verification
+
+- **Unit and integration tests:** per crate with `sqlx::test`, plus API tests that drive the axum `Router` in-process (`tower::ServiceExt::oneshot`) through full flows such as "register → verify → post into a closed group as a non-member → expect 403".
+- **Property tests:** the visibility SQL and `can_view` must agree, and feed pagination must never repeat or skip an item under concurrent inserts.
+- **Contract:** `openapi.json` snapshot diff in CI, and the generated TypeScript client must compile.
+- **Parity harness** (`parity/`):
+  - Seed identical scenarios into the UNA docker stack (`docker compose up` in `/Users/yasko/Projects/UNA`) and import them into `una-rs`.
+  - Compare what each viewer sees (feeds, group visibility, discussion state) between `api.php` and `/api/v1`.
+  - A list of intentional differences (the security fixes) is kept in `parity/EXPECTED_DIFFS.md`.
+- **Load:** `una seed` dataset plus goose scenarios (feed scroll, posting, reacting, commenting), checked against the targets above, with `EXPLAIN ANALYZE` checks for the main queries.
+- **End to end:** `docker compose up` (Postgres, Redis, MinIO, Mailpit), `una migrate`, `una serve`, `una worker`; exercise the flows through Scalar UI, then through NEO pointed at `una-rs` in M9.
+
+## Out of scope for this phase
+
+- Studio UI (only the admin APIs are in scope).
+- Every module beyond the four, including messenger, payments, events, AI agents and OAuth provider apps.
+- Admin-defined custom profile fields. A jsonb plus schema design is planned for a later phase.
+- Paid group roles: the schema keeps `expires_at`, but there is no payment flow.
+
+## Execution setup (after approval)
+
+1. Create `/Users/yasko/Projects/una-rs` and run `git init`.
+2. Move this session there, keeping `/Users/yasko/Projects/UNA` as a read-only reference directory.
+3. Start with M0. Milestones run in order (M3-M5 can overlap once M2 is done), each landing as its own commits.

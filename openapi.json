@@ -1,0 +1,216 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "UNA API",
+    "description": "REST API of the UNA community platform. Lists use cursor pagination: pass `next_cursor` back as `cursor`. Errors are RFC 9457 problem documents with a stable `code`.",
+    "license": {
+      "name": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/i18n/{locale}": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Every message for a locale, with fallbacks to its language and to the\ndefault locale already applied.",
+        "operationId": "getMessageCatalog",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "BCP 47 language tag, for example `en` or `pt-BR`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageCatalog"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No messages for that locale.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/info": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Server version and the modules installed on this site.",
+        "operationId": "getSystemInfo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "FieldError": {
+        "type": "object",
+        "description": "One invalid input field.",
+        "required": [
+          "field",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Path of the field, for example `title` or `options[2].text`."
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable code, for example `too_long`."
+          },
+          "message": {
+            "type": "string",
+            "description": "Developer-facing explanation in English."
+          }
+        }
+      },
+      "MessageCatalog": {
+        "type": "object",
+        "required": [
+          "locale",
+          "messages"
+        ],
+        "properties": {
+          "locale": {
+            "type": "string",
+            "description": "The locale requested, normalized to lower case."
+          },
+          "messages": {
+            "type": "object",
+            "description": "Message key to message. Arguments are written `{name}`.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ModuleInfo": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "enabled",
+          "core"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "core": {
+            "type": "boolean",
+            "description": "Core modules are always enabled."
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "An error response body (RFC 9457).",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "URI of the problem type, `urn:una:problem:<code>`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Short summary of the status, in English."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Explanation of this occurrence, in English. Not for end users."
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable code; clients localize from it."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "description": "Field-level validation errors."
+          }
+        }
+      },
+      "SystemInfo": {
+        "type": "object",
+        "required": [
+          "version",
+          "modules"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "Server software version."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleInfo"
+            }
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "system",
+      "description": "Server information and message catalogs."
+    }
+  ]
+}

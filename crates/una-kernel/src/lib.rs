@@ -1,0 +1,35 @@
+//! The una-rs kernel: what every module builds on.
+//!
+//! - [`module`]: compile-time modules, enabled per site at runtime.
+//! - [`config`]: layered process configuration.
+//! - [`events`]: typed domain events through a transactional outbox.
+//! - [`jobs`] and [`cron`]: durable background work on Postgres.
+//! - [`settings`]: typed, validated, hot-reloaded site settings.
+//! - [`i18n`]: message catalogs.
+//! - [`http`]: problem-details errors and extractors for module handlers.
+
+mod builtin;
+pub mod config;
+pub mod cron;
+pub mod events;
+pub mod http;
+pub mod i18n;
+pub mod jobs;
+mod kernel;
+mod listener;
+pub mod module;
+pub mod settings;
+mod state;
+pub mod telemetry;
+
+pub use builtin::KernelSettings;
+pub use config::{Config, Environment};
+pub use events::{DomainEvent, Envelope, publish};
+pub use jobs::{Enqueue, Job, JobStatus};
+pub use kernel::{Kernel, KernelOptions, Roles};
+pub use module::{Manifest, Module, Modules, Registrar, Registry};
+pub use settings::{Settings, SettingsGroup};
+pub use state::AppState;
+
+/// Re-exported so modules use the same versions as the kernel.
+pub use {axum, utoipa, utoipa_axum};

@@ -1,0 +1,33 @@
+# Copy to una.toml (git-ignored) or point UNA_CONFIG at it.
+# Every key can also be set from the environment: UNA_<SECTION>__<KEY>,
+# for example UNA_DATABASE__URL or UNA_HTTP__BIND. DATABASE_URL is honored too.
+
+environment = "development"   # development | test | production
+node_id = 0                   # 0-511, unique per running process
+
+[http]
+bind = "0.0.0.0:8080"
+admin_bind = "127.0.0.1:9464"  # /metrics; keep it off the public network
+public_url = "http://localhost:8080"
+cors_origins = []
+request_timeout_ms = 30000
+body_limit_bytes = 2097152
+# docs = true                  # Scalar UI at /docs; defaults to on outside production
+
+[database]
+url = "postgres://una:una@localhost:55432/una"
+# read_url = "postgres://..."  # optional read replica
+max_connections = 20
+min_connections = 2
+acquire_timeout_ms = 3000
+statement_timeout_ms = 15000
+pgbouncer = false
+
+[telemetry]
+log_filter = "info,una=debug,sqlx=warn"
+# log_format = "json"          # json | pretty; defaults to json in production
+
+[worker]
+concurrency = 16
+poll_interval_ms = 1000
+lease_secs = 300

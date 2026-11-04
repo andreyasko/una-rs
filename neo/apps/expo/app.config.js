@@ -134,6 +134,9 @@ const expoConfig = {
         "GOOGLE_WEB_CLIENT_ID": process.env.GOOGLE_WEB_CLIENT_ID,
         "NEO_BACKEND": process.env.NEO_BACKEND,
         "UNA_RS_URL": process.env.UNA_RS_URL,
+        "SOCKETS_HOST": process.env.SOCKETS_HOST,
+        "SOCKETS_PORT": process.env.SOCKETS_PORT,
+        "SOCKETS_KEY": process.env.SOCKETS_KEY,
         "EXPO_OS": "native",
     },
     plugins: [

@@ -1,5 +1,43 @@
 # Load results
 
+## 2026-11-04: una-rs and UNA PHP on the same request
+
+M1 Max, both from Docker on one Mac. The same content: una-rs's database
+is an import of the local UNA site. The request is the one NEO makes for a
+guest opening the home page: UNA's `system/get_page_by_request` page
+service, una-rs's `/layout/resolve?path=/`, each returning the page with
+its blocks' data (una-rs's answer is larger: it carries every block's first
+page). Apache Bench, release build of una-rs on the host, UNA's PHP-FPM
+and MariaDB in UNA's own compose stack, measured with `compare.sh`:
+
+| | Requests | Concurrency | req/s | p50 | p99 |
+|---|---|---|---|---|---|
+| UNA PHP | 2,000 | 20 | 114 | 165 ms | 292 ms |
+| una-rs, before (pages read per request) | 2,000 | 20 | 188 | 96 ms | 421 ms |
+| una-rs, pages in memory, no guest cache | 2,000 | 20 | 211 | 89 ms | 213 ms |
+| UNA PHP | 5,000 | 50 | 108 | 450 ms | 710 ms |
+| una-rs, guest pages kept 5 s (the default) | 5,000 | 50 | 18,790 | 2 ms | 5 ms |
+
+Without the guest cache una-rs is held back the same way as below: every
+query crosses Docker Desktop's port forwarding (35 queries for this page,
+about half a millisecond each), while UNA's PHP sits in the same network as
+its database. Keeping pages and blocks in memory (reloaded when they change,
+through a trigger that notifies every node) took two queries off every page
+and halved the tail. Guests all get the same page, so una-rs answers them
+from memory for `layout.guest_cache_seconds` (5 by default; 0 turns it off),
+which is where the 10,000 req/s target for cached reads is met with room to
+spare.
+
+Signed-in feeds on the 50k-person dataset, same machine, server on the
+host (the Mac was also running NEO, Studio and two more servers):
+
+| Feed | req/s | p50 | p99 |
+|---|---|---|---|
+| home | 487 | 34 ms | 118 ms |
+| for-you | 334 | 56 ms | 111 ms |
+| public | 546 | 33 ms | 119 ms |
+| hot | 593 | 31 ms | 73 ms |
+
 ## 2026-11-03: M1 Max, Docker Desktop, 50k people
 
 Dataset from `una seed --people 50000 --follows 40 --posts 4 --groups 200`:

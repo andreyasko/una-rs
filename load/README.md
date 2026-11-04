@@ -27,7 +27,8 @@ latency targets in `docs/rewrite-plan.md` are missed: feed pages under
 50 ms, single items under 15 ms.
 
 `ab.sh` is a quick check with Apache Bench, which macOS ships with, for
-when k6 isn't installed.
+when k6 isn't installed. `compare.sh` sends UNA PHP and una-rs the same
+request (a guest's home page) for a side-by-side.
 
 ## Results
 

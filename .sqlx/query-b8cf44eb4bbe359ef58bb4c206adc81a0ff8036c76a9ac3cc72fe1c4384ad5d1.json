@@ -1,10 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", cell, kind, params, title, title_key, visible_to, platforms\n           FROM page_blocks WHERE page_id = $1 AND enabled ORDER BY cell, position",
+  "query": "SELECT page_id AS \"page_id: Id\", id AS \"id: Id\", cell, kind, params, title, title_key, visible_to, platforms\n               FROM page_blocks WHERE enabled ORDER BY page_id, cell, position",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "page_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "page_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
         "name": "id: Id",
         "type_info": "Int8",
         "origin": {
@@ -15,7 +26,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "cell",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "kind",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "params",
         "type_info": "Jsonb",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "title",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "title_key",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "visible_to",
         "type_info": "TextArray",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "platforms",
         "type_info": "TextArray",
         "origin": {
@@ -93,11 +104,10 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Int8"
-      ]
+      "Left": []
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -108,5 +118,5 @@
       true
     ]
   },
-  "hash": "a1b1a0659e9985ee550a37f0b3ad55180766df01002d3db640829519f7c9c850"
+  "hash": "b8cf44eb4bbe359ef58bb4c206adc81a0ff8036c76a9ac3cc72fe1c4384ad5d1"
 }

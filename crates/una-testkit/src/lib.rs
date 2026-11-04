@@ -103,6 +103,11 @@ impl TestApp {
             clock: Some(clock.clone() as Arc<dyn Clock>),
             metrics: None,
         };
+        // Guests see each page as it is now, not as it was a moment ago.
+        sqlx::query("INSERT INTO settings (key, value) VALUES ('layout', '{\"guest_cache_seconds\": 0}') ON CONFLICT DO NOTHING")
+            .execute(pool)
+            .await
+            .unwrap();
         let mut kernel = Kernel::new(
             config,
             Registry::build(&all).unwrap(),

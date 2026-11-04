@@ -2,11 +2,13 @@
 //! so a client renders it in one round trip.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use axum::Extension;
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::State;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, Request, StatusCode, header};
+use axum::response::IntoResponse;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,8 +21,9 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use crate::cache::{BlockRow, LayoutCache};
 use crate::model::{Layout, Pattern, Platform, Target, allows, endpoint_url, on_platform};
-use crate::{Kind, MenuParams, kind};
+use crate::{Kind, LayoutSettings, MenuParams, kind};
 
 /// Blocks of one page fetched at the same time.
 const CONCURRENT_BLOCKS: usize = 8;
@@ -86,26 +89,6 @@ pub struct ResolvedPage {
     pub cells: Vec<Cell>,
 }
 
-struct PageRow {
-    id: Id,
-    uri: String,
-    layout: Layout,
-    title: String,
-    title_key: Option<String>,
-    visible_to: Option<Vec<String>>,
-}
-
-struct BlockRow {
-    id: Id,
-    cell: String,
-    kind: String,
-    params: Value,
-    title: String,
-    title_key: Option<String>,
-    visible_to: Option<Vec<String>>,
-    platforms: Option<Vec<String>>,
-}
-
 /// The segments of a requested path, or `None` if it can't name a page.
 fn segments(path: &str) -> Option<Vec<&str>> {
     let path = path.strip_prefix('/')?;
@@ -134,18 +117,26 @@ async fn resolve(
     Extension(api): Extension<ApiRouter>,
     viewer: MaybeViewer,
     Query(query): Query<ResolveQuery>,
-) -> ApiResult<Json<ResolvedPage>> {
+) -> ApiResult<axum::response::Response> {
     let parts = segments(&query.path).ok_or(Error::not_found("page"))?;
+    let cache = state.ext::<LayoutCache>();
+    // Guests all get the same page: answer them from memory for a while.
+    let ttl = Duration::from_secs(u64::from(
+        state.settings().get::<LayoutSettings>().guest_cache_seconds,
+    ));
+    let guest_key = (viewer.0.is_none() && !ttl.is_zero())
+        .then(|| format!("{:?}|{}", query.platform, query.path));
+    if let Some(body) = guest_key
+        .as_deref()
+        .and_then(|key| cache.guest_page(key, ttl))
+    {
+        return Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response());
+    }
     let roles = viewer.roles();
-    let pages = sqlx::query_as!(
-        PageRow,
-        r#"SELECT id AS "id: Id", uri, layout AS "layout: Layout", title, title_key, visible_to FROM pages"#
-    )
-    .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    let pages = cache.pages();
     let (page, params) = pages
-        .into_iter()
+        .iter()
+        .cloned()
         .filter_map(|p| {
             let pattern = Pattern::parse(&p.uri).ok()?;
             let captured = pattern.matches(&parts)?;
@@ -158,15 +149,7 @@ async fn resolve(
         return Err(Error::not_found("page").into());
     }
 
-    let blocks = sqlx::query_as!(
-        BlockRow,
-        r#"SELECT id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms
-           FROM page_blocks WHERE page_id = $1 AND enabled ORDER BY cell, position"#,
-        page.id.get()
-    )
-    .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
+    let blocks = cache.blocks(page.id);
     let shown: Vec<BlockRow> = blocks
         .into_iter()
         .filter(|b| {
@@ -200,7 +183,7 @@ async fn resolve(
             cell.blocks.push(block);
         }
     }
-    Ok(Json(ResolvedPage {
+    let resolved = ResolvedPage {
         id: page.id,
         uri: page.uri,
         layout: page.layout,
@@ -208,7 +191,12 @@ async fn resolve(
         title_key: page.title_key,
         params,
         cells,
-    }))
+    };
+    let body = Bytes::from(serde_json::to_vec(&resolved).map_err(|e| Error::Internal(e.into()))?);
+    if let Some(key) = guest_key {
+        cache.keep_guest_page(key, body.clone());
+    }
+    Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
 }
 
 /// A block with its data, or `None` when its type is gone or its module

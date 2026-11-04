@@ -447,6 +447,11 @@ async fn create_page(
     write_blocks(&mut tx, &state, id, &input, params).await?;
     let page = load_page(&mut tx, id).await?;
     tx.commit().await.map_err(Error::from)?;
+    // Other nodes hear the trigger's notification; this one reloads now.
+    state
+        .ext::<crate::cache::LayoutCache>()
+        .reload(state.db())
+        .await?;
     audit(
         &state,
         account,
@@ -498,6 +503,11 @@ async fn update_page(
     write_blocks(&mut tx, &state, id, &input, params).await?;
     let page = load_page(&mut tx, id).await?;
     tx.commit().await.map_err(Error::from)?;
+    // Other nodes hear the trigger's notification; this one reloads now.
+    state
+        .ext::<crate::cache::LayoutCache>()
+        .reload(state.db())
+        .await?;
     audit(
         &state,
         account,
@@ -525,6 +535,10 @@ async fn delete_page(
         .fetch_optional(state.db().rw())
         .await
         .map_err(Error::from)?;
+    state
+        .ext::<crate::cache::LayoutCache>()
+        .reload(state.db())
+        .await?;
     if let Some(uri) = uri {
         audit(
             &state,
@@ -774,6 +788,11 @@ async fn put_menu(
         }
     }
     tx.commit().await.map_err(Error::from)?;
+    // Other nodes hear the trigger's notification; this one reloads now.
+    state
+        .ext::<crate::cache::LayoutCache>()
+        .reload(state.db())
+        .await?;
     audit(
         &state,
         account,
@@ -804,6 +823,10 @@ async fn delete_menu(
         .execute(state.db().rw())
         .await
         .map_err(Error::from)?;
+    state
+        .ext::<crate::cache::LayoutCache>()
+        .reload(state.db())
+        .await?;
     if deleted.rows_affected() == 1 {
         audit(&state, account, ip, "layout.menu_deleted", &name, json!({})).await?;
     }

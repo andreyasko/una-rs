@@ -13,12 +13,13 @@
 //! HTML on the server. Here the database never names code to run.
 
 mod admin;
+mod cache;
 mod forms;
 pub mod model;
 mod resolve;
 
 use serde::{Deserialize, Serialize};
-use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar};
+use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar, SettingsGroup};
 
 pub use forms::FormBlock;
 use utoipa::ToSchema;
@@ -44,6 +45,15 @@ impl Module for LayoutModule {
     fn register(&self, r: &mut Registrar<'_>) {
         // Titles and labels of the starting site's pages, blocks and menus.
         r.translations("en", include_str!("../i18n/en.json"));
+        r.settings::<LayoutSettings>();
+        r.extension(|state: AppState| async move {
+            let cache = cache::LayoutCache::default();
+            cache.reload(state.db()).await?;
+            Ok(cache)
+        });
+        r.on_change("layout", |state: AppState| async move {
+            state.ext::<cache::LayoutCache>().reload(state.db()).await
+        });
         r.block(BlockSpec::new::<FormBlock>(
             "layout.form",
             "A form, filled with the item's values on edit pages.",
@@ -56,6 +66,37 @@ impl Module for LayoutModule {
                 .merge(forms::routes())
                 .merge(admin::routes()),
         );
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct LayoutSettings {
+    /// Seconds a page resolved for guests is answered from memory; guests
+    /// all see the same page. 0 resolves every request.
+    pub guest_cache_seconds: u32,
+}
+
+impl Default for LayoutSettings {
+    fn default() -> Self {
+        Self {
+            guest_cache_seconds: 5,
+        }
+    }
+}
+
+impl SettingsGroup for LayoutSettings {
+    const KEY: &'static str = "layout";
+
+    fn validate(&self) -> std::result::Result<(), Vec<una_core::FieldError>> {
+        if self.guest_cache_seconds > 300 {
+            return Err(vec![una_core::FieldError::new(
+                "guest_cache_seconds",
+                "out_of_range",
+                "Must be 0 to 300.",
+            )]);
+        }
+        Ok(())
     }
 }
 

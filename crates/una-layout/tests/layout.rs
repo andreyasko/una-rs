@@ -831,3 +831,67 @@ async fn blocks_take_path_values_they_name(pool: PgPool) {
         .await;
     assert_eq!(wrong.code(), Some("invalid_input"), "{}", wrong.body);
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn guests_get_pages_from_memory_for_a_while(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, boss) = (app.member("ana").await, admin(&app).await);
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_layout::LayoutSettings {
+                guest_cache_seconds: 60,
+            },
+        )
+        .await
+        .unwrap();
+    let titles = |page: &Value| -> Vec<String> {
+        block(page, "posts.list")["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["title"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert!(titles(&resolve(&app, &Auth::None, "/posts").await.body).is_empty());
+    app.post(
+        "/api/v1/posts",
+        &ana.auth,
+        json!({ "title": "Fresh", "body_html": "<p>x</p>" }),
+    )
+    .await;
+
+    // Guests get the page they got; members see it as it is.
+    assert!(titles(&resolve(&app, &Auth::None, "/posts").await.body).is_empty());
+    assert_eq!(
+        titles(&resolve(&app, &ana.auth, "/posts").await.body),
+        ["Fresh"]
+    );
+
+    // Changing a page starts over for everyone.
+    let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
+    let posts = pages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["uri"] == "/posts")
+        .unwrap();
+    let id = posts["id"].as_str().unwrap();
+    let mut definition = app
+        .get(&format!("/api/v1/admin/layout/pages/{id}"), &boss.auth)
+        .await
+        .body;
+    definition["title"] = json!("All posts");
+    let saved = app
+        .put(
+            &format!("/api/v1/admin/layout/pages/{id}"),
+            &boss.auth,
+            definition,
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let fresh = resolve(&app, &Auth::None, "/posts").await.body;
+    assert_eq!(titles(&fresh), ["Fresh"]);
+    assert_eq!(fresh["title"], "All posts");
+}

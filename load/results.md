@@ -38,6 +38,22 @@ host (the Mac was also running NEO, Studio and two more servers):
 | public | 546 | 33 ms | 119 ms |
 | hot | 593 | 31 ms | 73 ms |
 
+The same feeds with the server in the compose network next to Postgres
+(`docker build -t una-rs:bench .`, only HTTP crosses the forwarding):
+
+| Feed | req/s | p50 | p99 |
+|---|---|---|---|
+| home | 1,051 | 15 ms | 74 ms |
+| for-you | 821 | 23 ms | 51 ms |
+| public | 1,077 | 17 ms | 49 ms |
+| hot | 1,295 | 14 ms | 32 ms |
+
+For You gained a fifth on the last run here (672 req/s). Two una-rs nodes
+on the same database, loaded at once, served 1,316 req/s together against
+1,242 for one: on one Mac the nodes, Postgres, Apache Bench and Docker's
+forwarding share the same cores, so this can't show horizontal scaling.
+That needs the nodes on their own machines (a Linux staging run).
+
 ## 2026-11-03: M1 Max, Docker Desktop, 50k people
 
 Dataset from `una seed --people 50000 --follows 40 --posts 4 --groups 200`:

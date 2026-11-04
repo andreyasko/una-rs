@@ -403,3 +403,208 @@ async fn admins_assign_roles_to_accounts(pool: PgPool) {
         .collect();
     assert_eq!(actions, ["role.revoke", "role.grant"]);
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn roles_are_managed_and_their_holders_told(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    let bob = app.member("bob").await;
+
+    let created = app
+        .post(
+            "/api/v1/admin/roles",
+            &boss.auth,
+            json!({ "key": "gold", "title": "Gold", "icon": "crown", "copy_from": "premium",
+                    "storage": { "bytes": 10485760, "files": 50 } }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    assert_eq!(created.body["storage"]["files"], 50);
+    assert_eq!(
+        app.post(
+            "/api/v1/admin/roles",
+            &boss.auth,
+            json!({ "key": "gold", "title": "Again" })
+        )
+        .await
+        .code(),
+        Some("role_taken")
+    );
+    let bad = app
+        .post(
+            "/api/v1/admin/roles",
+            &boss.auth,
+            json!({ "key": "Gold!", "title": "" }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let edited = app
+        .patch(
+            "/api/v1/admin/roles/gold",
+            &boss.auth,
+            json!({ "title": "Gold tier", "icon": null, "storage": { "files": 10 } }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    assert_eq!(
+        (
+            edited.body["title"].as_str(),
+            edited.body["icon"].is_null(),
+            edited.body["storage"]["bytes"].is_null()
+        ),
+        (Some("Gold tier"), true, true)
+    );
+
+    // Giving it emails the holder; an inactive role can't be given.
+    let soon = (chrono::Utc::now() + chrono::Duration::days(2)).to_rfc3339();
+    let given = app
+        .put(
+            &format!("/api/v1/admin/accounts/{}/roles/gold", bob.account_id),
+            &boss.auth,
+            json!({ "expires_at": soon }),
+        )
+        .await;
+    assert_eq!(given.status, StatusCode::NO_CONTENT, "{}", given.body);
+    let emails = app.emails().await;
+    assert!(
+        emails
+            .iter()
+            .any(|e| e.to == "bob@example.com" && e.subject.contains("Gold tier"))
+    );
+    app.patch(
+        "/api/v1/admin/roles/gold",
+        &boss.auth,
+        json!({ "active": false }),
+    )
+    .await;
+    let off = app
+        .put(
+            &format!("/api/v1/admin/accounts/{}/roles/gold", boss.account_id),
+            &boss.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(off.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", off.body);
+
+    // A role ending within the notice days is reminded about once.
+    una_kernel::Job::run(una_admin::RemindExpiring, app.state().clone())
+        .await
+        .unwrap();
+    una_kernel::Job::run(una_admin::RemindExpiring, app.state().clone())
+        .await
+        .unwrap();
+    let reminders = app
+        .emails()
+        .await
+        .into_iter()
+        .filter(|e| e.subject.contains("ends soon"))
+        .count();
+    assert_eq!(reminders, 1);
+
+    // Held roles stay; admins' grants can't be overridden.
+    assert_eq!(
+        app.delete("/api/v1/admin/roles/gold", &boss.auth)
+            .await
+            .code(),
+        Some("role_in_use")
+    );
+    assert_eq!(
+        app.delete("/api/v1/admin/roles/premium", &boss.auth)
+            .await
+            .code(),
+        Some("role_built_in")
+    );
+    app.delete(
+        &format!("/api/v1/admin/accounts/{}/roles/gold", bob.account_id),
+        &boss.auth,
+    )
+    .await;
+    assert_eq!(
+        app.delete("/api/v1/admin/roles/gold", &boss.auth)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.put(
+            "/api/v1/admin/roles/admin/permissions/admin.manage",
+            &boss.auth,
+            json!({ "allowed": false })
+        )
+        .await
+        .code(),
+        Some("admin_holds_everything")
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn role_assigners_leave_staff_roles_alone(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    let (mod_, bob) = (app.member("mia").await, app.member("bob").await);
+    app.grant(&mod_, "moderator").await;
+    app.put(
+        "/api/v1/admin/roles/moderator/permissions/admin.assign_roles",
+        &boss.auth,
+        json!({ "allowed": true }),
+    )
+    .await;
+    app.confirm(&mod_).await;
+    let bobs = format!("/api/v1/admin/accounts/{}/roles", bob.account_id);
+    assert_eq!(
+        app.put(&format!("{bobs}/premium"), &mod_.auth, json!({}))
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.put(&format!("{bobs}/moderator"), &mod_.auth, json!({}))
+            .await
+            .code(),
+        Some("staff_role")
+    );
+    assert_eq!(
+        app.get("/api/v1/admin/accounts?q=@bob", &mod_.auth)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    // Assigning roles doesn't open the rest of the admin API.
+    assert_eq!(
+        app.get("/api/v1/admin/roles", &mod_.auth).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.get("/api/v1/admin/settings", &mod_.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.post(
+            "/api/v1/admin/roles",
+            &mod_.auth,
+            json!({ "key": "x1", "title": "X" })
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+}

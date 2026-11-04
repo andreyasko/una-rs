@@ -369,14 +369,33 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The site's roles, with how many accounts hold each. */
+        /** The site's roles in display order, with how many accounts hold each. */
         get: operations["listRoles"];
         put?: never;
-        post?: never;
+        /** Adds a role, optionally holding what another role holds. */
+        post: operations["createRole"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a role nobody holds. Built-in roles can't be deleted. */
+        delete: operations["deleteRole"];
+        options?: never;
+        head?: never;
+        /** Changes a role's properties. */
+        patch: operations["updateRole"];
         trace?: never;
     };
     "/api/v1/admin/roles/{role}/permissions/{permission}": {
@@ -1900,6 +1919,27 @@ export interface paths {
         put?: never;
         /** Changes the password and signs out every other session. */
         post: operations["changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/permissions/{permission}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the viewer stands with one permission: whether they hold it, its
+         *     quota and how many uses are left, so clients can say so before an
+         *     action is refused.
+         */
+        get: operations["getMyPermission"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3665,6 +3705,20 @@ export interface components {
         };
         /** @enum {string} */
         NewProfileKind: "person" | "organization";
+        NewRole: {
+            /** @description Lowercase letters, digits and `_`, starting with a letter: `gold`. */
+            key: string;
+            title: string;
+            description?: string;
+            icon?: string | null;
+            /** @default true */
+            active?: boolean;
+            /** Format: int32 */
+            position?: number;
+            storage?: components["schemas"]["StorageInput"];
+            /** @description Start with what this role may do. */
+            copy_from?: string | null;
+        };
         /** @description A video: an upload, or a link to a video on another site. */
         NewVideo: {
             media_id?: components["schemas"]["Id"] | null;
@@ -4300,7 +4354,7 @@ export interface components {
         ProfileKind: "person" | "organization" | "group";
         /** @enum {string} */
         ProfileStatus: "active" | "pending" | "suspended";
-        /** @description At most `count` uses per `period_secs`. */
+        /** @description At most `count` uses per `period_secs`; a period of 0 is a lifetime cap. */
         Quota: {
             /** Format: int32 */
             count: number;
@@ -4410,6 +4464,16 @@ export interface components {
          * @enum {string}
          */
         Role: "owner" | "admin" | "moderator" | "member";
+        RoleChanges: {
+            title?: string | null;
+            description?: string | null;
+            /** @description `null` removes the icon. */
+            icon?: string | null;
+            active?: boolean | null;
+            /** Format: int32 */
+            position?: number | null;
+            storage?: components["schemas"]["StorageInput"] | null;
+        };
         RoleGrant: {
             /**
              * Format: date-time
@@ -4420,6 +4484,14 @@ export interface components {
         };
         RoleInfo: {
             key: string;
+            title: string;
+            description: string;
+            /** @description A Lucide icon name, such as `crown`. */
+            icon?: string | null;
+            /** @description Inactive roles can't be given; holders keep them. */
+            active: boolean;
+            /** Format: int32 */
+            position: number;
             /** @description Built in; it can't be deleted. */
             system: boolean;
             /** @description Admins can give it to accounts; the others follow from an account's state. */
@@ -4429,6 +4501,8 @@ export interface components {
              * @description Accounts holding it now.
              */
             holders: number;
+            /** @description Storage for each holder; absent: no limit from this role. */
+            storage: components["schemas"]["StorageLimits"];
         };
         RoleRequest: {
             /** @description `admin`, `moderator` or `member`. Ownership moves with `/transfer`. */
@@ -4495,6 +4569,33 @@ export interface components {
             reaction_counts: {
                 [key: string]: number;
             };
+        };
+        /** @description Storage limits in a request; `null` or absent is no limit. */
+        StorageInput: {
+            /**
+             * Format: int64
+             * @default null
+             */
+            bytes?: number | null;
+            /**
+             * Format: int32
+             * @default null
+             */
+            files?: number | null;
+            /**
+             * Format: int64
+             * @default null
+             */
+            max_file_bytes?: number | null;
+        };
+        /** @description How much an account may store. `None` is no limit. */
+        StorageLimits: {
+            /** Format: int64 */
+            bytes?: number | null;
+            /** Format: int32 */
+            files?: number | null;
+            /** Format: int64 */
+            max_file_bytes?: number | null;
         };
         Summary: {
             stats: components["schemas"]["Stats"];
@@ -4566,6 +4667,20 @@ export interface components {
         UploadForm: {
             /** Format: binary */
             file: string;
+        };
+        /** @description One permission as an account stands with it now. */
+        Usage: {
+            allowed: boolean;
+            quota?: components["schemas"]["Quota"] | null;
+            /** Format: int32 */
+            used: number;
+            /** Format: int32 */
+            remaining?: number | null;
+            /**
+             * Format: date-time
+             * @description When the window restarts; absent for lifetime caps and no quota.
+             */
+            resets_at?: string | null;
         };
         Variant: {
             url: string;
@@ -5597,6 +5712,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoleInfo"][];
+                };
+            };
+        };
+    };
+    createRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRole"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleInfo"];
+                };
+            };
+            /** @description `role_taken`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `role_built_in`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `role_in_use`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleChanges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -8953,6 +9178,35 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMyPermission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                permission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Usage"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -189,10 +189,25 @@ async fn upload(
     multipart: std::result::Result<Multipart, MultipartRejection>,
 ) -> ApiResult<(StatusCode, Json<Media>)> {
     let owner = viewer.require_profile()?;
-    state
-        .ext::<Acl>()
-        .consume(state.db(), viewer.account_id, &viewer.roles, UPLOAD)
+    let acl = state.ext::<Acl>();
+    acl.consume(state.db(), viewer.account_id, &viewer.roles, UPLOAD)
         .await?;
+    // The roles' storage limits: refuse before reading a byte when the
+    // account is already full, and cap this file at what's left.
+    let quota = acl.storage_limits(&viewer.roles);
+    let stored = sqlx::query!(
+        "SELECT bytes, files FROM account_storage WHERE account_id = $1",
+        viewer.account_id.get(),
+    )
+    .fetch_optional(state.db().rw())
+    .await
+    .map_err(Error::from)?
+    .map_or((0, 0), |r| (r.bytes, r.files));
+    if quota.files.is_some_and(|max| stored.1 >= max)
+        || quota.bytes.is_some_and(|max| stored.0 >= max)
+    {
+        return Err(Error::forbidden("storage_full").into());
+    }
     let mut multipart = multipart.map_err(|e| bad_body(e.body_text()))?;
     let mut field = loop {
         match multipart
@@ -233,10 +248,24 @@ async fn upload(
         MediaKind::Audio => settings.max_audio_mb,
         MediaKind::File => settings.max_file_mb,
     };
-    let limit = u64::from(limit_mb) * 1024 * 1024;
+    let left = quota.bytes.map(|max| (max - stored.0).max(0) as u64);
+    let limit = [
+        Some(u64::from(limit_mb) * 1024 * 1024),
+        quota.max_file_bytes.map(|b| b as u64),
+        left,
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    .unwrap_or(u64::MAX);
     let too_large = || {
-        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large")
-            .with_detail(format!("The limit is {limit_mb} MB."))
+        let code = if left == Some(limit) {
+            "storage_full"
+        } else {
+            "too_large"
+        };
+        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, code)
+            .with_detail(format!("The limit is {} MB.", limit.div_ceil(1024 * 1024)))
     };
 
     let id = state.new_id();
@@ -284,6 +313,25 @@ async fn upload(
 
     let processing = matches!(kind, MediaKind::Image | MediaKind::Video);
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    // Concurrent uploads by the same account are checked against each other.
+    if quota.bytes.is_some() || quota.files.is_some() {
+        let now = sqlx::query!(
+            "INSERT INTO account_storage (account_id) VALUES ($1)
+             ON CONFLICT (account_id) DO UPDATE SET account_id = EXCLUDED.account_id
+             RETURNING bytes, files",
+            viewer.account_id.get(),
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+        let over = quota.bytes.is_some_and(|max| now.bytes + size as i64 > max)
+            || quota.files.is_some_and(|max| now.files + 1 > max);
+        if over {
+            drop(tx);
+            let _ = storage.store.delete(&StorePath::from(key.as_str())).await;
+            return Err(Error::forbidden("storage_full").into());
+        }
+    }
     sqlx::query!(
         "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(hours => $10))",

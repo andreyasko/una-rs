@@ -4,16 +4,18 @@
 //! [`una_kernel::PermissionSpec`]); a site overrides grants per role in
 //! `role_permissions`. Every check reads an in-memory snapshot that nodes
 //! reload when an override changes. `admin` holds every permission without
-//! quotas.
+//! quotas. Roles also carry storage limits, read from the same snapshot.
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 use arc_swap::ArcSwap;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use una_core::{Error, Id, Result};
 use una_db::Db;
-use una_kernel::{AppState, Manifest, Module, PermissionSpec, Quota, Registrar, notify, roles};
+use una_kernel::{
+    AppState, Job, Manifest, Module, PermissionSpec, Quota, Registrar, notify, roles,
+};
 use utoipa::ToSchema;
 
 const CHANGE_TOPIC: &str = "acl";
@@ -39,6 +41,22 @@ impl Module for AclModule {
         r.on_change(CHANGE_TOPIC, |state: AppState| async move {
             state.ext::<Acl>().reload(state.db()).await
         });
+        r.job::<PruneUsage>();
+        r.cron("acl.prune_usage", "0 23 4 * * *", PruneUsage);
+    }
+}
+
+/// Drops usage counts of windows that have ended, daily.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct PruneUsage;
+
+impl Job for PruneUsage {
+    const KIND: &'static str = "acl.prune_usage";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let longest = state.ext::<Acl>().longest_period_secs();
+        prune_usage(state.db(), longest).await?;
+        Ok(())
     }
 }
 
@@ -120,9 +138,44 @@ pub struct Grant {
     pub quota: Option<Quota>,
 }
 
+/// How much an account may store. `None` is no limit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct StorageLimits {
+    pub bytes: Option<i64>,
+    pub files: Option<i32>,
+    pub max_file_bytes: Option<i64>,
+}
+
+impl StorageLimits {
+    /// The larger of two limits, where no limit is the largest.
+    fn most_generous(self, other: Self) -> Self {
+        fn max<T: Ord>(a: Option<T>, b: Option<T>) -> Option<T> {
+            Some(a?.max(b?))
+        }
+        Self {
+            bytes: max(self.bytes, other.bytes),
+            files: max(self.files, other.files),
+            max_file_bytes: max(self.max_file_bytes, other.max_file_bytes),
+        }
+    }
+}
+
+/// One permission as an account stands with it now.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Usage {
+    pub allowed: bool,
+    /// Absent: unlimited (or not allowed).
+    pub quota: Option<Quota>,
+    pub used: u32,
+    pub remaining: Option<u32>,
+    /// When the window restarts; absent for lifetime caps and no quota.
+    pub resets_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 pub struct Acl {
     specs: HashMap<&'static str, PermissionSpec>,
     overrides: ArcSwap<HashMap<(String, String), Grant>>,
+    limits: ArcSwap<HashMap<String, StorageLimits>>,
 }
 
 impl Acl {
@@ -130,10 +183,28 @@ impl Acl {
         Self {
             specs: specs.iter().map(|s| (s.key, *s)).collect(),
             overrides: ArcSwap::default(),
+            limits: ArcSwap::default(),
         }
     }
 
     pub async fn reload(&self, db: &Db) -> anyhow::Result<()> {
+        let limits =
+            sqlx::query!("SELECT key, storage_bytes, storage_files, max_file_bytes FROM roles")
+                .fetch_all(db.rw())
+                .await?
+                .into_iter()
+                .map(|r| {
+                    (
+                        r.key,
+                        StorageLimits {
+                            bytes: r.storage_bytes,
+                            files: r.storage_files,
+                            max_file_bytes: r.max_file_bytes,
+                        },
+                    )
+                })
+                .collect();
+        self.limits.store(std::sync::Arc::new(limits));
         let rows = sqlx::query!(
             "SELECT role, permission, allowed, quota_count, quota_period_secs FROM role_permissions"
         )
@@ -196,6 +267,19 @@ impl Acl {
         best
     }
 
+    /// The most generous storage limits of `roles`; admins have none.
+    pub fn storage_limits(&self, roles: &RoleSet) -> StorageLimits {
+        if roles.is_admin() {
+            return StorageLimits::default();
+        }
+        let limits = self.limits.load();
+        roles
+            .iter()
+            .map(|role| limits.get(role).copied().unwrap_or_default())
+            .reduce(StorageLimits::most_generous)
+            .unwrap_or_default()
+    }
+
     pub fn allows(&self, roles: &RoleSet, permission: &str) -> bool {
         self.grant(roles, permission).is_some()
     }
@@ -223,9 +307,11 @@ impl Acl {
             Some(Some(quota)) => quota,
         };
         let period = f64::from(quota.period_secs);
+        // A lifetime cap counts in one window that never ends.
         let used = sqlx::query!(
             r#"INSERT INTO permission_usage (account_id, permission, window_start, used)
-               VALUES ($1, $2, date_bin(make_interval(secs => $3), now(), 'epoch'), 1)
+               VALUES ($1, $2, CASE WHEN $3::float8 = 0 THEN 'epoch'::timestamptz
+                                    ELSE date_bin(make_interval(secs => $3), now(), 'epoch') END, 1)
                ON CONFLICT (account_id, permission, window_start)
                    DO UPDATE SET used = permission_usage.used + 1
                    WHERE permission_usage.used < $4
@@ -239,10 +325,75 @@ impl Acl {
         .await?;
         match used {
             Some(_) => Ok(()),
+            None if quota.period_secs == 0 => Err(Error::forbidden("quota_used_up")),
             None => Err(Error::RateLimited {
                 retry_after_secs: until_window_end(quota.period_secs),
             }),
         }
+    }
+
+    /// How many uses of `permission` the account has left, without using one.
+    pub async fn usage(
+        &self,
+        db: &Db,
+        account_id: Id,
+        roles: &RoleSet,
+        permission: &str,
+    ) -> Result<Usage> {
+        let quota = match self.grant(roles, permission) {
+            None => {
+                return Ok(Usage {
+                    allowed: false,
+                    quota: None,
+                    used: 0,
+                    remaining: Some(0),
+                    resets_at: None,
+                });
+            }
+            Some(quota) => quota,
+        };
+        let Some(quota) = quota else {
+            return Ok(Usage {
+                allowed: true,
+                quota: None,
+                used: 0,
+                remaining: None,
+                resets_at: None,
+            });
+        };
+        let row = sqlx::query!(
+            r#"SELECT coalesce((SELECT used FROM permission_usage
+                                WHERE account_id = $1 AND permission = $2 AND window_start = w.start), 0) AS "used!",
+                      w.start AS "start!"
+               FROM (SELECT CASE WHEN $3::float8 = 0 THEN 'epoch'::timestamptz
+                                 ELSE date_bin(make_interval(secs => $3), now(), 'epoch') END AS start) w"#,
+            account_id.get(),
+            permission,
+            f64::from(quota.period_secs),
+        )
+        .fetch_one(db.ro())
+        .await?;
+        let used = u32::try_from(row.used).unwrap_or(0);
+        Ok(Usage {
+            allowed: true,
+            quota: Some(quota),
+            used,
+            remaining: Some(quota.count.saturating_sub(used)),
+            resets_at: (quota.period_secs > 0)
+                .then(|| row.start + chrono::Duration::seconds(i64::from(quota.period_secs))),
+        })
+    }
+
+    /// The longest quota period in use, for pruning old usage rows.
+    pub fn longest_period_secs(&self) -> u32 {
+        let defaults = self.specs.values().filter_map(|s| s.quota);
+        let overrides = self.overrides.load();
+        let site = overrides.values().filter_map(|g| g.quota);
+        defaults
+            .chain(site)
+            .map(|q| q.period_secs)
+            .max()
+            .unwrap_or(0)
     }
 
     /// Declared permissions, sorted by key.
@@ -327,6 +478,131 @@ impl Acl {
     }
 }
 
+/// A role's editable properties.
+#[derive(Debug, Clone, Default)]
+pub struct RoleProps {
+    pub title: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub active: bool,
+    pub position: i32,
+    pub limits: StorageLimits,
+}
+
+impl Acl {
+    /// Adds a role, holding what `copy_from` holds (its defaults and this
+    /// site's overrides) so a new tier starts from an existing one.
+    pub async fn create_role(
+        &self,
+        db: &Db,
+        key: &str,
+        props: &RoleProps,
+        copy_from: Option<&str>,
+    ) -> Result<()> {
+        let mut tx = db.rw().begin().await?;
+        let inserted = sqlx::query!(
+            "INSERT INTO roles (key, title, description, icon, active, position, storage_bytes, storage_files, max_file_bytes)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (key) DO NOTHING",
+            key,
+            props.title,
+            props.description,
+            props.icon,
+            props.active,
+            props.position,
+            props.limits.bytes,
+            props.limits.files,
+            props.limits.max_file_bytes,
+        )
+        .execute(&mut *tx)
+        .await?;
+        if inserted.rows_affected() == 0 {
+            return Err(Error::conflict("role_taken"));
+        }
+        if let Some(source) = copy_from {
+            let exists =
+                sqlx::query_scalar!("SELECT 1 AS \"one!\" FROM roles WHERE key = $1", source)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            if exists.is_none() {
+                return Err(Error::not_found("role"));
+            }
+            let source_set = RoleSet(vec![source.to_owned()]);
+            for spec in self.specs.values() {
+                if let Some(quota) = self.grant(&source_set, spec.key) {
+                    sqlx::query!(
+                        "INSERT INTO role_permissions (role, permission, allowed, quota_count, quota_period_secs)
+                         VALUES ($1, $2, true, $3, $4)",
+                        key,
+                        spec.key,
+                        quota.map(|q| q.count as i32),
+                        quota.map(|q| q.period_secs as i32),
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
+        }
+        notify(&mut tx, CHANGE_TOPIC).await?;
+        tx.commit().await?;
+        self.reload(db).await?;
+        Ok(())
+    }
+
+    /// Changes a role's properties.
+    pub async fn update_role(&self, db: &Db, key: &str, props: &RoleProps) -> Result<()> {
+        let mut tx = db.rw().begin().await?;
+        let updated = sqlx::query!(
+            "UPDATE roles SET title = $2, description = $3, icon = $4, active = $5, position = $6,
+                              storage_bytes = $7, storage_files = $8, max_file_bytes = $9
+             WHERE key = $1",
+            key,
+            props.title,
+            props.description,
+            props.icon,
+            props.active,
+            props.position,
+            props.limits.bytes,
+            props.limits.files,
+            props.limits.max_file_bytes,
+        )
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Err(Error::not_found("role"));
+        }
+        notify(&mut tx, CHANGE_TOPIC).await?;
+        tx.commit().await?;
+        self.reload(db).await?;
+        Ok(())
+    }
+
+    /// Deletes a role nobody holds; built-in roles stay.
+    pub async fn delete_role(&self, db: &Db, key: &str) -> Result<()> {
+        let mut tx = db.rw().begin().await?;
+        let row = sqlx::query!(
+            r#"SELECT is_system, EXISTS (SELECT 1 FROM account_roles WHERE role = $1) AS "held!"
+               FROM roles WHERE key = $1 FOR UPDATE"#,
+            key,
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::not_found("role"))?;
+        if row.is_system {
+            return Err(Error::forbidden("role_built_in"));
+        }
+        if row.held {
+            return Err(Error::conflict("role_in_use"));
+        }
+        sqlx::query!("DELETE FROM roles WHERE key = $1", key)
+            .execute(&mut *tx)
+            .await?;
+        notify(&mut tx, CHANGE_TOPIC).await?;
+        tx.commit().await?;
+        self.reload(db).await?;
+        Ok(())
+    }
+}
+
 /// Grants or renews a role for an account.
 pub async fn assign_role(
     db: &Db,
@@ -335,12 +611,25 @@ pub async fn assign_role(
     expires_in: Option<Duration>,
     by: Option<Id>,
 ) -> Result<()> {
+    let active = sqlx::query_scalar!("SELECT active FROM roles WHERE key = $1", role)
+        .fetch_optional(db.rw())
+        .await?
+        .ok_or(Error::not_found("role"))?;
+    if !active {
+        return Err(Error::invalid(
+            "role",
+            "role_inactive",
+            "This role is turned off.",
+        ));
+    }
     let expires = expires_in.map(|d| d.as_secs_f64());
-    let result = sqlx::query!(
+    // A new end date is a new term: the holder is reminded again before it.
+    sqlx::query!(
         "INSERT INTO account_roles (account_id, role, expires_at, granted_by)
-         SELECT $1, key, now() + make_interval(secs => $3), $4 FROM roles WHERE key = $2
+         VALUES ($1, $2, now() + make_interval(secs => $3), $4)
          ON CONFLICT (account_id, role) DO UPDATE
-             SET expires_at = EXCLUDED.expires_at, granted_by = EXCLUDED.granted_by, granted_at = now()",
+             SET expires_at = EXCLUDED.expires_at, granted_by = EXCLUDED.granted_by,
+                 granted_at = now(), reminded_at = NULL",
         account_id.get(),
         role,
         expires,
@@ -348,11 +637,20 @@ pub async fn assign_role(
     )
     .execute(db.rw())
     .await?;
-    if result.rows_affected() == 0 {
-        Err(Error::not_found("role"))
-    } else {
-        Ok(())
-    }
+    Ok(())
+}
+
+/// Removes usage counts whose windows ended more than a day ago.
+pub async fn prune_usage(db: &Db, longest_period_secs: u32) -> Result<u64> {
+    let done = sqlx::query!(
+        "DELETE FROM permission_usage
+         WHERE window_start <> 'epoch'::timestamptz
+           AND window_start < now() - make_interval(secs => $1) - interval '1 day'",
+        f64::from(longest_period_secs),
+    )
+    .execute(db.rw())
+    .await?;
+    Ok(done.rows_affected())
 }
 
 pub async fn revoke_role(db: &Db, account_id: Id, role: &str) -> Result<()> {
@@ -366,8 +664,15 @@ pub async fn revoke_role(db: &Db, account_id: Id, role: &str) -> Result<()> {
     Ok(())
 }
 
-/// Uses per second; compares quotas with different periods.
+/// Uses per second; compares quotas with different periods. A recurring
+/// quota beats a lifetime cap, and of two caps the larger wins.
 fn more_generous(a: Quota, b: Quota) -> Quota {
+    match (a.period_secs, b.period_secs) {
+        (0, 0) => return if b.count > a.count { b } else { a },
+        (0, _) => return b,
+        (_, 0) => return a,
+        _ => {}
+    }
     let rate = |q: Quota| f64::from(q.count) / f64::from(q.period_secs);
     if rate(b) > rate(a) { b } else { a }
 }

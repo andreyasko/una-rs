@@ -10,19 +10,13 @@ import { useLoad } from '@/lib/use-load';
 type Permission = Schema<'PermissionInfo'>;
 type Quota = Schema<'Quota'>;
 
-const BUILT_IN = ['guest', 'member', 'moderator', 'admin'];
-
-function rolesOf(permissions: Permission[]): string[] {
-    const extra = new Set<string>();
-    for (const p of permissions) {
-        for (const role of [...p.default_roles, ...Object.keys(p.overrides)]) if (!BUILT_IN.includes(role)) extra.add(role);
-    }
-    return [...BUILT_IN, ...[...extra].sort()];
-}
+/** Columns: the site's roles in their order. Admins hold everything, and suspended accounts nothing. */
+const FIXED = new Set(['admin', 'suspended']);
 
 function quotaText(quota?: Quota | null): string {
     if (!quota) return 'no limit';
     const { count, period_secs: secs } = quota;
+    if (secs === 0) return `${count} ever`;
     const period = secs % 86400 === 0 ? `${secs / 86400} d` : secs % 3600 === 0 ? `${secs / 3600} h` : `${secs} s`;
     return `${count} per ${period}`;
 }
@@ -36,13 +30,14 @@ type Choice = 'default' | 'allow' | 'deny';
 export function PermissionGrid({ module }: { module?: string }) {
     const confirmed = useConfirmed();
     const { data, error, loading, reload } = useLoad(() => api.GET('/api/v1/admin/permissions'));
+    const roleList = useLoad(() => api.GET('/api/v1/admin/roles'));
     const [filter, setFilter] = useState('');
     const [picked, setPicked] = useState('');
     const [selected, setSelected] = useState<string | null>(null);
     const [saveError, setSaveError] = useState<unknown>(null);
     const [busy, setBusy] = useState(false);
 
-    const roles = data ? rolesOf(data) : BUILT_IN;
+    const roles = (roleList.data ?? []).filter((r) => !FIXED.has(r.key)).map((r) => r.key);
     const only = module ?? picked;
     const modules = [...new Set((data ?? []).map((p) => p.module))].sort();
     const shown = (data ?? []).filter(
@@ -87,6 +82,7 @@ export function PermissionGrid({ module }: { module?: string }) {
                             </Select>
                         )}
                     </div>
+                    <p className="text-xs text-muted">Admins hold every permission, and suspended accounts none, so they have no column.</p>
                     {!shown.length && <p className="text-sm text-muted">{module ? 'This module declares no permissions.' : 'No permissions match.'}</p>}
                     <div className="overflow-x-auto rounded-lg border border-line bg-panel">
                         <table className="w-full text-sm">
@@ -181,7 +177,7 @@ function QuotaRow({ role, quota, busy, onSave }: { role: string; quota: Quota | 
                 <Field label="Uses">
                     <Input type="number" min={0} step={1} placeholder="No limit" value={count} onChange={(e) => setCount(e.target.value)} className="w-28" />
                 </Field>
-                <Field label="Per hours">
+                <Field label="Per hours" hint="0: ever">
                     <Input type="number" min={0} step="any" value={hours} onChange={(e) => setHours(e.target.value)} className="w-24" disabled={count === ''} />
                 </Field>
                 <Button type="submit" disabled={busy}>Save</Button>

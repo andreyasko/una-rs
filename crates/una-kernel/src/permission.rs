@@ -41,7 +41,7 @@ pub struct PermissionSpec {
     pub quota: Option<Quota>,
 }
 
-/// At most `count` uses per `period_secs`.
+/// At most `count` uses per `period_secs`; a period of 0 is a lifetime cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Quota {
     pub count: u32,

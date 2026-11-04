@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE roles SET title = $2, description = $3, icon = $4, active = $5, position = $6,\n                              storage_bytes = $7, storage_files = $8, max_file_bytes = $9\n             WHERE key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Int4",
+        "Int8",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c71acfdf7bb1a92524b28979e098995428a82aefbb79a41edba1cfe4bca960fe"
+}

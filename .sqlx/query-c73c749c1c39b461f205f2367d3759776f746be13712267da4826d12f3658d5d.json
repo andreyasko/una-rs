@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO permission_usage (account_id, permission, window_start, used)\n               VALUES ($1, $2, CASE WHEN $3::float8 = 0 THEN 'epoch'::timestamptz\n                                    ELSE date_bin(make_interval(secs => $3), now(), 'epoch') END, 1)\n               ON CONFLICT (account_id, permission, window_start)\n                   DO UPDATE SET used = permission_usage.used + 1\n                   WHERE permission_usage.used < $4\n               RETURNING used",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "permission_usage",
+            "name": "used"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Float8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c73c749c1c39b461f205f2367d3759776f746be13712267da4826d12f3658d5d"
+}

@@ -25,8 +25,13 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 mod accounts;
+mod role_admin;
+
+pub use role_admin::RemindExpiring;
 
 pub const MANAGE: &str = "admin.manage";
+/// Give and take roles other than the staff roles; admins hold it anyway.
+pub const ASSIGN_ROLES: &str = "admin.assign_roles";
 
 pub struct AdminModule;
 
@@ -42,9 +47,23 @@ impl Module for AdminModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<AdminSettings>();
+        r.settings::<RoleSettings>();
+        r.translations("en", include_str!("../i18n/en.json"));
+        r.job::<role_admin::RemindExpiring>();
+        r.cron(
+            "admin.remind_role_expiry",
+            "0 7 * * * *",
+            role_admin::RemindExpiring,
+        );
         r.permission(PermissionSpec {
             key: MANAGE,
             description: "Change site settings, modules and permissions.",
+            granted_to: &[roles::ADMIN],
+            quota: None,
+        });
+        r.permission(PermissionSpec {
+            key: ASSIGN_ROLES,
+            description: "Find accounts and give or take roles other than moderator and admin.",
             granted_to: &[roles::ADMIN],
             quota: None,
         });
@@ -57,7 +76,8 @@ impl Module for AdminModule {
                 .routes(routes!(list_permissions))
                 .routes(routes!(set_grant, reset_grant))
                 .routes(routes!(audit_log))
-                .merge(accounts::routes()),
+                .merge(accounts::routes())
+                .merge(role_admin::routes()),
         );
     }
 }
@@ -81,10 +101,48 @@ impl SettingsGroup for AdminSettings {
     const KEY: &'static str = "admin";
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct RoleSettings {
+    /// Days before a role ends that its holder is emailed; 0 sends nothing.
+    pub expiry_notice_days: u32,
+    /// Email people when they're given a role.
+    pub email_on_grant: bool,
+}
+
+impl Default for RoleSettings {
+    fn default() -> Self {
+        Self {
+            expiry_notice_days: 3,
+            email_on_grant: true,
+        }
+    }
+}
+
+impl SettingsGroup for RoleSettings {
+    const KEY: &'static str = "roles";
+
+    fn validate(&self) -> std::result::Result<(), Vec<una_core::FieldError>> {
+        if self.expiry_notice_days > 60 {
+            return Err(vec![una_core::FieldError::new(
+                "expiry_notice_days",
+                "out_of_range",
+                "Must be 0 to 60.",
+            )]);
+        }
+        Ok(())
+    }
+}
+
 /// The viewer's account, if it may use the admin API. Other modules'
 /// admin endpoints call this too.
 pub async fn require_admin(state: &AppState, viewer: &Viewer) -> Result<Id> {
     state.ext::<Acl>().check(&viewer.roles, MANAGE)?;
+    require_two_factor(state, viewer).await?;
+    Ok(viewer.account_id)
+}
+
+async fn require_two_factor(state: &AppState, viewer: &Viewer) -> Result<()> {
     if state.settings().get::<AdminSettings>().require_two_factor {
         let two_factor = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
@@ -96,7 +154,7 @@ pub async fn require_admin(state: &AppState, viewer: &Viewer) -> Result<Id> {
             return Err(Error::forbidden("two_factor_required"));
         }
     }
-    Ok(viewer.account_id)
+    Ok(())
 }
 
 /// The viewer's account, if it may make admin changes: an admin who
@@ -107,6 +165,31 @@ pub async fn require_admin_change(state: &AppState, viewer: &Viewer) -> Result<I
         return Err(Error::forbidden("confirmation_required"));
     }
     Ok(account)
+}
+
+/// Who may give roles: admins (`full`), or accounts a site grants
+/// `admin.assign_roles`, who can't touch the staff roles. Both need
+/// two-factor where admins do, and changes need a recent confirmation.
+pub(crate) async fn require_role_assigner(
+    state: &AppState,
+    viewer: &Viewer,
+    change: bool,
+) -> Result<(Id, bool)> {
+    let acl = state.ext::<Acl>();
+    if acl.allows(&viewer.roles, MANAGE) {
+        let account = if change {
+            require_admin_change(state, viewer).await?
+        } else {
+            require_admin(state, viewer).await?
+        };
+        return Ok((account, true));
+    }
+    acl.check(&viewer.roles, ASSIGN_ROLES)?;
+    require_two_factor(state, viewer).await?;
+    if change && !una_identity::recently_confirmed(state, viewer.session_id).await? {
+        return Err(Error::forbidden("confirmation_required"));
+    }
+    Ok((viewer.account_id, false))
 }
 
 /// Records an admin change in the audit log.
@@ -354,14 +437,15 @@ async fn set_grant(
     Json(request): Json<GrantRequest>,
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer).await?;
-    if request
-        .quota
-        .is_some_and(|q| q.count == 0 || q.period_secs == 0)
-    {
+    // Admins hold every permission; a grant for them would change nothing.
+    if role == roles::ADMIN {
+        return Err(Error::forbidden("admin_holds_everything").into());
+    }
+    if request.quota.is_some_and(|q| q.count == 0) {
         return Err(Error::invalid(
             "quota",
             "invalid_quota",
-            "Count and period must be positive.",
+            "Allow at least one use; a period of 0 is a lifetime cap.",
         )
         .into());
     }

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO role_permissions (role, permission, allowed, quota_count, quota_period_secs)\n                         VALUES ($1, $2, true, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b8eb1f712050395f202126246ced7ec3924f204b7eea8753cf58c85297a69c75"
+}

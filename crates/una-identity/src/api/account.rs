@@ -517,3 +517,26 @@ pub async fn recently_confirmed(state: &AppState, session: Id) -> una_core::Resu
     .await?
     .unwrap_or(false))
 }
+
+/// How the viewer stands with one permission: whether they hold it, its
+/// quota and how many uses are left, so clients can say so before an
+/// action is refused.
+#[utoipa::path(
+    get, path = "/me/permissions/{permission}", tag = "account", operation_id = "getMyPermission",
+    params(("permission" = String, Path)),
+    responses((status = 200, body = una_acl::Usage), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+pub(super) async fn my_permission(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(permission): Path<String>,
+) -> ApiResult<Json<una_acl::Usage>> {
+    let acl = state.ext::<Acl>();
+    if !acl.specs().iter().any(|s| s.key == permission) {
+        return Err(Error::not_found("permission").into());
+    }
+    Ok(Json(
+        acl.usage(state.db(), viewer.account_id, &viewer.roles, &permission)
+            .await?,
+    ))
+}

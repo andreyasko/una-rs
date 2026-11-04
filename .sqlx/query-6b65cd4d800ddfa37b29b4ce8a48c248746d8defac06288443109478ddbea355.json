@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM permission_usage\n         WHERE window_start <> 'epoch'::timestamptz\n           AND window_start < now() - make_interval(secs => $1) - interval '1 day'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6b65cd4d800ddfa37b29b4ce8a48c248746d8defac06288443109478ddbea355"
+}

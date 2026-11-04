@@ -16,56 +16,19 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::{audit, require_admin, require_admin_change};
+use crate::{audit, require_role_assigner};
 
 /// Roles that follow from an account's state (signed in, email confirmed,
 /// suspended) rather than being assigned.
-const DERIVED: [&str; 5] = ["guest", "member", "unconfirmed", "pending", "suspended"];
+/// Roles only admins give: they hold moderation and admin powers.
+const STAFF: [&str; 2] = [una_kernel::roles::MODERATOR, una_kernel::roles::ADMIN];
+
+pub(crate) const DERIVED: [&str; 5] = ["guest", "member", "unconfirmed", "pending", "suspended"];
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(list_roles))
         .routes(routes!(list_accounts))
         .routes(routes!(grant_role, revoke_role))
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct RoleInfo {
-    pub key: String,
-    /// Built in; it can't be deleted.
-    pub system: bool,
-    /// Admins can give it to accounts; the others follow from an account's state.
-    pub assignable: bool,
-    /// Accounts holding it now.
-    pub holders: i64,
-}
-
-/// The site's roles, with how many accounts hold each.
-#[utoipa::path(get, path = "/admin/roles", tag = "admin", operation_id = "listRoles", responses((status = 200, body = Vec<RoleInfo>)))]
-async fn list_roles(
-    State(state): State<AppState>,
-    viewer: Viewer,
-) -> ApiResult<Json<Vec<RoleInfo>>> {
-    require_admin(&state, &viewer).await?;
-    let rows = sqlx::query!(
-        r#"SELECT r.key, r.is_system,
-                  (SELECT count(*) FROM account_roles a
-                   WHERE a.role = r.key AND (a.expires_at IS NULL OR a.expires_at > now())) AS "holders!"
-           FROM roles r ORDER BY r.created_at, r.key"#
-    )
-    .fetch_all(state.db().ro())
-    .await
-    .map_err(Error::from)?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|r| RoleInfo {
-                assignable: !DERIVED.contains(&r.key.as_str()),
-                key: r.key,
-                system: r.is_system,
-                holders: r.holders,
-            })
-            .collect(),
-    ))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -127,7 +90,7 @@ async fn list_accounts(
     viewer: Viewer,
     Query(query): Query<AccountsQuery>,
 ) -> ApiResult<Json<Page<AdminAccount>>> {
-    require_admin(&state, &viewer).await?;
+    require_role_assigner(&state, &viewer, false).await?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -258,7 +221,10 @@ async fn grant_role(
     Path((id, role)): Path<(Id, String)>,
     Json(grant): Json<RoleGrant>,
 ) -> ApiResult<StatusCode> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let (by, full) = require_role_assigner(&state, &viewer, true).await?;
+    if !full && STAFF.contains(&role.as_str()) {
+        return Err(Error::forbidden("staff_role").into());
+    }
     if DERIVED.contains(&role.as_str()) {
         return Err(Error::invalid(
             "role",
@@ -281,6 +247,9 @@ async fn grant_role(
     };
     exists(&state, id).await?;
     una_acl::assign_role(state.db(), id, &role, expires_in, Some(by)).await?;
+    if state.settings().get::<crate::RoleSettings>().email_on_grant {
+        tell_granted(&state, id, &role, grant.expires_at).await?;
+    }
     let details = json!({ "role": role, "expires_at": grant.expires_at });
     audit(&state, by, ip, "role.grant", &id.to_string(), details).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -303,7 +272,10 @@ async fn revoke_role(
     ip: ClientIp,
     Path((id, role)): Path<(Id, String)>,
 ) -> ApiResult<StatusCode> {
-    let by = require_admin_change(&state, &viewer).await?;
+    let (by, full) = require_role_assigner(&state, &viewer, true).await?;
+    if !full && STAFF.contains(&role.as_str()) {
+        return Err(Error::forbidden("staff_role").into());
+    }
     if id == by && role == una_kernel::roles::ADMIN {
         return Err(Error::forbidden("own_admin_role").into());
     }
@@ -326,4 +298,38 @@ async fn exists(state: &AppState, id: Id) -> una_core::Result<()> {
         .fetch_optional(state.db().ro())
         .await?;
     found.map(|_| ()).ok_or(Error::not_found("account"))
+}
+
+/// Emails the account that it holds `role` now.
+async fn tell_granted(
+    state: &AppState,
+    account: Id,
+    role: &str,
+    until: Option<DateTime<Utc>>,
+) -> una_core::Result<()> {
+    let mut tx = state.db().rw().begin().await?;
+    let row = sqlx::query!(
+        r#"SELECT a.email::text AS "email!", a.locale, x.title
+           FROM accounts a, roles x WHERE a.id = $1 AND x.key = $2"#,
+        account.get(),
+        role,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let until = until.map_or(String::new(), |at| {
+        format!(" until {}", at.format("%Y-%m-%d"))
+    });
+    una_mail::SendEmail {
+        to: row.email,
+        locale: row.locale,
+        template: "admin.email.role_granted".into(),
+        args: std::collections::BTreeMap::from([
+            ("role".into(), row.title),
+            ("until".into(), until),
+        ]),
+    }
+    .queue(&mut tx, state.ids())
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }

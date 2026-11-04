@@ -1258,7 +1258,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "The site's roles, with how many accounts hold each.",
+        "summary": "The site's roles in display order, with how many accounts hold each.",
         "operationId": "listRoles",
         "responses": {
           "200": {
@@ -1269,6 +1269,142 @@
                   "items": {
                     "$ref": "#/components/schemas/RoleInfo"
                   }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a role, optionally holding what another role holds.",
+        "operationId": "createRole",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRole"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`role_taken`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/roles/{key}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a role nobody holds. Built-in roles can't be deleted.",
+        "operationId": "deleteRole",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "`role_built_in`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`role_in_use`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a role's properties.",
+        "operationId": "updateRole",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5925,6 +6061,45 @@
             }
           },
           "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/permissions/{permission}": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "How the viewer stands with one permission: whether they hold it, its\nquota and how many uses are left, so clients can say so before an\naction is refused.",
+        "operationId": "getMyPermission",
+        "parameters": [
+          {
+            "name": "permission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11805,6 +11980,49 @@
           "organization"
         ]
       },
+      "NewRole": {
+        "type": "object",
+        "required": [
+          "key",
+          "title"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Lowercase letters, digits and `_`, starting with a letter: `gold`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "active": {
+            "type": "boolean",
+            "default": true
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageInput"
+          },
+          "copy_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Start with what this role may do."
+          }
+        }
+      },
       "NewVideo": {
         "type": "object",
         "description": "A video: an upload, or a link to a video on another site.",
@@ -14377,7 +14595,7 @@
       },
       "Quota": {
         "type": "object",
-        "description": "At most `count` uses per `period_secs`.",
+        "description": "At most `count` uses per `period_secs`; a period of 0 is a lifetime cap.",
         "required": [
           "count",
           "period_secs"
@@ -14778,6 +14996,54 @@
           "member"
         ]
       },
+      "RoleChanges": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` removes the icon."
+          },
+          "active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "storage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StorageInput",
+                "description": "Replaces all three limits."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "RoleGrant": {
         "type": "object",
         "properties": {
@@ -14796,13 +15062,39 @@
         "type": "object",
         "required": [
           "key",
+          "title",
+          "description",
+          "active",
+          "position",
           "system",
           "assignable",
-          "holders"
+          "holders",
+          "storage"
         ],
         "properties": {
           "key": {
             "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Lucide icon name, such as `crown`."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Inactive roles can't be given; holders keep them."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
           },
           "system": {
             "type": "boolean",
@@ -14816,6 +15108,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Accounts holding it now."
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageLimits",
+            "description": "Storage for each holder; absent: no limit from this role."
           }
         }
       },
@@ -15002,6 +15298,63 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "StorageInput": {
+        "type": "object",
+        "description": "Storage limits in a request; `null` or absent is no limit.",
+        "properties": {
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "default": null
+          },
+          "max_file_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          }
+        }
+      },
+      "StorageLimits": {
+        "type": "object",
+        "description": "How much an account may store. `None` is no limit.",
+        "properties": {
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "max_file_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -15258,6 +15611,51 @@
             "type": "string",
             "format": "binary",
             "contentMediaType": "application/octet-stream"
+          }
+        }
+      },
+      "Usage": {
+        "type": "object",
+        "description": "One permission as an account stands with it now.",
+        "required": [
+          "allowed",
+          "used"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Quota",
+                "description": "Absent: unlimited (or not allowed)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "resets_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the window restarts; absent for lifetime caps and no quota."
           }
         }
       },

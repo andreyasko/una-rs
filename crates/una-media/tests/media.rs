@@ -377,3 +377,54 @@ async fn profiles_claim_uploads_as_public_avatars(pool: PgPool) {
             .unwrap();
     assert!(expires.is_some());
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn roles_limit_storage(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let small = jpeg(10, 10);
+    // Members may keep two files, each at most 4 KB, 6 KB in all.
+    sqlx::query(
+        "UPDATE roles SET storage_files = 2, max_file_bytes = 4096, storage_bytes = 6144 WHERE key = 'member'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.state()
+        .ext::<una_acl::Acl>()
+        .reload(app.state().db())
+        .await
+        .unwrap();
+
+    let large = jpeg(400, 400);
+    assert!(large.len() > 4096);
+    let reply = app.upload(&ana.auth, "large.jpg", &large).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::PAYLOAD_TOO_LARGE, Some("too_large"))
+    );
+    let first = app.upload(&ana.auth, "a.jpg", &small).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    assert_eq!(
+        app.upload(&ana.auth, "b.jpg", &small).await.status,
+        StatusCode::CREATED
+    );
+    let third = app.upload(&ana.auth, "c.jpg", &small).await;
+    assert_eq!(
+        (third.status, third.code()),
+        (StatusCode::FORBIDDEN, Some("storage_full"))
+    );
+
+    // Deleting one frees its place.
+    let id = first.body["id"].as_str().unwrap();
+    assert_eq!(
+        app.delete(&format!("/api/v1/media/{id}"), &ana.auth)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.upload(&ana.auth, "c.jpg", &small).await.status,
+        StatusCode::CREATED
+    );
+}

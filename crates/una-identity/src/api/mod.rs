@@ -136,6 +136,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::forgot_password))
         .routes(routes!(auth::reset_password))
         .routes(routes!(account::me))
+        .routes(routes!(account::my_permission))
         .routes(routes!(account::set_active_profile))
         .routes(routes!(account::change_password))
         .routes(routes!(account::list_sessions))

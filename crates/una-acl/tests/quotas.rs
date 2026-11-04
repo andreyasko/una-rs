@@ -143,3 +143,108 @@ async fn roles_can_be_assigned_with_expiry(pool: PgPool) {
         .unwrap();
     assert_eq!(held, 0);
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn lifetime_caps_usage_and_new_roles(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let account = account(&pool).await;
+    let acl = Acl::new(SPECS);
+    acl.reload(&db).await.unwrap();
+
+    // A new role starts from member's grants, with its own storage limits.
+    acl.create_role(
+        &db,
+        "trial",
+        &una_acl::RoleProps {
+            title: "Trial".into(),
+            active: true,
+            limits: una_acl::StorageLimits {
+                bytes: Some(1_000),
+                files: Some(2),
+                max_file_bytes: None,
+            },
+            ..Default::default()
+        },
+        Some("member"),
+    )
+    .await
+    .unwrap();
+    let trial = RoleSet::from_names(["trial".to_owned()]);
+    assert_eq!(
+        acl.grant(&trial, "posts.create"),
+        Some(Some(Quota {
+            count: 2,
+            period_secs: 3600
+        }))
+    );
+    assert_eq!(acl.storage_limits(&trial).files, Some(2));
+    // With member too (no limits), the most generous wins.
+    let both = RoleSet::from_names(["trial".to_owned(), "member".to_owned()]);
+    assert_eq!(acl.storage_limits(&both).files, None);
+
+    // A lifetime cap: one use, ever.
+    acl.set_grant(
+        &db,
+        "trial",
+        "posts.create",
+        Some(Grant {
+            allowed: true,
+            quota: Some(Quota {
+                count: 1,
+                period_secs: 0,
+            }),
+        }),
+    )
+    .await
+    .unwrap();
+    let before = acl
+        .usage(&db, account, &trial, "posts.create")
+        .await
+        .unwrap();
+    assert_eq!(
+        (before.used, before.remaining, before.resets_at),
+        (0, Some(1), None)
+    );
+    acl.consume(&db, account, &trial, "posts.create")
+        .await
+        .unwrap();
+    let after = acl
+        .usage(&db, account, &trial, "posts.create")
+        .await
+        .unwrap();
+    assert_eq!(after.remaining, Some(0));
+    assert!(matches!(
+        acl.consume(&db, account, &trial, "posts.create").await,
+        Err(Error::Forbidden {
+            reason: "quota_used_up"
+        })
+    ));
+    // A recurring quota from another role beats the cap.
+    assert_eq!(
+        acl.grant(&both, "posts.create"),
+        Some(Some(Quota {
+            count: 2,
+            period_secs: 3600
+        }))
+    );
+
+    // Held roles and built-in roles can't be deleted.
+    una_acl::assign_role(&db, account, "trial", None, None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        acl.delete_role(&db, "trial").await,
+        Err(Error::Conflict {
+            reason: "role_in_use"
+        })
+    ));
+    assert!(matches!(
+        acl.delete_role(&db, "member").await,
+        Err(Error::Forbidden {
+            reason: "role_built_in"
+        })
+    ));
+    una_acl::revoke_role(&db, account, "trial").await.unwrap();
+    acl.delete_role(&db, "trial").await.unwrap();
+    assert!(acl.grant(&trial, "posts.create").is_none());
+}

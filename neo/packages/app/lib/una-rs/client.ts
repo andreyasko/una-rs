@@ -96,9 +96,23 @@ export const paths = {
     /** An item's edit page. */
     edit: (itemPath: string) => `${itemPath}/edit`,
     feedPost: (id: string) => `/feed-posts/${id}`,
+    photo: (id: string) => `/photos/${id}`,
+    video: (id: string) => `/videos/${id}`,
+    file: (id: string) => `/files/${id}`,
+    album: (id: string) => `/albums/${id}`,
     /** The page of an item in a feed, by its kind. */
-    item: (kind: string, id: string) =>
-        kind === 'post' ? `/posts/${id}` : kind === 'discussion' ? `/discussions/${id}` : kind === 'feed_post' ? `/feed-posts/${id}` : '',
+    item: (kind: string, id: string) => (ITEM_PAGES[kind] ? `${ITEM_PAGES[kind]}/${id}` : ''),
+};
+
+/** Where each kind of item has its page. */
+const ITEM_PAGES: Record<string, string> = {
+    post: '/posts',
+    discussion: '/discussions',
+    feed_post: '/feed-posts',
+    photo: '/photos',
+    video: '/videos',
+    file: '/files',
+    album: '/albums',
 };
 
 type Profile = Schema<'Profile'>;

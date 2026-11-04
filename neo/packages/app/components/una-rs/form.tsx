@@ -23,7 +23,7 @@ import { useCatalog } from 'app/lib/una-rs/use-catalog';
 import { toUser } from 'app/lib/una-rs/page';
 import { SESSION_CLIENT, saveSession } from 'app/lib/una-rs/session';
 import { EMPTY_POLL, RsPollField, pollBody } from './attachments';
-import { ProfileImages, RsMediaField } from './media';
+import { ProfileImages, RsMediaField, type Accept } from './media';
 
 type FormDoc = Schema<'Form'>;
 type Widget = Schema<'Widget'>;
@@ -47,6 +47,8 @@ type FieldDesc = {
     nullable: boolean;
     required: boolean;
     options?: string | null;
+    /** For media fields: what may be uploaded. */
+    accept?: Accept;
 };
 
 /** A property's schema with `$ref`s followed and `null` alternatives folded into `nullable`. */
@@ -105,6 +107,7 @@ function describe(form: FormDoc): FieldDesc[] {
                 nullable,
                 required: required.has(name),
                 options: hint?.options,
+                accept: hint?.accept as Accept | undefined,
             };
         });
 }
@@ -330,7 +333,7 @@ export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
                             handleSubmit: () => void submit(),
                         };
                         if (field.widget === 'media') {
-                            return <RsMediaField key={field.name} name={field.name} caption={base.caption} multiple={field.prop.type === 'array'} />;
+                            return <RsMediaField key={field.name} name={field.name} caption={base.caption} multiple={field.prop.type === 'array'} accept={field.accept} />;
                         }
                         if (field.widget === 'poll') {
                             return <RsPollField key={field.name} name={field.name} error={errors[field.name]?.message as string | undefined} />;
@@ -362,9 +365,19 @@ function profileOf(form: FormDoc): string {
 
 /** Where a module's items live, for going to the one a form made or edited. */
 function itemPath(formName: string, body: any): string {
+    const module = formName.split('.')[0];
+    // Photos and files are one item per upload, and additions to an album a list.
+    if (Array.isArray(body)) {
+        if (formName === 'albums.add') return body[0]?.album_id ? paths.album(String(body[0].album_id)) : '/albums';
+        if (body.length !== 1) return `/${module}`;
+        body = body[0];
+    }
     const id = body?.id ? String(body.id) : '';
     if (!id) return '/';
-    const module = formName.split('.')[0];
+    if (module === 'photos') return paths.photo(id);
+    if (module === 'videos') return paths.video(id);
+    if (module === 'files') return paths.file(id);
+    if (module === 'albums') return paths.album(id);
     if (module === 'posts') return paths.post(id);
     if (module === 'discussions') return paths.discussion(id);
     if (module === 'groups') return paths.group(id);

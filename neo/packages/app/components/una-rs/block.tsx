@@ -17,6 +17,7 @@ import { CommentComposer, FeedComposer } from './actions';
 import { ActivityCard, CommentItem, DiscussionCard, GroupCard, InviteItem, NotificationItem, PostCard } from './cards';
 import { FormBlock } from './form';
 import { RsListBlock } from './list-block';
+import { AlbumCard, AlbumView, FileItemCard, FileItemView } from './media-items';
 import {
     CategoriesView,
     DiscussionView,
@@ -135,6 +136,11 @@ const LISTS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'social.comments': CommentsBlock,
     'notify.list': NotificationsBlock,
     'invites.mine': list<'invites.mine'>(InviteItem, 'w-full', 'You haven\'t invited anyone yet.'),
+    'photos.list': list<'photos.list'>(FileItemCard, 'bx_photos', 'No photos yet.'),
+    'videos.list': list<'videos.list'>(FileItemCard, 'bx_videos', 'No videos yet.'),
+    'files.list': list<'files.list'>(FileItemCard, 'w-full', 'No files yet.'),
+    'albums.list': list<'albums.list'>(AlbumCard, 'bx_posts', 'No albums yet.'),
+    'albums.items': list<'albums.items'>(FileItemCard, 'bx_photos', 'This album is empty.'),
 };
 
 const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
@@ -148,6 +154,10 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'layout.menu': view<'layout.menu'>(MenuView),
     'layout.form': FormBlock,
     'timeline.feed_post': view<'timeline.feed_post'>(FeedPostView),
+    'photos.view': view<'photos.view'>(FileItemView),
+    'videos.view': view<'videos.view'>(FileItemView),
+    'files.view': view<'files.view'>(FileItemView),
+    'albums.view': view<'albums.view'>(AlbumView),
 };
 
 type ElementProps = { data: TypedBlock; blockWrapperProps?: Record<string, any> };

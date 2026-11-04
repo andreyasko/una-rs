@@ -376,6 +376,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/albums": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Albums the viewer may see. */
+        get: operations["listAlbums"];
+        put?: never;
+        /** Creates an album, with its first photos and videos when given. */
+        post: operations["createAlbum"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/albums/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An album the viewer may see, with its description. */
+        get: operations["getAlbum"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes an album and its photos and videos: its author, a moderator of
+         *     its group, or staff with `albums.delete_any`.
+         */
+        delete: operations["deleteAlbum"];
+        options?: never;
+        head?: never;
+        /** Edits an album: its author, or staff with `albums.edit_any`. */
+        patch: operations["updateAlbum"];
+        trace?: never;
+    };
+    "/api/v1/albums/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An album's photos and videos the viewer may see, in the album's order.
+         *     Its author also sees videos still being processed.
+         */
+        get: operations["listAlbumItems"];
+        put?: never;
+        /**
+         * Adds uploaded images and videos to the end of an album. Only its
+         *     author adds, acting as the album's profile: album media share the
+         *     album's author.
+         */
+        post: operations["addToAlbum"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/2fa/verify": {
         parameters: {
             query?: never;
@@ -1045,6 +1110,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files the viewer may see. */
+        get: operations["listFiles"];
+        put?: never;
+        /** Adds files, one for each upload. */
+        post: operations["createFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/m/{media}/{name}": {
         parameters: {
             query?: never;
@@ -1060,6 +1143,28 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A file the viewer may see, with its description and download. */
+        get: operations["getFileItem"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a file: its author, a moderator of its group, or staff with
+         *     `files.delete_any`.
+         */
+        delete: operations["deleteFileItem"];
+        options?: never;
+        head?: never;
+        /** Edits a file: its author, or staff with `files.edit_any`. */
+        patch: operations["updateFileItem"];
         trace?: never;
     };
     "/api/v1/forms": {
@@ -1940,6 +2045,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Photos the viewer may see. */
+        get: operations["listPhotos"];
+        put?: never;
+        /** Adds photos, one for each uploaded image. */
+        post: operations["createPhotos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/photos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A photo the viewer may see, with its description. */
+        get: operations["getPhoto"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a photo: its author, a moderator of its group, or staff with
+         *     `photos.delete_any`.
+         */
+        delete: operations["deletePhoto"];
+        options?: never;
+        head?: never;
+        /** Edits a photo: its author, or staff with `photos.edit_any`. */
+        patch: operations["updatePhoto"];
+        trace?: never;
+    };
     "/api/v1/polls/{id}": {
         parameters: {
             query?: never;
@@ -2454,6 +2599,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/videos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Videos the viewer may see. */
+        get: operations["listVideos"];
+        put?: never;
+        /**
+         * Adds a video. An upload stays `processing`, seen only by its author,
+         *     until it's transcoded; a link is published at once.
+         */
+        post: operations["createVideo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/videos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A video the viewer may see, with its description. */
+        get: operations["getVideo"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a video: its author, a moderator of its group, or staff with
+         *     `videos.delete_any`.
+         */
+        delete: operations["deleteVideo"];
+        options?: never;
+        head?: never;
+        /** Edits a video: its author, or staff with `videos.edit_any`. */
+        patch: operations["updateVideo"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2494,6 +2682,60 @@ export interface components {
             reposted: boolean;
             /** @description Public and members-only items can be reposted. */
             can_repost: boolean;
+        };
+        AddToAlbum: {
+            /** @description Uploaded images and videos, added at the end in this order. */
+            media_ids: components["schemas"]["Id"][];
+        };
+        Album: {
+            id: components["schemas"]["Id"];
+            title: string;
+            /** @description The start of the description, as plain text. */
+            excerpt: string;
+            /** @description Sanitized HTML. Only on single-album responses. */
+            text_html?: string | null;
+            /** @description The media of its first photos and videos; the first is the cover. */
+            preview: components["schemas"]["Media"][];
+            author?: components["schemas"]["Profile"] | null;
+            audience: components["schemas"]["Audience"];
+            context_id?: components["schemas"]["Id"] | null;
+            state: components["schemas"]["ContentState"];
+            moderation: components["schemas"]["Moderation"];
+            /** @description Previews of links in the description. */
+            links: components["schemas"]["LinkPreview"][];
+            comments_enabled: boolean;
+            featured: boolean;
+            stats: components["schemas"]["AlbumStats"];
+            viewer?: components["schemas"]["ItemViewer"] | null;
+            /** Format: date-time */
+            published_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description Fields to change; omitted ones stay. A new audience applies to the
+         *     album's media too.
+         */
+        AlbumChanges: {
+            title?: string | null;
+            text_html?: string | null;
+            audience?: components["schemas"]["Audience"] | null;
+            comments_enabled?: boolean | null;
+        };
+        AlbumStats: {
+            /**
+             * Format: int64
+             * @description Published photos and videos in it.
+             */
+            items: number;
+            /** Format: int32 */
+            comments: number;
+            /** Format: int32 */
+            reactions: number;
+            /** Format: int64 */
+            views: number;
         };
         /** @enum {string} */
         Audience: "public" | "members" | "followers" | "friends" | "context" | "private";
@@ -2751,6 +2993,62 @@ export interface components {
             widget: components["schemas"]["Widget"];
             /** @description A GET endpoint under `/api/v1` listing the choices. */
             options?: string | null;
+            /**
+             * @description For `media` fields, what may be uploaded: `image`, `video`, `image,video`
+             *     or `any`. Absent: images (and videos when the field takes several).
+             */
+            accept?: string | null;
+        };
+        /** @description A photo, a video or a file. */
+        FileItem: {
+            id: components["schemas"]["Id"];
+            /** @description `photo`, `video` or `file`. */
+            kind: string;
+            title: string;
+            /** @description The start of the description, as plain text. */
+            excerpt: string;
+            /** @description Sanitized HTML. Only on single-item responses. */
+            text_html?: string | null;
+            media?: components["schemas"]["Media"] | null;
+            /** @description A video on another site; its preview is in `links`. */
+            embed_url?: string | null;
+            album_id?: components["schemas"]["Id"] | null;
+            author?: components["schemas"]["Profile"] | null;
+            audience: components["schemas"]["Audience"];
+            context_id?: components["schemas"]["Id"] | null;
+            /** @description `processing` while a video is transcoded. */
+            state: components["schemas"]["ContentState"];
+            moderation: components["schemas"]["Moderation"];
+            /** @description Previews of links in the description, and of a video's link. */
+            links: components["schemas"]["LinkPreview"][];
+            comments_enabled: boolean;
+            featured: boolean;
+            stats: components["schemas"]["FileStats"];
+            viewer?: components["schemas"]["ItemViewer"] | null;
+            /** Format: date-time */
+            published_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description Fields to change; omitted ones stay. The upload itself can't be
+         *     replaced: add a new item instead.
+         */
+        FileItemChanges: {
+            title?: string | null;
+            text_html?: string | null;
+            audience?: components["schemas"]["Audience"] | null;
+            comments_enabled?: boolean | null;
+        };
+        FileStats: {
+            /** Format: int32 */
+            comments: number;
+            /** Format: int32 */
+            reactions: number;
+            /** Format: int64 */
+            views: number;
         };
         ForgotPasswordRequest: {
             email: string;
@@ -3027,8 +3325,13 @@ export interface components {
              * @description A video's length, once processed.
              */
             duration_ms?: number | null;
-            /** @description The original file. Signed; valid for a limited time. */
+            /**
+             * @description The original file. Signed; valid for a limited time. Files that
+             *     aren't images, videos or audio are sent as downloads.
+             */
             url: string;
+            /** @description The original as a download, named as it was uploaded. */
+            download_url: string;
             /**
              * @description Copies by name, once processed: resized images (`thumb`, `medium`,
              *     `large`); for a video an MP4 to play (`mp4`) and a still (`poster`).
@@ -3113,6 +3416,25 @@ export interface components {
         ModuleToggle: {
             enabled: boolean;
         };
+        NewAlbum: {
+            title: string;
+            /** @description Rich text; sanitized to an allowlist of formatting tags. */
+            text_html?: string | null;
+            /**
+             * @description Uploaded images and videos, in order; each becomes a photo or a
+             *     video in the album.
+             */
+            media_ids?: components["schemas"]["Id"][];
+            /**
+             * @description With `context_id`, the group's visibility may narrow this to its
+             *     members. The album's media share it.
+             * @default public
+             */
+            audience?: components["schemas"]["Audience"];
+            context_id?: components["schemas"]["Id"] | null;
+            /** @default true */
+            comments_enabled?: boolean;
+        };
         NewComment: {
             body: string;
             parent_id?: components["schemas"]["Id"] | null;
@@ -3147,6 +3469,19 @@ export interface components {
             context_id?: components["schemas"]["Id"] | null;
             poll?: components["schemas"]["NewPoll"] | null;
         };
+        /** @description Files to add, one for each upload. */
+        NewFiles: {
+            /** @description Uploads of any kind, in order. Each becomes a file. */
+            media_ids: components["schemas"]["Id"][];
+            /** @description Every file's title; each upload's file name when absent. */
+            title?: string | null;
+            text_html?: string | null;
+            /** @default public */
+            audience?: components["schemas"]["Audience"];
+            context_id?: components["schemas"]["Id"] | null;
+            /** @default true */
+            comments_enabled?: boolean;
+        };
         NewGroup: {
             display_name: string;
             handle?: string | null;
@@ -3167,6 +3502,24 @@ export interface components {
         NewInvite: {
             /** @description Email the invitation here; without one, share the link yourself. */
             email?: string | null;
+        };
+        /** @description Photos to add, one for each upload. */
+        NewPhotos: {
+            /** @description Uploaded images, in order. Each becomes a photo. */
+            media_ids: components["schemas"]["Id"][];
+            /** @description Every photo's title; each upload's file name when absent. */
+            title?: string | null;
+            /** @description Rich text; sanitized to an allowlist of formatting tags. */
+            text_html?: string | null;
+            /**
+             * @description With `context_id`, the group's visibility may narrow this to its
+             *     members.
+             * @default public
+             */
+            audience?: components["schemas"]["Audience"];
+            context_id?: components["schemas"]["Id"] | null;
+            /** @default true */
+            comments_enabled?: boolean;
         };
         /** @description A poll to create with an item. */
         NewPoll: {
@@ -3210,6 +3563,20 @@ export interface components {
         };
         /** @enum {string} */
         NewProfileKind: "person" | "organization";
+        /** @description A video: an upload, or a link to a video on another site. */
+        NewVideo: {
+            media_id?: components["schemas"]["Id"] | null;
+            /** @description Instead of an upload: an `http(s)` address of a video elsewhere. */
+            embed_url?: string | null;
+            /** @description The upload's file name when absent. */
+            title?: string | null;
+            text_html?: string | null;
+            /** @default public */
+            audience?: components["schemas"]["Audience"];
+            context_id?: components["schemas"]["Id"] | null;
+            /** @default true */
+            comments_enabled?: boolean;
+        };
         Notification: {
             id: components["schemas"]["Id"];
             /** @description For example `social.comment`, `social.reacted`, `graph.followed`. */
@@ -3284,6 +3651,37 @@ export interface components {
                 viewer?: components["schemas"]["ActivityViewer"] | null;
                 /** Format: date-time */
                 created_at: string;
+            }[];
+            next_cursor?: string | null;
+        };
+        /** @description A page of results. `next_cursor` is absent on the last page. */
+        Page_Album: {
+            items: {
+                id: components["schemas"]["Id"];
+                title: string;
+                /** @description The start of the description, as plain text. */
+                excerpt: string;
+                /** @description Sanitized HTML. Only on single-album responses. */
+                text_html?: string | null;
+                /** @description The media of its first photos and videos; the first is the cover. */
+                preview: components["schemas"]["Media"][];
+                author?: components["schemas"]["Profile"] | null;
+                audience: components["schemas"]["Audience"];
+                context_id?: components["schemas"]["Id"] | null;
+                state: components["schemas"]["ContentState"];
+                moderation: components["schemas"]["Moderation"];
+                /** @description Previews of links in the description. */
+                links: components["schemas"]["LinkPreview"][];
+                comments_enabled: boolean;
+                featured: boolean;
+                stats: components["schemas"]["AlbumStats"];
+                viewer?: components["schemas"]["ItemViewer"] | null;
+                /** Format: date-time */
+                published_at?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                updated_at: string;
             }[];
             next_cursor?: string | null;
         };
@@ -3383,6 +3781,42 @@ export interface components {
                 kind: string;
                 /** Format: date-time */
                 favorited_at: string;
+            }[];
+            next_cursor?: string | null;
+        };
+        /** @description A page of results. `next_cursor` is absent on the last page. */
+        Page_FileItem: {
+            items: {
+                id: components["schemas"]["Id"];
+                /** @description `photo`, `video` or `file`. */
+                kind: string;
+                title: string;
+                /** @description The start of the description, as plain text. */
+                excerpt: string;
+                /** @description Sanitized HTML. Only on single-item responses. */
+                text_html?: string | null;
+                media?: components["schemas"]["Media"] | null;
+                /** @description A video on another site; its preview is in `links`. */
+                embed_url?: string | null;
+                album_id?: components["schemas"]["Id"] | null;
+                author?: components["schemas"]["Profile"] | null;
+                audience: components["schemas"]["Audience"];
+                context_id?: components["schemas"]["Id"] | null;
+                /** @description `processing` while a video is transcoded. */
+                state: components["schemas"]["ContentState"];
+                moderation: components["schemas"]["Moderation"];
+                /** @description Previews of links in the description, and of a video's link. */
+                links: components["schemas"]["LinkPreview"][];
+                comments_enabled: boolean;
+                featured: boolean;
+                stats: components["schemas"]["FileStats"];
+                viewer?: components["schemas"]["ItemViewer"] | null;
+                /** Format: date-time */
+                published_at?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                updated_at: string;
             }[];
             next_cursor?: string | null;
         };
@@ -5019,6 +5453,233 @@ export interface operations {
             };
         };
     };
+    listAlbums: {
+        parameters: {
+            query?: {
+                sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                author?: components["schemas"]["Id"];
+                /** @description Only albums in this group. */
+                context?: components["schemas"]["Id"];
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Album"];
+                };
+            };
+        };
+    };
+    createAlbum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAlbum"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Album"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAlbum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Album"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAlbum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAlbum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumChanges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Album"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAlbumItems: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FileItem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addToAlbum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddToAlbum"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     verifyTwoFactor: {
         parameters: {
             query?: never;
@@ -6542,6 +7203,71 @@ export interface operations {
             };
         };
     };
+    listFiles: {
+        parameters: {
+            query?: {
+                sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                author?: components["schemas"]["Id"];
+                /** @description Only items in this group. */
+                context?: components["schemas"]["Id"];
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FileItem"];
+                };
+            };
+        };
+    };
+    createFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFiles"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getFile: {
         parameters: {
             query: {
@@ -6549,6 +7275,8 @@ export interface operations {
                 disposition: string;
                 expires: number;
                 signature: string;
+                /** @description A download's file name. */
+                name?: string;
             };
             header?: never;
             path: {
@@ -6565,6 +7293,95 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFileItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteFileItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateFileItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileItemChanges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"];
+                };
             };
             404: {
                 headers: {
@@ -8184,6 +9001,160 @@ export interface operations {
             };
         };
     };
+    listPhotos: {
+        parameters: {
+            query?: {
+                sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                author?: components["schemas"]["Id"];
+                /** @description Only items in this group. */
+                context?: components["schemas"]["Id"];
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FileItem"];
+                };
+            };
+        };
+    };
+    createPhotos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPhotos"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileItemChanges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getPoll: {
         parameters: {
             query?: never;
@@ -9328,6 +10299,160 @@ export interface operations {
             };
             /** @description `unsupported_type`. */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listVideos: {
+        parameters: {
+            query?: {
+                sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                author?: components["schemas"]["Id"];
+                /** @description Only items in this group. */
+                context?: components["schemas"]["Id"];
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FileItem"];
+                };
+            };
+        };
+    };
+    createVideo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewVideo"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVideo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteVideo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateVideo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileItemChanges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileItem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -9,16 +9,23 @@ type GetResponse<P extends keyof paths> = paths[P] extends {
 
 /** The `data` of a resolved block, by kind. */
 export interface BlockData {
+    "albums.items": GetResponse<"/api/v1/albums/{id}/items">;
+    "albums.list": GetResponse<"/api/v1/albums">;
+    "albums.view": GetResponse<"/api/v1/albums/{id}">;
     "discussions.categories": GetResponse<"/api/v1/discussions/categories">;
     "discussions.list": GetResponse<"/api/v1/discussions">;
     "discussions.participants": GetResponse<"/api/v1/discussions/{id}/participants">;
     "discussions.view": GetResponse<"/api/v1/discussions/{id}">;
+    "files.list": GetResponse<"/api/v1/files">;
+    "files.view": GetResponse<"/api/v1/files/{id}">;
     "groups.list": GetResponse<"/api/v1/groups">;
     "groups.view": GetResponse<"/api/v1/groups/{id}">;
     "identity.profile": GetResponse<"/api/v1/profiles/{id}">;
     "invites.mine": GetResponse<"/api/v1/invites">;
     "layout.form": GetResponse<"/api/v1/forms/{name}">;
     "notify.list": GetResponse<"/api/v1/notifications">;
+    "photos.list": GetResponse<"/api/v1/photos">;
+    "photos.view": GetResponse<"/api/v1/photos/{id}">;
     "posts.list": GetResponse<"/api/v1/posts">;
     "posts.view": GetResponse<"/api/v1/posts/{id}">;
     "social.comments": GetResponse<"/api/v1/content/{id}/comments">;
@@ -28,6 +35,8 @@ export interface BlockData {
     "timeline.hot": GetResponse<"/api/v1/feeds/hot">;
     "timeline.profile": GetResponse<"/api/v1/profiles/{id}/timeline">;
     "timeline.public": GetResponse<"/api/v1/feeds/public">;
+    "videos.list": GetResponse<"/api/v1/videos">;
+    "videos.view": GetResponse<"/api/v1/videos/{id}">;
     /** Built into the layout module: the block's own text. */
     'layout.text': { body_html: string };
     /** Built into the layout module: the menu it names, for this viewer. */
@@ -38,16 +47,23 @@ export type BlockKind = keyof BlockData;
 
 /** The GET route each module block reads; paged ones take `cursor`. */
 export const BLOCK_ENDPOINTS = {
+    "albums.items": "/api/v1/albums/{id}/items",
+    "albums.list": "/api/v1/albums",
+    "albums.view": "/api/v1/albums/{id}",
     "discussions.categories": "/api/v1/discussions/categories",
     "discussions.list": "/api/v1/discussions",
     "discussions.participants": "/api/v1/discussions/{id}/participants",
     "discussions.view": "/api/v1/discussions/{id}",
+    "files.list": "/api/v1/files",
+    "files.view": "/api/v1/files/{id}",
     "groups.list": "/api/v1/groups",
     "groups.view": "/api/v1/groups/{id}",
     "identity.profile": "/api/v1/profiles/{id}",
     "invites.mine": "/api/v1/invites",
     "layout.form": "/api/v1/forms/{name}",
     "notify.list": "/api/v1/notifications",
+    "photos.list": "/api/v1/photos",
+    "photos.view": "/api/v1/photos/{id}",
     "posts.list": "/api/v1/posts",
     "posts.view": "/api/v1/posts/{id}",
     "social.comments": "/api/v1/content/{id}/comments",
@@ -57,6 +73,8 @@ export const BLOCK_ENDPOINTS = {
     "timeline.hot": "/api/v1/feeds/hot",
     "timeline.profile": "/api/v1/profiles/{id}/timeline",
     "timeline.public": "/api/v1/feeds/public",
+    "videos.list": "/api/v1/videos",
+    "videos.view": "/api/v1/videos/{id}",
 } as const;
 
-export const PAGED_BLOCKS: readonly BlockKind[] = ["discussions.list", "groups.list", "invites.mine", "notify.list", "posts.list", "social.comments", "timeline.for_you", "timeline.home", "timeline.hot", "timeline.profile", "timeline.public"];
+export const PAGED_BLOCKS: readonly BlockKind[] = ["albums.items", "albums.list", "discussions.list", "files.list", "groups.list", "invites.mine", "notify.list", "photos.list", "posts.list", "social.comments", "timeline.for_you", "timeline.home", "timeline.hot", "timeline.profile", "timeline.public", "videos.list"];

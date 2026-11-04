@@ -4,6 +4,7 @@
  * una-rs sets with their own requests.
  */
 import { useState } from 'react';
+import * as DocumentPicker from 'expo-document-picker';
 import { useController } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
@@ -15,22 +16,41 @@ import Image from 'app/ui/atoms/image';
 import { pickLibraryMedia } from 'app/lib/media/pick-media';
 import { playCue } from 'app/lib/sound';
 import { getPath, imageUrl, rs, type Schema } from 'app/lib/una-rs/client';
-import { UPLOAD_MESSAGES, uploadAsset } from 'app/lib/una-rs/upload';
+import { UPLOAD_MESSAGES, uploadAsset, type PickedFile } from 'app/lib/una-rs/upload';
 import { mediaUrl } from './common';
 
 type Media = Schema<'Media'>;
 
-/** Picks images (and videos, with `videos`) and uploads them one by one; reports the stored ones together, and the first problem. */
-function usePickAndUpload(multiple: boolean, videos = false) {
+/** What a media field takes, as una-rs's form hint says: `any` is a file of any supported kind. */
+export type Accept = 'image' | 'video' | 'image,video' | 'any';
+
+/** Opens the document picker for files of any kind; `null` when cancelled. */
+async function pickDocuments(multiple: boolean): Promise<{ assets: PickedFile[]; unsupported: number } | null> {
+    try {
+        const result = await DocumentPicker.getDocumentAsync({ type: '*/*', multiple, copyToCacheDirectory: true });
+        if (result.canceled || !result.assets?.length) return null;
+        return { assets: result.assets, unsupported: 0 };
+    } catch (err) {
+        console.warn('[una-rs] document pick failed:', err);
+        return null;
+    }
+}
+
+/** Picks images, videos or any files and uploads them one by one; reports the stored ones together, and the first problem. */
+function usePickAndUpload(multiple: boolean, accept: Accept = 'image') {
     const { t } = useTranslation();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     // Picks shown from the device until una-rs has made its resized copies.
     const [local, setLocal] = useState<Record<string, string>>({});
     const [kinds, setKinds] = useState<Record<string, Media['kind']>>({});
+    const [names, setNames] = useState<Record<string, string>>({});
     const pick = async (onStored: (media: Media[]) => void) => {
         setError('');
-        const picked = await pickLibraryMedia(videos ? ['images', 'videos'] : ['images'], multiple);
+        const picked: { assets: PickedFile[]; unsupported: number } | null =
+            accept === 'any'
+                ? await pickDocuments(multiple)
+                : await pickLibraryMedia(accept === 'image' ? ['images'] : accept === 'video' ? ['videos'] : ['images', 'videos'], multiple);
         if (!picked) return;
         if (picked.unsupported) setError(t(UPLOAD_MESSAGES.unsupported_type!));
         setBusy(true);
@@ -44,12 +64,13 @@ function usePickAndUpload(multiple: boolean, videos = false) {
             }
             stored.push(result.media);
             setKinds((prev) => ({ ...prev, [result.media.id]: result.media.kind }));
+            setNames((prev) => ({ ...prev, [result.media.id]: result.media.original_name }));
             if (result.media.kind === 'image') setLocal((prev) => ({ ...prev, [result.media.id]: asset.uri }));
         }
         setBusy(false);
         if (stored.length) onStored(stored);
     };
-    return { pick, busy, error, local, kinds };
+    return { pick, busy, error, local, kinds, names };
 }
 
 /** The display URL of a stored upload: a resized copy or a video's poster, else the device's picture. */
@@ -62,15 +83,25 @@ function previewOf(media: Media | undefined, local: string | undefined) {
     return media && Object.keys(media.variants ?? {}).length ? url : (local ?? url);
 }
 
+/** The button that adds to a media field, by what it takes. */
+function addLabel(accept: Accept, multiple: boolean): string {
+    if (accept === 'any') return multiple ? 'Add files' : 'Choose a file';
+    if (accept === 'video') return 'Choose a video';
+    if (accept === 'image') return multiple ? 'Add images' : 'Choose an image';
+    return multiple ? 'Add images or videos' : 'Choose an image or a video';
+}
+
 /**
- * A form field holding upload ids: one (`cover_media_id`), an image, or a
- * list (`media_ids`), images and videos.
+ * A form field holding upload ids: one (`cover_media_id`, a video's
+ * `media_id`) or a list (`media_ids`). `accept` is the form hint's; without
+ * one, a single field takes an image and a list images and videos.
  */
-export function RsMediaField({ name, caption, multiple }: { name: string; caption: string; multiple: boolean }) {
+export function RsMediaField({ name, caption, multiple, accept }: { name: string; caption: string; multiple: boolean; accept?: Accept }) {
     const { t } = useTranslation();
     const { field, fieldState } = useController({ name });
     const ids: string[] = multiple ? ((field.value as string[] | undefined) ?? []) : field.value ? [String(field.value)] : [];
-    const { pick, busy, error, local, kinds } = usePickAndUpload(multiple, multiple);
+    const takes: Accept = accept ?? (multiple ? 'image,video' : 'image');
+    const { pick, busy, error, local, kinds, names } = usePickAndUpload(multiple, takes);
     // Uploads already on the item (an edit) are looked up for their pictures.
     const looked = useQueries({
         queries: ids.map((id) => ({
@@ -92,12 +123,20 @@ export function RsMediaField({ name, caption, multiple }: { name: string; captio
             <Row className="flex-wrap gap-2">
                 {ids.map((id, i) => {
                     const media = looked[i]?.data;
-                    const src = previewOf(media, local[id]);
-                    const video = (media?.kind ?? kinds[id]) === 'video';
+                    const kind = media?.kind ?? kinds[id];
+                    const video = kind === 'video';
+                    const document = kind === 'file' || kind === 'audio';
+                    const src = document ? '' : previewOf(media, local[id]);
                     return (
                         <View key={id} className="h-24 w-24 items-center justify-center overflow-hidden rounded-xl bg-muted">
                             {!!src && !(video && !media?.variants?.poster) && <Image src={src} alt="" view="cover" className="absolute h-full w-full" sizes="96px" />}
                             {video && <Icon icon="Play" size={22} className="text-muted-foreground" />}
+                            {document && (
+                                <View className="items-center gap-1 px-2">
+                                    <Icon icon={kind === 'audio' ? 'Music' : 'FileText'} size={22} className="text-muted-foreground" />
+                                    <Text numberOfLines={2} className="text-center text-xs text-muted-foreground">{media?.original_name ?? names[id] ?? ''}</Text>
+                                </View>
+                            )}
                             <View className="absolute right-1 top-1">
                                 <NeoButton
                                     style="glass"
@@ -114,8 +153,8 @@ export function RsMediaField({ name, caption, multiple }: { name: string; captio
                 {(multiple || ids.length === 0) && (
                     <NeoButton
                         style="bordered"
-                        image={<Icon icon="ImagePlus" size={18} />}
-                        label={multiple ? t('Add images or videos') : t('Choose an image')}
+                        image={<Icon icon={takes === 'any' ? 'FilePlus' : takes === 'video' ? 'Video' : 'ImagePlus'} size={18} />}
+                        label={t(addLabel(takes, multiple))}
                         loading={busy}
                         disabled={busy}
                         onPress={() => void pick(add)}

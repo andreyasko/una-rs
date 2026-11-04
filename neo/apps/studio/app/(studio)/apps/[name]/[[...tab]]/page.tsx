@@ -1,8 +1,9 @@
 'use client';
 
-import Link from 'next/link';
+import { FolderTree, Inbox, KeyRound, LayoutGrid, Settings2 } from 'lucide-static';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
+import { AppFrame } from '@/components/app-frame';
 import { CategoriesEditor, type CategoryModule } from '@/components/categories-editor';
 import { InviteRequests } from '@/components/invite-requests';
 import { LoadError } from '@/components/load-error';
@@ -15,6 +16,14 @@ import { useConfirmed } from '@/lib/confirm';
 import { useLoad } from '@/lib/use-load';
 
 type Section = 'settings' | 'permissions' | 'blocks' | ModuleExtra;
+
+const SECTION_ICONS: Record<Section, string> = {
+    settings: Settings2,
+    permissions: KeyRound,
+    blocks: LayoutGrid,
+    categories: FolderTree,
+    requests: Inbox,
+};
 
 const SECTION_TITLES: Record<Section, string> = {
     settings: 'Settings',
@@ -71,7 +80,11 @@ export default function ModuleApp() {
     const dependents = modules.data.filter((m) => m.depends_on.includes(name) && m.enabled).map((m) => m.name);
 
     return (
-        <>
+        <AppFrame
+            label={`${look.title} sections`}
+            current={section}
+            sections={sections.map((s) => ({ id: s, title: SECTION_TITLES[s], icon: SECTION_ICONS[s], href: `/apps/${encodeURIComponent(name)}/${s}` }))}
+        >
             <PageHeader
                 title={look.title}
                 description={look.description}
@@ -95,23 +108,6 @@ export default function ModuleApp() {
             {!module.enabled && (
                 <div className="mb-4">
                     <Notice>This module is off: its routes, blocks and forms are hidden from the site. Its settings and data stay.</Notice>
-                </div>
-            )}
-
-            {sections.length > 1 && (
-                <div className="mb-6 border-b border-line">
-                    <nav aria-label={`${look.title} sections`} className="flex gap-1 overflow-x-auto">
-                        {sections.map((s) => (
-                            <Link
-                                key={s}
-                                href={`/apps/${encodeURIComponent(name)}/${s}`}
-                                aria-current={s === section ? 'page' : undefined}
-                                className={`border-b-2 px-3 py-2 text-sm whitespace-nowrap ${s === section ? 'border-accent font-medium text-ink' : 'border-transparent text-muted hover:text-ink'}`}
-                            >
-                                {SECTION_TITLES[s]}
-                            </Link>
-                        ))}
-                    </nav>
                 </div>
             )}
 
@@ -146,6 +142,6 @@ export default function ModuleApp() {
             )}
             {section === 'categories' && (name === 'posts' || name === 'discussions') && <CategoriesEditor module={name as CategoryModule} />}
             {section === 'requests' && name === 'invites' && <InviteRequests />}
-        </>
+        </AppFrame>
     );
 }

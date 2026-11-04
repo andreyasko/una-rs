@@ -25,6 +25,7 @@ export type App = {
 
 /** Studio's own apps. Module apps come from the server's module list. */
 export const SYSTEM_APPS: App[] = [
+    { id: 'dashboard', title: 'Dashboard', description: 'The site at a glance: people, content, storage and queues.', href: '/dashboard', icon: 'dashboard', group: 'oversight', needs: ADMIN },
     { id: 'settings', title: 'Settings', description: 'Site-wide settings of the core modules.', href: '/settings', icon: 'settings', group: 'configuration', needs: ADMIN },
     { id: 'modules', title: 'Modules', description: 'Turn optional modules on and off.', href: '/modules', icon: 'modules', group: 'configuration', needs: ADMIN },
     { id: 'permissions', title: 'Permissions', description: 'What each role may do, and quotas.', href: '/permissions', icon: 'permissions', group: 'configuration', needs: ADMIN },
@@ -32,7 +33,7 @@ export const SYSTEM_APPS: App[] = [
     { id: 'pages', title: 'Pages', description: 'Server-driven pages and their blocks.', href: '/pages', icon: 'pages', group: 'structure', needs: ADMIN },
     { id: 'menus', title: 'Menus', description: 'Site navigation.', href: '/menus', icon: 'menus', group: 'structure', needs: ADMIN },
     { id: 'moderation', title: 'Moderation', description: 'Reports and items waiting for approval.', href: '/moderation', icon: 'moderation', group: 'oversight', needs: MODERATE },
-    { id: 'accounts', title: 'Accounts', description: 'Find accounts and give them roles.', href: '/accounts', icon: 'security', group: 'oversight', needs: ADMIN },
+    { id: 'accounts', title: 'Accounts', description: 'Find accounts and give them roles.', href: '/accounts', icon: 'accounts', group: 'oversight', needs: ADMIN },
     { id: 'audit', title: 'Audit log', description: 'Every administrative change.', href: '/audit', icon: 'audit', group: 'oversight', needs: ADMIN },
 ];
 
@@ -62,6 +63,7 @@ export const SETTINGS_TITLES: Record<string, string> = {
     site: 'Site',
     identity: 'Accounts',
     admin: 'Administration',
+    roles: 'Roles',
     social: 'Social',
     spam: 'Spam check',
     link_previews: 'Link previews',
@@ -101,3 +103,6 @@ export function appForPath(pathname: string): App | null {
     if (module) return moduleApp(decodeURIComponent(module));
     return SYSTEM_APPS.find((app) => pathname === app.href || pathname.startsWith(`${app.href}/`)) ?? null;
 }
+
+/** Apps in the dock of every admin until the site picks its own. */
+export const DEFAULT_FEATURED = ['dashboard', 'settings'];

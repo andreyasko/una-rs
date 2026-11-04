@@ -1,6 +1,8 @@
 'use client';
 
+import { Clock, Flag } from 'lucide-static';
 import { useState } from 'react';
+import { AppFrame } from '@/components/app-frame';
 import { LoadError } from '@/components/load-error';
 import { Button, Card, Loading, Notice, PageHeader, formatTime } from '@/components/ui';
 import { api, describe, type Schema } from '@/lib/api';
@@ -15,26 +17,16 @@ const RESOLUTIONS: { action: Resolution; label: string; tone: 'plain' | 'danger'
 ];
 
 export default function ModerationPage() {
-    const [tab, setTab] = useState<'reports' | 'pending'>('reports');
+    const [tab, setTab] = useState('reports');
+    const sections = [
+        { id: 'reports', title: 'Reports', icon: Flag },
+        { id: 'pending', title: 'Waiting for approval', icon: Clock },
+    ];
     return (
-        <>
-            <PageHeader title="Moderation" />
-            <div role="tablist" aria-label="Queues" className="mb-4 flex gap-1 border-b border-line">
-                {(['reports', 'pending'] as const).map((t) => (
-                    <button
-                        key={t}
-                        role="tab"
-                        type="button"
-                        aria-selected={tab === t}
-                        onClick={() => setTab(t)}
-                        className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t ? 'border-accent font-medium text-ink' : 'border-transparent text-muted hover:text-ink'}`}
-                    >
-                        {t === 'reports' ? 'Reports' : 'Waiting for approval'}
-                    </button>
-                ))}
-            </div>
-            <div role="tabpanel">{tab === 'reports' ? <Reports /> : <Pending />}</div>
-        </>
+        <AppFrame label="Queues" sections={sections} current={tab} onSelect={setTab}>
+            <PageHeader title={tab === 'reports' ? 'Reports' : 'Waiting for approval'} />
+            {tab === 'reports' ? <Reports /> : <Pending />}
+        </AppFrame>
     );
 }
 

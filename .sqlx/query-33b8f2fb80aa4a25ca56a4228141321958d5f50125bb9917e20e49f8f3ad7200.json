@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO studio_bookmarks (account_id, app)\n         SELECT $1, $2 WHERE (SELECT count(*) FROM studio_bookmarks WHERE account_id = $1) < 10\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "33b8f2fb80aa4a25ca56a4228141321958d5f50125bb9917e20e49f8f3ad7200"
+}

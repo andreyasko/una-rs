@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM studio_bookmarks WHERE account_id = $1 AND app = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b2aa9611efec2cbc3577317d2bbf8f3ad269bc21d16a7c82b49b762e80e7a9d"
+}

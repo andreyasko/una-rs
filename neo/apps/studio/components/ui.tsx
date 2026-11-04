@@ -62,7 +62,7 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-    return <section className={`rounded-lg border border-line bg-panel p-4 ${className}`}>{children}</section>;
+    return <section className={`rounded-2xl border border-line bg-panel p-4 ${className}`}>{children}</section>;
 }
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {

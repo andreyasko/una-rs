@@ -26,6 +26,7 @@ use utoipa_axum::routes;
 
 mod accounts;
 mod role_admin;
+mod studio;
 
 pub use role_admin::RemindExpiring;
 
@@ -77,7 +78,8 @@ impl Module for AdminModule {
                 .routes(routes!(set_grant, reset_grant))
                 .routes(routes!(audit_log))
                 .merge(accounts::routes())
-                .merge(role_admin::routes()),
+                .merge(role_admin::routes())
+                .merge(studio::routes()),
         );
     }
 }

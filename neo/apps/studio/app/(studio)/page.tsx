@@ -1,125 +1,158 @@
 'use client';
 
+import { Bookmark, ChevronLeft, ChevronRight, Pin } from 'lucide-static';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppIcon } from '@/components/app-icon';
-import { GROUPS, SYSTEM_APPS, hasOwnApp, moduleApp, type App } from '@/lib/apps';
-import { api, type Schema } from '@/lib/api';
-import { ADMIN, MODERATE, can, useSession } from '@/lib/session';
-import { useLoad } from '@/lib/use-load';
+import { Glyph } from '@/components/glyph';
+import { matching, useLauncher, type Tile } from '@/lib/launcher';
 
-type Counted = { items: unknown[]; next_cursor?: string | null };
-type Tile = App & { badge?: string; off?: boolean };
+const LONG_PRESS_MS = 1000;
 
-function count(...pages: (Counted | undefined)[]): string | undefined {
-    const total = pages.reduce((n, p) => n + (p?.items.length ?? 0), 0);
-    if (!total) return undefined;
-    return pages.some((p) => p?.next_cursor) ? `${total}+` : String(total);
-}
-
+/**
+ * The launcher: every app the viewer may open, in one grid in the site's
+ * order. Search (in the top bar) narrows it by the start of a title and
+ * Enter opens the first match. Arranging (a long press, or the account
+ * menu) lets admins drag apps or move them with the arrow buttons, and
+ * everyone pin them to their dock.
+ */
 export default function Launcher() {
-    const { me } = useSession();
-    const admin = can(me, ADMIN);
-    const moderator = can(me, MODERATE);
-    const [query, setQuery] = useState('');
+    const { tiles, query, editing, setEditing, move } = useLauncher();
+    const [dragged, setDragged] = useState<string | null>(null);
+    const [announce, setAnnounce] = useState('');
+    const shown = matching(tiles, query);
+    const first = query.trim() ? shown[0]?.id : undefined;
 
-    const modules = useLoad<Schema<'ModuleState'>[]>(() => (admin ? api.GET('/api/v1/admin/modules') : Promise.resolve({})), [admin]);
-    const reports = useLoad<Counted>(() => (moderator ? api.GET('/api/v1/moderation/reports', { params: { query: { limit: 50 } } }) : Promise.resolve({})), [moderator]);
-    const pending = useLoad<Counted>(() => (moderator ? api.GET('/api/v1/moderation/pending', { params: { query: { limit: 50 } } }) : Promise.resolve({})), [moderator]);
+    useEffect(() => {
+        if (!editing) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setEditing(false);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [editing, setEditing]);
+    useEffect(() => () => setEditing(false), [setEditing]);
 
-    const tiles: Tile[] = [
-        ...SYSTEM_APPS.filter((app) => app.needs === null || can(me, app.needs)).map((app) => ({
-            ...app,
-            badge:
-                app.id === 'moderation'
-                    ? count(reports.data, pending.data)
-                    : app.id === 'security' && admin && !me?.account.two_factor
-                        ? '!'
-                        : undefined,
-        })),
-        ...(modules.data ?? [])
-            .filter(hasOwnApp)
-            .map((m) => ({ ...moduleApp(m.name), off: !m.enabled }))
-            .sort((a, b) => a.title.localeCompare(b.title)),
-    ];
-
-    const needle = query.trim().toLowerCase();
-    const shown = tiles.filter((t) => !needle || `${t.title} ${t.description}`.toLowerCase().includes(needle));
+    const moveBy = async (tile: Tile, delta: number) => {
+        const at = tiles.findIndex((t) => t.id === tile.id);
+        await move(tile.id, at + delta);
+        setAnnounce(`${tile.title} moved to position ${Math.max(1, Math.min(tiles.length, at + delta + 1))}`);
+    };
 
     return (
-        <div className="space-y-8">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-wall-ink">Studio</h1>
-                    <p className="mt-1 text-sm text-wall-muted">Everything that runs the site, one app at a time.</p>
-                </div>
-                <label className="flex h-10 w-full items-center gap-2 rounded-xl border border-white/20 bg-wall-glass px-3 backdrop-blur-xl focus-within:outline-2 focus-within:outline-accent sm:w-72">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="size-4 shrink-0 text-wall-muted">
-                        <circle cx="10.5" cy="10.5" r="6.5" />
-                        <path d="m16 16 5 5" />
-                    </svg>
-                    <input
-                        type="search"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Search apps"
-                        aria-label="Search apps"
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="w-full min-w-0 bg-transparent text-sm text-wall-ink outline-none placeholder:text-wall-muted"
-                    />
-                </label>
-            </div>
-
-            {GROUPS.map((group) => {
-                const items = shown.filter((t) => t.group === group.id);
-                if (!items.length) return null;
-                return (
-                    <section key={group.id} aria-labelledby={`group-${group.id}`}>
-                        <h2 id={`group-${group.id}`} className="mb-4 text-xs font-semibold tracking-wide text-wall-muted uppercase">
-                            {group.title}
-                        </h2>
-                        <ul className="grid grid-cols-4 gap-x-2 gap-y-7 sm:grid-cols-6 sm:gap-x-4 lg:grid-cols-8">
-                            {items.map((tile) => (
-                                <li key={tile.id}>
-                                    <TileLink tile={tile} />
-                                </li>
-                            ))}
-                        </ul>
-                    </section>
-                );
-            })}
-
-            {!shown.length && <p className="py-12 text-center text-sm text-wall-muted">No apps match “{query.trim()}”.</p>}
+        <div className="pt-6">
+            <ul role="list" aria-label="Apps" className="mx-auto flex max-w-5xl flex-wrap justify-center">
+                {shown.map((tile, index) => (
+                    <li
+                        key={tile.id}
+                        className={`p-3 sm:p-4 lg:p-5 ${dragged === tile.id ? 'opacity-40' : ''}`}
+                        draggable={editing}
+                        onDragStart={(e) => {
+                            setDragged(tile.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragEnd={() => setDragged(null)}
+                        onDragOver={(e) => {
+                            if (editing && dragged) e.preventDefault();
+                        }}
+                        onDrop={(e) => {
+                            e.preventDefault();
+                            if (dragged && dragged !== tile.id) void move(dragged, tiles.findIndex((t) => t.id === tile.id));
+                            setDragged(null);
+                        }}
+                    >
+                        <TileView tile={tile} picked={tile.id === first} wobble={editing ? (index % 2 ? 'wobble-a' : 'wobble-b') : ''} onMove={(d) => void moveBy(tile, d)} />
+                    </li>
+                ))}
+            </ul>
+            {!shown.length && <p className="py-16 text-center text-sm text-wall-muted">No apps start with “{query.trim()}”.</p>}
             <p role="status" className="sr-only">
-                {needle ? `${shown.length} ${shown.length === 1 ? 'app' : 'apps'}` : ''}
+                {announce || (query.trim() ? `${shown.length} ${shown.length === 1 ? 'app' : 'apps'}` : '')}
             </p>
+            {editing && (
+                <div className="fixed inset-x-0 bottom-6 z-40 flex justify-center">
+                    <button type="button" onClick={() => setEditing(false)} className="glass rounded-full px-6 py-2.5 text-sm font-semibold">
+                        Done
+                    </button>
+                </div>
+            )}
         </div>
     );
 }
 
-function TileLink({ tile }: { tile: Tile }) {
+function TileView({ tile, picked, wobble, onMove }: { tile: Tile; picked: boolean; wobble: string; onMove: (delta: number) => void }) {
+    const { editing, setEditing, canArrange, bookmarks, featured, toggleBookmark, toggleFeatured } = useLauncher();
+    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const pressed = useRef(false);
     const label = [tile.title, tile.off && 'off', tile.badge && (tile.badge === '!' ? 'needs attention' : `${tile.badge} waiting`)].filter(Boolean).join(', ');
+    const startPress = () => {
+        pressed.current = false;
+        timer.current = setTimeout(() => {
+            pressed.current = true;
+            setEditing(true);
+        }, LONG_PRESS_MS);
+    };
+    const endPress = () => {
+        if (timer.current) clearTimeout(timer.current);
+    };
+    const bookmarked = bookmarks.includes(tile.id);
+    const isFeatured = featured.includes(tile.id);
+    const action = 'flex size-8 items-center justify-center rounded-full bg-panel text-ink shadow-md ring-1 ring-line hover:bg-bg';
+
     return (
-        <Link
-            href={tile.href}
-            title={tile.description}
-            aria-label={label}
-            className="tile group flex flex-col items-center rounded-2xl outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
-        >
-            <span className="relative">
+        <div className={`relative flex w-[4.5rem] flex-col items-center ${wobble}`}>
+            <Link
+                href={tile.href}
+                title={tile.description}
+                aria-label={label}
+                onPointerDown={startPress}
+                onPointerUp={endPress}
+                onPointerLeave={endPress}
+                onContextMenu={(e) => editing && e.preventDefault()}
+                onClick={(e) => {
+                    // In edit mode, and right after the long press that opened it, tiles don't open.
+                    if (editing || pressed.current) e.preventDefault();
+                    pressed.current = false;
+                }}
+                className={`tile relative rounded-2xl outline-offset-4 transition-transform focus-visible:outline-2 focus-visible:outline-accent ${editing ? '' : 'hover:scale-105 active:opacity-80'} ${
+                    picked ? 'scale-105 ring-[3px] ring-ink/25 ring-offset-1' : ''
+                }`}
+            >
                 <AppIcon
                     name={tile.icon}
-                    className={`size-16 rounded-[15px] sm:size-[72px] sm:rounded-[17px] shadow-[0_2px_3px_#0003,0_8px_16px_-8px_#0008] outline outline-1 -outline-offset-1 outline-white/10 transition-transform duration-150 group-active:scale-95 ${tile.off ? 'opacity-45 grayscale' : ''}`}
+                    className={`size-[4.5rem] rounded-2xl shadow-[0_2px_3px_#0003,0_8px_16px_-8px_#0008] ${tile.off ? 'opacity-40' : ''}`}
                 />
-                {tile.badge && (
-                    <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e5484d] px-1.5 text-[11px] font-semibold text-white tabular-nums shadow">
+                {tile.badge && !editing && (
+                    <span className="absolute -top-4 -right-4 flex size-8 items-center justify-center rounded-full border-2 border-black/10 bg-[#ff3b38] text-base font-semibold text-white tabular-nums">
                         {tile.badge}
                     </span>
                 )}
-            </span>
-            <span className="mt-2 max-w-full truncate text-center text-xs font-medium text-wall-ink">{tile.title}</span>
-            {tile.off && <span className="text-[10px] text-wall-muted">Off</span>}
-        </Link>
+            </Link>
+            <span className="mt-3 w-[4.5rem] truncate text-center text-xs text-wall-ink/80">{tile.title}</span>
+            {editing && (
+                <>
+                    <div className="absolute -top-3 -left-3 flex flex-col gap-1">
+                        <button type="button" aria-label={bookmarked ? `Unpin ${tile.title} from your dock` : `Pin ${tile.title} to your dock`} aria-pressed={bookmarked} onClick={() => void toggleBookmark(tile.id)} className={action}>
+                            <Glyph svg={Bookmark} className={`size-4 ${bookmarked ? 'text-accent' : ''}`} />
+                        </button>
+                        {canArrange && (
+                            <button type="button" aria-label={isFeatured ? `Stop featuring ${tile.title}` : `Feature ${tile.title} in everyone's dock`} aria-pressed={isFeatured} onClick={() => void toggleFeatured(tile.id)} className={action}>
+                                <Glyph svg={Pin} className={`size-4 ${isFeatured ? 'text-accent' : ''}`} />
+                            </button>
+                        )}
+                    </div>
+                    {canArrange && (
+                        <div className="absolute -top-3 -right-3 flex flex-col gap-1">
+                            <button type="button" aria-label={`Move ${tile.title} left`} onClick={() => onMove(-1)} className={action}>
+                                <Glyph svg={ChevronLeft} className="size-4" />
+                            </button>
+                            <button type="button" aria-label={`Move ${tile.title} right`} onClick={() => onMove(1)} className={action}>
+                                <Glyph svg={ChevronRight} className="size-4" />
+                            </button>
+                        </div>
+                    )}
+                </>
+            )}
+        </div>
     );
 }

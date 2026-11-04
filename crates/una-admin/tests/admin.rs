@@ -608,3 +608,92 @@ async fn role_assigners_leave_staff_roles_alone(pool: PgPool) {
         StatusCode::FORBIDDEN
     );
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn studio_keeps_its_launcher_and_shows_the_site(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    let bob = app.member("bob").await;
+    assert_eq!(
+        app.get("/api/v1/admin/studio/launcher", &bob.auth)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    assert_eq!(
+        app.put(
+            "/api/v1/admin/studio/launcher",
+            &boss.auth,
+            json!({ "apps": ["settings", "module:posts", "audit"] })
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    app.put("/api/v1/admin/studio/featured/audit", &boss.auth, json!({}))
+        .await;
+    app.put(
+        "/api/v1/admin/studio/bookmarks/module:posts",
+        &boss.auth,
+        json!({}),
+    )
+    .await;
+    let launcher = app
+        .get("/api/v1/admin/studio/launcher", &boss.auth)
+        .await
+        .body;
+    assert_eq!(
+        launcher["order"],
+        json!(["settings", "module:posts", "audit"])
+    );
+    assert_eq!(launcher["featured"], json!(["audit"]));
+    assert_eq!(launcher["bookmarks"], json!(["module:posts"]));
+    app.put(
+        "/api/v1/admin/studio/launcher",
+        &boss.auth,
+        json!({ "apps": ["audit", "settings"] }),
+    )
+    .await;
+    let reordered = app
+        .get("/api/v1/admin/studio/launcher", &boss.auth)
+        .await
+        .body;
+    assert_eq!(reordered["order"][0], "audit");
+    assert_eq!(
+        reordered["featured"],
+        json!(["audit"]),
+        "reordering keeps featured apps"
+    );
+    assert_eq!(
+        app.put(
+            "/api/v1/admin/studio/bookmarks/no%20way",
+            &boss.auth,
+            json!({})
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let notices = app.get("/api/v1/admin/studio/notices", &boss.auth).await;
+    assert_eq!(notices.status, StatusCode::OK, "{}", notices.body);
+    let dashboard = app.get("/api/v1/admin/dashboard", &boss.auth).await;
+    assert_eq!(dashboard.status, StatusCode::OK, "{}", dashboard.body);
+    assert_eq!(dashboard.body["users"]["accounts"], 2);
+    assert_eq!(dashboard.body["users"]["new_this_week"], 2);
+    assert!(dashboard.body["server"]["migrations"].as_i64().unwrap() > 10);
+    assert_eq!(
+        app.get("/api/v1/admin/dashboard", &bob.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+}

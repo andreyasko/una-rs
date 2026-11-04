@@ -1,0 +1,121 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT CASE WHEN reltuples > 100000 THEN reltuples::bigint\n                          ELSE (SELECT count(*) FROM accounts) END\n              FROM pg_class WHERE oid = 'accounts'::regclass) AS \"accounts!\",\n             (SELECT count(*) FROM accounts WHERE id >= $1) AS \"new_week!\",\n             (SELECT count(DISTINCT account_id) FROM sessions\n              WHERE last_seen_at > now() - interval '5 minutes' AND revoked_at IS NULL) AS \"online!\",\n             (SELECT count(DISTINCT account_id) FROM sessions\n              WHERE last_seen_at > now() - interval '1 day' AND revoked_at IS NULL) AS \"today!\",\n             (SELECT coalesce(sum(bytes), 0)::bigint FROM account_storage) AS \"files_bytes!\",\n             (SELECT coalesce(sum(files), 0)::bigint FROM account_storage) AS \"files!\",\n             pg_database_size(current_database()) AS \"db_bytes!\",\n             (SELECT count(*) FILTER (WHERE status = 'queued') FROM jobs) AS \"queued!\",\n             (SELECT count(*) FILTER (WHERE status = 'running') FROM jobs) AS \"running!\",\n             (SELECT count(*) FILTER (WHERE status = 'dead') FROM jobs) AS \"dead!\",\n             (SELECT count(*) FROM outbox WHERE dispatched_at IS NULL) AS \"events!\",\n             (SELECT extract(epoch FROM now() - min(created_at))::bigint FROM outbox WHERE dispatched_at IS NULL) AS oldest_event,\n             current_setting('server_version') AS \"pg!\",\n             (SELECT count(*) FROM _sqlx_migrations WHERE success) AS \"migrations!\",\n             (SELECT max(installed_on) FROM _sqlx_migrations) AS last_migration",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "accounts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "new_week!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "online!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "today!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "files_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "files!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "db_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "queued!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "running!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "dead!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "events!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "oldest_event",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "pg!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "migrations!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "last_migration",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "425f2b5c9ffda1907e7820e30a0a6b179a12a8402ab95b842aefb00f41d924b5"
+}

@@ -606,6 +606,26 @@
         }
       }
     },
+    "/api/v1/admin/dashboard": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The site at a glance: the server, people, content, storage and queues.",
+        "operationId": "getDashboard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/discussions/categories": {
       "post": {
         "tags": [
@@ -1574,6 +1594,157 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/studio/bookmarks/{app}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Pins an app to the viewer's own dock.",
+        "operationId": "bookmarkApp",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "unbookmarkApp",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/admin/studio/featured/{app}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Pins an app to every admin's dock.",
+        "operationId": "featureApp",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "unfeatureApp",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/admin/studio/launcher": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The launcher's order, the site's featured apps and the viewer's bookmarks.",
+        "operationId": "getLauncher",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Launcher"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sets the launcher's order for everyone.",
+        "operationId": "setLauncherOrder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LauncherOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/studio/notices": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Counts for the launcher's tiles, each capped so a long queue costs nothing.",
+        "operationId": "getStudioNotices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notices"
                 }
               }
             }
@@ -9557,6 +9728,37 @@
           }
         }
       },
+      "Dashboard": {
+        "type": "object",
+        "required": [
+          "server",
+          "users",
+          "content",
+          "storage",
+          "queues"
+        ],
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/ServerInfo"
+          },
+          "users": {
+            "$ref": "#/components/schemas/UserCounts"
+          },
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KindCount"
+            },
+            "description": "Items by kind (posts, discussions, photos...), not counting deleted ones."
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageUse"
+          },
+          "queues": {
+            "$ref": "#/components/schemas/QueueState"
+          }
+        }
+      },
       "DecideInvitationRequest": {
         "type": "object",
         "required": [
@@ -10881,6 +11083,22 @@
           }
         }
       },
+      "KindCount": {
+        "type": "object",
+        "required": [
+          "kind",
+          "count"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "LastReply": {
         "type": "object",
         "required": [
@@ -10899,6 +11117,52 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "Launcher": {
+        "type": "object",
+        "required": [
+          "order",
+          "featured",
+          "bookmarks"
+        ],
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Apps in the site's order; apps not listed follow in Studio's own order."
+          },
+          "featured": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Apps pinned to every admin's dock."
+          },
+          "bookmarks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The viewer's own pins."
+          }
+        }
+      },
+      "LauncherOrder": {
+        "type": "object",
+        "required": [
+          "apps"
+        ],
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every app, in the new order."
           }
         }
       },
@@ -12075,6 +12339,31 @@
           "comments_enabled": {
             "type": "boolean",
             "default": true
+          }
+        }
+      },
+      "Notices": {
+        "type": "object",
+        "required": [
+          "moderation",
+          "invite_requests",
+          "failed_jobs"
+        ],
+        "properties": {
+          "moderation": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open reports and items waiting for approval, up to 100."
+          },
+          "invite_requests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Requests for an invitation waiting for a decision, up to 100."
+          },
+          "failed_jobs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Background jobs that gave up, up to 100."
           }
         }
       },
@@ -14593,6 +14882,42 @@
           "suspended"
         ]
       },
+      "QueueState": {
+        "type": "object",
+        "required": [
+          "jobs_waiting",
+          "jobs_running",
+          "jobs_failed",
+          "events_waiting"
+        ],
+        "properties": {
+          "jobs_waiting": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "jobs_running": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "jobs_failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "events_waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Events not yet handed to their subscribers."
+          },
+          "oldest_event_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long the oldest of those has waited, in seconds."
+          }
+        }
+      },
       "Quota": {
         "type": "object",
         "description": "At most `count` uses per `period_secs`; a period of 0 is a lifetime cap.",
@@ -15134,6 +15459,40 @@
         },
         "description": "The roles a request acts with, most specific first."
       },
+      "ServerInfo": {
+        "type": "object",
+        "required": [
+          "version",
+          "node_id",
+          "database",
+          "migrations"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "integer",
+            "format": "int32",
+            "description": "This node's id; each node of a site has its own.",
+            "minimum": 0
+          },
+          "database": {
+            "type": "string"
+          },
+          "migrations": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_migration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "SessionInfo": {
         "type": "object",
         "description": "A new session. Web clients get cookies and `csrf_token`; native\nclients get `token` to send as `Authorization: Bearer <token>`.",
@@ -15354,6 +15713,29 @@
               "integer",
               "null"
             ],
+            "format": "int64"
+          }
+        }
+      },
+      "StorageUse": {
+        "type": "object",
+        "required": [
+          "files_bytes",
+          "files",
+          "database_bytes"
+        ],
+        "properties": {
+          "files_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Uploaded files' bytes, originals only."
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "database_bytes": {
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -15656,6 +16038,36 @@
             ],
             "format": "date-time",
             "description": "When the window restarts; absent for lifetime caps and no quota."
+          }
+        }
+      },
+      "UserCounts": {
+        "type": "object",
+        "required": [
+          "accounts",
+          "new_this_week",
+          "online",
+          "active_today"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Exact below 100,000, an estimate above."
+          },
+          "new_this_week": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "online": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts with a session seen in the last five minutes."
+          },
+          "active_today": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts with a session seen in the last day."
           }
         }
       },

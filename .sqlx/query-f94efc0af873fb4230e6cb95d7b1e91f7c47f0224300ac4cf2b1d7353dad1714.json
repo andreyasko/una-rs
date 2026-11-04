@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO studio_apps (app, position, featured)\n         VALUES ($1, (SELECT coalesce(max(position) + 1, 0) FROM studio_apps), $2)\n         ON CONFLICT (app) DO UPDATE SET featured = EXCLUDED.featured",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f94efc0af873fb4230e6cb95d7b1e91f7c47f0224300ac4cf2b1d7353dad1714"
+}

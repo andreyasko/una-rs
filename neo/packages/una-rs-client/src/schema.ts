@@ -154,6 +154,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The site at a glance: the server, people, content, storage and queues. */
+        get: operations["getDashboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/discussions/categories": {
         parameters: {
             query?: never;
@@ -446,6 +463,75 @@ export interface paths {
          *     stored value is returned.
          */
         put: operations["updateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/bookmarks/{app}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pins an app to the viewer's own dock. */
+        put: operations["bookmarkApp"];
+        post?: never;
+        delete: operations["unbookmarkApp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/featured/{app}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pins an app to every admin's dock. */
+        put: operations["featureApp"];
+        post?: never;
+        delete: operations["unfeatureApp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/launcher": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The launcher's order, the site's featured apps and the viewer's bookmarks. */
+        get: operations["getLauncher"];
+        /** Sets the launcher's order for everyone. */
+        put: operations["setLauncherOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counts for the launcher's tiles, each capped so a long queue costs nothing. */
+        get: operations["getStudioNotices"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3017,6 +3103,14 @@ export interface components {
             /** @description The sign-up link with the invitation code. Shown only now. */
             link: string;
         };
+        Dashboard: {
+            server: components["schemas"]["ServerInfo"];
+            users: components["schemas"]["UserCounts"];
+            /** @description Items by kind (posts, discussions, photos...), not counting deleted ones. */
+            content: components["schemas"]["KindCount"][];
+            storage: components["schemas"]["StorageUse"];
+            queues: components["schemas"]["QueueState"];
+        };
         DecideInvitationRequest: {
             decision: components["schemas"]["InvitationRequestDecision"];
         };
@@ -3386,9 +3480,26 @@ export interface components {
         JoinResult: {
             status: components["schemas"]["MemberStatus"];
         };
+        KindCount: {
+            kind: string;
+            /** Format: int64 */
+            count: number;
+        };
         LastReply: {
             id: components["schemas"]["Id"];
             author?: components["schemas"]["Profile"] | null;
+        };
+        Launcher: {
+            /** @description Apps in the site's order; apps not listed follow in Studio's own order. */
+            order: string[];
+            /** @description Apps pinned to every admin's dock. */
+            featured: string[];
+            /** @description The viewer's own pins. */
+            bookmarks: string[];
+        };
+        LauncherOrder: {
+            /** @description Every app, in the new order. */
+            apps: string[];
         };
         /** @enum {string} */
         Layout: "single" | "sidebar_right" | "sidebar_left" | "three_columns";
@@ -3732,6 +3843,23 @@ export interface components {
             context_id?: components["schemas"]["Id"] | null;
             /** @default true */
             comments_enabled?: boolean;
+        };
+        Notices: {
+            /**
+             * Format: int64
+             * @description Open reports and items waiting for approval, up to 100.
+             */
+            moderation: number;
+            /**
+             * Format: int64
+             * @description Requests for an invitation waiting for a decision, up to 100.
+             */
+            invite_requests: number;
+            /**
+             * Format: int64
+             * @description Background jobs that gave up, up to 100.
+             */
+            failed_jobs: number;
         };
         Notification: {
             id: components["schemas"]["Id"];
@@ -4354,6 +4482,24 @@ export interface components {
         ProfileKind: "person" | "organization" | "group";
         /** @enum {string} */
         ProfileStatus: "active" | "pending" | "suspended";
+        QueueState: {
+            /** Format: int64 */
+            jobs_waiting: number;
+            /** Format: int64 */
+            jobs_running: number;
+            /** Format: int64 */
+            jobs_failed: number;
+            /**
+             * Format: int64
+             * @description Events not yet handed to their subscribers.
+             */
+            events_waiting: number;
+            /**
+             * Format: int64
+             * @description How long the oldest of those has waited, in seconds.
+             */
+            oldest_event_secs?: number | null;
+        };
         /** @description At most `count` uses per `period_secs`; a period of 0 is a lifetime cap. */
         Quota: {
             /** Format: int32 */
@@ -4510,6 +4656,19 @@ export interface components {
         };
         /** @description The roles a request acts with, most specific first. */
         RoleSet: string[];
+        ServerInfo: {
+            version: string;
+            /**
+             * Format: int32
+             * @description This node's id; each node of a site has its own.
+             */
+            node_id: number;
+            database: string;
+            /** Format: int64 */
+            migrations: number;
+            /** Format: date-time */
+            last_migration?: string | null;
+        };
         /**
          * @description A new session. Web clients get cookies and `csrf_token`; native
          *     clients get `token` to send as `Authorization: Bearer <token>`.
@@ -4597,6 +4756,17 @@ export interface components {
             /** Format: int64 */
             max_file_bytes?: number | null;
         };
+        StorageUse: {
+            /**
+             * Format: int64
+             * @description Uploaded files' bytes, originals only.
+             */
+            files_bytes: number;
+            /** Format: int64 */
+            files: number;
+            /** Format: int64 */
+            database_bytes: number;
+        };
         Summary: {
             stats: components["schemas"]["Stats"];
             mine?: components["schemas"]["Mine"] | null;
@@ -4681,6 +4851,25 @@ export interface components {
              * @description When the window restarts; absent for lifetime caps and no quota.
              */
             resets_at?: string | null;
+        };
+        UserCounts: {
+            /**
+             * Format: int64
+             * @description Exact below 100,000, an estimate above.
+             */
+            accounts: number;
+            /** Format: int64 */
+            new_this_week: number;
+            /**
+             * Format: int64
+             * @description Accounts with a session seen in the last five minutes.
+             */
+            online: number;
+            /**
+             * Format: int64
+             * @description Accounts with a session seen in the last day.
+             */
+            active_today: number;
         };
         Variant: {
             url: string;
@@ -5174,6 +5363,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_AuditEntry"];
+                };
+            };
+        };
+    };
+    getDashboard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
                 };
             };
         };
@@ -5944,6 +6152,149 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    bookmarkApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unbookmarkApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    featureApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unfeatureApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getLauncher: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Launcher"];
+                };
+            };
+        };
+    };
+    setLauncherOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LauncherOrder"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStudioNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notices"];
                 };
             };
         };

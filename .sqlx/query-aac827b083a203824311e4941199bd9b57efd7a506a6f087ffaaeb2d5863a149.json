@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT count(*) FROM (SELECT 1 FROM reports WHERE status = 'open' LIMIT $1) r)\n             + (SELECT count(*) FROM (SELECT 1 FROM content WHERE moderation = 'pending' AND state <> 'deleted' LIMIT $1) c)\n               AS \"moderation!\",\n             (SELECT count(*) FROM (SELECT 1 FROM invite_requests WHERE status = 'pending' LIMIT $1) i) AS \"invites!\",\n             (SELECT count(*) FROM (SELECT 1 FROM jobs WHERE status = 'dead' LIMIT $1) j) AS \"jobs!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "moderation!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "invites!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "jobs!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "aac827b083a203824311e4941199bd9b57efd7a506a6f087ffaaeb2d5863a149"
+}

@@ -33,6 +33,7 @@ una-timeline = { path = "modules/timeline" }
 una-invites = { path = "modules/invites" }
 una-files = { path = "modules/files" }
 una-albums = { path = "modules/albums" }
+una-agents = { path = "modules/agents" }
 una-layout = { path = "crates/una-layout" }
 una-importer = { path = "crates/una-importer" }
 una-identity = { path = "crates/una-identity" }

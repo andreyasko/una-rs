@@ -18,6 +18,7 @@ mod crypto;
 pub mod events;
 mod model;
 mod service;
+mod service_accounts;
 mod signup;
 mod totp;
 mod viewer;
@@ -38,6 +39,10 @@ pub use model::{AccountStatus, ProfileKind, ProfileStatus};
 pub use service::{
     ImagePath, Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
     mark_email_verified, owned_profile_ids,
+};
+pub use service_accounts::{
+    ServiceIdentity, create_service_profile, delete_service_profile, open_secret,
+    rename_service_profile, seal_secret,
 };
 pub use signup::{SignupAttempt, SignupCheck, SignupChecks};
 pub use viewer::{MaybeViewer, Viewer, profile_roles};

@@ -30,6 +30,7 @@ export const SYSTEM_APPS: App[] = [
     { id: 'modules', title: 'Modules', description: 'Turn optional modules on and off.', href: '/modules', icon: 'modules', group: 'configuration', needs: ADMIN },
     { id: 'permissions', title: 'Permissions', description: 'What each role may do, and quotas.', href: '/permissions', icon: 'permissions', group: 'configuration', needs: ADMIN },
     { id: 'security', title: 'Security', description: 'Two-factor authentication for your account.', href: '/security', icon: 'security', group: 'configuration', needs: null },
+    { id: 'agents', title: 'Agents', description: 'AI agents: chats, events, schedules and webhooks, with the tools they use.', href: '/agents', icon: 'agents', group: 'configuration', needs: ADMIN },
     { id: 'pages', title: 'Pages', description: 'Server-driven pages and their blocks.', href: '/pages', icon: 'pages', group: 'structure', needs: ADMIN },
     { id: 'menus', title: 'Menus', description: 'Site navigation.', href: '/menus', icon: 'menus', group: 'structure', needs: ADMIN },
     { id: 'moderation', title: 'Moderation', description: 'Reports and items waiting for approval.', href: '/moderation', icon: 'moderation', group: 'oversight', needs: MODERATE },
@@ -93,9 +94,12 @@ export function moduleApp(name: string): App {
 }
 
 /** Optional modules get their own app; core modules' settings live in Settings. */
-export function hasOwnApp(module: { core: boolean }): boolean {
-    return !module.core;
+export function hasOwnApp(module: { core: boolean; name: string }): boolean {
+    return !module.core && !SYSTEM_MODULES.includes(module.name);
 }
+
+/** Optional modules with a Studio app of their own (they're switched on and off in Modules). */
+const SYSTEM_MODULES = ['agents'];
 
 /** The app a Studio path belongs to, for the header. */
 export function appForPath(pathname: string): App | null {

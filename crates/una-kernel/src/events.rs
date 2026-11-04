@@ -26,7 +26,7 @@ use crate::jobs::{Enqueue, JobEntry};
 use crate::state::AppState;
 
 const BATCH: i64 = 200;
-const SUBSCRIBER_MAX_ATTEMPTS: i32 = 10;
+pub(crate) const SUBSCRIBER_MAX_ATTEMPTS: i32 = 10;
 
 pub trait DomainEvent: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// Unique, stable name, prefixed with the module name: `posts.created`.
@@ -64,6 +64,21 @@ pub async fn publish<E: DomainEvent>(
     Ok(id)
 }
 
+/// Any event, as an [`on_any`](crate::Registrar::on_any) subscriber gets it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnyEvent {
+    pub id: Id,
+    pub event_type: String,
+    pub event: serde_json::Value,
+}
+
+pub(crate) type EventFilter = Arc<dyn Fn(&AppState, &str) -> bool + Send + Sync>;
+
+pub(crate) struct AnySubscriber {
+    pub(crate) subscriber: Subscriber,
+    pub(crate) wants: EventFilter,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Subscriber {
     pub(crate) kind: String,
@@ -93,6 +108,7 @@ where
 pub(crate) struct Dispatcher {
     pub(crate) state: AppState,
     pub(crate) subscribers: Arc<HashMap<&'static str, Vec<Subscriber>>>,
+    pub(crate) any_subscribers: Arc<Vec<AnySubscriber>>,
     pub(crate) wake: Arc<Notify>,
 }
 
@@ -149,6 +165,24 @@ impl Dispatcher {
                     subscriber.max_attempts,
                 )
                 .unique_key(format!("{}:{}", subscriber.kind, event.id))
+                .send(&mut tx, self.state.ids())
+                .await?;
+            }
+            for any in self.any_subscribers.iter() {
+                if !(any.wants)(&self.state, &event.event_type) {
+                    continue;
+                }
+                let payload = AnyEvent {
+                    id: event.id,
+                    event_type: event.event_type.clone(),
+                    event: event.payload.clone(),
+                };
+                Enqueue::raw(
+                    any.subscriber.kind.clone(),
+                    serde_json::to_value(&payload)?,
+                    any.subscriber.max_attempts,
+                )
+                .unique_key(format!("{}:{}", any.subscriber.kind, event.id))
                 .send(&mut tx, self.state.ids())
                 .await?;
             }

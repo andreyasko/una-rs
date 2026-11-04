@@ -29,7 +29,7 @@ pub mod telemetry;
 
 pub use builtin::{KernelSettings, SiteSettings};
 pub use config::{Config, Environment};
-pub use events::{DomainEvent, Envelope, publish};
+pub use events::{AnyEvent, DomainEvent, Envelope, publish};
 pub use extension::notify;
 pub use jobs::{Enqueue, Job, JobStatus};
 pub use kernel::{Kernel, KernelOptions, Roles};

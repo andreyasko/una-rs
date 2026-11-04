@@ -194,6 +194,10 @@ async fn run(
     };
     let mut kernel = Kernel::new(config.clone(), registry, db, options).await?;
 
+    // Built before jobs start, also in workers: jobs call the API in-process
+    // (agents' tools).
+    let app = una_api::app(&mut kernel);
+
     let shutdown = CancellationToken::new();
     tokio::spawn(cancel_on_signal(shutdown.clone()));
     let mut tasks = kernel.spawn(roles, shutdown.clone());
@@ -204,7 +208,6 @@ async fn run(
     }
 
     if http {
-        let app = una_api::app(&mut kernel);
         let listener = TcpListener::bind(config.http.bind)
             .await
             .with_context(|| format!("binding {}", config.http.bind))?;

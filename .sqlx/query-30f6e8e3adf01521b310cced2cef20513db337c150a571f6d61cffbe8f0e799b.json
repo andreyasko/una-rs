@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id AS \"id: Id\", a.name, a.description, a.profile_id AS \"profile_id: Id\", a.max_input_chars\n               FROM agents a JOIN agent_providers p ON p.id = a.provider_id\n               WHERE a.active AND p.active AND a.trigger = 'chat' AND (a.chat_roles && $1 OR $2)\n               ORDER BY a.name LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "max_input_chars",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "max_input_chars"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "30f6e8e3adf01521b310cced2cef20513db337c150a571f6d61cffbe8f0e799b"
+}

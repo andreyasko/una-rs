@@ -1,12 +1,15 @@
 use std::fmt;
 use std::sync::Arc;
 
+use arc_swap::ArcSwapOption;
+
 use metrics_exporter_prometheus::PrometheusHandle;
 use una_core::{Clock, Id, IdGenerator};
 use una_db::Db;
 
 use crate::config::Config;
 use crate::extension::Extensions;
+use crate::http::ApiRouter;
 use crate::i18n::I18n;
 use crate::layout::{BlockSpec, FormSpec};
 use crate::module::Modules;
@@ -30,11 +33,30 @@ pub(crate) struct Inner {
     pub(crate) forms: Vec<FormSpec>,
     pub(crate) extensions: Extensions,
     pub(crate) metrics: Option<PrometheusHandle>,
+    /// Cleared when the kernel is dropped: the router holds this state.
+    pub(crate) internal_api: ArcSwapOption<ApiRouter>,
 }
 
 impl AppState {
     pub(crate) fn new(inner: Inner) -> Self {
         Self(Arc::new(inner))
+    }
+
+    /// The API's routes, for calls made in-process as some viewer (layout
+    /// blocks, forms, agents' tools). Set once the application is built,
+    /// in servers and workers alike.
+    pub fn internal_api(&self) -> Option<Arc<ApiRouter>> {
+        self.0.internal_api.load_full()
+    }
+
+    pub fn set_internal_api(&self, router: ApiRouter) {
+        self.0.internal_api.store(Some(Arc::new(router)));
+    }
+
+    /// Drops the router, which holds a clone of this state, so the state
+    /// (and its database pool) can be freed.
+    pub(crate) fn clear_internal_api(&self) {
+        self.0.internal_api.store(None);
     }
 
     pub fn config(&self) -> &Config {

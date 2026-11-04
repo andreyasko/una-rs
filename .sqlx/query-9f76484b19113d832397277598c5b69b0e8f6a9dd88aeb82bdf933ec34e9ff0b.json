@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_runs (id, agent_id, trigger, thread_id, input) VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "agent_trigger",
+            "kind": {
+              "Enum": [
+                "chat",
+                "event",
+                "schedule",
+                "webhook"
+              ]
+            }
+          }
+        },
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9f76484b19113d832397277598c5b69b0e8f6a9dd88aeb82bdf933ec34e9ff0b"
+}

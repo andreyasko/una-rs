@@ -30,6 +30,7 @@ pub fn app(kernel: &mut Kernel) -> Router {
     let config = state.config().clone();
     let (api, doc) = document(kernel.take_routes()).split_for_parts();
     let internal = ApiRouter(api.clone().with_state(state.clone()));
+    state.set_internal_api(internal.clone());
     let doc_json: Arc<[u8]> = serde_json::to_vec(&doc).unwrap_or_default().into();
 
     let mut router = Router::new()

@@ -1,0 +1,237 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", name, description, provider_id AS \"provider_id: Id\", profile_id AS \"profile_id: Id\",\n                      instructions, trigger AS \"trigger: Trigger\", event_type, schedule,\n                      webhook_key_hash IS NOT NULL AS \"has_webhook_key!\", tools, chat_roles, max_turns, max_input_chars,\n                      max_steps, active, last_run_at, created_at\n               FROM agents ORDER BY name LIMIT 500",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "provider_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "provider_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "instructions",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "instructions"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "trigger: Trigger",
+        "type_info": {
+          "Custom": {
+            "name": "agent_trigger",
+            "kind": {
+              "Enum": [
+                "chat",
+                "event",
+                "schedule",
+                "webhook"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "trigger"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "event_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "event_type"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "schedule",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "schedule"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "has_webhook_key!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "tools",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "tools"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "chat_roles",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "chat_roles"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "max_turns",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "max_turns"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "max_input_chars",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "max_input_chars"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "max_steps",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "max_steps"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "active"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "last_run_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "last_run_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "996d71d0ede26487c8fddf0e0118318d98d55b2adc3ddd8ba63bb380a58fee46"
+}

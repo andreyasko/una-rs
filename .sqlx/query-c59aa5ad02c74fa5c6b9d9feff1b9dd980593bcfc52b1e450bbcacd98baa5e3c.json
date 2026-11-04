@@ -1,0 +1,182 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id AS \"id: Id\", a.name, a.profile_id AS \"profile_id: Id\", a.session_token, a.instructions,\n                  a.tools, a.max_steps, p.kind AS \"kind: ProviderKind\", p.base_url, p.model, p.api_key, p.effort, p.max_tokens\n           FROM agents a JOIN agent_providers p ON p.id = a.provider_id\n           WHERE a.id = $1 AND a.active AND p.active",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "session_token",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "session_token"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "instructions",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "instructions"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "tools",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "tools"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "max_steps",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "max_steps"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "kind: ProviderKind",
+        "type_info": {
+          "Custom": {
+            "name": "agent_provider_kind",
+            "kind": {
+              "Enum": [
+                "anthropic",
+                "openai"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "agent_providers",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "base_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agent_providers",
+            "name": "base_url"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "model",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agent_providers",
+            "name": "model"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "api_key",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "agent_providers",
+            "name": "api_key"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "effort",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agent_providers",
+            "name": "effort"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "max_tokens",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "agent_providers",
+            "name": "max_tokens"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "c59aa5ad02c74fa5c6b9d9feff1b9dd980593bcfc52b1e450bbcacd98baa5e3c"
+}

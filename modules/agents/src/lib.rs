@@ -1,0 +1,279 @@
+//! AI agents, as UNA's: an agent has a model provider (Claude, or any
+//! server that speaks OpenAI's chat completions), instructions, the tools
+//! it may use and what sets it off: people chatting with it, an event on
+//! the site, a schedule, or a webhook. Each agent is its own profile and
+//! acts through the site's API with that profile's session, so it can do
+//! what its profile may and no more. Provider keys are stored sealed.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use arc_swap::ArcSwap;
+use serde::{Deserialize, Serialize};
+use una_core::{FieldError, Id};
+use una_kernel::{
+    AnyEvent, AppState, BlockSpec, Enqueue, ItemParams, Job, Manifest, Module, PermissionSpec,
+    Quota, Registrar, SettingsGroup, roles,
+};
+use utoipa::ToSchema;
+
+mod api;
+mod provider;
+mod run;
+mod tools;
+
+pub use provider::ProviderKind;
+pub use run::Trigger;
+
+pub mod permissions {
+    pub const CHAT: &str = "agents.chat";
+}
+
+const CHANGE_TOPIC: &str = "agents";
+
+pub struct AgentsModule;
+
+impl Module for AgentsModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "agents",
+            version: env!("CARGO_PKG_VERSION"),
+            core: false,
+            depends_on: &["identity", "admin"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<AgentsSettings>();
+        r.permission(PermissionSpec {
+            key: permissions::CHAT,
+            description: "Chat with the site's agents.",
+            granted_to: roles::MEMBERS,
+            quota: Some(Quota {
+                count: 60,
+                period_secs: 3600,
+            }),
+        });
+        r.extension(|_state: AppState| async move {
+            let client = reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .user_agent("una-agents")
+                .build()?;
+            Ok(Http(client))
+        });
+        r.extension(|state: AppState| async move {
+            let listeners = EventAgents::default();
+            listeners.reload(&state).await?;
+            Ok(listeners)
+        });
+        r.on_change(CHANGE_TOPIC, |state: AppState| async move {
+            state.ext::<EventAgents>().reload(&state).await
+        });
+        r.on_any(
+            "event_agents",
+            |state: &AppState, event_type: &str| {
+                state.modules().is_enabled("agents") && state.ext::<EventAgents>().wants(event_type)
+            },
+            on_event,
+        );
+        r.job::<RunAgent>();
+        r.job::<Tick>();
+        r.cron("agents.tick", "0 * * * * *", Tick);
+        r.block(BlockSpec::new::<ItemParams>(
+            "agents.chat",
+            "A chat with one agent, for the people it's open to.",
+            "/agents/{id}",
+            false,
+        ));
+        r.routes(api::routes());
+        r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+/// The HTTP client agents call providers with.
+pub(crate) struct Http(pub(crate) reqwest::Client);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct AgentsSettings {
+    /// Runs an event or webhook can start for one agent in an hour; more
+    /// are dropped, so an agent set off by what it posts can't loop.
+    pub runs_per_hour: u32,
+}
+
+impl Default for AgentsSettings {
+    fn default() -> Self {
+        Self { runs_per_hour: 30 }
+    }
+}
+
+impl SettingsGroup for AgentsSettings {
+    const KEY: &'static str = "agents";
+
+    fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
+        if !(1..=10_000).contains(&self.runs_per_hour) {
+            return Err(vec![FieldError::new(
+                "runs_per_hour",
+                "out_of_range",
+                "Must be 1 to 10000.",
+            )]);
+        }
+        Ok(())
+    }
+}
+
+/// Event types active event agents listen for, so the dispatcher only
+/// queues work for events someone wants.
+#[derive(Default)]
+pub(crate) struct EventAgents(ArcSwap<HashSet<String>>);
+
+impl EventAgents {
+    pub(crate) async fn reload(&self, state: &AppState) -> anyhow::Result<()> {
+        let types = sqlx::query_scalar!(
+            r#"SELECT DISTINCT event_type AS "event_type!" FROM agents
+               WHERE active AND trigger = 'event' AND event_type IS NOT NULL"#
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        self.0.store(Arc::new(types.into_iter().collect()));
+        Ok(())
+    }
+
+    fn wants(&self, event_type: &str) -> bool {
+        self.0.load().contains(event_type)
+    }
+}
+
+/// Tells every node that agents changed (their events, mostly).
+pub(crate) async fn announce(conn: &mut sqlx::PgConnection) -> anyhow::Result<()> {
+    una_kernel::notify(conn, CHANGE_TOPIC).await?;
+    Ok(())
+}
+
+/// Ids in an event that name who did it; an agent never reacts to itself.
+const ACTOR_FIELDS: [&str; 4] = ["actor_id", "author_id", "profile_id", "by_id"];
+
+async fn on_event(state: AppState, event: AnyEvent) -> anyhow::Result<()> {
+    let agents = sqlx::query!(
+        r#"SELECT id AS "id: Id", profile_id AS "profile_id: Id" FROM agents
+           WHERE active AND trigger = 'event' AND event_type = $1"#,
+        event.event_type,
+    )
+    .fetch_all(state.db().rw())
+    .await?;
+    let mut tx = state.db().rw().begin().await?;
+    for agent in agents {
+        let by_itself = ACTOR_FIELDS.iter().any(|f| {
+            let value = &event.event[f];
+            value
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| value.as_i64().map(|n| n.to_string()))
+                == Some(agent.profile_id.to_string())
+        });
+        if by_itself {
+            continue;
+        }
+        let input = format!(
+            "Something happened on the site: `{}`.\n\n```json\n{}\n```",
+            event.event_type,
+            serde_json::to_string_pretty(&event.event)?
+        );
+        Enqueue::new(&RunAgent {
+            agent_id: agent.id,
+            trigger: Trigger::Event,
+            input,
+        })?
+        .unique_key(format!("agents.run:{}:{}", agent.id, event.id))
+        .send(&mut tx, state.ids())
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Runs an agent that isn't a chat: an event, a schedule or a webhook set it off.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct RunAgent {
+    pub(crate) agent_id: Id,
+    pub(crate) trigger: Trigger,
+    pub(crate) input: String,
+}
+
+impl Job for RunAgent {
+    const KIND: &'static str = "agents.run";
+    // A model call that failed is not retried blindly: it costs money.
+    const MAX_ATTEMPTS: i32 = 2;
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let Some(agent) = run::load(&state, self.agent_id).await? else {
+            return Ok(());
+        };
+        let limit = i64::from(state.settings().get::<AgentsSettings>().runs_per_hour);
+        let recent = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM agent_runs
+               WHERE agent_id = $1 AND trigger <> 'chat' AND started_at > now() - interval '1 hour'"#,
+            agent.id.get(),
+        )
+        .fetch_one(state.db().rw())
+        .await?;
+        if recent >= limit {
+            tracing::warn!(agent = %agent.id, "agent run dropped: hourly limit reached");
+            return Ok(());
+        }
+        let thread = run::new_thread(&state, agent.id, None).await?;
+        run::run(&state, &agent, thread, self.trigger, &self.input, None).await?;
+        Ok(())
+    }
+}
+
+/// Starts schedule agents whose time has come, every minute.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct Tick;
+
+impl Job for Tick {
+    const KIND: &'static str = "agents.tick";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        if !state.modules().is_enabled("agents") {
+            return Ok(());
+        }
+        let agents = sqlx::query!(
+            r#"SELECT id AS "id: Id", schedule AS "schedule!", coalesce(last_run_at, created_at) AS "since!"
+               FROM agents WHERE active AND trigger = 'schedule' AND schedule IS NOT NULL"#
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        let now = chrono::Utc::now();
+        let mut tx = state.db().rw().begin().await?;
+        for agent in agents {
+            let Ok(schedule) = agent.schedule.parse::<cron::Schedule>() else {
+                continue;
+            };
+            let Some(due) = schedule.after(&agent.since).next().filter(|t| *t <= now) else {
+                continue;
+            };
+            Enqueue::new(&RunAgent {
+                agent_id: agent.id,
+                trigger: Trigger::Schedule,
+                input: format!(
+                    "It's {}. Do your scheduled task.",
+                    due.format("%Y-%m-%d %H:%M UTC")
+                ),
+            })?
+            .unique_key(format!("agents.scheduled:{}:{}", agent.id, due.timestamp()))
+            .send(&mut tx, state.ids())
+            .await?;
+            // Counted from here, so a run that's dropped isn't queued again.
+            sqlx::query!(
+                "UPDATE agents SET last_run_at = $2 WHERE id = $1",
+                agent.id.get(),
+                due
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}

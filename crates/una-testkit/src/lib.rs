@@ -150,6 +150,24 @@ impl TestApp {
         }
     }
 
+    /// A POST whose response is read as text, for streamed responses
+    /// (server-sent events), once the stream has ended.
+    pub async fn post_text(&self, uri: &str, auth: &Auth, body: Value) -> (StatusCode, String) {
+        let mut request = Request::post(uri).header(header::CONTENT_TYPE, "application/json");
+        if let Auth::Bearer(token) = auth {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     /// Sends `bytes` as multipart field `file` to `/api/v1/uploads`.
     pub async fn upload(&self, auth: &Auth, filename: &str, bytes: &[u8]) -> Reply {
         let boundary = "una-test-boundary";

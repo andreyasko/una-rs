@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profiles SET display_name = $2, updated_at = now()\n         WHERE id = $1 AND account_id = (SELECT id FROM accounts WHERE email = $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        {
+          "Custom": {
+            "name": "citext",
+            "kind": "Simple"
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "925a82773fee6e0a0100353c3bf499efdc1e35ac0af7b9811cb98047b53ed0dd"
+}

@@ -308,7 +308,10 @@ pub(crate) fn validate_email(email: &str) -> std::result::Result<String, FieldEr
         && !domain.starts_with('.')
         && !domain.ends_with('.')
         && !domain.contains('@')
-        && !email.chars().any(|c| c.is_whitespace() || c.is_control());
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
+        // Reserved for addresses that can't receive mail, such as the
+        // service account's (see `service_accounts`).
+        && !domain.to_ascii_lowercase().ends_with(".invalid");
     if well_formed {
         Ok(email.to_owned())
     } else {

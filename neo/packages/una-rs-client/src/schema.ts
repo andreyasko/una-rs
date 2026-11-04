@@ -137,6 +137,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every agent. */
+        get: operations["listAgents"];
+        put?: never;
+        /** Adds an agent with a profile of its own to act as. */
+        post: operations["createAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The model providers agents can use. Keys are never sent back. */
+        get: operations["listAgentProviders"];
+        put?: never;
+        /** Adds a model provider. Its key is sealed with the server secret. */
+        post: operations["createAgentProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents/providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a provider no agent uses. */
+        delete: operations["deleteAgentProvider"];
+        options?: never;
+        head?: never;
+        patch: operations["updateAgentProvider"];
+        trace?: never;
+    };
+    "/api/v1/admin/agents/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tools agents can be given. */
+        get: operations["listAgentTools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes an agent, its conversations and its profile's sessions. */
+        delete: operations["deleteAgent"];
+        options?: never;
+        head?: never;
+        patch: operations["updateAgent"];
+        trace?: never;
+    };
+    "/api/v1/admin/agents/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Runs an agent now, in the background, as its trigger would; for trying it out. */
+        post: operations["runAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What an agent did, newest first. */
+        get: operations["listAgentRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents/{id}/webhook-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issues a new webhook key, replacing the last one. */
+        post: operations["issueAgentWebhookKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -533,6 +671,115 @@ export interface paths {
         get: operations["getStudioNotices"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The agents the viewer may chat with. */
+        get: operations["listChatAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One agent the viewer may chat with, for the chat block. */
+        get: operations["getChatAgent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{id}/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Says something to an agent; its answer streams back as AG-UI events
+         *     (`RUN_STARTED`, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`,
+         *     `TEXT_MESSAGE_END`, `RUN_FINISHED` or `RUN_ERROR`) over server-sent events.
+         */
+        post: operations["chatWithAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{id}/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The viewer's conversations with an agent, newest first. */
+        get: operations["listMyAgentThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{id}/threads/{thread}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the viewer's conversations, as text. */
+        get: operations["getMyAgentThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{id}/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sets off a webhook agent. The caller sends the agent's key as a bearer
+         *     token; the JSON body is what the agent hears. Runs in the background.
+         */
+        post: operations["callAgentWebhook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2905,6 +3152,68 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        AgentChanges: {
+            name?: string | null;
+            description?: string | null;
+            provider_id?: components["schemas"]["Id"] | null;
+            instructions?: string | null;
+            trigger?: components["schemas"]["Trigger"] | null;
+            event_type?: string | null;
+            schedule?: string | null;
+            tools?: string[] | null;
+            chat_roles?: string[] | null;
+            /** Format: int32 */
+            max_turns?: number | null;
+            /** Format: int32 */
+            max_input_chars?: number | null;
+            /** Format: int32 */
+            max_steps?: number | null;
+            active?: boolean | null;
+        };
+        AgentInfo: {
+            id: components["schemas"]["Id"];
+            name: string;
+            description: string;
+            provider_id: components["schemas"]["Id"];
+            /** @description The profile it acts as. */
+            profile_id: components["schemas"]["Id"];
+            instructions: string;
+            trigger: components["schemas"]["Trigger"];
+            event_type?: string | null;
+            schedule?: string | null;
+            has_webhook_key: boolean;
+            tools: string[];
+            chat_roles: string[];
+            /** Format: int32 */
+            max_turns: number;
+            /** Format: int32 */
+            max_input_chars: number;
+            /** Format: int32 */
+            max_steps: number;
+            active: boolean;
+            /** Format: date-time */
+            last_run_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AgentProvider: {
+            id: components["schemas"]["Id"];
+            name: string;
+            kind: components["schemas"]["ProviderKind"];
+            base_url?: string | null;
+            model: string;
+            effort?: string | null;
+            /** Format: int32 */
+            max_tokens: number;
+            active: boolean;
+            /** @description Whether a key is stored; keys are never sent back. */
+            has_key: boolean;
+            /**
+             * Format: int64
+             * @description Agents using it.
+             */
+            agents: number;
+        };
         Album: {
             id: components["schemas"]["Id"];
             title: string;
@@ -3031,6 +3340,25 @@ export interface components {
         ChangePasswordRequest: {
             current_password: string;
             new_password: string;
+        };
+        ChatAgent: {
+            id: components["schemas"]["Id"];
+            name: string;
+            description: string;
+            profile_id: components["schemas"]["Id"];
+            /** Format: int32 */
+            max_input_chars: number;
+        };
+        ChatMessage: {
+            /** @description `user` or `assistant`. */
+            role: string;
+            text: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ChatRequest: {
+            message: string;
+            thread_id?: components["schemas"]["Id"] | null;
         };
         CheckInvite: {
             code: string;
@@ -3669,6 +3997,35 @@ export interface components {
         ModuleToggle: {
             enabled: boolean;
         };
+        NewAgent: {
+            name: string;
+            description?: string;
+            provider_id: components["schemas"]["Id"];
+            instructions?: string;
+            /** @default chat */
+            trigger?: components["schemas"]["Trigger"];
+            event_type?: string | null;
+            schedule?: string | null;
+            tools?: string[];
+            chat_roles?: string[];
+            /**
+             * Format: int32
+             * @default 30
+             */
+            max_turns?: number;
+            /**
+             * Format: int32
+             * @default 4000
+             */
+            max_input_chars?: number;
+            /**
+             * Format: int32
+             * @default 8
+             */
+            max_steps?: number;
+            /** @description New agents start off until an admin turns them on. */
+            active?: boolean;
+        };
         NewAlbum: {
             title: string;
             /** @description Rich text; sanitized to an allowlist of formatting tags. */
@@ -3816,6 +4173,24 @@ export interface components {
         };
         /** @enum {string} */
         NewProfileKind: "person" | "organization";
+        NewProvider: {
+            name: string;
+            kind: components["schemas"]["ProviderKind"];
+            /** @description For OpenAI-compatible servers; absent: the provider's own API. */
+            base_url?: string | null;
+            /** @description For Claude, `claude-opus-5-5` unless you choose another. */
+            model: string;
+            api_key?: string | null;
+            /** @description `low`, `medium`, `high`, `xhigh` or `max`, for Claude. */
+            effort?: string | null;
+            /**
+             * Format: int32
+             * @default 16000
+             */
+            max_tokens?: number;
+            /** @default true */
+            active?: boolean;
+        };
         NewRole: {
             /** @description Lowercase letters, digits and `_`, starting with a letter: `gold`. */
             key: string;
@@ -4295,10 +4670,45 @@ export interface components {
             next_cursor?: string | null;
         };
         /** @description A page of results. `next_cursor` is absent on the last page. */
+        Page_RunInfo: {
+            items: {
+                id: components["schemas"]["Id"];
+                trigger: components["schemas"]["Trigger"];
+                /** @description `running`, `done` or `failed`. */
+                status: string;
+                input: string;
+                output: string;
+                /** @description The tools it called, in order, and whether each succeeded. */
+                tool_calls: unknown;
+                error?: string | null;
+                /** Format: int32 */
+                input_tokens: number;
+                /** Format: int32 */
+                output_tokens: number;
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                finished_at?: string | null;
+            }[];
+            next_cursor?: string | null;
+        };
+        /** @description A page of results. `next_cursor` is absent on the last page. */
         Page_TaggedItem: {
             items: {
                 content_id: components["schemas"]["Id"];
                 kind: string;
+            }[];
+            next_cursor?: string | null;
+        };
+        /** @description A page of results. `next_cursor` is absent on the last page. */
+        Page_ThreadInfo: {
+            items: {
+                id: components["schemas"]["Id"];
+                title: string;
+                /** Format: int32 */
+                turns: number;
+                /** Format: date-time */
+                updated_at: string;
             }[];
             next_cursor?: string | null;
         };
@@ -4482,6 +4892,19 @@ export interface components {
         ProfileKind: "person" | "organization" | "group";
         /** @enum {string} */
         ProfileStatus: "active" | "pending" | "suspended";
+        ProviderChanges: {
+            name?: string | null;
+            base_url?: string | null;
+            model?: string | null;
+            /** @description A new key; an empty string removes the stored one. */
+            api_key?: string | null;
+            effort?: string | null;
+            /** Format: int32 */
+            max_tokens?: number | null;
+            active?: boolean | null;
+        };
+        /** @enum {string} */
+        ProviderKind: "anthropic" | "openai";
         QueueState: {
             /** Format: int64 */
             jobs_waiting: number;
@@ -4656,6 +5079,32 @@ export interface components {
         };
         /** @description The roles a request acts with, most specific first. */
         RoleSet: string[];
+        RunInfo: {
+            id: components["schemas"]["Id"];
+            trigger: components["schemas"]["Trigger"];
+            /** @description `running`, `done` or `failed`. */
+            status: string;
+            input: string;
+            output: string;
+            /** @description The tools it called, in order, and whether each succeeded. */
+            tool_calls: unknown;
+            error?: string | null;
+            /** Format: int32 */
+            input_tokens: number;
+            /** Format: int32 */
+            output_tokens: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at?: string | null;
+        };
+        RunRequest: {
+            /**
+             * @description What the agent hears; empty: "Do your task now."
+             * @default
+             */
+            input?: string;
+        };
         ServerInfo: {
             version: string;
             /**
@@ -4797,9 +5246,26 @@ export interface components {
             /** @enum {string} */
             type: "action";
         };
+        ThreadInfo: {
+            id: components["schemas"]["Id"];
+            title: string;
+            /** Format: int32 */
+            turns: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ThreadView: {
+            id: components["schemas"]["Id"];
+            title: string;
+            messages: components["schemas"]["ChatMessage"][];
+        };
         TokenRequest: {
             /** @description The token from the emailed link. */
             token: string;
+        };
+        ToolInfo: {
+            name: string;
+            description: string;
         };
         TotpConfirmRequest: {
             code: string;
@@ -4816,6 +5282,8 @@ export interface components {
         TransferRequest: {
             profile_id: components["schemas"]["Id"];
         };
+        /** @enum {string} */
+        Trigger: "chat" | "event" | "schedule" | "webhook";
         TwoFactorRequest: {
             challenge: string;
             /** @description Six-digit authenticator code, or a recovery code. */
@@ -4913,6 +5381,11 @@ export interface components {
              * @description 1 to vote up, -1 to vote down.
              */
             value: number;
+        };
+        WebhookKey: {
+            /** @description Shown once. Callers send it as `Authorization: Bearer <key>`. */
+            key: string;
+            url: string;
         };
         /**
          * @description How a client should render one field.
@@ -5339,6 +5812,316 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentInfo"][];
+                };
+            };
+        };
+    };
+    createAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAgent"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentInfo"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAgentProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProvider"][];
+                };
+            };
+        };
+    };
+    createAgentProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProvider"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProvider"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAgentProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `provider_in_use`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAgentProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderChanges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProvider"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAgentTools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolInfo"][];
+                };
+            };
+        };
+    };
+    deleteAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentChanges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAgentRuns: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_RunInfo"];
+                };
+            };
+        };
+    };
+    issueAgentWebhookKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookKey"];
                 };
             };
         };
@@ -6295,6 +7078,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Notices"];
+                };
+            };
+        };
+    };
+    listChatAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAgent"][];
+                };
+            };
+        };
+    };
+    getChatAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAgent"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    chatWithAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatRequest"];
+            };
+        };
+        responses: {
+            /** @description AG-UI events as server-sent events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `thread_full`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMyAgentThreads: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ThreadInfo"];
+                };
+            };
+        };
+    };
+    getMyAgentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+                thread: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    callAgentWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

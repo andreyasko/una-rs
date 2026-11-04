@@ -28,5 +28,6 @@ pub fn all() -> Vec<Arc<dyn Module>> {
         Arc::new(una_files::VideosModule),
         Arc::new(una_files::FilesModule),
         Arc::new(una_albums::AlbumsModule),
+        Arc::new(una_agents::AgentsModule),
     ]
 }

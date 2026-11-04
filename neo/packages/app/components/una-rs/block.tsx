@@ -15,6 +15,7 @@ import { useMyGroups } from 'app/lib/una-rs/my-groups';
 import { layoutForList } from 'app/customization/functions';
 import { rs, type BlockData, type BlockKind, type Page, type TypedBlock } from 'app/lib/una-rs/client';
 import { CommentComposer, FeedComposer } from './actions';
+import { AgentChat } from './agent-chat';
 import { ActivityCard, CommentItem, DiscussionCard, GroupCard, InviteItem, NotificationItem, PostCard } from './cards';
 import { FormBlock } from './form';
 import { RsListBlock } from './list-block';
@@ -165,6 +166,7 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'videos.view': view<'videos.view'>(FileItemView),
     'files.view': view<'files.view'>(FileItemView),
     'albums.view': view<'albums.view'>(AlbumView),
+    'agents.chat': view<'agents.chat'>(AgentChat),
 };
 
 type ElementProps = { data: TypedBlock; blockWrapperProps?: Record<string, any> };

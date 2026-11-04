@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agents SET name = $2, description = $3, provider_id = $4, instructions = $5, trigger = $6,\n                event_type = $7, schedule = $8, tools = $9, chat_roles = $10, max_turns = $11, max_input_chars = $12,\n                max_steps = $13, active = $14, updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        {
+          "Custom": {
+            "name": "agent_trigger",
+            "kind": {
+              "Enum": [
+                "chat",
+                "event",
+                "schedule",
+                "webhook"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "69b123a5260c9fbb2e249fa7aff1ab1761d26265511558bfe3c1202b6e906bf8"
+}

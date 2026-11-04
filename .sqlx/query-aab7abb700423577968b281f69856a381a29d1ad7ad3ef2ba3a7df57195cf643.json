@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT webhook_key_hash FROM agents WHERE id = $1 AND active AND trigger = 'webhook'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "webhook_key_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "webhook_key_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "aab7abb700423577968b281f69856a381a29d1ad7ad3ef2ba3a7df57195cf643"
+}

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agents (id, name, description, provider_id, profile_id, session_token, instructions, trigger,\n                             event_type, schedule, tools, chat_roles, max_turns, max_input_chars, max_steps, active)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Bytea",
+        "Text",
+        {
+          "Custom": {
+            "name": "agent_trigger",
+            "kind": {
+              "Enum": [
+                "chat",
+                "event",
+                "schedule",
+                "webhook"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ef23db81f6e5c4715270df1cce9611d99215287c910606f8f81428466268efd7"
+}

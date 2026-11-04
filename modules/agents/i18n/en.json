@@ -1,0 +1,6 @@
+{
+  "page.agent": "Assistant",
+  "problem.agent_failed": "The agent couldn't answer. Try again later.",
+  "problem.provider_in_use": "Agents use this provider. Move them to another first.",
+  "problem.thread_full": "This conversation is as long as it can get. Start a new one."
+}

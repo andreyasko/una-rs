@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_providers SET name = $2, base_url = $3, model = $4, effort = $5, max_tokens = $6,\n                active = $7, updated_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c994b16d71b6dc5ff074953271bb4202c797eb7be212d6e73d67f59155ef0880"
+}

@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT max_turns, max_input_chars FROM agents\n         WHERE id = $1 AND active AND trigger = 'chat' AND (chat_roles && $2 OR $3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "max_turns",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "max_turns"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "max_input_chars",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "max_input_chars"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "dcf3fa39483349cfea6229d6b93fe7cba22f8a3a633fb51210a1ab112b1f649a"
+}

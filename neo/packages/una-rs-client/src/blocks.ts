@@ -9,6 +9,7 @@ type GetResponse<P extends keyof paths> = paths[P] extends {
 
 /** The `data` of a resolved block, by kind. */
 export interface BlockData {
+    "agents.chat": GetResponse<"/api/v1/agents/{id}">;
     "albums.items": GetResponse<"/api/v1/albums/{id}/items">;
     "albums.list": GetResponse<"/api/v1/albums">;
     "albums.view": GetResponse<"/api/v1/albums/{id}">;
@@ -47,6 +48,7 @@ export type BlockKind = keyof BlockData;
 
 /** The GET route each module block reads; paged ones take `cursor`. */
 export const BLOCK_ENDPOINTS = {
+    "agents.chat": "/api/v1/agents/{id}",
     "albums.items": "/api/v1/albums/{id}/items",
     "albums.list": "/api/v1/albums",
     "albums.view": "/api/v1/albums/{id}",

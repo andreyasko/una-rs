@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 
+use anyhow::Context;
 use arc_swap::ArcSwap;
 use serde_json::Value;
 use una_db::Db;
@@ -16,7 +17,7 @@ use utoipa_axum::router::OpenApiRouter;
 
 use crate::builtin::KernelModule;
 use crate::cron::CronSpec;
-use crate::events::{DomainEvent, Envelope, Subscriber, subscriber_entry};
+use crate::events::{AnyEvent, AnySubscriber, DomainEvent, Envelope, Subscriber, subscriber_entry};
 use crate::extension::{ChangeHook, ExtensionInit};
 use crate::jobs::{Job, JobEntry};
 use crate::layout::{BlockSpec, FormSpec};
@@ -54,6 +55,7 @@ pub struct Registry {
     pub(crate) routes: Vec<(&'static str, OpenApiRouter<AppState>)>,
     pub(crate) jobs: HashMap<String, JobEntry>,
     pub(crate) subscribers: HashMap<&'static str, Vec<Subscriber>>,
+    pub(crate) any_subscribers: Vec<AnySubscriber>,
     pub(crate) cron: Vec<CronSpec>,
     pub(crate) settings: Vec<SettingsEntry>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
@@ -78,6 +80,7 @@ impl Registry {
             routes: Vec::new(),
             jobs: HashMap::new(),
             subscribers: HashMap::new(),
+            any_subscribers: Vec::new(),
             cron: Vec::new(),
             settings: Vec::new(),
             translations: Vec::new(),
@@ -201,6 +204,39 @@ impl Registrar<'_> {
             .entry(E::TYPE)
             .or_default()
             .push(subscriber);
+    }
+
+    /// Subscribes `handler` to every event `wants` accepts, for subscribers
+    /// that choose their events at runtime (an agent set off by an event).
+    /// `wants` runs for each event as it's dispatched, so keep it to a
+    /// lookup in memory. Delivery is as for [`Registrar::on`].
+    pub fn on_any<W, F, Fut>(&mut self, handler: &'static str, wants: W, f: F)
+    where
+        W: Fn(&AppState, &str) -> bool + Send + Sync + 'static,
+        F: Fn(AppState, AnyEvent) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        let kind = format!("event:*:{}.{handler}", self.module);
+        let f = Arc::new(f);
+        let entry = JobEntry {
+            max_attempts: crate::events::SUBSCRIBER_MAX_ATTEMPTS,
+            handler: Arc::new(move |state, payload| {
+                let f = f.clone();
+                Box::pin(async move {
+                    let event: AnyEvent =
+                        serde_json::from_value(payload).context("decoding event")?;
+                    f(state, event).await
+                })
+            }),
+        };
+        self.registry.any_subscribers.push(AnySubscriber {
+            subscriber: Subscriber {
+                kind: kind.clone(),
+                max_attempts: entry.max_attempts,
+            },
+            wants: Arc::new(wants),
+        });
+        self.registry.add_job(self.module, kind, entry);
     }
 
     /// Runs `job` on a schedule. `expression` has six fields, seconds first:

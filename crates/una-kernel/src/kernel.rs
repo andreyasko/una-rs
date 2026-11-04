@@ -15,7 +15,7 @@ use utoipa_axum::router::OpenApiRouter;
 
 use crate::config::Config;
 use crate::cron::{CronSpec, Scheduler};
-use crate::events::{Dispatcher, Subscriber};
+use crate::events::{AnySubscriber, Dispatcher, Subscriber};
 use crate::extension::Extensions;
 use crate::http::ApiError;
 use crate::i18n::{DEFAULT_LOCALE, I18n};
@@ -48,6 +48,7 @@ pub struct Kernel {
     routes: Vec<(&'static str, OpenApiRouter<AppState>)>,
     jobs: Arc<HashMap<String, JobEntry>>,
     subscribers: Arc<HashMap<&'static str, Vec<Subscriber>>>,
+    any_subscribers: Arc<Vec<AnySubscriber>>,
     cron: Arc<Vec<CronSpec>>,
     background: Vec<(&'static str, BackgroundTask)>,
     signals: Signals,
@@ -90,6 +91,7 @@ impl Kernel {
             forms: registry.forms,
             extensions: Extensions::new(registry.change_hooks),
             metrics: options.metrics,
+            internal_api: arc_swap::ArcSwapOption::empty(),
         });
         for extension in registry.extensions {
             let value = (extension.init)(state.clone())
@@ -103,6 +105,7 @@ impl Kernel {
             routes: registry.routes,
             jobs: Arc::new(registry.jobs),
             subscribers: Arc::new(registry.subscribers),
+            any_subscribers: Arc::new(registry.any_subscribers),
             cron: Arc::new(registry.cron),
             background: registry.background,
             signals: Signals::default(),
@@ -201,6 +204,7 @@ impl Kernel {
         Dispatcher {
             state: self.state.clone(),
             subscribers: self.subscribers.clone(),
+            any_subscribers: self.any_subscribers.clone(),
             wake: self.signals.outbox.clone(),
         }
     }
@@ -214,5 +218,13 @@ impl Kernel {
         }
         .run(shutdown)
         .await;
+    }
+}
+
+impl Drop for Kernel {
+    fn drop(&mut self) {
+        // The internal router holds a clone of the state; without this the
+        // state, its pool and its connections would never be freed.
+        self.state.clear_internal_api();
     }
 }

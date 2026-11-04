@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM profiles WHERE id = $1 AND account_id = (SELECT id FROM accounts WHERE email = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        {
+          "Custom": {
+            "name": "citext",
+            "kind": "Simple"
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b8205ac737d1ef5a5e61d475b54fe1b945c813cb7ff89306ce2d0c696bd0cfb3"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_threads SET turns = turns + 1, updated_at = now(),\n                title = CASE WHEN title = '' THEN left($2, 80) ELSE title END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b491b99d5477058b0cbf3fe48d42c4c44c14ca313af1f9e07b2ffd140169b1a1"
+}

@@ -96,6 +96,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Accounts, newest first: one by email or handle, the holders of a role,
+         *     or all of them.
+         */
+        get: operations["listAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{id}/roles/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Gives an account a role, or changes when it ends. */
+        put: operations["grantRole"];
+        post?: never;
+        /**
+         * Takes a role away from an account. Admins can't take their own admin
+         *     role, so a site always keeps the admin who is changing it.
+         */
+        delete: operations["revokeRole"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -316,6 +357,23 @@ export interface paths {
         post?: never;
         /** Deletes a category; its posts become uncategorized. */
         delete: operations["deletePostCategory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The site's roles, with how many accounts hold each. */
+        get: operations["listRoles"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2486,6 +2544,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The reaction kinds this site offers, in display order; the first is the
+         *     one a plain tap gives.
+         */
+        get: operations["listReactionKinds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/realtime": {
         parameters: {
             query?: never;
@@ -2687,6 +2765,20 @@ export interface components {
             /** @description Uploaded images and videos, added at the end in this order. */
             media_ids: components["schemas"]["Id"][];
         };
+        AdminAccount: {
+            id: components["schemas"]["Id"];
+            email: string;
+            email_verified: boolean;
+            /** @description `active`, `suspended` or `deleted`. */
+            status: string;
+            /** @description The account's first person profile. */
+            display_name?: string | null;
+            handle?: string | null;
+            /** @description Assigned roles, expired ones left out. */
+            roles: components["schemas"]["AssignedRole"][];
+            /** Format: date-time */
+            created_at: string;
+        };
         Album: {
             id: components["schemas"]["Id"];
             title: string;
@@ -2736,6 +2828,16 @@ export interface components {
             reactions: number;
             /** Format: int64 */
             views: number;
+        };
+        AssignedRole: {
+            role: string;
+            /** Format: date-time */
+            granted_at: string;
+            /**
+             * Format: date-time
+             * @description Absent: until taken away.
+             */
+            expires_at?: string | null;
         };
         /** @enum {string} */
         Audience: "public" | "members" | "followers" | "friends" | "context" | "private";
@@ -3655,6 +3757,24 @@ export interface components {
             next_cursor?: string | null;
         };
         /** @description A page of results. `next_cursor` is absent on the last page. */
+        Page_AdminAccount: {
+            items: {
+                id: components["schemas"]["Id"];
+                email: string;
+                email_verified: boolean;
+                /** @description `active`, `suspended` or `deleted`. */
+                status: string;
+                /** @description The account's first person profile. */
+                display_name?: string | null;
+                handle?: string | null;
+                /** @description Assigned roles, expired ones left out. */
+                roles: components["schemas"]["AssignedRole"][];
+                /** Format: date-time */
+                created_at: string;
+            }[];
+            next_cursor?: string | null;
+        };
+        /** @description A page of results. `next_cursor` is absent on the last page. */
         Page_Album: {
             items: {
                 id: components["schemas"]["Id"];
@@ -3953,6 +4073,7 @@ export interface components {
                 body_html?: string | null;
                 author?: components["schemas"]["Profile"] | null;
                 anonymous: boolean;
+                context_id?: components["schemas"]["Id"] | null;
                 audience: components["schemas"]["Audience"];
                 state: components["schemas"]["ContentState"];
                 moderation: components["schemas"]["Moderation"];
@@ -4070,6 +4191,7 @@ export interface components {
             body_html?: string | null;
             author?: components["schemas"]["Profile"] | null;
             anonymous: boolean;
+            context_id?: components["schemas"]["Id"] | null;
             audience: components["schemas"]["Audience"];
             state: components["schemas"]["ContentState"];
             moderation: components["schemas"]["Moderation"];
@@ -4288,6 +4410,26 @@ export interface components {
          * @enum {string}
          */
         Role: "owner" | "admin" | "moderator" | "member";
+        RoleGrant: {
+            /**
+             * Format: date-time
+             * @description When the role ends; absent: until taken away.
+             * @default null
+             */
+            expires_at?: string | null;
+        };
+        RoleInfo: {
+            key: string;
+            /** @description Built in; it can't be deleted. */
+            system: boolean;
+            /** @description Admins can give it to accounts; the others follow from an account's state. */
+            assignable: boolean;
+            /**
+             * Format: int64
+             * @description Accounts holding it now.
+             */
+            holders: number;
+        };
         RoleRequest: {
             /** @description `admin`, `moderator` or `member`. Ownership moves with `/transfer`. */
             role: components["schemas"]["Role"];
@@ -4437,6 +4579,10 @@ export interface components {
         ViewerMembership: {
             status: components["schemas"]["MemberStatus"];
             role: components["schemas"]["Role"];
+            /** @description Whether the profile may post into the group (as the server checks it). */
+            can_post: boolean;
+            /** @description Whether the profile may change the group's details and policies. */
+            can_edit: boolean;
         };
         /**
          * @description What the signed-in viewer has to do with a discussion: what every item
@@ -4779,6 +4925,111 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAccounts: {
+        parameters: {
+            query?: {
+                /** @description An email address, or a profile handle (with or without `@`), matched exactly. */
+                q?: string;
+                /** @description Only accounts holding this role. */
+                role?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AdminAccount"];
+                };
+            };
+        };
+    };
+    grantRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleGrant"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such account or role. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `role_not_assignable`, `invalid_expiry`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revokeRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `own_admin_role`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5328,6 +5579,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleInfo"][];
+                };
             };
         };
     };
@@ -10152,6 +10422,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Activity"];
+                };
+            };
+        };
+    };
+    listReactionKinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };

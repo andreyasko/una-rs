@@ -3,7 +3,7 @@
  * (a post's cover, its attachments), and a profile's avatar and cover, which
  * una-rs sets with their own requests.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
 import { useController } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -37,7 +37,7 @@ async function pickDocuments(multiple: boolean): Promise<{ assets: PickedFile[];
 }
 
 /** Picks images, videos or any files and uploads them one by one; reports the stored ones together, and the first problem. */
-function usePickAndUpload(multiple: boolean, accept: Accept = 'image') {
+export function usePickAndUpload(multiple: boolean, accept: Accept = 'image') {
     const { t } = useTranslation();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -91,6 +91,58 @@ function addLabel(accept: Accept, multiple: boolean): string {
     return multiple ? 'Add images or videos' : 'Choose an image or a video';
 }
 
+type Picks = ReturnType<typeof usePickAndUpload>;
+
+/** Tiles of uploads, each with a remove button; `children` go after them (an add button). */
+export function MediaTiles({ ids, picks, onRemove, children }: { ids: string[]; picks: Picks; onRemove: (id: string) => void; children?: ReactNode }) {
+    const { t } = useTranslation();
+    const { local, kinds, names } = picks;
+    // Uploads already on the item (an edit) are looked up for their pictures.
+    const looked = useQueries({
+        queries: ids.map((id) => ({
+            queryKey: ['una-rs', 'media', id],
+            queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<Media>(`/api/v1/media/${id}`, signal),
+            staleTime: 5 * 60_000,
+            enabled: !local[id] && !kinds[id],
+        })),
+    });
+    if (!ids.length && !children) return null;
+    return (
+        <Row className="flex-wrap gap-2">
+            {ids.map((id, i) => {
+                const media = looked[i]?.data;
+                const kind = media?.kind ?? kinds[id];
+                const video = kind === 'video';
+                const document = kind === 'file' || kind === 'audio';
+                const src = document ? '' : previewOf(media, local[id]);
+                return (
+                    <View key={id} className="h-24 w-24 items-center justify-center overflow-hidden rounded-xl bg-muted">
+                        {!!src && !(video && !media?.variants?.poster) && <Image src={src} alt="" view="cover" className="absolute h-full w-full" sizes="96px" />}
+                        {video && <Icon icon="Play" size={22} className="text-muted-foreground" />}
+                        {document && (
+                            <View className="items-center gap-1 px-2">
+                                <Icon icon={kind === 'audio' ? 'Music' : 'FileText'} size={22} className="text-muted-foreground" />
+                                <Text numberOfLines={2} className="text-center text-xs text-muted-foreground">{media?.original_name ?? names[id] ?? ''}</Text>
+                            </View>
+                        )}
+                        <View className="absolute right-1 top-1">
+                            <NeoButton
+                                style="glass"
+                                controlSize="mini"
+                                borderShape="circle"
+                                image={<Icon icon="X" size={14} />}
+                                accessibilityLabel={t('Remove')}
+                                onPress={() => onRemove(id)}
+                            />
+                        </View>
+                    </View>
+                );
+            })}
+            {children}
+        </Row>
+    );
+}
+
 /**
  * A form field holding upload ids: one (`cover_media_id`, a video's
  * `media_id`) or a list (`media_ids`). `accept` is the form hint's; without
@@ -101,66 +153,28 @@ export function RsMediaField({ name, caption, multiple, accept }: { name: string
     const { field, fieldState } = useController({ name });
     const ids: string[] = multiple ? ((field.value as string[] | undefined) ?? []) : field.value ? [String(field.value)] : [];
     const takes: Accept = accept ?? (multiple ? 'image,video' : 'image');
-    const { pick, busy, error, local, kinds, names } = usePickAndUpload(multiple, takes);
-    // Uploads already on the item (an edit) are looked up for their pictures.
-    const looked = useQueries({
-        queries: ids.map((id) => ({
-            queryKey: ['una-rs', 'media', id],
-            queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<Media>(`/api/v1/media/${id}`, signal),
-            staleTime: 5 * 60_000,
-            enabled: !local[id] && !kinds[id],
-        })),
-    });
+    const picks = usePickAndUpload(multiple, takes);
     const remove = (id: string) => field.onChange(multiple ? ids.filter((i) => i !== id) : '');
     const add = (media: Media[]) => {
         if (multiple) field.onChange([...ids, ...media.map((m) => m.id)]);
         else if (media[0]) field.onChange(media[0].id);
     };
-    const message = error || (fieldState.error?.message ?? '');
+    const message = picks.error || (fieldState.error?.message ?? '');
     return (
         <View className="gap-2">
             <Text className="font-semibold text-sm text-card-foreground">{caption}</Text>
-            <Row className="flex-wrap gap-2">
-                {ids.map((id, i) => {
-                    const media = looked[i]?.data;
-                    const kind = media?.kind ?? kinds[id];
-                    const video = kind === 'video';
-                    const document = kind === 'file' || kind === 'audio';
-                    const src = document ? '' : previewOf(media, local[id]);
-                    return (
-                        <View key={id} className="h-24 w-24 items-center justify-center overflow-hidden rounded-xl bg-muted">
-                            {!!src && !(video && !media?.variants?.poster) && <Image src={src} alt="" view="cover" className="absolute h-full w-full" sizes="96px" />}
-                            {video && <Icon icon="Play" size={22} className="text-muted-foreground" />}
-                            {document && (
-                                <View className="items-center gap-1 px-2">
-                                    <Icon icon={kind === 'audio' ? 'Music' : 'FileText'} size={22} className="text-muted-foreground" />
-                                    <Text numberOfLines={2} className="text-center text-xs text-muted-foreground">{media?.original_name ?? names[id] ?? ''}</Text>
-                                </View>
-                            )}
-                            <View className="absolute right-1 top-1">
-                                <NeoButton
-                                    style="glass"
-                                    controlSize="mini"
-                                    borderShape="circle"
-                                    image={<Icon icon="X" size={14} />}
-                                    accessibilityLabel={t('Remove')}
-                                    onPress={() => remove(id)}
-                                />
-                            </View>
-                        </View>
-                    );
-                })}
+            <MediaTiles ids={ids} picks={picks} onRemove={remove}>
                 {(multiple || ids.length === 0) && (
                     <NeoButton
                         style="bordered"
                         image={<Icon icon={takes === 'any' ? 'FilePlus' : takes === 'video' ? 'Video' : 'ImagePlus'} size={18} />}
                         label={t(addLabel(takes, multiple))}
-                        loading={busy}
-                        disabled={busy}
-                        onPress={() => void pick(add)}
+                        loading={picks.busy}
+                        disabled={picks.busy}
+                        onPress={() => void picks.pick(add)}
                     />
                 )}
-            </Row>
+            </MediaTiles>
             {!!message && <Text accessibilityRole="alert" className="text-sm text-destructive">{message}</Text>}
         </View>
     );

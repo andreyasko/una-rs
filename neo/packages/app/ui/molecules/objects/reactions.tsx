@@ -74,7 +74,7 @@ const isWeb = Platform.OS === 'web';
 
 type ReactionMode = 'solo' | 'few' | 'many';
 
-type ReactionItem = {
+export type ReactionItem = {
     name: string;
     title: string;
     emoji: string;
@@ -427,7 +427,7 @@ function isPointInRect(x: number, y: number, rect: Rect | undefined, slop = 0) {
     return x >= rect.left - slop && x <= rect.right + slop && y >= rect.top - slop && y <= rect.bottom + slop;
 }
 
-function ReactionPopover({
+export function ReactionPopover({
     children: panel,
     trigger,
     panelWidth,
@@ -738,13 +738,13 @@ function ReactionPopover({
 // Few mode: the reactions bar
 // ---------------------------------------------------------------------------
 
-const BAR_ITEM_WIDTH = 44;
-const BAR_PADDING = 12;
-const BAR_HEIGHT = 56;
+export const BAR_ITEM_WIDTH = 44;
+export const BAR_PADDING = 12;
+export const BAR_HEIGHT = 56;
 const PICKER_WIDTH = 336;
 const PICKER_HEIGHT = 380;
 
-function ReactionBar({
+export function ReactionBar({
     items,
     getIcon,
     mine,

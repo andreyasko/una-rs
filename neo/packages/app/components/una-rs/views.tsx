@@ -123,7 +123,10 @@ export function GroupView({ data: group }: { data: BlockData['groups.view'] }) {
                     </Row>
                 </View>
             </Row>
-            <JoinButton group={group} onChange={onMembership} />
+            <Row className="items-center gap-2">
+                <JoinButton group={group} onChange={onMembership} />
+                {group.viewer?.can_edit && <EditLink href={paths.edit(paths.group(group.id))} />}
+            </Row>
             {!!group.about && <Text className="text-base text-foreground">{group.about}</Text>}
         </View>
     );

@@ -20,6 +20,7 @@ import { getPath, paths, type Schema, type TypedBlock } from 'app/lib/una-rs/cli
 import { unaRsRequest } from 'app/lib/una-rs/http';
 import { refreshLists } from 'app/lib/una-rs/actions';
 import { useCatalog } from 'app/lib/una-rs/use-catalog';
+import { choicesKey } from 'app/lib/una-rs/my-groups';
 import { toUser } from 'app/lib/una-rs/page';
 import { SESSION_CLIENT, saveSession } from 'app/lib/una-rs/session';
 import { EMPTY_POLL, RsPollField, pollBody } from './attachments';
@@ -112,9 +113,9 @@ function describe(form: FormDoc): FieldDesc[] {
         });
 }
 
-/** Fields drawn here; the group picker comes later. */
+/** Fields drawn here. */
 const SHOWN: ReadonlySet<FieldDesc['widget']> = new Set([
-    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'select', 'media', 'poll',
+    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'select', 'context', 'media', 'poll',
 ]);
 
 /** "body_html" → "Body", "category_id" → "Category". */
@@ -157,25 +158,32 @@ function toBodyValue(field: FieldDesc, value: unknown): unknown {
     return value;
 }
 
-/** Choices of a select: the enum in the schema, or the items its `options` endpoint lists. */
-function useChoices(fields: FieldDesc[]) {
+/**
+ * Choices of a select: the enum in the schema, or the items its `options`
+ * endpoint lists. A group picker lists the groups the viewer may post in,
+ * and the one already chosen.
+ */
+function useChoices(fields: FieldDesc[], values: Record<string, unknown>) {
     const { t } = useTranslation();
-    const listed = fields.filter((f) => f.widget === 'select' && f.options);
+    const listed = fields.filter((f) => (f.widget === 'select' || f.widget === 'context') && f.options);
     const results = useQueries({
         queries: listed.map((field) => ({
-            queryKey: ['una-rs', 'choices', field.options],
+            queryKey: choicesKey(field.options!),
             queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<any>('/api/v1' + field.options, signal),
             staleTime: 5 * 60_000,
         })),
     });
     return (field: FieldDesc): Record<string, string> => {
         const optional = field.nullable || (!field.required && field.prop.default === undefined);
-        const none: Record<string, string> = optional ? { '': t('None') } : {};
+        const none: Record<string, string> = optional ? { '': t(field.widget === 'context' ? 'Not in a group' : 'None') } : {};
         if (field.prop.enum) {
             return { ...none, ...Object.fromEntries(field.prop.enum.map((v) => [v, t(humanize(v))])) };
         }
         const body = results[listed.indexOf(field)]?.data;
-        const items: any[] = Array.isArray(body) ? body : (body?.items ?? []);
+        let items: any[] = Array.isArray(body) ? body : (body?.items ?? []);
+        if (field.widget === 'context') {
+            items = items.filter((item) => item.viewer?.can_post || String(item.id) === String(values[field.name] ?? ''));
+        }
         const choices: Record<string, string> = {};
         for (const item of items) choices[String(item.id)] = String(item.name ?? item.title ?? item.display_name ?? item.id);
         return { ...none, ...choices };
@@ -195,6 +203,8 @@ function fieldElement(field: FieldDesc, base: Record<string, unknown>, choices: 
         case 'toggle':
             return { Field: fields.switcher, props: { ...base, type: 'switcher' } };
         case 'select':
+            return { Field: fields.select, props: { ...base, type: 'select', values: choices } };
+        case 'context':
             return { Field: fields.select, props: { ...base, type: 'select', values: choices } };
         case 'date_time':
             return { Field: fields.datetime, props: { ...base, type: 'datetime' } };
@@ -247,9 +257,11 @@ const ACCOUNT_FORMS = ['identity.login', 'identity.two_factor', 'identity.regist
  * One form: its fields, its submit button and the errors una-rs gave.
  * `hidden` fills fields that aren't shown (the sign-in client, a challenge).
  */
-export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
+export function RsForm({ form, hidden = {}, preset = {}, submitLabel, onDone }: {
     form: FormDoc;
     hidden?: Record<string, unknown>;
+    /** Starting values of a new item's fields (the group from `?context_id=`). */
+    preset?: Record<string, unknown>;
     submitLabel?: string;
     onDone: (result: Submitted) => void | Promise<void>;
 }) {
@@ -257,7 +269,7 @@ export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
     const fields = useMemo(() => describe(form), [form]);
     const shown = fields.filter((f) => SHOWN.has(f.widget));
     const initial = useMemo(
-        () => Object.fromEntries(shown.map((f) => [f.name, toFieldValue(f, form.values ? form.values[f.name] : f.prop.default)])),
+        () => Object.fromEntries(shown.map((f) => [f.name, toFieldValue(f, form.values ? form.values[f.name] : (preset[f.name] ?? f.prop.default))])),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- the form's values, once
         [form],
     );
@@ -265,7 +277,7 @@ export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
     const messages = useCatalog();
     /** Text for a problem code: una-rs's catalog, then these forms' own English. */
     const say = (code: string, fallback: string) => messages[`problem.${code}`] ?? t(MESSAGES[code] ?? fallback);
-    const choices = useChoices(shown);
+    const choices = useChoices(shown, initial);
     const [formError, setFormError] = useState('');
     const [busy, setBusy] = useState(false);
     const errors = methods.formState.errors;
@@ -284,7 +296,8 @@ export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
             if (value === undefined) continue;
             // An edit sends what changed, and a new item what was set: una-rs
             // keeps or defaults the rest.
-            const untouched = JSON.stringify(value) === JSON.stringify(toBodyValue(field, initial[field.name]));
+            const before = editing ? initial[field.name] : toFieldValue(field, field.prop.default);
+            const untouched = JSON.stringify(value) === JSON.stringify(toBodyValue(field, before));
             if (untouched && (editing || !field.required)) continue;
             body[field.name] = value;
         }
@@ -326,7 +339,7 @@ export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
                             format: 'default',
                             // Account forms float their labels in the field, like UNA's sign-in.
                             use_caption_as_placeholder: ACCOUNT_FORMS.includes(form.name),
-                            caption: t(humanize(field.name)),
+                            caption: field.widget === 'context' ? t('Group') : t(humanize(field.name)),
                             required: field.required,
                             value: initial[field.name],
                             error: errors[field.name]?.message,
@@ -338,7 +351,10 @@ export function RsForm({ form, hidden = {}, submitLabel, onDone }: {
                         if (field.widget === 'poll') {
                             return <RsPollField key={field.name} name={field.name} error={errors[field.name]?.message as string | undefined} />;
                         }
-                        const { Field, props } = fieldElement(field, base, choices(field), form.name);
+                        const fieldChoices = choices(field);
+                        // No group to post in: nothing to choose.
+                        if (field.widget === 'context' && Object.keys(fieldChoices).every((k) => !k)) return null;
+                        const { Field, props } = fieldElement(field, base, fieldChoices, form.name);
                         return Field ? <Field key={field.name} {...props} /> : null;
                     })}
                     {formError ? (
@@ -508,6 +524,10 @@ export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'd
         form.fields.filter((f) => f.widget === 'hidden' && query[f.field]).map((f) => [f.field, query[f.field]]),
     );
     const hidden: Record<string, unknown> = { ...fromLink, client: SESSION_CLIENT, ...(step?.hidden ?? {}) };
+    // "Post in this group" links name the group.
+    const preset = Object.fromEntries(
+        form.fields.filter((f) => f.widget === 'context' && query[f.field]).map((f) => [f.field, query[f.field]]),
+    );
     return (
         <View className="gap-4">
             {step && form.name === 'identity.two_factor' ? (
@@ -525,6 +545,7 @@ export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'd
                 key={form.name}
                 form={form}
                 hidden={hidden}
+                preset={preset}
                 submitLabel={t(SUBMIT_LABELS[form.name] ?? 'Save')}
                 onDone={onDone}
             />

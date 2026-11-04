@@ -2,14 +2,19 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Input, InputMulti, NeoButton, NeoButtonLink } from 'app/design/controls';
+import { Input, InputMulti, NeoButton, NeoButtonLink, NeoButtonRef } from 'app/design/controls';
 import { Text } from 'app/design/typography';
 import { Row, View } from 'app/design/view';
 import { useCurrentUser } from 'app/context/user';
 import { Icon } from 'app/ui/atoms/icon';
-import { rs, type Schema } from 'app/lib/una-rs/client';
+import { getPath, rs, type Schema } from 'app/lib/una-rs/client';
+import { useCatalog } from 'app/lib/una-rs/use-catalog';
+import { useObjectState } from 'app/lib/object-state';
+import { BAR_HEIGHT, BAR_ITEM_WIDTH, BAR_PADDING, ReactionBar, ReactionPopover, type ReactionItem } from 'app/ui/molecules/objects/reactions';
 import { patchCached, refreshLists, textToHtml, withReaction } from 'app/lib/una-rs/actions';
+import { refreshMyGroups } from 'app/lib/una-rs/my-groups';
 import { RsLinks } from './attachments';
+import { MediaTiles, usePickAndUpload } from './media';
 import { RsStats } from './common';
 
 type ItemViewer = Schema<'ItemViewer'>;
@@ -26,44 +31,95 @@ function useSynced<T>(source: T): [T, (value: T) => void] {
     return [value, (next: T) => setState({ key, value: next })];
 }
 
-const REACTION = 'like';
+/** Emoji of the reaction kinds una-rs offers by default; a site's own kinds show their label. */
+const REACTION_EMOJI: Record<string, string> = {
+    like: '👍',
+    love: '❤️',
+    laugh: '😂',
+    wow: '😮',
+    sad: '😢',
+    angry: '😠',
+};
 
-/** Like and unlike, with the count. Rolls back when una-rs refuses. */
+/** The site's reaction kinds (`/reactions`), the default first. */
+function useReactionKinds(): string[] {
+    const { data } = useQuery({
+        queryKey: ['una-rs', 'reaction-kinds'],
+        queryFn: ({ signal }) => getPath<string[]>('/api/v1/reactions', signal),
+        staleTime: 30 * 60_000,
+    });
+    return Array.isArray(data) && data.length ? data : ['like'];
+}
+
+/**
+ * React, with the count. A tap gives the site's default reaction or takes
+ * back the viewer's; hover (web) or a long press opens the others. Every
+ * copy of the item on screen shares the result, and it rolls back when
+ * una-rs refuses.
+ */
 export function ReactButton({ id, viewer, count }: { id: string; viewer: ItemViewer; count?: number }) {
     const { t } = useTranslation();
     const qc = useQueryClient();
-    const [state, setState] = useSynced({ reaction: viewer.reaction ?? null, count: count ?? 0 });
-    const toggle = async () => {
+    const messages = useCatalog();
+    const kinds = useReactionKinds();
+    const [state, setState] = useObjectState(`una-rs-reaction-${id}`, { reaction: viewer.reaction ?? null, count: count ?? 0 }, (p) => p);
+    const title = (kind: string) => messages[`reaction.${kind}`] ?? t(kind.charAt(0).toUpperCase() + kind.slice(1));
+    const react = async (kind: string | null) => {
         const before = state;
-        const next = state.reaction ? null : REACTION;
-        setState({ reaction: next, count: Math.max(0, state.count + (next ? 1 : -1)) });
+        const delta = (kind ? 1 : 0) - (before.reaction ? 1 : 0);
+        setState({ reaction: kind, count: Math.max(0, before.count + delta) });
         const path = { params: { path: { id } } };
-        const { error } = next
-            ? await rs().PUT('/api/v1/content/{id}/reaction', { ...path, body: { kind: next } })
+        const { error } = kind
+            ? await rs().PUT('/api/v1/content/{id}/reaction', { ...path, body: { kind } })
             : await rs().DELETE('/api/v1/content/{id}/reaction', path);
         if (error) return setState(before);
-        patchCached(qc, id, (item) => withReaction(item, next));
+        patchCached(qc, id, (item) => withReaction(item, kind));
     };
-    const on = !!state.reaction;
-    return (
-        <NeoButton
+    const mine = state.reaction;
+    const emoji = mine ? REACTION_EMOJI[mine] : undefined;
+    const button = (
+        <NeoButtonRef
             style="borderless"
             controlSize="small"
+            expoUI={false}
             disabled={!viewer.can_react}
-            selected={on}
-            image={<Icon icon="Heart" size={16} fill={on ? 'currentColor' : 'none'} className={on ? 'text-red-500' : 'text-muted-foreground'} />}
+            selected={!!mine}
+            image={
+                emoji ? (
+                    <Text className="text-base leading-none">{emoji}</Text>
+                ) : (
+                    <Icon icon="ThumbsUp" size={16} fill={mine ? 'currentColor' : 'none'} className={mine ? 'text-accent-foreground' : 'text-muted-foreground'} />
+                )
+            }
             label={count !== undefined && state.count > 0 ? String(state.count) : undefined}
-            accessibilityLabel={on ? t('Remove like') : t('Like')}
+            accessibilityLabel={mine ? `${title(mine)}, ${t('Remove reaction')}` : t('React')}
             sound={{ cue: 'toggle', group: 'reactions' }}
-            onPress={() => void toggle()}
         />
+    );
+    const items: ReactionItem[] = kinds.map((kind) => ({ name: kind, title: title(kind), emoji: REACTION_EMOJI[kind] ?? '' }));
+    return (
+        <ReactionPopover
+            trigger={button}
+            onPress={() => void react(mine ? null : kinds[0]!)}
+            disabled={!viewer.can_react}
+            panelWidth={items.length * BAR_ITEM_WIDTH + BAR_PADDING}
+            panelHeight={BAR_HEIGHT}
+        >
+            <ReactionBar
+                items={items}
+                getIcon={(kind) => REACTION_EMOJI[kind] ?? 'SmilePlus'}
+                mine={mine ? [mine] : []}
+                atLimit={false}
+                onSelect={(kind) => void react(kind === mine ? null : kind)}
+            />
+        </ReactionPopover>
     );
 }
 
 export function FavoriteButton({ id, viewer }: { id: string; viewer: ItemViewer }) {
     const { t } = useTranslation();
     const qc = useQueryClient();
-    const [saved, setSaved] = useSynced(viewer.favorited);
+    const [saved, setSaved] = useObjectState(`una-rs-favorite-${id}`, viewer.favorited, (p) => !!p);
     const toggle = async () => {
         const next = !saved;
         setSaved(next);
@@ -253,7 +309,8 @@ export function CommentComposer({ targetId, parentId, onPosted, autoFocus }: {
 }
 
 /** Posts to the viewer's own timeline; feeds that show it refresh. */
-export function FeedComposer() {
+/** The feed's post box; with `contextId`, it posts into that group. */
+export function FeedComposer({ contextId }: { contextId?: string } = {}) {
     const { t } = useTranslation();
     const qc = useQueryClient();
     const refusal = useRefusal();
@@ -262,9 +319,11 @@ export function FeedComposer() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [dismissed, setDismissed] = useState<string[]>([]);
+    const [media, setMedia] = useState<string[]>([]);
+    const picks = usePickAndUpload(true, 'image,video');
     const preview = useLinkPreview(text, dismissed);
     const options = poll?.options.map((o) => o.trim()).filter(Boolean) ?? [];
-    const ready = poll ? !!poll.question.trim() && options.length >= 2 : !!text.trim();
+    const ready = !picks.busy && (poll ? !!poll.question.trim() && options.length >= 2 : !!text.trim() || media.length > 0);
 
     const send = async () => {
         if (!ready || busy) return;
@@ -273,6 +332,8 @@ export function FeedComposer() {
         const { data, error } = await rs().POST('/api/v1/feed-posts', {
             body: {
                 body_html: text.trim() ? textToHtml(text) : '',
+                ...(contextId ? { context_id: contextId } : {}),
+                ...(media.length ? { media_ids: media } : {}),
                 ...(poll ? { poll: { question: poll.question.trim(), options, hidden_results: poll.hidden } } : {}),
             },
         });
@@ -292,6 +353,7 @@ export function FeedComposer() {
         setText('');
         setPoll(null);
         setDismissed([]);
+        setMedia([]);
         await refreshLists(qc, (e) => e.includes('/feeds/') || e.includes('/timeline'));
     };
 
@@ -319,9 +381,19 @@ export function FeedComposer() {
                     </View>
                 </View>
             )}
+            <MediaTiles ids={media} picks={picks} onRemove={(id) => setMedia(media.filter((m) => m !== id))} />
             {poll && <PollDraftEditor value={poll} onChange={setPoll} />}
             <Row className="items-center justify-end gap-3">
-                {!!error && <Text role="alert" className="flex-1 text-sm text-destructive">{error}</Text>}
+                {!!(error || picks.error) && <Text role="alert" className="flex-1 text-sm text-destructive">{error || picks.error}</Text>}
+                <NeoButton
+                    style="borderless"
+                    controlSize="small"
+                    image={<Icon icon="ImagePlus" size={16} />}
+                    label={t('Photo or video')}
+                    loading={picks.busy}
+                    disabled={picks.busy}
+                    onPress={() => void picks.pick((stored) => setMedia((prev) => [...prev, ...stored.map((m) => m.id)]))}
+                />
                 {!poll && (
                     <NeoButton
                         style="borderless"
@@ -468,9 +540,12 @@ export function FollowBar({ profileId }: { profileId: string }) {
 export function JoinButton({ group, onChange }: { group: Schema<'Group'>; onChange?: (before: string | null, after: string | null) => void }) {
     const { t } = useTranslation();
     const { currentUser } = useCurrentUser();
+    const qc = useQueryClient();
     const [status, setStatus] = useSynced<string | null>(group.viewer?.status ?? null);
     const [error, setError] = useState(false);
     if (!currentUser) return null;
+    // Where the viewer may post, and the member counts on group cards.
+    const changed = () => Promise.all([refreshMyGroups(qc), refreshLists(qc, (e) => e.includes('/groups'))]);
     if (status === 'banned' || status === 'invited' || group.viewer?.role === 'owner') return null;
     if (!status && group.join_policy === 'invite') return null;
     const path = { params: { path: { id: group.id } } };
@@ -480,6 +555,7 @@ export function JoinButton({ group, onChange }: { group: Schema<'Group'>; onChan
         if (refused || !data) return setError(true);
         onChange?.(status, data.status);
         setStatus(data.status);
+        await changed();
     };
     const leave = async () => {
         setError(false);
@@ -487,6 +563,7 @@ export function JoinButton({ group, onChange }: { group: Schema<'Group'>; onChan
         if (refused) return setError(true);
         onChange?.(status, null);
         setStatus(null);
+        await changed();
     };
     const label = status === 'active' ? t('Leave') : status === 'pending' ? t('Cancel request') : group.join_policy === 'approval' ? t('Ask to join') : t('Join');
     return (

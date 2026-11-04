@@ -11,6 +11,7 @@ import { Text } from 'app/design/typography';
 import { View } from 'app/design/view';
 import Link from 'app/ui/atoms/link';
 import { refreshLists } from 'app/lib/una-rs/actions';
+import { useMyGroups } from 'app/lib/una-rs/my-groups';
 import { layoutForList } from 'app/customization/functions';
 import { rs, type BlockData, type BlockKind, type Page, type TypedBlock } from 'app/lib/una-rs/client';
 import { CommentComposer, FeedComposer } from './actions';
@@ -38,6 +39,9 @@ type Paged<K extends BlockKind> = BlockData[K] extends { items: (infer T)[] } ? 
 function list<K extends BlockKind>(Card: ComponentType<{ item: Paged<K>; index?: number }>, preset: string, empty?: string) {
     return function ListKind({ block }: { block: TypedBlock<K> }) {
         if (!block.endpoint) return null;
+        // One person's items beside their profile: nothing to say when there are none.
+        const first = block.data as Page<{ id: string }> | null | undefined;
+        if (/[?&]author=/.test(block.endpoint) && first && !first.items.length) return null;
         return (
             <RsListBlock
                 endpoint={block.endpoint}
@@ -93,8 +97,8 @@ function NotificationsBlock({ block }: { block: TypedBlock<'notify.list'> }) {
 }
 
 /**
- * A feed with the post box above it: on the viewer's own feeds, and on their
- * own profile's timeline.
+ * A feed with the post box above it: on the viewer's own feeds, on their own
+ * profile's timeline, and on the timeline of a group they may post in.
  */
 function feed<K extends 'timeline.home' | 'timeline.for_you' | 'timeline.profile'>(empty?: string) {
     const Feed = list<K>(ActivityCard as ComponentType<{ item: Paged<K>; index?: number }>, 'w-full', empty);
@@ -102,9 +106,12 @@ function feed<K extends 'timeline.home' | 'timeline.for_you' | 'timeline.profile
         const { currentUser } = useCurrentUser();
         const profile = block.endpoint?.match(/\/profiles\/([^/?]+)\/timeline/)?.[1];
         const mine = !!currentUser && (profile === undefined || profile === String(currentUser.id));
+        const groups = useMyGroups(!!currentUser && !mine && !!profile);
+        const group = groups.find((g) => String(g.id) === profile && g.viewer?.can_post);
         return (
             <View className="gap-3">
                 {mine && <FeedComposer />}
+                {group && <FeedComposer contextId={String(group.id)} />}
                 <Feed block={block} />
             </View>
         );

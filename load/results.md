@@ -1,5 +1,24 @@
 # Load results
 
+## 2026-11-05: the session cache
+
+M1 Max, release build on the host against the compose Postgres, the
+50k-person dataset (`una_seed`), Apache Bench with 5,000 requests at
+concurrency 20 after a 1,000-request warm-up, signed in as one seeded
+person. The same binary with `UNA_SESSIONS__CACHE_SECONDS=0` and `30`,
+alternated, two runs each:
+
+| Request | Cache off | Cache on |
+|---|---|---|
+| `GET /me/permissions/posts.create` | 3,909 and 5,157 req/s, p99 10 and 6 ms | 8,277 and 9,077 req/s, p99 4 ms |
+| `GET /me` | 2,547 and 3,513 req/s, p99 16 and 10 ms | 4,819 and 4,628 req/s, p99 7 ms |
+| `GET /feeds/home` | 577 and 663 req/s, p99 73 and 46 ms | 635 and 669 req/s, p99 63 and 48 ms |
+| `GET /feeds/hot` | 730 and 657 req/s, p99 41 and 50 ms | 583 and 643 req/s, p99 160 and 47 ms |
+
+Light requests, where the session query was much of the work, roughly
+double. Feed pages make about ten queries of their own, so one fewer is
+within the noise; the hydrated-card cache is what would move them.
+
 ## 2026-11-04: una-rs and UNA PHP on the same request
 
 M1 Max, both from Docker on one Mac. The same content: una-rs's database
@@ -109,9 +128,9 @@ What would move these numbers next, in order:
 
 1. Fewer queries per request. A home page makes about ten: the session,
    the viewer's profiles and groups, the feed, then authors, cards, media,
-   reactions and reposts. A short-lived session cache (with revocation
-   pushed over `LISTEN`) and the hydrated-card cache the plan puts in Redis
-   would remove most of them.
+   reactions and reposts. The session is now cached (2026-11-05, above);
+   the hydrated-card cache the plan puts in Redis would remove most of the
+   rest.
 2. For You runs the home and hot pipelines both; caching the hot page for a
    few seconds, as it's the same for everyone with the same filters, halves
    its work.

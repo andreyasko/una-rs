@@ -103,8 +103,16 @@ impl Config {
 
     /// Defaults suitable for tests.
     pub fn for_tests() -> Self {
+        let mut sections = BTreeMap::new();
+        // Tests don't run the change listener, so each request reads its
+        // session from the database; the session cache has its own tests.
+        sections.insert(
+            "sessions".to_owned(),
+            serde_json::json!({ "cache_seconds": 0 }),
+        );
         Self {
             environment: Environment::Test,
+            sections,
             ..Self::default()
         }
     }

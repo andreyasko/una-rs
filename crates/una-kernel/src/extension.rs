@@ -19,8 +19,10 @@ use crate::state::AppState;
 
 type Erased = Arc<dyn Any + Send + Sync>;
 type Init = Box<dyn FnOnce(AppState) -> BoxFuture<'static, anyhow::Result<Erased>> + Send>;
+/// Runs with the change's detail, or `None` when anything may have changed
+/// (a node reconnecting to the database).
 pub(crate) type ChangeHook =
-    Arc<dyn Fn(AppState) -> BoxFuture<'static, anyhow::Result<()>> + Send + Sync>;
+    Arc<dyn Fn(AppState, Option<String>) -> BoxFuture<'static, anyhow::Result<()>> + Send + Sync>;
 
 pub(crate) struct ExtensionInit {
     pub(crate) type_id: TypeId,
@@ -79,7 +81,18 @@ pub async fn notify(conn: &mut PgConnection, topic: &str) -> sqlx::Result<()> {
     listener::notify_change(conn, &format!("{}{topic}", listener::EXTENSION_CHANGED)).await
 }
 
-pub(crate) async fn run_hooks(state: &AppState, topic: Option<&str>) {
+/// Like [`notify`], telling the hooks what changed (an account's id, say).
+/// Database triggers send the same payload: `ext:<topic>:<detail>`.
+pub async fn notify_detail(conn: &mut PgConnection, topic: &str, detail: &str) -> sqlx::Result<()> {
+    listener::notify_change(
+        conn,
+        &format!("{}{topic}:{detail}", listener::EXTENSION_CHANGED),
+    )
+    .await
+}
+
+/// Runs the hooks for `topic`, or every hook when `topic` is `None`.
+pub(crate) async fn run_hooks(state: &AppState, topic: Option<&str>, detail: Option<&str>) {
     let hooks = state
         .extensions()
         .hooks
@@ -87,7 +100,7 @@ pub(crate) async fn run_hooks(state: &AppState, topic: Option<&str>) {
         .filter(|(t, _)| topic.is_none_or(|topic| topic == **t));
     for (topic, hooks) in hooks {
         for hook in hooks {
-            if let Err(e) = hook(state.clone()).await {
+            if let Err(e) = hook(state.clone(), detail.map(str::to_owned)).await {
                 tracing::warn!(topic, error = format!("{e:#}"), "change hook failed");
             }
         }

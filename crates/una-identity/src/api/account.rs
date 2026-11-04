@@ -117,6 +117,7 @@ pub(crate) async fn set_active_profile(
     if updated.rows_affected() == 0 {
         return Err(Error::not_found("profile").into());
     }
+    crate::forget_sessions(&state, viewer.account_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -173,6 +174,7 @@ pub(crate) async fn change_password(
     .map_err(Error::from)?;
     service::revoke_sessions(&mut tx, account.id, Some(viewer.session_id)).await?;
     tx.commit().await.map_err(Error::from)?;
+    crate::forget_sessions(&state, account.id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -257,6 +259,7 @@ pub(crate) async fn revoke_session(
     if revoked.rows_affected() == 0 {
         return Err(Error::not_found("session").into());
     }
+    crate::forget_sessions(&state, viewer.account_id);
     Ok(StatusCode::NO_CONTENT)
 }
 

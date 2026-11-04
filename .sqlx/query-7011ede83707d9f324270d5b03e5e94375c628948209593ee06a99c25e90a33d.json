@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id AS \"id: Id\", s.account_id AS \"account_id: Id\", s.kind AS \"kind: SessionKind\",\n                  s.active_profile_id AS \"active_profile_id: Id\", s.last_seen_at,\n                  a.status AS \"account_status: AccountStatus\",\n                  a.email_verified_at IS NOT NULL AS \"email_verified!\", a.locale,\n                  p.status AS \"profile_status?: ProfileStatus\",\n                  ARRAY(SELECT r.role FROM account_roles r\n                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now()))\n                      AS \"roles!\"\n           FROM sessions s\n           JOIN accounts a ON a.id = s.account_id\n           LEFT JOIN profiles p ON p.id = s.active_profile_id\n           WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()",
+  "query": "SELECT s.id AS \"id: Id\", s.account_id AS \"account_id: Id\", s.kind AS \"kind: SessionKind\",\n                  s.active_profile_id AS \"active_profile_id: Id\", s.last_seen_at,\n                  a.status AS \"account_status: AccountStatus\",\n                  a.email_verified_at IS NOT NULL AS \"email_verified!\", a.locale,\n                  p.status AS \"profile_status?: ProfileStatus\",\n                  ARRAY(SELECT r.role FROM account_roles r\n                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now()))\n                      AS \"roles!\",\n                  LEAST(s.expires_at,\n                        (SELECT min(r.expires_at) FROM account_roles r\n                         WHERE r.account_id = a.id AND r.expires_at > now())) AS \"valid_until!\"\n           FROM sessions s\n           JOIN accounts a ON a.id = s.account_id\n           LEFT JOIN profiles p ON p.id = s.active_profile_id\n           WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()",
   "describe": {
     "columns": [
       {
@@ -134,6 +134,12 @@
         "name": "roles!",
         "type_info": "TextArray",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "valid_until!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -151,8 +157,9 @@
       null,
       false,
       true,
+      null,
       null
     ]
   },
-  "hash": "aefa8b59d1849e37f60f82c19f55b370dfd58c4883fb210aa9f1e58010073d5d"
+  "hash": "7011ede83707d9f324270d5b03e5e94375c628948209593ee06a99c25e90a33d"
 }

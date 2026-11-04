@@ -91,17 +91,20 @@ impl FromRequestParts<AppState> for Viewer {
     }
 }
 
-struct SessionRow {
-    id: Id,
-    account_id: Id,
-    kind: SessionKind,
-    active_profile_id: Option<Id>,
-    last_seen_at: DateTime<Utc>,
-    account_status: AccountStatus,
-    email_verified: bool,
-    locale: String,
-    profile_status: Option<ProfileStatus>,
-    roles: Vec<String>,
+#[derive(Debug, Clone)]
+pub(crate) struct SessionRow {
+    pub(crate) id: Id,
+    pub(crate) account_id: Id,
+    pub(crate) kind: SessionKind,
+    pub(crate) active_profile_id: Option<Id>,
+    pub(crate) last_seen_at: DateTime<Utc>,
+    pub(crate) account_status: AccountStatus,
+    pub(crate) email_verified: bool,
+    pub(crate) locale: String,
+    pub(crate) profile_status: Option<ProfileStatus>,
+    pub(crate) roles: Vec<String>,
+    /// When the session or the first of its roles ends.
+    pub(crate) valid_until: DateTime<Utc>,
 }
 
 async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<Viewer>, ApiError> {
@@ -122,7 +125,22 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
         },
     };
 
-    let row = lookup(state, &token).await?.filter(|row| row.kind == kind);
+    let identity = state.ext::<Identity>();
+    let token_hash = crypto::hash_token(&token);
+    let row = match identity.sessions.get(&token_hash) {
+        Some(row) => Some(row),
+        None => {
+            let generation = identity.sessions.generation();
+            let row = lookup(state, &token_hash).await?;
+            if let Some(row) = &row {
+                identity
+                    .sessions
+                    .insert(token_hash.clone(), row.clone(), generation);
+            }
+            row
+        }
+    }
+    .filter(|row| row.kind == kind);
     let Some(row) = row else {
         return match kind {
             // A stale cookie just means a signed-out browser.
@@ -137,7 +155,7 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
             .get(CSRF_HEADER)
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        if !state.ext::<Identity>().keys.csrf_matches(row.id, presented) {
+        if !identity.keys.csrf_matches(row.id, presented) {
             return Err(Error::forbidden("csrf_failed").into());
         }
     }
@@ -152,6 +170,7 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
         .execute(state.db().rw())
         .await
         .map_err(Error::from)?;
+        identity.sessions.touched(&token_hash, Utc::now());
     }
 
     let roles = Standing {
@@ -208,7 +227,7 @@ pub async fn profile_roles(state: &AppState, profile: Id) -> Result<RoleSet> {
     .roles())
 }
 
-async fn lookup(state: &AppState, token: &str) -> Result<Option<SessionRow>> {
+async fn lookup(state: &AppState, token_hash: &[u8]) -> Result<Option<SessionRow>> {
     Ok(sqlx::query_as!(
         SessionRow,
         r#"SELECT s.id AS "id: Id", s.account_id AS "account_id: Id", s.kind AS "kind: SessionKind",
@@ -218,12 +237,15 @@ async fn lookup(state: &AppState, token: &str) -> Result<Option<SessionRow>> {
                   p.status AS "profile_status?: ProfileStatus",
                   ARRAY(SELECT r.role FROM account_roles r
                         WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now()))
-                      AS "roles!"
+                      AS "roles!",
+                  LEAST(s.expires_at,
+                        (SELECT min(r.expires_at) FROM account_roles r
+                         WHERE r.account_id = a.id AND r.expires_at > now())) AS "valid_until!"
            FROM sessions s
            JOIN accounts a ON a.id = s.account_id
            LEFT JOIN profiles p ON p.id = s.active_profile_id
            WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()"#,
-        crypto::hash_token(token),
+        token_hash,
     )
     .fetch_optional(state.db().rw())
     .await?)

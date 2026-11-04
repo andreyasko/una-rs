@@ -534,6 +534,7 @@ pub(crate) async fn logout(
         .execute(state.db().rw())
         .await
         .map_err(Error::from)?;
+        crate::forget_sessions(&state, viewer.account_id);
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
     for cookie in clear_cookies(&state) {
@@ -739,5 +740,6 @@ pub(crate) async fn reset_password(
     .map_err(Error::from)?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
     tx.commit().await.map_err(Error::from)?;
+    crate::forget_sessions(&state, account.id);
     Ok(StatusCode::NO_CONTENT)
 }

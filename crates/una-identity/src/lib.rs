@@ -19,6 +19,7 @@ pub mod events;
 mod model;
 mod service;
 mod service_accounts;
+mod session_cache;
 mod signup;
 mod totp;
 mod viewer;
@@ -69,6 +70,15 @@ impl Module for IdentityModule {
         r.settings::<IdentitySettings>();
         r.extension(|state: AppState| async move { Identity::new(&state).await });
         r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
+        r.on_change_detail(
+            session_cache::CHANGE_TOPIC,
+            |state: AppState, account: Option<String>| async move {
+                if let Some(identity) = state.try_ext::<Identity>() {
+                    identity.sessions.changed(account.as_deref());
+                }
+                Ok(())
+            },
+        );
         r.permission(PermissionSpec {
             key: permissions::PROFILES_CREATE,
             description: "Create more profiles, such as an organization.",
@@ -168,13 +178,22 @@ pub(crate) struct Identity {
     pub(crate) keys: crypto::Keys,
     /// Verified against when an email is unknown, to equalize timing.
     pub(crate) dummy_hash: String,
+    pub(crate) sessions: session_cache::SessionCache,
+}
+
+/// Forgets an account's cached sessions on this server at once, after a
+/// change this server committed. Other servers hear of it from the database.
+pub(crate) fn forget_sessions(state: &AppState, account: una_core::Id) {
+    state.ext::<Identity>().sessions.forget_account(account);
 }
 
 impl Identity {
     async fn new(state: &AppState) -> anyhow::Result<Self> {
+        let config: session_cache::SessionsConfig = state.config().section("sessions")?;
         Ok(Self {
             keys: crypto::Keys::derive(&state.config().secret_key),
             dummy_hash: crypto::hash_password(crypto::random_token()?).await?,
+            sessions: session_cache::SessionCache::new(&config),
         })
     }
 }

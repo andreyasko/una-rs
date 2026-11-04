@@ -81,8 +81,12 @@ async fn apply_change(state: &AppState, what: &str) {
         state.modules().reload(state.db()).await
     } else if let Some(key) = what.strip_prefix(SETTINGS_CHANGED) {
         state.settings().reload(state.db(), key).await
-    } else if let Some(topic) = what.strip_prefix(EXTENSION_CHANGED) {
-        extension::run_hooks(state, Some(topic)).await;
+    } else if let Some(change) = what.strip_prefix(EXTENSION_CHANGED) {
+        let (topic, detail) = match change.split_once(':') {
+            Some((topic, detail)) => (topic, Some(detail)),
+            None => (change, None),
+        };
+        extension::run_hooks(state, Some(topic), detail).await;
         Ok(())
     } else {
         Ok(())
@@ -93,7 +97,7 @@ async fn apply_change(state: &AppState, what: &str) {
 }
 
 async fn catch_up(state: &AppState, signals: &Signals) {
-    extension::run_hooks(state, None).await;
+    extension::run_hooks(state, None, None).await;
     if let Err(e) = state.modules().reload(state.db()).await {
         warn!(error = %e, "failed to reload modules");
     }

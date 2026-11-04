@@ -37,6 +37,12 @@ concurrency = 16
 poll_interval_ms = 1000
 lease_secs = 300
 
+[sessions]
+# Signed-in sessions are answered from memory for this long. Sign-outs, role
+# changes and suspensions reach every server at once through the database;
+# this bounds how long a server that lost that connection could lag. 0 is off.
+cache_seconds = 30
+
 [mail]
 transport = "log"              # log | smtp | capture
 # smtp_url = "smtp://localhost:51025"   # the compose Mailpit; UI at http://localhost:58025

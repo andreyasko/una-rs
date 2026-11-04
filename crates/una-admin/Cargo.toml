@@ -24,6 +24,8 @@ utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true }
+tokio-util = { workspace = true }
 una-db = { workspace = true }
 una-testkit = { workspace = true }
 

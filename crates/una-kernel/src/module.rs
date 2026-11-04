@@ -317,7 +317,24 @@ impl Registrar<'_> {
         F: Fn(AppState) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
     {
-        let hook: ChangeHook = Arc::new(move |state| Box::pin(hook(state)));
+        let hook: ChangeHook = Arc::new(move |state, _detail| Box::pin(hook(state)));
+        self.registry
+            .change_hooks
+            .entry(topic)
+            .or_default()
+            .push(hook);
+    }
+
+    /// Like [`Registrar::on_change`], with what changed: the detail sent by
+    /// `una_kernel::notify_detail` or a trigger's `ext:<topic>:<detail>`.
+    /// The hook gets `None` when anything may have changed, after a node
+    /// reconnects or when a change named no detail.
+    pub fn on_change_detail<F, Fut>(&mut self, topic: &'static str, hook: F)
+    where
+        F: Fn(AppState, Option<String>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        let hook: ChangeHook = Arc::new(move |state, detail| Box::pin(hook(state, detail)));
         self.registry
             .change_hooks
             .entry(topic)

@@ -128,7 +128,7 @@ impl Module for PostsModule {
                     FieldHint::new("cover_media_id", Widget::Media),
                     FieldHint::new("media_ids", Widget::Media),
                     FieldHint::select("category_id", "/posts/categories"),
-                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("status", Widget::Select),
                     FieldHint::new("publish_at", Widget::DateTime),

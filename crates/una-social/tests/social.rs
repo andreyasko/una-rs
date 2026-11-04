@@ -185,6 +185,11 @@ async fn reactions_votes_and_favorites(pool: PgPool) {
     let post = item(&app, &ana, Audience::Public).await;
     let base = format!("/api/v1/content/{post}");
 
+    // Anyone can see which reactions the site offers, the default first.
+    assert_eq!(
+        app.get("/api/v1/reactions", &Auth::None).await.body,
+        json!(["like", "love", "laugh", "wow", "sad", "angry"])
+    );
     assert_eq!(
         app.put(
             &format!("{base}/reaction"),

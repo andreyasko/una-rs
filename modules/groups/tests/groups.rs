@@ -106,7 +106,7 @@ async fn visibility_of_groups(pool: PgPool) {
         app.get(&format!("/api/v1/groups/{open}"), &ana.auth)
             .await
             .body["viewer"],
-        json!({ "status": "active", "role": "owner" })
+        json!({ "status": "active", "role": "owner", "can_post": true, "can_edit": true })
     );
     for who in [&bob.auth, &Auth::None] {
         assert_eq!(

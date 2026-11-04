@@ -136,7 +136,8 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
     // Independent lookups run at once: a page costs one round trip of
     // latency for them, not five.
     let card_sources = state.ext::<Cards>();
-    let (profiles, cards, media, marks, reposted, polls, links) = futures::try_join!(
+    let contexts = state.ext::<una_content::Contexts>();
+    let (profiles, cards, media, marks, reposted, polls, links, moderated) = futures::try_join!(
         una_identity::load_profiles_by_ids(state.db(), &profile_ids),
         card_sources.load(state, &objects),
         una_media::for_content(state, &object_ids),
@@ -144,6 +145,7 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
         reposts_of(state, ctx, &object_ids),
         una_social::polls_for(state, ctx, &object_ids),
         una_social::links_for(state, &object_ids),
+        contexts.moderated(state, ctx, rows.iter().map(|r| r.context_id)),
     )?;
     let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
     // Cards can borrow other items' media (an album shows its first photos).
@@ -212,7 +214,11 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
                         r.object_id,
                         r.comments_enabled,
                         feed_post && own,
-                        feed_post && (own || ctx.staff),
+                        // Group moderators delete feed posts in their group.
+                        feed_post
+                            && (own
+                                || ctx.staff
+                                || r.context_id.is_some_and(|c| moderated.contains(&c))),
                     ),
                 },
                 pinned: r.pinned,

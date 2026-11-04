@@ -16,6 +16,7 @@ mod events;
 
 pub use events::ItemPublished;
 
+use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
 
 use chrono::{DateTime, Utc};
@@ -472,6 +473,14 @@ pub trait ContextProvider: Send + Sync + 'static {
         context: Id,
     ) -> BoxFuture<'a, Result<bool>>;
 
+    /// Which of `contexts` `profile` moderates, in one query.
+    fn moderated<'a>(
+        &'a self,
+        state: &'a AppState,
+        profile: Id,
+        contexts: Vec<Id>,
+    ) -> BoxFuture<'a, Result<HashSet<Id>>>;
+
     /// Active members of `context` with ids above `after`, in id order.
     fn members<'a>(
         &'a self,
@@ -527,6 +536,25 @@ impl Contexts {
         match self.provider() {
             Some(provider) => provider.moderates(state, profile, context).await,
             None => Ok(false),
+        }
+    }
+
+    /// The contexts of a page of items whose content the viewer moderates,
+    /// for the delete actions items show (the server checks each delete).
+    pub async fn moderated(
+        &self,
+        state: &AppState,
+        ctx: &ViewerCtx,
+        contexts: impl IntoIterator<Item = Option<Id>>,
+    ) -> Result<HashSet<Id>> {
+        let mut contexts: Vec<Id> = contexts.into_iter().flatten().collect();
+        contexts.sort_unstable();
+        contexts.dedup();
+        match (self.provider(), ctx.acting) {
+            (Some(provider), Some(profile)) if !contexts.is_empty() => {
+                provider.moderated(state, profile, contexts).await
+            }
+            _ => Ok(HashSet::new()),
         }
     }
 

@@ -13,8 +13,8 @@ use serde_json::Value;
 use tower::ServiceExt;
 use una_core::{Error, Id, Result};
 use una_identity::MaybeViewer;
-use una_kernel::AppState;
 use una_kernel::http::{ApiResult, ApiRouter, Json, Path, Problem, Query};
+use una_kernel::{AppState, BlockSpec};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -257,17 +257,12 @@ async fn fill(
                 return Ok(None);
             }
             block.paged = spec.paged;
-            let mut params = match &row.params {
+            let params = match &row.params {
                 Value::Object(map) => map.clone(),
                 _ => serde_json::Map::new(),
             };
-            for (name, value) in captured {
-                params
-                    .entry(name.clone())
-                    .or_insert_with(|| Value::String(value.clone()));
-            }
             let url = spec
-                .normalize(Value::Object(params))
+                .normalize(Value::Object(with_captures(spec, params, captured).params))
                 .ok()
                 .and_then(|normalized| match normalized {
                     Value::Object(map) => endpoint_url(spec.endpoint, &map).ok(),
@@ -293,6 +288,51 @@ async fn fill(
         }
     }
     Ok(Some(block))
+}
+
+/// A block's parameters with values from the page's path.
+pub(crate) struct Filled {
+    pub(crate) params: serde_json::Map<String, Value>,
+    /// Path segments added under their own name.
+    pub(crate) implicit: Vec<String>,
+    /// Parameters written as `"{segment}"`, with what was written.
+    pub(crate) placeholders: Vec<(String, Value)>,
+}
+
+/// A parameter written as `"{name}"` takes the path segment `name`, so a
+/// profile page can list that profile's photos (`{"author": "{id}"}`); and
+/// a block that declares a parameter named like a segment gets the segment
+/// unless it sets the parameter itself. Blocks get no segments they don't
+/// declare, so blocks that refuse unknown parameters can sit on any page.
+pub(crate) fn with_captures(
+    spec: &BlockSpec,
+    mut params: serde_json::Map<String, Value>,
+    captured: &BTreeMap<String, String>,
+) -> Filled {
+    let mut placeholders = Vec::new();
+    for (key, value) in params.iter_mut() {
+        let segment = value
+            .as_str()
+            .and_then(|s| s.strip_prefix('{')?.strip_suffix('}'))
+            .and_then(|name| captured.get(name));
+        if let Some(segment) = segment {
+            placeholders.push((key.clone(), value.clone()));
+            *value = Value::String(segment.clone());
+        }
+    }
+    let schema = spec.schema();
+    let mut implicit = Vec::new();
+    for (name, segment) in captured {
+        if schema["properties"].get(name).is_some() && !params.contains_key(name) {
+            params.insert(name.clone(), Value::String(segment.clone()));
+            implicit.push(name.clone());
+        }
+    }
+    Filled {
+        params,
+        implicit,
+        placeholders,
+    }
 }
 
 /// A GET through the API routes in this process, as the same viewer.

@@ -275,3 +275,131 @@ async fn changes_need_a_recent_confirmation(pool: PgPool) {
     assert!(confirmed.body["until"].is_string());
     assert_ne!(change().await.code(), Some("confirmation_required"));
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admins_assign_roles_to_accounts(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    let bob = app.member("bob").await;
+    let bobs = format!("/api/v1/admin/accounts/{}/roles", bob.account_id);
+
+    // Members can't look accounts up or give roles.
+    assert_eq!(
+        app.get("/api/v1/admin/accounts", &bob.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.put(&format!("{bobs}/admin"), &bob.auth, json!({}))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    let found = app
+        .get("/api/v1/admin/accounts?q=bob@example.com", &boss.auth)
+        .await
+        .body;
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    assert_eq!(found["items"][0]["id"], bob.account_id.to_string());
+    assert_eq!(found["items"][0]["handle"], "bob");
+    let by_handle = app
+        .get("/api/v1/admin/accounts?q=@bob", &boss.auth)
+        .await
+        .body;
+    assert_eq!(by_handle["items"][0]["id"], bob.account_id.to_string());
+
+    let soon = (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339();
+    assert_eq!(
+        app.put(
+            &format!("{bobs}/moderator"),
+            &boss.auth,
+            json!({ "expires_at": soon })
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    let moderators = app
+        .get("/api/v1/admin/accounts?role=moderator", &boss.auth)
+        .await
+        .body;
+    assert_eq!(moderators["items"][0]["id"], bob.account_id.to_string());
+    assert_eq!(moderators["items"][0]["roles"][0]["role"], "moderator");
+    assert!(moderators["items"][0]["roles"][0]["expires_at"].is_string());
+    let roles = app.get("/api/v1/admin/roles", &boss.auth).await.body;
+    let moderator = roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == "moderator")
+        .unwrap();
+    assert_eq!(
+        (
+            moderator["holders"].as_i64(),
+            moderator["assignable"].as_bool()
+        ),
+        (Some(1), Some(true))
+    );
+
+    // Roles that follow from an account's state, missing roles, the past.
+    let refused = app
+        .put(&format!("{bobs}/member"), &boss.auth, json!({}))
+        .await;
+    assert_eq!(refused.code(), Some("invalid_input"));
+    assert_eq!(
+        app.put(&format!("{bobs}/wizard"), &boss.auth, json!({}))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let past = app
+        .put(
+            &format!("{bobs}/premium"),
+            &boss.auth,
+            json!({ "expires_at": "2020-01-01T00:00:00Z" }),
+        )
+        .await;
+    assert_eq!(past.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    assert_eq!(
+        app.delete(&format!("{bobs}/moderator"), &boss.auth)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    let left = app
+        .get("/api/v1/admin/accounts?role=moderator", &boss.auth)
+        .await
+        .body;
+    assert!(left["items"].as_array().unwrap().is_empty());
+
+    // An admin can't take their own admin role.
+    let own = app
+        .delete(
+            &format!("/api/v1/admin/accounts/{}/roles/admin", boss.account_id),
+            &boss.auth,
+        )
+        .await;
+    assert_eq!(
+        (own.status, own.code()),
+        (StatusCode::FORBIDDEN, Some("own_admin_role"))
+    );
+
+    let audit = app.get("/api/v1/admin/audit", &boss.auth).await.body;
+    let actions: Vec<&str> = audit["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["role.revoke", "role.grant"]);
+}

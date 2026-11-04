@@ -135,7 +135,8 @@ pub enum Widget {
     Select,
     /// Upload ids, from `POST /uploads`.
     Media,
-    /// A group the viewer may post into.
+    /// A group the viewer may post into; `options` names the endpoint
+    /// listing the viewer's groups, each with `viewer.can_post`.
     Context,
     /// A poll: a question and its answers.
     Poll,
@@ -178,6 +179,12 @@ impl FieldHint {
             from: None,
             accept: None,
         }
+    }
+
+    /// The endpoint listing the field's choices.
+    pub const fn options(mut self, endpoint: &'static str) -> Self {
+        self.options = Some(endpoint);
+        self
     }
 
     /// What a `media` field takes (see [`FieldHint::accept`]).

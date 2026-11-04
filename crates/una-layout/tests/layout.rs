@@ -677,7 +677,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 41);
+    assert_eq!(pages.as_array().unwrap().len(), 42);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -704,4 +704,129 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
             definition["blocks"].as_array().unwrap().len()
         );
     }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn group_forms(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let reply = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Bakers", "post_policy": "admins" }),
+        )
+        .await;
+    let id = reply.body["id"].as_str().unwrap().to_owned();
+    app.post(
+        &format!("/api/v1/groups/{id}/membership"),
+        &bob.auth,
+        json!({}),
+    )
+    .await;
+
+    // The group picker lists the viewer's groups and says where they may post.
+    let new_post = app.get("/api/v1/forms/posts.new", &bob.auth).await.body;
+    let picker = new_post["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["field"] == "context_id")
+        .unwrap()
+        .clone();
+    assert_eq!(picker["widget"], "context");
+    assert_eq!(picker["options"], "/me/groups");
+    let mine = |who| app.get("/api/v1/me/groups", who);
+    let bobs = mine(&bob.auth).await.body;
+    assert_eq!(bobs[0]["viewer"]["can_post"], false, "admins only");
+    assert_eq!(bobs[0]["viewer"]["can_edit"], false);
+    let anas = mine(&ana.auth).await.body;
+    assert_eq!(anas[0]["viewer"]["can_post"], true);
+    assert_eq!(anas[0]["viewer"]["can_edit"], true);
+
+    // Its admins edit it from its edit page, filled with what it has now.
+    let page = resolve(&app, &ana.auth, &format!("/groups/{id}/edit")).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let form = &block(&page.body, "layout.form")["data"];
+    assert_eq!(form["action"], format!("/api/v1/groups/{id}"));
+    assert_eq!(form["method"], "PATCH");
+    assert_eq!(form["allowed"], true);
+    assert_eq!(form["values"]["display_name"], "Bakers");
+    assert_eq!(form["values"]["post_policy"], "admins");
+
+    // Members and outsiders get the form, but not to send.
+    for who in [&bob, &cyd] {
+        let theirs = app
+            .get(&format!("/api/v1/forms/groups.edit?id={id}"), &who.auth)
+            .await;
+        assert_eq!(theirs.status, StatusCode::OK, "{}", theirs.body);
+        assert_eq!(theirs.body["allowed"], false);
+    }
+    assert_eq!(
+        app.patch(
+            &format!("/api/v1/groups/{id}"),
+            &bob.auth,
+            json!({ "about": "Ours now" })
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        resolve(&app, &Auth::None, &format!("/groups/{id}/edit"))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn blocks_take_path_values_they_name(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, boss) = (app.member("ana").await, admin(&app).await);
+
+    // The starting profile page lists the profile's photos and videos.
+    let page = resolve(&app, &Auth::None, &format!("/profiles/{}", ana.profile_id)).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let photos = block(&page.body, "photos.list");
+    assert!(photos["error"].is_null(), "{photos}");
+    assert!(
+        photos["endpoint"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("author={}", ana.profile_id)),
+        "{photos}"
+    );
+    assert!(block(&page.body, "videos.list")["error"].is_null());
+
+    // Studio keeps what was written for the path, and refuses what isn't a
+    // path segment.
+    let blocks = |author: &str| {
+        json!({
+            "uri": "/people/{id}/photos",
+            "layout": "single",
+            "title": "Photos",
+            "blocks": [
+                { "cell": "main", "kind": "photos.list", "params": { "author": author } },
+                { "cell": "main", "kind": "timeline.profile", "params": {} },
+            ],
+        })
+    };
+    let saved = app
+        .post("/api/v1/admin/layout/pages", &boss.auth, blocks("{id}"))
+        .await;
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.body);
+    assert_eq!(
+        saved.body["blocks"][0]["params"],
+        json!({ "author": "{id}" })
+    );
+    assert_eq!(saved.body["blocks"][1]["params"], json!({}));
+    let wrong = app
+        .post("/api/v1/admin/layout/pages", &boss.auth, blocks("{handle}"))
+        .await;
+    assert_eq!(wrong.code(), Some("invalid_input"), "{}", wrong.body);
 }

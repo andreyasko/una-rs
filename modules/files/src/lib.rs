@@ -230,7 +230,7 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
                     FieldHint::new("title", Widget::Text),
                     FieldHint::new("text_html", Widget::RichText),
                     FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
                     FieldHint::new("comments_enabled", Widget::Toggle),
                 ]
             },
@@ -248,7 +248,7 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
                     FieldHint::new("title", Widget::Text),
                     FieldHint::new("text_html", Widget::RichText),
                     FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
                     FieldHint::new("comments_enabled", Widget::Toggle),
                 ]
             },
@@ -265,7 +265,7 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
                     FieldHint::new("title", Widget::Text),
                     FieldHint::new("text_html", Widget::RichText),
                     FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
                     FieldHint::new("comments_enabled", Widget::Toggle),
                 ]
             },

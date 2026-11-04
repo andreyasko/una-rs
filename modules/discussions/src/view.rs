@@ -1,7 +1,7 @@
 //! The discussion as clients see it, loaded for many discussions in a
 //! fixed number of queries.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -211,7 +211,7 @@ pub(crate) async fn hydrate(
         una_social::links_for(state, &item_ids),
     )?;
     let mut personal_state = HashMap::new();
-    let mut moderated: HashMap<Id, bool> = HashMap::new();
+    let mut moderated = HashSet::new();
     let mut staff = false;
     if let Some((viewer, profile)) = signed_in {
         let ids: Vec<i64> = rows.iter().map(|r| r.id.get()).collect();
@@ -220,25 +220,17 @@ pub(crate) async fn hydrate(
             .ext::<Acl>()
             .allows(&viewer.roles, permissions::MODERATE);
         if !staff {
-            for context in rows.iter().filter_map(|r| r.context_id) {
-                if let std::collections::hash_map::Entry::Vacant(slot) = moderated.entry(context) {
-                    slot.insert(
-                        state
-                            .ext::<Contexts>()
-                            .moderates(state, profile, context)
-                            .await?,
-                    );
-                }
-            }
+            moderated = state
+                .ext::<Contexts>()
+                .moderated(state, ctx, rows.iter().map(|r| r.context_id))
+                .await?;
         }
     }
 
     Ok(rows
         .into_iter()
         .map(|r| {
-            let can_moderate = staff
-                || r.context_id
-                    .is_some_and(|c| moderated.get(&c) == Some(&true));
+            let can_moderate = staff || r.context_id.is_some_and(|c| moderated.contains(&c));
             let own = ctx.owns(r.author_id);
             let viewer_state = signed_in
                 .zip(marks.viewer(r.id, !r.locked, own || staff, own || can_moderate))

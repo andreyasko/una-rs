@@ -4,5 +4,6 @@
   "page.videos": "Videos",
   "page.video": "Video",
   "page.new_video": "Add a video",
-  "page.edit_video": "Edit video"
+  "page.edit_video": "Edit video",
+  "block.videos": "Videos"
 }

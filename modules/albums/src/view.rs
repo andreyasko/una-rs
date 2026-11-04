@@ -169,12 +169,14 @@ pub(crate) async fn hydrate(
 ) -> Result<Vec<Album>> {
     let author_ids: Vec<Id> = rows.iter().map(|r| r.author_id).collect();
     let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let (authors, preview, counts, marks, mut links) = futures::try_join!(
+    let contexts = state.ext::<una_content::Contexts>();
+    let (authors, preview, counts, marks, mut links, moderated) = futures::try_join!(
         una_identity::load_profiles_by_ids(state.db(), &author_ids),
         preview_items(state, &ids, CARD_PREVIEW),
         item_counts(state, &ids),
         ViewerMarks::load(state, ctx, &ids),
         una_social::links_for(state, &ids),
+        contexts.moderated(state, ctx, rows.iter().map(|r| r.context_id)),
     )?;
     let lent: Vec<Id> = preview.values().flatten().copied().collect();
     let mut media = una_media::for_content(state, &lent).await?;
@@ -218,7 +220,7 @@ pub(crate) async fn hydrate(
                     r.id,
                     r.comments_enabled,
                     owner || edit_any,
-                    owner || delete_any,
+                    owner || delete_any || r.context_id.is_some_and(|c| moderated.contains(&c)),
                 ),
                 published_at: r.published_at,
                 created_at: r.created_at,

@@ -132,11 +132,13 @@ pub(crate) async fn hydrate(
 ) -> Result<Vec<FileItem>> {
     let author_ids: Vec<Id> = rows.iter().map(|r| r.author_id).collect();
     let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let (authors, mut media, marks, mut links) = futures::try_join!(
+    let contexts = state.ext::<una_content::Contexts>();
+    let (authors, mut media, marks, mut links, moderated) = futures::try_join!(
         una_identity::load_profiles_by_ids(state.db(), &author_ids),
         una_media::for_content(state, &ids),
         ViewerMarks::load(state, ctx, &ids),
         una_social::links_for(state, &ids),
+        contexts.moderated(state, ctx, rows.iter().map(|r| r.context_id)),
     )?;
     let authors: HashMap<Id, Profile> = authors.into_iter().map(|p| (p.id, p)).collect();
     let acl = state.ext::<Acl>();
@@ -179,7 +181,9 @@ pub(crate) async fn hydrate(
                     r.id,
                     r.comments_enabled,
                     owner || may(family, |p| p.edit_any),
-                    owner || may(family, |p| p.delete_any),
+                    owner
+                        || may(family, |p| p.delete_any)
+                        || r.context_id.is_some_and(|c| moderated.contains(&c)),
                 ),
                 published_at: r.published_at,
                 created_at: r.created_at,

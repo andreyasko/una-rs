@@ -24,6 +24,7 @@ use crate::{SocialSettings, permissions, visible_item};
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(summary))
+        .routes(routes!(reaction_kinds))
         .routes(routes!(react, unreact))
         .routes(routes!(reacted_people))
         .routes(routes!(vote, unvote))
@@ -75,6 +76,15 @@ pub struct Summary {
     pub featured: bool,
     /// Reaction kinds this site offers.
     pub available_reactions: Vec<String>,
+}
+
+/// The reaction kinds this site offers, in display order; the first is the
+/// one a plain tap gives.
+#[utoipa::path(get, path = "/reactions", tag = "social", operation_id = "listReactionKinds", responses((status = 200, body = Vec<String>)))]
+async fn reaction_kinds(State(state): State<AppState>) -> ApiResult<Json<Vec<String>>> {
+    Ok(Json(
+        state.settings().get::<SocialSettings>().reactions.clone(),
+    ))
 }
 
 /// Counters for an item and the viewer's own reaction, vote and favorite.

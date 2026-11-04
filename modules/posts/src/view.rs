@@ -39,6 +39,8 @@ pub struct Post {
     /// Absent for anonymous posts, except to their author and staff.
     pub author: Option<Profile>,
     pub anonymous: bool,
+    /// The group it was posted in.
+    pub context_id: Option<Id>,
     pub audience: Audience,
     pub state: ContentState,
     pub moderation: Moderation,
@@ -72,6 +74,7 @@ pub(crate) struct Row {
     pub(crate) revision: i32,
     pub(crate) author_id: Id,
     pub(crate) anonymous: bool,
+    pub(crate) context_id: Option<Id>,
     pub(crate) audience: Audience,
     pub(crate) state: ContentState,
     pub(crate) moderation: Moderation,
@@ -94,7 +97,7 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
         Row,
         r#"SELECT p.id AS "id: Id", p.title, p.summary, p.body_html, p.cover_media_id AS "cover_media_id: Id",
                   p.category_id AS "category_id: Id", p.reading_minutes, p.revision,
-                  c.author_id AS "author_id: Id", c.anonymous, c.audience AS "audience: Audience",
+                  c.author_id AS "author_id: Id", c.anonymous, c.context_id AS "context_id: Id", c.audience AS "audience: Audience",
                   c.state AS "state: ContentState", c.moderation AS "moderation: Moderation", c.comments_enabled,
                   c.featured_at IS NOT NULL AS "featured!", c.published_at, c.publish_at, c.created_at, c.updated_at,
                   s.comments, s.reactions, s.views
@@ -138,11 +141,13 @@ pub(crate) async fn hydrate(
     .map(|c| (c.id, c))
     .collect();
     let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let (mut media, marks, mut polls, mut links) = futures::try_join!(
+    let contexts = state.ext::<una_content::Contexts>();
+    let (mut media, marks, mut polls, mut links, moderated) = futures::try_join!(
         una_media::for_content(state, &ids),
         ViewerMarks::load(state, ctx, &ids),
         una_social::polls_for(state, ctx, &ids),
         una_social::links_for(state, &ids),
+        contexts.moderated(state, ctx, rows.iter().map(|r| r.context_id)),
     )?;
     let delete_any = state.ext::<una_acl::Acl>().allows(
         &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
@@ -169,6 +174,7 @@ pub(crate) async fn hydrate(
                     None
                 },
                 anonymous: r.anonymous,
+                context_id: r.context_id,
                 audience: r.audience,
                 state: r.state,
                 moderation: r.moderation,
@@ -193,7 +199,7 @@ pub(crate) async fn hydrate(
                     r.id,
                     r.comments_enabled,
                     owner || can_edit_any,
-                    owner || delete_any,
+                    owner || delete_any || r.context_id.is_some_and(|c| moderated.contains(&c)),
                 ),
                 published_at: r.published_at,
                 publish_at: r.publish_at,

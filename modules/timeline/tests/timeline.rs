@@ -429,6 +429,16 @@ async fn group_activity_stays_with_members(pool: PgPool) {
         "/api/v1/feed-posts/{}",
         bobs["object"]["id"].as_str().unwrap()
     );
+    // Cards in the group's feed offer the owner a delete, and no one else
+    // who doesn't own the post.
+    let can_delete = |items: &Value| items["items"][0]["object"]["viewer"]["can_delete"].clone();
+    let timeline = format!("/api/v1/{club}");
+    assert_eq!(can_delete(&app.get(&timeline, &ana.auth).await.body), true);
+    let ana_news = app.get(&timeline, &bob.auth).await.body;
+    assert_eq!(
+        ana_news["items"][1]["object"]["viewer"]["can_delete"],
+        false
+    );
     assert_eq!(
         app.delete(&path, &ana.auth).await.status,
         StatusCode::NO_CONTENT

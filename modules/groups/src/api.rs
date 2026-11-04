@@ -34,6 +34,23 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 pub struct ViewerMembership {
     pub status: Status,
     pub role: Role,
+    /// Whether the profile may post into the group (as the server checks it).
+    pub can_post: bool,
+    /// Whether the profile may change the group's details and policies.
+    pub can_edit: bool,
+}
+
+impl ViewerMembership {
+    fn new(membership: Membership, post_policy: PostPolicy) -> Self {
+        let role = membership.active_role();
+        Self {
+            status: membership.status,
+            role: membership.role,
+            can_post: role
+                .is_some_and(|r| post_policy == PostPolicy::Members || r.at_least(Role::Admin)),
+            can_edit: role.is_some_and(|r| r.at_least(Role::Admin)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -63,10 +80,7 @@ pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
         post_policy: row.post_policy,
         member_count: row.member_count,
         created_at: row.created_at,
-        viewer: membership.map(|m| ViewerMembership {
-            status: m.status,
-            role: m.role,
-        }),
+        viewer: membership.map(|m| ViewerMembership::new(m, row.post_policy)),
     }
 }
 
@@ -455,10 +469,13 @@ async fn my_groups(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
             .iter()
             .find(|r| r.id == group.id)
             .map_or(Role::Member, |r| r.role);
-        group.viewer = Some(ViewerMembership {
-            status: Status::Active,
-            role,
-        });
+        group.viewer = Some(ViewerMembership::new(
+            Membership {
+                status: Status::Active,
+                role,
+            },
+            group.post_policy,
+        ));
     }
     Ok(Json(groups))
 }

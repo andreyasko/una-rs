@@ -120,7 +120,7 @@ impl Module for AlbumsModule {
                     FieldHint::new("text_html", Widget::RichText),
                     FieldHint::new("media_ids", Widget::Media).accept("image,video"),
                     FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
                     FieldHint::new("comments_enabled", Widget::Toggle),
                 ]
             },

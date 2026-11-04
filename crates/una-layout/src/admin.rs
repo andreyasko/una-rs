@@ -241,7 +241,7 @@ fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<Value>> {
                 }
             },
             Some(Kind::Data(spec)) => {
-                let Value::Object(mut params) = block.params.clone() else {
+                let Value::Object(params) = block.params.clone() else {
                     errors.push(FieldError::new(
                         at("params"),
                         "invalid_params",
@@ -251,18 +251,17 @@ fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<Value>> {
                     continue;
                 };
                 // Values from the path are only known when the page is
-                // opened; check the rest with a stand-in.
-                let filled: Vec<String> = captures
+                // opened; check the rest with a stand-in, and keep what was
+                // written for the path.
+                let stand_ins = captures
                     .iter()
-                    .filter(|c| !params.contains_key(*c))
-                    .cloned()
+                    .map(|c| (c.clone(), "1".to_owned()))
                     .collect();
-                for name in &filled {
-                    params.insert(name.clone(), Value::String("1".into()));
-                }
-                match spec.normalize(Value::Object(params)) {
+                let filled = crate::resolve::with_captures(spec, params, &stand_ins);
+                match spec.normalize(Value::Object(filled.params)) {
                     Ok(Value::Object(mut normalized)) => {
-                        normalized.retain(|k, v| !v.is_null() && !filled.contains(k));
+                        normalized.retain(|k, v| !v.is_null() && !filled.implicit.contains(k));
+                        normalized.extend(filled.placeholders);
                         Value::Object(normalized)
                     }
                     Ok(_) => Value::Object(Map::new()),

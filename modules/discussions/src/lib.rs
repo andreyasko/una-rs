@@ -137,7 +137,7 @@ impl Module for DiscussionsModule {
                     FieldHint::new("title", Widget::Text),
                     FieldHint::new("body_html", Widget::RichText),
                     FieldHint::select("category_id", "/discussions/categories"),
-                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("resolvable", Widget::Toggle),
                     FieldHint::new("poll", Widget::Poll),

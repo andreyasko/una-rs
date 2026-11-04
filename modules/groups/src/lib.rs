@@ -17,6 +17,7 @@ pub mod events;
 mod members;
 mod model;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -152,6 +153,26 @@ impl Module for GroupsModule {
                 ]
             },
         ));
+        r.form(
+            FormSpec::new::<api::GroupChanges>(
+                "groups.edit",
+                "Edit a group.",
+                FormMethod::Patch,
+                "/groups/{id}",
+                None,
+                const {
+                    &[
+                        FieldHint::new("display_name", Widget::Text),
+                        FieldHint::new("handle", Widget::Text),
+                        FieldHint::new("about", Widget::Textarea),
+                        FieldHint::new("visibility", Widget::Select),
+                        FieldHint::new("join_policy", Widget::Select),
+                        FieldHint::new("post_policy", Widget::Select),
+                    ]
+                },
+            )
+            .source("/groups/{id}"),
+        );
         r.routes(
             OpenApiRouter::new()
                 .merge(api::routes())
@@ -262,6 +283,28 @@ impl ContextProvider for GroupContexts {
                 .await?
                 .and_then(|m| m.active_role());
             Ok(role.is_some_and(|r| r.at_least(Role::Moderator)))
+        })
+    }
+
+    fn moderated<'a>(
+        &'a self,
+        state: &'a AppState,
+        profile: Id,
+        contexts: Vec<Id>,
+    ) -> BoxFuture<'a, Result<HashSet<Id>>> {
+        Box::pin(async move {
+            let raw: Vec<i64> = contexts.iter().map(|c| c.get()).collect();
+            Ok(sqlx::query_scalar!(
+                r#"SELECT group_id AS "id: Id" FROM group_members
+                   WHERE profile_id = $1 AND group_id = ANY($2) AND status = 'active'
+                     AND role IN ('owner', 'admin', 'moderator')"#,
+                profile.get(),
+                &raw,
+            )
+            .fetch_all(state.db().ro())
+            .await?
+            .into_iter()
+            .collect())
         })
     }
 

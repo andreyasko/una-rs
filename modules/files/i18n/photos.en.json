@@ -4,5 +4,6 @@
   "page.photos": "Photos",
   "page.photo": "Photo",
   "page.new_photos": "Add photos",
-  "page.edit_photo": "Edit photo"
+  "page.edit_photo": "Edit photo",
+  "block.photos": "Photos"
 }

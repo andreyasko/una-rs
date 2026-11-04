@@ -1,5 +1,6 @@
 //! The admin API Studio is built on: settings with their JSON Schemas,
-//! module toggles, role permissions and an audit log of every change.
+//! module toggles, role permissions, the roles of accounts and an audit log
+//! of every change.
 //!
 //! Every endpoint needs the `admin.manage` permission and, unless the site
 //! turns it off, an account with two-factor authentication on.
@@ -22,6 +23,8 @@ use una_kernel::{
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+
+mod accounts;
 
 pub const MANAGE: &str = "admin.manage";
 
@@ -53,7 +56,8 @@ impl Module for AdminModule {
                 .routes(routes!(set_module))
                 .routes(routes!(list_permissions))
                 .routes(routes!(set_grant, reset_grant))
-                .routes(routes!(audit_log)),
+                .routes(routes!(audit_log))
+                .merge(accounts::routes()),
         );
     }
 }

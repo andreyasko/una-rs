@@ -243,7 +243,7 @@ impl Module for TimelineModule {
                     FieldHint::new("body_html", Widget::RichText),
                     FieldHint::new("media_ids", Widget::Media),
                     FieldHint::new("audience", Widget::Select),
-                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("context_id", Widget::Context).options("/me/groups"),
                     FieldHint::new("poll", Widget::Poll),
                 ]
             },

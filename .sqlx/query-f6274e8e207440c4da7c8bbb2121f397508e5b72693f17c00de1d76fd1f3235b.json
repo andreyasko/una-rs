@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS \"id: Id\", p.title, p.summary, p.body_html, p.cover_media_id AS \"cover_media_id: Id\",\n                  p.category_id AS \"category_id: Id\", p.reading_minutes, p.revision,\n                  c.author_id AS \"author_id: Id\", c.anonymous, c.audience AS \"audience: Audience\",\n                  c.state AS \"state: ContentState\", c.moderation AS \"moderation: Moderation\", c.comments_enabled,\n                  c.featured_at IS NOT NULL AS \"featured!\", c.published_at, c.publish_at, c.created_at, c.updated_at,\n                  s.comments, s.reactions, s.views\n           FROM posts p JOIN content c ON c.id = p.id JOIN content_stats s ON s.content_id = p.id\n           WHERE p.id = ANY($1)",
+  "query": "SELECT p.id AS \"id: Id\", p.title, p.summary, p.body_html, p.cover_media_id AS \"cover_media_id: Id\",\n                  p.category_id AS \"category_id: Id\", p.reading_minutes, p.revision,\n                  c.author_id AS \"author_id: Id\", c.anonymous, c.context_id AS \"context_id: Id\", c.audience AS \"audience: Audience\",\n                  c.state AS \"state: ContentState\", c.moderation AS \"moderation: Moderation\", c.comments_enabled,\n                  c.featured_at IS NOT NULL AS \"featured!\", c.published_at, c.publish_at, c.created_at, c.updated_at,\n                  s.comments, s.reactions, s.views\n           FROM posts p JOIN content c ON c.id = p.id JOIN content_stats s ON s.content_id = p.id\n           WHERE p.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -115,6 +115,17 @@
       },
       {
         "ordinal": 10,
+        "name": "context_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "context_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "audience: Audience",
         "type_info": {
           "Custom": {
@@ -139,7 +150,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "state: ContentState",
         "type_info": {
           "Custom": {
@@ -164,7 +175,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "moderation: Moderation",
         "type_info": {
           "Custom": {
@@ -186,7 +197,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "comments_enabled",
         "type_info": "Bool",
         "origin": {
@@ -197,13 +208,13 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "featured!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "published_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -214,7 +225,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "publish_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -225,7 +236,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -236,7 +247,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -247,7 +258,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "comments",
         "type_info": "Int4",
         "origin": {
@@ -258,7 +269,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "reactions",
         "type_info": "Int4",
         "origin": {
@@ -269,7 +280,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "views",
         "type_info": "Int8",
         "origin": {
@@ -296,6 +307,7 @@
       false,
       false,
       false,
+      true,
       false,
       false,
       false,
@@ -310,5 +322,5 @@
       false
     ]
   },
-  "hash": "ed8639830645eb42f9c9e4f963edff949eef7f3d24d05ddeb78aa3baa747fc2f"
+  "hash": "f6274e8e207440c4da7c8bbb2121f397508e5b72693f17c00de1d76fd1f3235b"
 }

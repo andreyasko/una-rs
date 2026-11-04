@@ -12,6 +12,10 @@
 
 pub mod html;
 
+mod events;
+
+pub use events::ItemPublished;
+
 use std::sync::{Arc, RwLock};
 
 use chrono::{DateTime, Utc};
@@ -556,6 +560,11 @@ pub struct Card {
     /// Sanitized HTML, for kinds whose whole body belongs in a feed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body_html: Option<String>,
+    /// Other items whose media a feed shows with this one, such as an
+    /// album's first photos. The source returns only items exactly as
+    /// visible as this one.
+    #[serde(skip)]
+    pub media_of: Vec<Id>,
 }
 
 /// Loads cards for one content kind. Implemented by the module that owns

@@ -17,6 +17,7 @@ import { useRsList } from 'app/lib/una-rs/use-list';
 import { CommentComposer, ItemActions, ReactButton } from './actions';
 import { RsLinks, RsPoll, RsVideos } from './attachments';
 import { RsAuthor, RsBadge, RsGallery, RsHtml, mediaUrl, useCount } from './common';
+import { RsFiles } from './media-items';
 
 export function PostCard({ item: post, index = 0 }: { item: Schema<'Post'>; index?: number }) {
     return (
@@ -135,6 +136,7 @@ export function ActivityCard({ item: activity, index = 0, full = false }: { item
                 {full && <RsGallery media={object.media.filter((m) => m.id !== image?.id)} />}
                 {(full || !image) && <RsVideos media={full ? object.media : object.media.slice(0, 1)} />}
                 {(full || !image) && <RsLinks links={full ? object.links : object.links.slice(0, 1)} />}
+                <RsFiles media={object.media} />
                 <ItemActions id={object.id} viewer={object.viewer} stats={object.stats} href={href || undefined} activity={activity} />
             </View>
         </UnitWrapper>

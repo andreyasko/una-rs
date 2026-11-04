@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO albums (id, title, text_html, text) VALUES ($1, $2, $3, $4)\n                 ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, text_html = EXCLUDED.text_html,\n                     text = EXCLUDED.text",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "825093e5d27ce6098df93930e90f9b56b208bfb4fb73fa41c173d130a0a98cbe"
+}

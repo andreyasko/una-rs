@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.album_id AS \"album_id!: Id\", f.id AS \"id!: Id\"\n           FROM content a\n           CROSS JOIN LATERAL (\n               SELECT i.album_id, i.id FROM file_items i JOIN content c ON c.id = i.id\n               WHERE i.album_id = a.id AND c.state = 'published' AND c.moderation = 'approved'\n                 AND c.author_id = a.author_id AND c.audience = a.audience\n                 AND c.context_id IS NOT DISTINCT FROM a.context_id AND c.allowed_roles IS NULL\n               ORDER BY i.album_position, i.id LIMIT $2\n           ) f\n           WHERE a.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "album_id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "album_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "fc162b28c6ffdfc9c5b7d34251a87ab0f2fbbe033063a10dc679112f51ff0171"
+}

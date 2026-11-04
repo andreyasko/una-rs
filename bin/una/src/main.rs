@@ -77,6 +77,10 @@ enum Command {
         /// Read everything, and remove what the source no longer has.
         #[arg(long)]
         full: bool,
+        /// UNA's `storage/` directory, for the files of photos, videos,
+        /// files and albums.
+        #[arg(long, env = "UNA_IMPORT_FILES")]
+        files: Option<std::path::PathBuf>,
         /// Print the report as JSON.
         #[arg(long)]
         json: bool,
@@ -145,9 +149,17 @@ async fn main() -> anyhow::Result<()> {
         Command::Import {
             source,
             full,
+            files,
             json,
             no_drain,
-        } => import(cli.config.as_deref(), source, full, json, no_drain).await,
+        } => {
+            let options = una_importer::Options {
+                source,
+                full,
+                files,
+            };
+            import(cli.config.as_deref(), options, json, no_drain).await
+        }
         Command::Admin(command) => {
             let config = init(cli.config.as_deref())?;
             let db = Db::connect(&config.database, "una-admin").await?;
@@ -216,13 +228,12 @@ async fn run(
 
 async fn import(
     path: Option<&std::path::Path>,
-    source: String,
-    full: bool,
+    options: una_importer::Options,
     json: bool,
     no_drain: bool,
 ) -> anyhow::Result<()> {
     let kernel = tool_kernel(path, "una-import").await?;
-    let report = una_importer::run(kernel.state(), &una_importer::Options { source, full }).await?;
+    let report = una_importer::run(kernel.state(), &options).await?;
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {

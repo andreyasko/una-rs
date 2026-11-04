@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.album_id AS \"album_id!: Id\", count(*) AS \"n!\"\n           FROM file_items f JOIN content c ON c.id = f.id\n           WHERE f.album_id = ANY($1) AND c.state = 'published' AND c.moderation = 'approved'\n           GROUP BY f.album_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "album_id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "album_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "370aca0f73239bc44e32f6d707a526b1645ea08cd220e463f09fb141b8bfb1f9"
+}

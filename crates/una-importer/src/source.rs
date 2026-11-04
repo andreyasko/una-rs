@@ -55,3 +55,9 @@ pub(crate) fn time(secs: i64) -> Option<chrono::DateTime<chrono::Utc>> {
 pub(crate) fn clip(s: &str, chars: usize) -> String {
     s.chars().take(chars).collect()
 }
+
+/// Whether a source query failed because the table doesn't exist: the
+/// site doesn't have that module.
+pub(crate) fn missing_table(e: &sqlx::Error) -> bool {
+    matches!(e, sqlx::Error::Database(db) if db.code().as_deref() == Some("42S02"))
+}

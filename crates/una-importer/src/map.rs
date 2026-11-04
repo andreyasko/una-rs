@@ -25,11 +25,25 @@ pub enum Entity {
     PollOption,
     Invite,
     InviteRequest,
+    Photo,
+    Video,
+    File,
+    Album,
+    AlbumMedia,
+    PhotoComment,
+    VideoComment,
+    FileComment,
+    AlbumComment,
+    AlbumMediaComment,
+    PhotoActivity,
+    VideoActivity,
+    FileActivity,
+    AlbumActivity,
 }
 
 impl Entity {
     // New entities go last: an entity's place is its node id.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 31] = [
         Self::Account,
         Self::Profile,
         Self::PostCategory,
@@ -47,6 +61,20 @@ impl Entity {
         Self::PollOption,
         Self::Invite,
         Self::InviteRequest,
+        Self::Photo,
+        Self::Video,
+        Self::File,
+        Self::Album,
+        Self::AlbumMedia,
+        Self::PhotoComment,
+        Self::VideoComment,
+        Self::FileComment,
+        Self::AlbumComment,
+        Self::AlbumMediaComment,
+        Self::PhotoActivity,
+        Self::VideoActivity,
+        Self::FileActivity,
+        Self::AlbumActivity,
     ];
 
     pub fn name(self) -> &'static str {
@@ -68,6 +96,20 @@ impl Entity {
             Self::PollOption => "poll_option",
             Self::Invite => "invite",
             Self::InviteRequest => "invite_request",
+            Self::Photo => "photo",
+            Self::Video => "video",
+            Self::File => "file",
+            Self::Album => "album",
+            Self::AlbumMedia => "album_media",
+            Self::PhotoComment => "photo_comment",
+            Self::VideoComment => "video_comment",
+            Self::FileComment => "file_comment",
+            Self::AlbumComment => "album_comment",
+            Self::AlbumMediaComment => "album_media_comment",
+            Self::PhotoActivity => "photo_activity",
+            Self::VideoActivity => "video_activity",
+            Self::FileActivity => "file_activity",
+            Self::AlbumActivity => "album_activity",
         }
     }
 
@@ -139,6 +181,16 @@ pub fn content_state(status: &str, published: i64, now: i64) -> (ContentState, O
         "awaiting" if published > now => (ContentState::Scheduled, Some(published)),
         "awaiting" => (ContentState::Published, None),
         _ => (ContentState::Hidden, None),
+    }
+}
+
+/// `status` of UNA's photos, videos and files: videos wait for
+/// transcoding (`awaiting`) or failed it.
+pub fn file_state(status: &str) -> ContentState {
+    match status {
+        "active" => ContentState::Published,
+        "awaiting" => ContentState::Processing,
+        _ => ContentState::Hidden,
     }
 }
 
@@ -255,6 +307,19 @@ mod tests {
         // Created at time `t`, the id sorts within that second.
         let ms = a.timestamp_ms();
         assert!((1_789_000_000_000..1_789_000_001_000).contains(&ms));
+    }
+
+    #[test]
+    fn every_entity_has_a_node_of_its_own() {
+        let nodes: std::collections::HashSet<u16> = Entity::ALL.iter().map(|e| e.node()).collect();
+        assert_eq!(nodes.len(), Entity::ALL.len());
+        assert!(
+            Entity::ALL
+                .iter()
+                .all(|e| e.node() <= una_core::id::MAX_NODE),
+            "only {} import nodes exist",
+            una_core::id::MAX_NODE - IMPORT_NODES + 1
+        );
     }
 
     #[test]

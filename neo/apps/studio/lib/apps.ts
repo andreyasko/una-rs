@@ -50,6 +50,10 @@ const MODULES: Record<string, ModuleLook> = {
     timeline: { title: 'Timeline', description: 'Feeds, reposts and the hot list.', icon: 'timeline' },
     search: { title: 'Search', description: 'Full-text search of content and profiles.', icon: 'search' },
     invites: { title: 'Invitations', description: 'Invite-only joining and requests for an invitation.', icon: 'module', extras: ['requests'] },
+    photos: { title: 'Photos', description: 'Pictures, one for each upload.', icon: 'module' },
+    videos: { title: 'Videos', description: 'Uploaded videos, transcoded to play anywhere, and video links.', icon: 'module' },
+    files: { title: 'Files', description: 'Documents and other files to download.', icon: 'module' },
+    albums: { title: 'Albums', description: 'Ordered collections of photos and videos.', icon: 'module' },
 };
 
 /** Titles for settings groups that live in the Settings app, in display order. */

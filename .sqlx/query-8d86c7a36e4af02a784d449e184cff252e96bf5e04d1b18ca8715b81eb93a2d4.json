@@ -1,0 +1,302 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id AS \"id: Id\", c.kind, f.title, f.text_html, f.text, f.media_id AS \"media_id: Id\",\n                  f.embed_url, f.album_id AS \"album_id: Id\",\n                  c.author_id AS \"author_id: Id\", c.audience AS \"audience: Audience\",\n                  c.context_id AS \"context_id: Id\", c.state AS \"state: ContentState\",\n                  c.moderation AS \"moderation: Moderation\", c.comments_enabled,\n                  c.featured_at IS NOT NULL AS \"featured!\", c.published_at, c.created_at, c.updated_at,\n                  s.comments, s.reactions, s.views\n           FROM file_items f JOIN content c ON c.id = f.id JOIN content_stats s ON s.content_id = f.id\n           WHERE f.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "text_html",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "text_html"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "media_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "embed_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "embed_url"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "album_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "album_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "author_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "audience: Audience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "audience"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "context_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "context_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "state: ContentState",
+        "type_info": {
+          "Custom": {
+            "name": "content_state",
+            "kind": {
+              "Enum": [
+                "draft",
+                "scheduled",
+                "processing",
+                "published",
+                "hidden",
+                "deleted"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "moderation: Moderation",
+        "type_info": {
+          "Custom": {
+            "name": "moderation_state",
+            "kind": {
+              "Enum": [
+                "approved",
+                "pending",
+                "rejected"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "moderation"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "comments_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "comments_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "published_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "comments",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "comments"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "reactions",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "reactions"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "views",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "views"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      null,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8d86c7a36e4af02a784d449e184cff252e96bf5e04d1b18ca8715b81eb93a2d4"
+}

@@ -1,0 +1,254 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id AS \"id: Id\", a.title, a.text_html, a.text,\n                  c.author_id AS \"author_id: Id\", c.audience AS \"audience: Audience\",\n                  c.context_id AS \"context_id: Id\", c.state AS \"state: ContentState\",\n                  c.moderation AS \"moderation: Moderation\", c.comments_enabled,\n                  c.featured_at IS NOT NULL AS \"featured!\", c.published_at, c.created_at, c.updated_at,\n                  s.comments, s.reactions, s.views\n           FROM albums a JOIN content c ON c.id = a.id JOIN content_stats s ON s.content_id = a.id\n           WHERE a.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "text_html",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "text_html"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "author_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "audience: Audience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "audience"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "context_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "context_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "state: ContentState",
+        "type_info": {
+          "Custom": {
+            "name": "content_state",
+            "kind": {
+              "Enum": [
+                "draft",
+                "scheduled",
+                "processing",
+                "published",
+                "hidden",
+                "deleted"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "moderation: Moderation",
+        "type_info": {
+          "Custom": {
+            "name": "moderation_state",
+            "kind": {
+              "Enum": [
+                "approved",
+                "pending",
+                "rejected"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "moderation"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "comments_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "comments_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "published_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "comments",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "comments"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "reactions",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "reactions"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "views",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "views"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      null,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f1d5e18d0eedb2ae340634f6f5fe0db363e3a916e61cb2eb5929939099ba93a0"
+}

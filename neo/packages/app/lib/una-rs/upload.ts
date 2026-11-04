@@ -4,16 +4,24 @@
  * avatar) and expires if nothing does.
  */
 import { Platform } from 'react-native';
-import type { ImagePickerAsset } from 'expo-image-picker';
 import type { Schema } from 'una-rs-client';
 import { base, csrfToken } from './http';
 import { authHeaders } from './session';
 
 export type Upload = { media: Schema<'Media'> } | { code: string };
 
+/** A picked image, video or document: what the image and document pickers both return. */
+export type PickedFile = {
+    uri: string;
+    fileName?: string | null;
+    name?: string | null;
+    mimeType?: string | null;
+    file?: File | null;
+};
+
 /** Sends one picked image or file; resolves with the stored media or the problem's code. */
-export async function uploadAsset(asset: ImagePickerAsset): Promise<Upload> {
-    const name = asset.fileName || 'upload';
+export async function uploadAsset(asset: PickedFile): Promise<Upload> {
+    const name = asset.fileName || asset.name || 'upload';
     const form = new FormData();
     if (Platform.OS === 'web') {
         const blob = asset.file ?? (await (await fetch(asset.uri)).blob());

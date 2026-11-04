@@ -56,8 +56,11 @@ pub struct Media {
     pub original_name: String,
     /// A video's length, once processed.
     pub duration_ms: Option<i32>,
-    /// The original file. Signed; valid for a limited time.
+    /// The original file. Signed; valid for a limited time. Files that
+    /// aren't images, videos or audio are sent as downloads.
     pub url: String,
+    /// The original as a download, named as it was uploaded.
+    pub download_url: String,
     /// Copies by name, once processed: resized images (`thumb`, `medium`,
     /// `large`); for a video an MP4 to play (`mp4`) and a still (`poster`).
     pub variants: BTreeMap<String, Variant>,
@@ -93,7 +96,12 @@ pub(crate) fn to_media(storage: &Storage, row: MediaRow) -> Media {
     Media {
         id: row.id,
         kind: row.kind,
-        url: storage.signed_url(&row.storage_key, &row.mime, row.kind == MediaKind::File),
+        url: storage.signed_url(
+            &row.storage_key,
+            &row.mime,
+            (row.kind == MediaKind::File).then_some(row.original_name.as_str()),
+        ),
+        download_url: storage.signed_url(&row.storage_key, &row.mime, Some(&row.original_name)),
         mime: row.mime,
         size: row.size,
         width: row.width,
@@ -104,7 +112,7 @@ pub(crate) fn to_media(storage: &Storage, row: MediaRow) -> Media {
         variants: variants
             .into_iter()
             .map(|(name, v)| {
-                let url = storage.signed_url(&v.key, &v.mime, false);
+                let url = storage.signed_url(&v.key, &v.mime, None);
                 (
                     name,
                     Variant {
@@ -368,6 +376,8 @@ pub struct Signed {
     pub disposition: String,
     pub expires: i64,
     pub signature: String,
+    /// A download's file name.
+    pub name: Option<String>,
 }
 
 /// Serves a stored file from a signed URL returned by another endpoint.
@@ -384,15 +394,7 @@ async fn file(
     let storage = state.ext::<Storage>();
     let key = format!("m/{media}/{name}");
     let inline = signed.disposition == "inline";
-    if !(inline || signed.disposition == "attachment")
-        || !storage.verify(
-            &key,
-            &signed.mime,
-            &signed.disposition,
-            signed.expires,
-            &signed.signature,
-        )
-    {
+    if !(inline || signed.disposition == "attachment") || !storage.verify(&signed, &key) {
         return Err(Error::not_found("file").into());
     }
     let object = storage
@@ -413,7 +415,21 @@ async fn file(
     let disposition = if inline {
         "inline".to_owned()
     } else {
-        format!("attachment; filename=\"{name}\"")
+        let file = signed.name.as_deref().unwrap_or(name.as_str());
+        let ascii: String = file
+            .chars()
+            .map(|c| {
+                if c.is_ascii_graphic() || c == ' ' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        format!(
+            "attachment; filename=\"{ascii}\"; filename*=UTF-8''{}",
+            crate::percent_encode(file)
+        )
     };
     Ok((
         [

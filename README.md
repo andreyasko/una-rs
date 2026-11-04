@@ -60,7 +60,7 @@ Then open:
 | `una openapi [--out openapi.json]` | Writes the OpenAPI document. No database needed. |
 | `una admin grant-role <email> <role> [--verify-email]` | Gives an account a role, for example the first `admin` |
 | `una admin revoke-role <email> <role>` | Takes a role away |
-| `una import --source mysql://… [--full] [--json]` | Imports a UNA site's database; safe to run again, and later runs bring over only what changed. See [parity/](parity/README.md). |
+| `una import --source mysql://… [--files <storage>] [--full] [--json]` | Imports a UNA site's database; safe to run again, and later runs bring over only what changed. `--files` is UNA's `storage/` directory, for the files of photos, videos, files and albums. See [parity/](parity/README.md). |
 | `una seed [--people N --follows N --posts N --groups N]` | Fills an empty database with synthetic data for load tests ([load/](load/README.md)) |
 
 Configuration is layered: compiled defaults, then `una.toml` (see [una.example.toml](una.example.toml)), then environment variables such as `UNA_DATABASE__URL` or `UNA_HTTP__BIND`.

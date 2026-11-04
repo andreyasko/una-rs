@@ -1,0 +1,947 @@
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::Deserialize;
+use sqlx::PgConnection;
+use una_acl::Acl;
+use una_content::html::{RichText, sanitize};
+use una_content::{
+    Audience, ContentState, Contexts, ItemPublished, Moderation, NewContent, ViewerCtx,
+};
+use una_core::{Error, FieldError, Id, Result};
+use una_identity::{MaybeViewer, Viewer};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::{AppState, publish};
+use una_media::events::VideoProcessed;
+use una_media::{MediaKind, MediaState};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::Family;
+use crate::view::{self, FileItem};
+
+const MAX_TEXT: usize = 50_000;
+
+fn public() -> Audience {
+    Audience::Public
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Photos to add, one for each upload.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewPhotos {
+    /// Uploaded images, in order. Each becomes a photo.
+    pub media_ids: Vec<Id>,
+    /// Every photo's title; each upload's file name when absent.
+    pub title: Option<String>,
+    /// Rich text; sanitized to an allowlist of formatting tags.
+    pub text_html: Option<String>,
+    /// With `context_id`, the group's visibility may narrow this to its
+    /// members.
+    #[serde(default = "public")]
+    #[schema(default = "public")]
+    pub audience: Audience,
+    /// A group to post into; the author must be allowed to post there.
+    pub context_id: Option<Id>,
+    #[serde(default = "yes")]
+    #[schema(default = true)]
+    pub comments_enabled: bool,
+}
+
+/// Files to add, one for each upload.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewFiles {
+    /// Uploads of any kind, in order. Each becomes a file.
+    pub media_ids: Vec<Id>,
+    /// Every file's title; each upload's file name when absent.
+    pub title: Option<String>,
+    pub text_html: Option<String>,
+    #[serde(default = "public")]
+    #[schema(default = "public")]
+    pub audience: Audience,
+    pub context_id: Option<Id>,
+    #[serde(default = "yes")]
+    #[schema(default = true)]
+    pub comments_enabled: bool,
+}
+
+/// A video: an upload, or a link to a video on another site.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewVideo {
+    /// An uploaded video. Published once it's transcoded.
+    pub media_id: Option<Id>,
+    /// Instead of an upload: an `http(s)` address of a video elsewhere.
+    pub embed_url: Option<String>,
+    /// The upload's file name when absent.
+    pub title: Option<String>,
+    pub text_html: Option<String>,
+    #[serde(default = "public")]
+    #[schema(default = "public")]
+    pub audience: Audience,
+    pub context_id: Option<Id>,
+    #[serde(default = "yes")]
+    #[schema(default = true)]
+    pub comments_enabled: bool,
+}
+
+/// Fields to change; omitted ones stay. The upload itself can't be
+/// replaced: add a new item instead.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct FileItemChanges {
+    pub title: Option<String>,
+    pub text_html: Option<String>,
+    /// Album media follow their album's audience and refuse this.
+    pub audience: Option<Audience>,
+    pub comments_enabled: Option<bool>,
+}
+
+/// What a create request asks for, whatever the family.
+struct Draft {
+    family: Family,
+    media: Vec<Id>,
+    media_field: &'static str,
+    embed_url: Option<String>,
+    title: Option<String>,
+    text_html: Option<String>,
+    audience: Audience,
+    context_id: Option<Id>,
+    comments_enabled: bool,
+}
+
+struct Text {
+    title: Option<String>,
+    body: RichText,
+}
+
+fn validate_text(title: Option<&str>, text_html: Option<&str>) -> Result<Text> {
+    let mut errors = Vec::new();
+    let title = title.map(str::trim).filter(|t| !t.is_empty());
+    if title.is_some_and(|t| t.chars().count() > 200) {
+        errors.push(FieldError::new(
+            "title",
+            "too_long",
+            "Use at most 200 characters.",
+        ));
+    }
+    let html = text_html.unwrap_or_default();
+    if html.chars().count() > MAX_TEXT {
+        errors.push(FieldError::new(
+            "text_html",
+            "too_long",
+            "The description is too long.",
+        ));
+    }
+    let body = sanitize(html);
+    if body.html.chars().count() > MAX_TEXT {
+        errors.push(FieldError::new(
+            "text_html",
+            "too_long",
+            "The description is too long.",
+        ));
+    }
+    if errors.is_empty() {
+        Ok(Text {
+            title: title.map(str::to_owned),
+            body,
+        })
+    } else {
+        Err(Error::Invalid(errors))
+    }
+}
+
+/// An `http(s)` address with a host, no spaces and no credentials. The
+/// link preview fetcher checks where it really leads.
+fn check_embed(url: &str) -> Result<String> {
+    let url = url.trim();
+    let invalid = || {
+        Error::invalid(
+            "embed_url",
+            "invalid_url",
+            "Use the video's http or https address.",
+        )
+    };
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .ok_or_else(invalid)?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if url.len() > 2_000
+        || host.is_empty()
+        || !host.contains('.')
+        || host.contains('@')
+        || url.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(invalid());
+    }
+    Ok(url.to_owned())
+}
+
+/// A title from an upload's file name: without its extension, at most 200
+/// characters, `Untitled` when nothing is left.
+fn title_from_name(name: &str) -> String {
+    let stem = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && ext.len() <= 5 => stem,
+        _ => name,
+    };
+    let title: String = stem.trim().chars().take(200).collect();
+    if title.is_empty() {
+        "Untitled".to_owned()
+    } else {
+        title
+    }
+}
+
+/// The text an item is searched, tagged and checked by.
+fn document(title: &str, body: &RichText, embed_url: Option<&str>) -> String {
+    let mut doc = format!("{title}\n{}", body.text);
+    if let Some(url) = embed_url {
+        doc.push('\n');
+        doc.push_str(url);
+    }
+    doc
+}
+
+/// The audience the item gets: in a group, what the group allows.
+async fn resolve_audience(
+    state: &AppState,
+    author: Id,
+    context: Option<Id>,
+    requested: Audience,
+) -> Result<Audience> {
+    match context {
+        Some(context) => {
+            state
+                .ext::<Contexts>()
+                .posting_audience(state, author, context, requested)
+                .await
+        }
+        None if requested == Audience::Context => Err(Error::invalid(
+            "audience",
+            "context_required",
+            "Members-only items need a group.",
+        )),
+        None => Ok(requested),
+    }
+}
+
+struct Upload {
+    id: Id,
+    kind: MediaKind,
+    state: MediaState,
+    original_name: String,
+}
+
+/// The account's unattached uploads among `ids`, in that order, locked
+/// until the transaction ends: a video finishing meanwhile waits and then
+/// sees the item it's attached to.
+async fn lock_uploads(
+    conn: &mut PgConnection,
+    account: Id,
+    ids: &[Id],
+    field: &'static str,
+) -> Result<Vec<Upload>> {
+    let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let found = sqlx::query!(
+        r#"SELECT id AS "id: Id", kind AS "kind: MediaKind", state AS "state: MediaState", original_name
+           FROM media WHERE id = ANY($1) AND account_id = $2 AND content_id IS NULL AND state <> 'failed'
+           ORDER BY id FOR UPDATE"#,
+        &raw,
+        account.get(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut uploads = Vec::with_capacity(ids.len());
+    for id in ids {
+        let Some(row) = found.iter().find(|r| r.id == *id) else {
+            return Err(Error::invalid(
+                field,
+                "unknown_media",
+                "One of the uploads doesn't exist or is already used.",
+            ));
+        };
+        if uploads.iter().any(|u: &Upload| u.id == *id) {
+            return Err(Error::invalid(
+                field,
+                "duplicate_media",
+                "The same upload is listed twice.",
+            ));
+        }
+        uploads.push(Upload {
+            id: row.id,
+            kind: row.kind,
+            state: row.state,
+            original_name: row.original_name.clone(),
+        });
+    }
+    Ok(uploads)
+}
+
+/// One item's row, in the caller's transaction.
+struct NewItem<'a> {
+    id: Id,
+    family: Family,
+    author: Id,
+    account: Id,
+    upload: Option<&'a Upload>,
+    embed_url: Option<&'a str>,
+    title: String,
+    body: &'a RichText,
+    audience: Audience,
+    context_id: Option<Id>,
+    moderation: Moderation,
+    comments_enabled: bool,
+    album: Option<(Id, i32)>,
+}
+
+/// Writes one item. Returns whether it's published now; a video is
+/// published once transcoded.
+async fn insert_item(conn: &mut PgConnection, state: &AppState, item: NewItem<'_>) -> Result<bool> {
+    let processing = item.family == Family::Video
+        && item
+            .upload
+            .is_some_and(|u| u.state == MediaState::Processing);
+    let content_state = if processing {
+        ContentState::Processing
+    } else {
+        ContentState::Published
+    };
+    una_content::insert(
+        &mut *conn,
+        item.id,
+        &NewContent {
+            kind: item.family.kind(),
+            author_id: item.author,
+            anonymous: false,
+            context_id: item.context_id,
+            audience: item.audience,
+            state: content_state,
+            moderation: item.moderation,
+            publish_at: None,
+            comments_enabled: item.comments_enabled,
+        },
+    )
+    .await?;
+    if let Some(upload) = item.upload {
+        una_media::attach(&mut *conn, item.account, item.id, &[upload.id]).await?;
+    }
+    sqlx::query!(
+        "INSERT INTO file_items (id, title, text_html, text, media_id, embed_url, album_id, album_position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        item.id.get(),
+        item.title,
+        item.body.html,
+        item.body.text,
+        item.upload.map(|u| u.id.get()),
+        item.embed_url,
+        item.album.map(|(album, _)| album.get()),
+        item.album.map_or(0, |(_, position)| position),
+    )
+    .execute(&mut *conn)
+    .await?;
+    una_social::index_text(
+        &mut *conn,
+        state,
+        item.id,
+        item.author,
+        &document(&item.title, item.body, item.embed_url),
+    )
+    .await?;
+    Ok(!processing)
+}
+
+async fn create(
+    state: &AppState,
+    viewer: Viewer,
+    ip: ClientIp,
+    draft: Draft,
+) -> Result<Vec<FileItem>> {
+    let author = viewer.require_profile()?;
+    let family = draft.family;
+    let (moderate_new, max) = family.limits(state);
+    let text = validate_text(draft.title.as_deref(), draft.text_html.as_deref())?;
+    let embed_url = draft.embed_url.as_deref().map(check_embed).transpose()?;
+    match (family, draft.media.len(), &embed_url) {
+        (Family::Video, 0, Some(_)) | (Family::Video, 1, None) => {}
+        (Family::Video, _, _) => {
+            return Err(Error::invalid(
+                "media_id",
+                "upload_or_link",
+                "Upload a video or give its address, not both.",
+            ));
+        }
+        (_, 0, _) => {
+            return Err(Error::invalid(
+                draft.media_field,
+                "empty",
+                "Choose at least one upload.",
+            ));
+        }
+        (_, n, _) if n > max as usize => {
+            return Err(Error::invalid(
+                draft.media_field,
+                "too_many",
+                format!("Add at most {max} at once."),
+            ));
+        }
+        _ => {}
+    }
+    let audience = resolve_audience(state, author, draft.context_id, draft.audience).await?;
+    let acl = state.ext::<Acl>();
+    // The quota counts items, as UNA counted entries.
+    let permission = family.permissions().create;
+    for _ in 0..draft.media.len().max(1) {
+        acl.consume(state.db(), viewer.account_id, &viewer.roles, permission)
+            .await?;
+    }
+
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let uploads = lock_uploads(&mut tx, viewer.account_id, &draft.media, draft.media_field).await?;
+    if uploads.iter().any(|u| !family.accepts(u.kind)) {
+        let message = match family {
+            Family::Photo => "Choose images.",
+            Family::Video => "Choose a video.",
+            Family::File => "Choose files.",
+        };
+        return Err(Error::invalid(draft.media_field, "wrong_kind", message));
+    }
+    let ids: Vec<Id> = (0..uploads.len().max(1)).map(|_| state.new_id()).collect();
+    // A description is checked once for the whole upload; titles alone
+    // (often file names) aren't.
+    let mut moderation = Moderation::Approved;
+    if !text.body.text.is_empty() || embed_url.is_some() {
+        let checked = una_social::Checked {
+            viewer: &viewer,
+            text: &document(
+                text.title.as_deref().unwrap_or_default(),
+                &text.body,
+                embed_url.as_deref(),
+            ),
+            content_id: ids[0],
+            edit: false,
+            ip: ip.0,
+            kind: family.spam_kind(),
+        };
+        moderation = una_social::check_content(&mut tx, state, checked).await?;
+    }
+    if moderate_new && !viewer.roles.is_staff() {
+        moderation = Moderation::Pending;
+    }
+    for (i, id) in ids.iter().enumerate() {
+        let upload = uploads.get(i);
+        let title = text.title.clone().unwrap_or_else(|| {
+            upload.map_or_else(
+                || "Untitled".to_owned(),
+                |u| title_from_name(&u.original_name),
+            )
+        });
+        let published = insert_item(
+            &mut tx,
+            state,
+            NewItem {
+                id: *id,
+                family,
+                author,
+                account: viewer.account_id,
+                upload,
+                embed_url: embed_url.as_deref(),
+                title,
+                body: &text.body,
+                audience,
+                context_id: draft.context_id,
+                moderation,
+                comments_enabled: draft.comments_enabled,
+                album: None,
+            },
+        )
+        .await?;
+        if published && moderation == Moderation::Approved {
+            let event = ItemPublished {
+                item_id: *id,
+                author_id: author,
+                anonymous: false,
+                context_id: draft.context_id,
+            };
+            publish(&mut tx, state.ids(), &event).await?;
+        }
+    }
+    tx.commit().await.map_err(Error::from)?;
+
+    let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer))).await?;
+    view::hydrate(state, &ctx, view::rows(state, &ids).await?, true).await
+}
+
+/// Where album media go: the album's audience, group and moderation.
+#[derive(Debug, Clone, Copy)]
+pub struct AlbumPlacement {
+    pub album_id: Id,
+    pub audience: Audience,
+    pub context_id: Option<Id>,
+    pub moderation: Moderation,
+    pub comments_enabled: bool,
+    /// The position the first new item takes; the rest follow.
+    pub first_position: i32,
+}
+
+/// Adds the viewer's uploads to an album as photos and videos (by their
+/// kind), in its transaction. The albums module has checked the album is
+/// theirs. Album media announce nothing of their own.
+pub async fn add_to_album(
+    conn: &mut PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    album: AlbumPlacement,
+    media_ids: &[Id],
+) -> Result<Vec<Id>> {
+    let author = viewer.require_profile()?;
+    let uploads = lock_uploads(&mut *conn, viewer.account_id, media_ids, "media_ids").await?;
+    let mut ids = Vec::with_capacity(uploads.len());
+    let empty = sanitize("");
+    for (i, upload) in uploads.iter().enumerate() {
+        let family = Family::for_album(upload.kind).ok_or_else(|| {
+            Error::invalid("media_ids", "wrong_kind", "Albums take images and videos.")
+        })?;
+        let id = state.new_id();
+        insert_item(
+            &mut *conn,
+            state,
+            NewItem {
+                id,
+                family,
+                author,
+                account: viewer.account_id,
+                upload: Some(upload),
+                embed_url: None,
+                title: title_from_name(&upload.original_name),
+                body: &empty,
+                audience: album.audience,
+                context_id: album.context_id,
+                moderation: album.moderation,
+                comments_enabled: album.comments_enabled,
+                album: Some((album.album_id, album.first_position + i as i32)),
+            },
+        )
+        .await?;
+        ids.push(id);
+    }
+    Ok(ids)
+}
+
+/// Publishes a video once una-media has transcoded it, or hides it when
+/// it couldn't; repeating it does nothing.
+pub(crate) async fn video_processed(
+    state: &AppState,
+    event: &VideoProcessed,
+) -> anyhow::Result<()> {
+    let Some(content_id) = event.content_id else {
+        return Ok(());
+    };
+    let mut tx = state.db().rw().begin().await?;
+    let Some(item) = sqlx::query!(
+        r#"SELECT c.state AS "state: ContentState", c.moderation AS "moderation: Moderation",
+                  c.author_id AS "author_id: Id", c.context_id AS "context_id: Id", f.album_id AS "album_id: Id"
+           FROM content c JOIN file_items f ON f.id = c.id
+           WHERE c.id = $1 AND c.kind = 'video' FOR UPDATE OF c"#,
+        content_id.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(());
+    };
+    if item.state != ContentState::Processing {
+        return Ok(());
+    }
+    if event.ready {
+        una_content::set_state(&mut tx, content_id, ContentState::Published).await?;
+        if item.moderation == Moderation::Approved && item.album_id.is_none() {
+            let published = ItemPublished {
+                item_id: content_id,
+                author_id: item.author_id,
+                anonymous: false,
+                context_id: item.context_id,
+            };
+            publish(&mut tx, state.ids(), &published).await?;
+        }
+    } else {
+        una_content::set_state(&mut tx, content_id, ContentState::Hidden).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The item if the viewer may see it and it's of `family`.
+async fn load_item(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    family: Family,
+    id: Id,
+    with_text: bool,
+) -> Result<FileItem> {
+    let item = una_content::visible(state.db(), ctx, id).await?;
+    if item.kind != family.kind() {
+        return Err(Error::not_found(family.kind()));
+    }
+    view::hydrate(state, ctx, view::rows(state, &[id]).await?, with_text)
+        .await?
+        .pop()
+        .ok_or(Error::not_found(family.kind()))
+}
+
+async fn get(state: &AppState, viewer: &MaybeViewer, family: Family, id: Id) -> Result<FileItem> {
+    let ctx = ViewerCtx::load(state, viewer).await?;
+    load_item(state, &ctx, family, id, true).await
+}
+
+async fn update(
+    state: &AppState,
+    viewer: Viewer,
+    ip: ClientIp,
+    family: Family,
+    id: Id,
+    changes: FileItemChanges,
+) -> Result<FileItem> {
+    let maybe = MaybeViewer(Some(viewer.clone()));
+    let ctx = ViewerCtx::load(state, &maybe).await?;
+    let item = una_content::visible(state.db(), &ctx, id).await?;
+    if item.kind != family.kind() {
+        return Err(Error::not_found(family.kind()));
+    }
+    if !ctx.owns(item.author_id) {
+        state
+            .ext::<Acl>()
+            .check(&viewer.roles, family.permissions().edit_any)?;
+    }
+    let current = view::rows(state, &[id])
+        .await?
+        .pop()
+        .ok_or(Error::not_found(family.kind()))?;
+    let text_changed = changes.title.is_some() || changes.text_html.is_some();
+    let text = validate_text(
+        Some(changes.title.as_deref().unwrap_or(&current.title)),
+        Some(changes.text_html.as_deref().unwrap_or(&current.text_html)),
+    )?;
+    let title = text.title.clone().unwrap_or(current.title);
+    let audience = match changes.audience {
+        Some(_) if current.album_id.is_some() => {
+            return Err(Error::invalid(
+                "audience",
+                "follows_album",
+                "Album media share the album's audience; change it on the album.",
+            ));
+        }
+        Some(requested) => {
+            resolve_audience(state, item.author_id, item.context_id, requested).await?
+        }
+        None => current.audience,
+    };
+
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE file_items SET title = $2, text_html = $3, text = $4 WHERE id = $1",
+        id.get(),
+        title,
+        text.body.html,
+        text.body.text,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE content SET audience = $2, comments_enabled = $3, updated_at = now() WHERE id = $1",
+        id.get(),
+        audience as Audience,
+        changes.comments_enabled.unwrap_or(current.comments_enabled),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if text_changed {
+        let doc = document(&title, &text.body, current.embed_url.as_deref());
+        if !text.body.text.is_empty() {
+            una_social::check_edit(
+                &mut tx,
+                state,
+                una_social::Checked {
+                    viewer: &viewer,
+                    text: &doc,
+                    content_id: id,
+                    edit: true,
+                    ip: ip.0,
+                    kind: family.spam_kind(),
+                },
+            )
+            .await?;
+        }
+        una_social::index_text(&mut tx, state, id, item.author_id, &doc).await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    load_item(state, &ctx, family, id, true).await
+}
+
+async fn delete(state: &AppState, viewer: Viewer, family: Family, id: Id) -> Result<()> {
+    let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer.clone()))).await?;
+    let item = una_content::visible(state.db(), &ctx, id).await?;
+    if item.kind != family.kind() {
+        return Err(Error::not_found(family.kind()));
+    }
+    let group_moderator = match (item.context_id, viewer.profile_id) {
+        (Some(context), Some(profile)) => {
+            state
+                .ext::<Contexts>()
+                .moderates(state, profile, context)
+                .await?
+        }
+        _ => false,
+    };
+    if !ctx.owns(item.author_id) && !group_moderator {
+        state
+            .ext::<Acl>()
+            .check(&viewer.roles, family.permissions().delete_any)?;
+    }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(())
+}
+
+/// The routes of one family. Paths and operation ids are literals for the
+/// API document, so each family has its own thin handlers.
+pub(crate) fn routes(family: Family) -> OpenApiRouter<AppState> {
+    match family {
+        Family::Photo => OpenApiRouter::new()
+            .routes(routes!(create_photos))
+            .routes(routes!(get_photo, update_photo, delete_photo)),
+        Family::Video => OpenApiRouter::new()
+            .routes(routes!(create_video))
+            .routes(routes!(get_video, update_video, delete_video)),
+        Family::File => OpenApiRouter::new()
+            .routes(routes!(create_files))
+            .routes(routes!(get_file, update_file, delete_file)),
+    }
+}
+
+/// Adds photos, one for each uploaded image.
+#[utoipa::path(
+    post, path = "/photos", tag = "photos", operation_id = "createPhotos", request_body = NewPhotos,
+    responses(
+        (status = 201, body = Vec<FileItem>),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn create_photos(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Json(input): Json<NewPhotos>,
+) -> ApiResult<(StatusCode, Json<Vec<FileItem>>)> {
+    let draft = Draft {
+        family: Family::Photo,
+        media: input.media_ids,
+        media_field: "media_ids",
+        embed_url: None,
+        title: input.title,
+        text_html: input.text_html,
+        audience: input.audience,
+        context_id: input.context_id,
+        comments_enabled: input.comments_enabled,
+    };
+    let items = create(&state, viewer, ip, draft).await?;
+    Ok((StatusCode::CREATED, Json(items)))
+}
+
+/// Adds files, one for each upload.
+#[utoipa::path(
+    post, path = "/files", tag = "files", operation_id = "createFiles", request_body = NewFiles,
+    responses(
+        (status = 201, body = Vec<FileItem>),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn create_files(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Json(input): Json<NewFiles>,
+) -> ApiResult<(StatusCode, Json<Vec<FileItem>>)> {
+    let draft = Draft {
+        family: Family::File,
+        media: input.media_ids,
+        media_field: "media_ids",
+        embed_url: None,
+        title: input.title,
+        text_html: input.text_html,
+        audience: input.audience,
+        context_id: input.context_id,
+        comments_enabled: input.comments_enabled,
+    };
+    let items = create(&state, viewer, ip, draft).await?;
+    Ok((StatusCode::CREATED, Json(items)))
+}
+
+/// Adds a video. An upload stays `processing`, seen only by its author,
+/// until it's transcoded; a link is published at once.
+#[utoipa::path(
+    post, path = "/videos", tag = "videos", operation_id = "createVideo", request_body = NewVideo,
+    responses(
+        (status = 201, body = FileItem),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn create_video(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Json(input): Json<NewVideo>,
+) -> ApiResult<(StatusCode, Json<FileItem>)> {
+    let draft = Draft {
+        family: Family::Video,
+        media: input.media_id.into_iter().collect(),
+        media_field: "media_id",
+        embed_url: input.embed_url.filter(|u| !u.trim().is_empty()),
+        title: input.title,
+        text_html: input.text_html,
+        audience: input.audience,
+        context_id: input.context_id,
+        comments_enabled: input.comments_enabled,
+    };
+    let item = create(&state, viewer, ip, draft)
+        .await?
+        .pop()
+        .ok_or(Error::not_found("video"))?;
+    Ok((StatusCode::CREATED, Json(item)))
+}
+
+/// A photo the viewer may see, with its description.
+#[utoipa::path(
+    get, path = "/photos/{id}", tag = "photos", operation_id = "getPhoto", params(("id" = Id, Path)),
+    responses((status = 200, body = FileItem), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_photo(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<FileItem>> {
+    Ok(Json(get(&state, &viewer, Family::Photo, id).await?))
+}
+
+/// A video the viewer may see, with its description.
+#[utoipa::path(
+    get, path = "/videos/{id}", tag = "videos", operation_id = "getVideo", params(("id" = Id, Path)),
+    responses((status = 200, body = FileItem), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_video(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<FileItem>> {
+    Ok(Json(get(&state, &viewer, Family::Video, id).await?))
+}
+
+/// A file the viewer may see, with its description and download.
+#[utoipa::path(
+    get, path = "/files/{id}", tag = "files", operation_id = "getFileItem", params(("id" = Id, Path)),
+    responses((status = 200, body = FileItem), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_file(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<FileItem>> {
+    Ok(Json(get(&state, &viewer, Family::File, id).await?))
+}
+
+/// Edits a photo: its author, or staff with `photos.edit_any`.
+#[utoipa::path(
+    patch, path = "/photos/{id}", tag = "photos", operation_id = "updatePhoto",
+    params(("id" = Id, Path)), request_body = FileItemChanges,
+    responses((status = 200, body = FileItem), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn update_photo(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(id): Path<Id>,
+    Json(changes): Json<FileItemChanges>,
+) -> ApiResult<Json<FileItem>> {
+    Ok(Json(
+        update(&state, viewer, ip, Family::Photo, id, changes).await?,
+    ))
+}
+
+/// Edits a video: its author, or staff with `videos.edit_any`.
+#[utoipa::path(
+    patch, path = "/videos/{id}", tag = "videos", operation_id = "updateVideo",
+    params(("id" = Id, Path)), request_body = FileItemChanges,
+    responses((status = 200, body = FileItem), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn update_video(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(id): Path<Id>,
+    Json(changes): Json<FileItemChanges>,
+) -> ApiResult<Json<FileItem>> {
+    Ok(Json(
+        update(&state, viewer, ip, Family::Video, id, changes).await?,
+    ))
+}
+
+/// Edits a file: its author, or staff with `files.edit_any`.
+#[utoipa::path(
+    patch, path = "/files/{id}", tag = "files", operation_id = "updateFileItem",
+    params(("id" = Id, Path)), request_body = FileItemChanges,
+    responses((status = 200, body = FileItem), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn update_file(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(id): Path<Id>,
+    Json(changes): Json<FileItemChanges>,
+) -> ApiResult<Json<FileItem>> {
+    Ok(Json(
+        update(&state, viewer, ip, Family::File, id, changes).await?,
+    ))
+}
+
+/// Deletes a photo: its author, a moderator of its group, or staff with
+/// `photos.delete_any`.
+#[utoipa::path(delete, path = "/photos/{id}", tag = "photos", operation_id = "deletePhoto", params(("id" = Id, Path)), responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")))]
+async fn delete_photo(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    delete(&state, viewer, Family::Photo, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes a video: its author, a moderator of its group, or staff with
+/// `videos.delete_any`.
+#[utoipa::path(delete, path = "/videos/{id}", tag = "videos", operation_id = "deleteVideo", params(("id" = Id, Path)), responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")))]
+async fn delete_video(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    delete(&state, viewer, Family::Video, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes a file: its author, a moderator of its group, or staff with
+/// `files.delete_any`.
+#[utoipa::path(delete, path = "/files/{id}", tag = "files", operation_id = "deleteFileItem", params(("id" = Id, Path)), responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")))]
+async fn delete_file(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    delete(&state, viewer, Family::File, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

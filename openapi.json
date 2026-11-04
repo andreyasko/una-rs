@@ -1256,6 +1256,355 @@
         }
       }
     },
+    "/api/v1/albums": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Albums the viewer may see.",
+        "operationId": "listAlbums",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recent",
+                "updated",
+                "popular",
+                "top",
+                "featured"
+              ]
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "description": "Only albums in this group.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Album"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Creates an album, with its first photos and videos when given.",
+        "operationId": "createAlbum",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAlbum"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{id}": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "An album the viewer may see, with its description.",
+        "operationId": "getAlbum",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Deletes an album and its photos and videos: its author, a moderator of\nits group, or staff with `albums.delete_any`.",
+        "operationId": "deleteAlbum",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Edits an album: its author, or staff with `albums.edit_any`.",
+        "operationId": "updateAlbum",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/albums/{id}/items": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "An album's photos and videos the viewer may see, in the album's order.\nIts author also sees videos still being processed.",
+        "operationId": "listAlbumItems",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FileItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Adds uploaded images and videos to the end of an album. Only its\nauthor adds, acting as the album's profile: album media share the\nalbum's author.",
+        "operationId": "addToAlbum",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddToAlbum"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileItem"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/2fa/verify": {
       "post": {
         "tags": [
@@ -3303,6 +3652,127 @@
         }
       }
     },
+    "/api/v1/files": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Files the viewer may see.",
+        "operationId": "listFiles",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recent",
+                "updated",
+                "popular",
+                "top",
+                "featured"
+              ]
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "description": "Only items in this group.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FileItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Adds files, one for each upload.",
+        "operationId": "createFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileItem"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/m/{media}/{name}": {
       "get": {
         "tags": [
@@ -3359,11 +3829,135 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "A download's file name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "The file."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "A file the viewer may see, with its description and download.",
+        "operationId": "getFileItem",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Deletes a file: its author, a moderator of its group, or staff with\n`files.delete_any`.",
+        "operationId": "deleteFileItem",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Edits a file: its author, or staff with `files.edit_any`.",
+        "operationId": "updateFileItem",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileItemChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItem"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -5593,6 +6187,242 @@
         }
       }
     },
+    "/api/v1/photos": {
+      "get": {
+        "tags": [
+          "photos"
+        ],
+        "summary": "Photos the viewer may see.",
+        "operationId": "listPhotos",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recent",
+                "updated",
+                "popular",
+                "top",
+                "featured"
+              ]
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "description": "Only items in this group.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FileItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "photos"
+        ],
+        "summary": "Adds photos, one for each uploaded image.",
+        "operationId": "createPhotos",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPhotos"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileItem"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/photos/{id}": {
+      "get": {
+        "tags": [
+          "photos"
+        ],
+        "summary": "A photo the viewer may see, with its description.",
+        "operationId": "getPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "photos"
+        ],
+        "summary": "Deletes a photo: its author, a moderator of its group, or staff with\n`photos.delete_any`.",
+        "operationId": "deletePhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "photos"
+        ],
+        "summary": "Edits a photo: its author, or staff with `photos.edit_any`.",
+        "operationId": "updatePhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileItemChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/polls/{id}": {
       "get": {
         "tags": [
@@ -7209,6 +8039,239 @@
           }
         }
       }
+    },
+    "/api/v1/videos": {
+      "get": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Videos the viewer may see.",
+        "operationId": "listVideos",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recent",
+                "updated",
+                "popular",
+                "top",
+                "featured"
+              ]
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "description": "Only items in this group.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FileItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Adds a video. An upload stays `processing`, seen only by its author,\nuntil it's transcoded; a link is published at once.",
+        "operationId": "createVideo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewVideo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItem"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/videos/{id}": {
+      "get": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "A video the viewer may see, with its description.",
+        "operationId": "getVideo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Deletes a video: its author, a moderator of its group, or staff with\n`videos.delete_any`.",
+        "operationId": "deleteVideo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Edits a video: its author, or staff with `videos.edit_any`.",
+        "operationId": "updateVideo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileItemChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7345,6 +8408,198 @@
           "can_repost": {
             "type": "boolean",
             "description": "Public and members-only items can be reposted."
+          }
+        }
+      },
+      "AddToAlbum": {
+        "type": "object",
+        "required": [
+          "media_ids"
+        ],
+        "properties": {
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Uploaded images and videos, added at the end in this order."
+          }
+        }
+      },
+      "Album": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "excerpt",
+          "preview",
+          "audience",
+          "state",
+          "moderation",
+          "links",
+          "comments_enabled",
+          "featured",
+          "stats",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string"
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "The start of the description, as plain text."
+          },
+          "text_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sanitized HTML. Only on single-album responses."
+          },
+          "preview": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "description": "The media of its first photos and videos; the first is the cover."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/ContentState"
+          },
+          "moderation": {
+            "$ref": "#/components/schemas/Moderation"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkPreview"
+            },
+            "description": "Previews of links in the description."
+          },
+          "comments_enabled": {
+            "type": "boolean"
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/AlbumStats"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemViewer",
+                "description": "What the viewer did with it and may do; absent for guests.\n`can_edit` also means they may add to it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AlbumChanges": {
+        "type": "object",
+        "description": "Fields to change; omitted ones stay. A new audience applies to the\nalbum's media too.",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "AlbumStats": {
+        "type": "object",
+        "required": [
+          "items",
+          "comments",
+          "reactions",
+          "views"
+        ],
+        "properties": {
+          "items": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Published photos and videos in it."
+          },
+          "comments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reactions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -8277,6 +9532,213 @@
               "null"
             ],
             "description": "A GET endpoint under `/api/v1` listing the choices."
+          },
+          "accept": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `media` fields, what may be uploaded: `image`, `video`, `image,video`\nor `any`. Absent: images (and videos when the field takes several)."
+          }
+        }
+      },
+      "FileItem": {
+        "type": "object",
+        "description": "A photo, a video or a file.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "excerpt",
+          "audience",
+          "state",
+          "moderation",
+          "links",
+          "comments_enabled",
+          "featured",
+          "stats",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`photo`, `video` or `file`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "The start of the description, as plain text."
+          },
+          "text_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sanitized HTML. Only on single-item responses."
+          },
+          "media": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Media",
+                "description": "The upload; absent for a video that's a link."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "embed_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A video on another site; its preview is in `links`."
+          },
+          "album_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The album it's in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/ContentState",
+            "description": "`processing` while a video is transcoded."
+          },
+          "moderation": {
+            "$ref": "#/components/schemas/Moderation"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkPreview"
+            },
+            "description": "Previews of links in the description, and of a video's link."
+          },
+          "comments_enabled": {
+            "type": "boolean"
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/FileStats"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemViewer",
+                "description": "What the viewer did with it and may do; absent for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "FileItemChanges": {
+        "type": "object",
+        "description": "Fields to change; omitted ones stay. The upload itself can't be\nreplaced: add a new item instead.",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Album media follow their album's audience and refuse this."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "FileStats": {
+        "type": "object",
+        "required": [
+          "comments",
+          "reactions",
+          "views"
+        ],
+        "properties": {
+          "comments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reactions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -9244,6 +10706,7 @@
           "state",
           "original_name",
           "url",
+          "download_url",
           "variants"
         ],
         "properties": {
@@ -9290,7 +10753,11 @@
           },
           "url": {
             "type": "string",
-            "description": "The original file. Signed; valid for a limited time."
+            "description": "The original file. Signed; valid for a limited time. Files that\naren't images, videos or audio are sent as downloads."
+          },
+          "download_url": {
+            "type": "string",
+            "description": "The original as a download, named as it was uploaded."
           },
           "variants": {
             "type": "object",
@@ -9596,6 +11063,51 @@
           }
         }
       },
+      "NewAlbum": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "text_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rich text; sanitized to an allowlist of formatting tags."
+          },
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Uploaded images and videos, in order; each becomes a photo or a\nvideo in the album."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers. The album's media share it.",
+            "default": "public"
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "A group to post into; the author must be allowed to post there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments_enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
       "NewComment": {
         "type": "object",
         "required": [
@@ -9718,6 +11230,53 @@
           }
         }
       },
+      "NewFiles": {
+        "type": "object",
+        "description": "Files to add, one for each upload.",
+        "required": [
+          "media_ids"
+        ],
+        "properties": {
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Uploads of any kind, in order. Each becomes a file."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Every file's title; each upload's file name when absent."
+          },
+          "text_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "default": "public"
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments_enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
       "NewGroup": {
         "type": "object",
         "required": [
@@ -9778,6 +11337,56 @@
               "null"
             ],
             "description": "Email the invitation here; without one, share the link yourself."
+          }
+        }
+      },
+      "NewPhotos": {
+        "type": "object",
+        "description": "Photos to add, one for each upload.",
+        "required": [
+          "media_ids"
+        ],
+        "properties": {
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Uploaded images, in order. Each becomes a photo."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Every photo's title; each upload's file name when absent."
+          },
+          "text_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rich text; sanitized to an allowlist of formatting tags."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
+            "default": "public"
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "A group to post into; the author must be allowed to post there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments_enabled": {
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -9909,6 +11518,61 @@
           "person",
           "organization"
         ]
+      },
+      "NewVideo": {
+        "type": "object",
+        "description": "A video: an upload, or a link to a video on another site.",
+        "properties": {
+          "media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "An uploaded video. Published once it's transcoded."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "embed_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Instead of an upload: an `http(s)` address of a video elsewhere."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The upload's file name when absent."
+          },
+          "text_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "default": "public"
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments_enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
       },
       "Notification": {
         "type": "object",
@@ -10209,6 +11873,139 @@
                   ]
                 },
                 "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_Album": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "excerpt",
+                "preview",
+                "audience",
+                "state",
+                "moderation",
+                "links",
+                "comments_enabled",
+                "featured",
+                "stats",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string",
+                  "description": "The start of the description, as plain text."
+                },
+                "text_html": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Sanitized HTML. Only on single-album responses."
+                },
+                "preview": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Media"
+                  },
+                  "description": "The media of its first photos and videos; the first is the cover."
+                },
+                "author": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "audience": {
+                  "$ref": "#/components/schemas/Audience"
+                },
+                "context_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "$ref": "#/components/schemas/ContentState"
+                },
+                "moderation": {
+                  "$ref": "#/components/schemas/Moderation"
+                },
+                "links": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LinkPreview"
+                  },
+                  "description": "Previews of links in the description."
+                },
+                "comments_enabled": {
+                  "type": "boolean"
+                },
+                "featured": {
+                  "type": "boolean"
+                },
+                "stats": {
+                  "$ref": "#/components/schemas/AlbumStats"
+                },
+                "viewer": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ItemViewer",
+                      "description": "What the viewer did with it and may do; absent for guests.\n`can_edit` also means they may add to it."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "published_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
                   "type": "string",
                   "format": "date-time"
                 }
@@ -10639,6 +12436,167 @@
                   "type": "string"
                 },
                 "favorited_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Page_FileItem": {
+        "type": "object",
+        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A photo, a video or a file.",
+              "required": [
+                "id",
+                "kind",
+                "title",
+                "excerpt",
+                "audience",
+                "state",
+                "moderation",
+                "links",
+                "comments_enabled",
+                "featured",
+                "stats",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "`photo`, `video` or `file`."
+                },
+                "title": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string",
+                  "description": "The start of the description, as plain text."
+                },
+                "text_html": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Sanitized HTML. Only on single-item responses."
+                },
+                "media": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Media",
+                      "description": "The upload; absent for a video that's a link."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "embed_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A video on another site; its preview is in `links`."
+                },
+                "album_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id",
+                      "description": "The album it's in."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "author": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "audience": {
+                  "$ref": "#/components/schemas/Audience"
+                },
+                "context_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "$ref": "#/components/schemas/ContentState",
+                  "description": "`processing` while a video is transcoded."
+                },
+                "moderation": {
+                  "$ref": "#/components/schemas/Moderation"
+                },
+                "links": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LinkPreview"
+                  },
+                  "description": "Previews of links in the description, and of a video's link."
+                },
+                "comments_enabled": {
+                  "type": "boolean"
+                },
+                "featured": {
+                  "type": "boolean"
+                },
+                "stats": {
+                  "$ref": "#/components/schemas/FileStats"
+                },
+                "viewer": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ItemViewer",
+                      "description": "What the viewer did with it and may do; absent for guests."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "published_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
                   "type": "string",
                   "format": "date-time"
                 }
@@ -13083,6 +15041,18 @@
     }
   ],
   "x-una-blocks": {
+    "albums.items": {
+      "endpoint": "/api/v1/albums/{id}/items",
+      "paged": true
+    },
+    "albums.list": {
+      "endpoint": "/api/v1/albums",
+      "paged": true
+    },
+    "albums.view": {
+      "endpoint": "/api/v1/albums/{id}",
+      "paged": false
+    },
     "discussions.categories": {
       "endpoint": "/api/v1/discussions/categories",
       "paged": false
@@ -13097,6 +15067,14 @@
     },
     "discussions.view": {
       "endpoint": "/api/v1/discussions/{id}",
+      "paged": false
+    },
+    "files.list": {
+      "endpoint": "/api/v1/files",
+      "paged": true
+    },
+    "files.view": {
+      "endpoint": "/api/v1/files/{id}",
       "paged": false
     },
     "groups.list": {
@@ -13122,6 +15100,14 @@
     "notify.list": {
       "endpoint": "/api/v1/notifications",
       "paged": true
+    },
+    "photos.list": {
+      "endpoint": "/api/v1/photos",
+      "paged": true
+    },
+    "photos.view": {
+      "endpoint": "/api/v1/photos/{id}",
+      "paged": false
     },
     "posts.list": {
       "endpoint": "/api/v1/posts",
@@ -13158,6 +15144,14 @@
     "timeline.public": {
       "endpoint": "/api/v1/feeds/public",
       "paged": true
+    },
+    "videos.list": {
+      "endpoint": "/api/v1/videos",
+      "paged": true
+    },
+    "videos.view": {
+      "endpoint": "/api/v1/videos/{id}",
+      "paged": false
     }
   }
 }

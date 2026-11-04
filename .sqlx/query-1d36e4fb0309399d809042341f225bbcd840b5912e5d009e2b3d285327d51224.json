@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET moderation = 'approved', updated_at = now()\n                 WHERE id IN (SELECT id FROM file_items WHERE album_id = $1) AND moderation = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d36e4fb0309399d809042341f225bbcd840b5912e5d009e2b3d285327d51224"
+}

@@ -15,7 +15,9 @@
 //!   what una-rs holds, with the reasons rows were skipped.
 //!
 //! Polls, link previews and invitations come after the items they belong
-//! to (see `extras`). Not imported yet: media files, notifications, pages
+//! to (see `extras`). Photos, videos, files and albums bring their files
+//! from UNA's storage directory (see `media`). Not imported yet: the files
+//! of posts and profiles, notifications, pages
 //! and menus (the starting site stays), votes and favorites. Sessions never are: people
 //! sign in again, and their UNA password still works once.
 //!
@@ -25,6 +27,7 @@
 mod content;
 mod extras;
 pub mod map;
+mod media;
 mod people;
 pub mod php;
 mod source;
@@ -46,6 +49,9 @@ pub struct Options {
     pub source: String,
     /// Read every row, and remove what the source no longer has.
     pub full: bool,
+    /// UNA's `storage/` directory, for the files of photos, videos, files
+    /// and albums. Without it those items are skipped.
+    pub files: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -141,6 +147,7 @@ pub(crate) struct Import<'a> {
     pub(crate) state: &'a AppState,
     pub(crate) source: MySqlPool,
     pub(crate) full: bool,
+    pub(crate) files: Option<std::path::PathBuf>,
     pub(crate) now: i64,
     ids: HashMap<(Entity, i64), Id>,
     fresh: Vec<(Entity, i64, Id)>,
@@ -256,6 +263,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
         state,
         source,
         full: options.full,
+        files: options.files.clone(),
         now: started.timestamp(),
         ids,
         fresh: Vec::new(),
@@ -276,6 +284,8 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     content::categories(&mut import).await?;
     content::posts(&mut import).await?;
     content::discussions(&mut import).await?;
+    media::items(&mut import).await?;
+    media::albums(&mut import).await?;
     content::comments(&mut import).await?;
     content::reactions(&mut import).await?;
     content::recount(&mut import).await?;
@@ -354,6 +364,26 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
             Entity::PollOption,
             "SELECT (SELECT COUNT(*) FROM bx_posts_polls_answers) + (SELECT COUNT(*) FROM bx_timeline_polls_answers)
                     + (SELECT COUNT(*) FROM bx_forum_polls_answers)",
+        ),
+        (
+            Entity::Photo,
+            "SELECT COUNT(*) FROM bx_photos_entries",
+        ),
+        (Entity::Video, "SELECT COUNT(*) FROM bx_videos_entries"),
+        // Folders are counted and skipped.
+        (Entity::File, "SELECT COUNT(*) FROM bx_files_main"),
+        (Entity::Album, "SELECT COUNT(*) FROM bx_albums_albums"),
+        (
+            Entity::AlbumMedia,
+            "SELECT COUNT(*) FROM bx_albums_files2albums",
+        ),
+        (Entity::PhotoComment, "SELECT COUNT(*) FROM bx_photos_cmts"),
+        (Entity::VideoComment, "SELECT COUNT(*) FROM bx_videos_cmts"),
+        (Entity::FileComment, "SELECT COUNT(*) FROM bx_files_cmts"),
+        (Entity::AlbumComment, "SELECT COUNT(*) FROM bx_albums_cmts"),
+        (
+            Entity::AlbumMediaComment,
+            "SELECT COUNT(*) FROM bx_albums_cmts_media",
         ),
         (Entity::Invite, "SELECT COUNT(*) FROM bx_inv_invites"),
         (Entity::InviteRequest, "SELECT COUNT(*) FROM bx_inv_requests"),

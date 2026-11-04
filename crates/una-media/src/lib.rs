@@ -13,6 +13,7 @@
 //!   Unattached uploads expire.
 
 mod api;
+pub mod events;
 mod process;
 mod profile_images;
 mod video;
@@ -268,45 +269,79 @@ impl Storage {
         })
     }
 
-    /// An absolute, expiring URL for one stored object.
-    pub fn signed_url(&self, key: &str, mime: &str, download: bool) -> String {
+    /// An absolute, expiring URL for one stored object; with `download`, it
+    /// is sent as an attachment under that file name.
+    pub fn signed_url(&self, key: &str, mime: &str, download: Option<&str>) -> String {
         let expires = Utc::now().timestamp() + self.config.url_ttl_secs as i64;
-        let disposition = if download { "attachment" } else { "inline" };
-        let signature = self.sign(key, mime, disposition, expires);
-        format!(
+        let disposition = if download.is_some() {
+            "attachment"
+        } else {
+            "inline"
+        };
+        let name = download.map(download_name).unwrap_or_default();
+        let signature = self.sign(key, mime, disposition, expires, &name);
+        let mut url = format!(
             "{}/api/v1/files/{key}?type={}&disposition={disposition}&expires={expires}&signature={signature}",
             self.public_url,
             mime.replace('/', "%2F").replace('+', "%2B"),
-        )
+        );
+        if !name.is_empty() {
+            url.push_str("&name=");
+            url.push_str(&percent_encode(&name));
+        }
+        url
     }
 
-    pub(crate) fn verify(
-        &self,
-        key: &str,
-        mime: &str,
-        disposition: &str,
-        expires: i64,
-        signature: &str,
-    ) -> bool {
-        if expires < Utc::now().timestamp() {
+    pub(crate) fn verify(&self, signed: &api::Signed, key: &str) -> bool {
+        if signed.expires < Utc::now().timestamp() {
             return false;
         }
-        self.sign(key, mime, disposition, expires)
+        let name = signed.name.as_deref().unwrap_or_default();
+        self.sign(key, &signed.mime, &signed.disposition, signed.expires, name)
             .as_bytes()
-            .ct_eq(signature.as_bytes())
+            .ct_eq(signed.signature.as_bytes())
             .into()
     }
 
-    fn sign(&self, key: &str, mime: &str, disposition: &str, expires: i64) -> String {
+    fn sign(&self, key: &str, mime: &str, disposition: &str, expires: i64, name: &str) -> String {
         let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&self.signing_key)
             .unwrap_or_else(|_| unreachable!());
-        mac.update(format!("{key}\n{mime}\n{disposition}\n{expires}").as_bytes());
+        mac.update(format!("{key}\n{mime}\n{disposition}\n{expires}\n{name}").as_bytes());
         URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
     }
 
     pub(crate) fn url_ttl(&self) -> Duration {
         Duration::from_secs(self.config.url_ttl_secs)
     }
+}
+
+/// A download's file name: the uploaded name without path, quotes or
+/// control characters, or `download` when nothing is left.
+fn download_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '"' | '\\' | '/' | ';'))
+        .take(200)
+        .collect();
+    let clean = clean.trim().trim_start_matches('.').to_owned();
+    if clean.is_empty() {
+        "download".to_owned()
+    } else {
+        clean
+    }
+}
+
+/// Percent-encodes everything but unreserved characters (RFC 3986).
+pub(crate) fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// Attaches the account's unattached uploads to `content_id`, in order.
@@ -396,6 +431,94 @@ pub async fn replace_attachments(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// What an upload of `bytes` would be: its kind and sniffed type, or
+/// `None` when uploads don't accept it.
+pub fn sniff(bytes: &[u8]) -> Option<(MediaKind, &'static str)> {
+    let mime = infer::get(bytes)?.mime_type();
+    Some((classify(mime)?, mime))
+}
+
+/// A file brought over from another site by the importer, already
+/// belonging to an item.
+pub struct ImportedFile<'a> {
+    pub id: Id,
+    pub account_id: Id,
+    pub owner_id: Id,
+    pub original_name: &'a str,
+    pub content_id: Id,
+    pub position: i16,
+    pub created_at: Option<chrono::DateTime<Utc>>,
+}
+
+/// Stores an imported file and queues its processing, in the importer's
+/// transaction, unless it was imported before (the stored copy is kept).
+/// The type is sniffed like an upload's; `None` when it isn't one uploads
+/// accept, and nothing is stored.
+pub async fn import_file(
+    conn: &mut PgConnection,
+    state: &AppState,
+    file: &ImportedFile<'_>,
+    bytes: &[u8],
+) -> Result<Option<MediaKind>> {
+    let existing = sqlx::query_scalar!(
+        r#"UPDATE media SET content_id = $2, position = $3 WHERE id = $1 RETURNING kind AS "kind: MediaKind""#,
+        file.id.get(),
+        file.content_id.get(),
+        file.position,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if existing.is_some() {
+        return Ok(existing);
+    }
+    let Some((kind, mime)) = sniff(bytes) else {
+        return Ok(None);
+    };
+    let key = format!("m/{}/original", file.id);
+    put_object(state, &key, bytes.to_vec()).await?;
+    let processing = matches!(kind, MediaKind::Image | MediaKind::Video);
+    let name: String = file
+        .original_name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(255)
+        .collect();
+    sqlx::query!(
+        "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state,
+                            content_id, position, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, now()))",
+        file.id.get(),
+        file.account_id.get(),
+        file.owner_id.get(),
+        kind as MediaKind,
+        mime,
+        bytes.len() as i64,
+        name,
+        key,
+        if processing { MediaState::Processing } else { MediaState::Ready } as MediaState,
+        file.content_id.get(),
+        file.position,
+        file.created_at,
+    )
+    .execute(&mut *conn)
+    .await?;
+    let job = match kind {
+        MediaKind::Image => Some(una_kernel::Enqueue::new(&process::ProcessImage {
+            media_id: file.id,
+        })?),
+        MediaKind::Video => Some(una_kernel::Enqueue::new(&video::ProcessVideo {
+            media_id: file.id,
+        })?),
+        _ => None,
+    };
+    if let Some(job) = job {
+        job.send(&mut *conn, state.ids())
+            .await
+            .map_err(Error::from)?;
+    }
+    Ok(Some(kind))
 }
 
 /// Stores an object that isn't an upload (a link preview's image), under a

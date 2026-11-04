@@ -13,14 +13,16 @@ const isRowLayout = (cell, currentBreakpoint) => !cell.defaultSize || (cell.brea
 // On web a column cell stays in the panel group at every width, and CSS stacks it where
 // `isRowLayout` would: at its breakpoint's tier and below, so up to the next breakpoint. The server
 // doesn't know the screen width, and deciding in JS would render phones side by side until
-// hydration and then reflow the page. `!` beats the panels' inline flex styles. Static literals so
-// Tailwind sees them.
+// hydration and then reflow the page. `!` beats the panels' inline flex styles. Stacked, the group
+// and its panels take their content's height: the group's inline `height: 100%` and the panels'
+// `h-full` would keep it one row tall, and its overflow clip would cut off the wrapped cells.
+// Static literals so Tailwind sees them.
 const STACK_BELOW = {
-    sm: { cell: 'max-md:basis-full!', handle: 'max-md:hidden!', group: 'max-md:flex-wrap!' },
-    md: { cell: 'max-lg:basis-full!', handle: 'max-lg:hidden!', group: 'max-lg:flex-wrap!' },
-    lg: { cell: 'max-xl:basis-full!', handle: 'max-xl:hidden!', group: 'max-xl:flex-wrap!' },
-    xl: { cell: 'max-2xl:basis-full!', handle: 'max-2xl:hidden!', group: 'max-2xl:flex-wrap!' },
-    '2xl': { cell: 'basis-full!', handle: 'hidden!', group: 'flex-wrap!' },
+    sm: { cell: 'max-md:basis-full! max-md:h-auto!', handle: 'max-md:hidden!', group: 'max-md:flex-wrap! max-md:h-auto!' },
+    md: { cell: 'max-lg:basis-full! max-lg:h-auto!', handle: 'max-lg:hidden!', group: 'max-lg:flex-wrap! max-lg:h-auto!' },
+    lg: { cell: 'max-xl:basis-full! max-xl:h-auto!', handle: 'max-xl:hidden!', group: 'max-xl:flex-wrap! max-xl:h-auto!' },
+    xl: { cell: 'max-2xl:basis-full! max-2xl:h-auto!', handle: 'max-2xl:hidden!', group: 'max-2xl:flex-wrap! max-2xl:h-auto!' },
+    '2xl': { cell: 'basis-full! h-auto!', handle: 'hidden!', group: 'flex-wrap! h-auto!' },
 };
 const stackClasses = (cell) => (isWeb && STACK_BELOW[cell.breakpoint]) || {};
 const hasData = (cellData) => Array.isArray(cellData) && cellData.length > 0;

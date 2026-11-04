@@ -12,23 +12,26 @@ una-content = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
 una-kernel = { workspace = true }
+una-media = { workspace = true }
 una-social = { workspace = true }
 una-timeline = { workspace = true }
 
 anyhow = { workspace = true }
 chrono = { workspace = true }
 serde = { workspace = true }
+tokio = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true, features = ["mysql"] }
 tracing = { workspace = true }
 
 [dev-dependencies]
+una-albums = { workspace = true }
+una-files = { workspace = true }
 axum = { workspace = true }
 una-discussions = { workspace = true }
 una-graph = { workspace = true }
 una-groups = { workspace = true }
-una-media = { workspace = true }
 una-notify = { workspace = true }
 una-posts = { workspace = true }
 una-realtime = { workspace = true }

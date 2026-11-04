@@ -31,6 +31,8 @@ una-groups = { path = "modules/groups" }
 una-discussions = { path = "modules/discussions" }
 una-timeline = { path = "modules/timeline" }
 una-invites = { path = "modules/invites" }
+una-files = { path = "modules/files" }
+una-albums = { path = "modules/albums" }
 una-layout = { path = "crates/una-layout" }
 una-importer = { path = "crates/una-importer" }
 una-identity = { path = "crates/una-identity" }

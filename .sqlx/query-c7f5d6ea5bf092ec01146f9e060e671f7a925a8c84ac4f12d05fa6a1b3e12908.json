@@ -1,0 +1,127 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", author_id AS \"author_id: Id\", audience AS \"audience: Audience\",\n                      context_id AS \"context_id: Id\", state AS \"state: ContentState\",\n                      moderation AS \"moderation: Moderation\"\n               FROM content WHERE id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "author_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "audience: Audience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "audience"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "context_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "context_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state: ContentState",
+        "type_info": {
+          "Custom": {
+            "name": "content_state",
+            "kind": {
+              "Enum": [
+                "draft",
+                "scheduled",
+                "processing",
+                "published",
+                "hidden",
+                "deleted"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "moderation: Moderation",
+        "type_info": {
+          "Custom": {
+            "name": "moderation_state",
+            "kind": {
+              "Enum": [
+                "approved",
+                "pending",
+                "rejected"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "moderation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "c7f5d6ea5bf092ec01146f9e060e671f7a925a8c84ac4f12d05fa6a1b3e12908"
+}

@@ -1,0 +1,40 @@
+[package]
+name = "una-albums"
+description = "Albums: titled, ordered lists of photos and videos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = { workspace = true }
+una-content = { workspace = true }
+una-core = { workspace = true }
+una-db = { workspace = true }
+una-files = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+una-media = { workspace = true }
+una-social = { workspace = true }
+
+anyhow = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+una-graph = { workspace = true }
+una-notify = { workspace = true }
+una-realtime = { workspace = true }
+una-timeline = { workspace = true }
+una-testkit = { workspace = true }
+image = { workspace = true }
+
+[lints]
+workspace = true

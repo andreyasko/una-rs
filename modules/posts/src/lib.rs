@@ -227,6 +227,7 @@ impl CardSource for PostCards {
                         title: Some(r.title),
                         text: r.summary,
                         body_html: None,
+                        ..Card::default()
                     };
                     (r.id, card)
                 })

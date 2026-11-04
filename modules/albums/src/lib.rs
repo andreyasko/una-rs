@@ -1,0 +1,284 @@
+//! Albums: a titled, ordered list of photos and videos.
+//!
+//! - The media of an album are photo and video items of the photos and
+//!   videos modules, so each keeps its own page, comments, reactions and
+//!   views, as album media did in UNA. They're listed in their album only,
+//!   share its audience (changing the album's changes theirs) and have no
+//!   activity of their own: the album is posted once.
+//! - The cover is the first item, as in UNA, which never let anyone pick one.
+//! - Deleting an album deletes its media, as UNA did.
+//!
+//! Not ported: moving media between albums, reordering, and the
+//! "added media" timeline entries UNA made for later additions.
+
+mod api;
+mod browse;
+mod view;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use una_content::{Card, CardSource, Cards, ContentState, ItemPublished};
+use una_core::{FieldError, Id};
+use una_kernel::{
+    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams, Manifest,
+    Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
+};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+
+pub use view::Album;
+
+pub const KIND: &str = "album";
+
+/// Feeds show this many of an album's photos and videos.
+const FEED_PREVIEW: i64 = 4;
+
+pub mod permissions {
+    pub const CREATE: &str = "albums.create";
+    pub const EDIT_ANY: &str = "albums.edit_any";
+    pub const DELETE_ANY: &str = "albums.delete_any";
+}
+
+pub struct AlbumsModule;
+
+impl Module for AlbumsModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "albums",
+            version: env!("CARGO_PKG_VERSION"),
+            core: false,
+            depends_on: &["content", "social", "media", "photos", "videos"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<AlbumsSettings>();
+        r.extension(|state: AppState| async move {
+            state.ext::<Cards>().install(KIND, Arc::new(AlbumCards));
+            state
+                .ext::<una_social::ModerationRegistry>()
+                .install(KIND, Arc::new(AlbumModeration));
+            Ok(AlbumsInstalled)
+        });
+        let permission = |key, description, granted_to, quota| PermissionSpec {
+            key,
+            description,
+            granted_to,
+            quota,
+        };
+        r.permission(permission(
+            permissions::CREATE,
+            "Create albums.",
+            roles::MEMBERS,
+            Some(Quota {
+                count: 30,
+                period_secs: 3_600,
+            }),
+        ));
+        r.permission(permission(
+            permissions::EDIT_ANY,
+            "Edit anyone's albums.",
+            roles::STAFF,
+            None,
+        ));
+        r.permission(permission(
+            permissions::DELETE_ANY,
+            "Delete anyone's albums.",
+            roles::STAFF,
+            None,
+        ));
+        r.block(BlockSpec::new::<browse::ListBlock>(
+            "albums.list",
+            "Albums, by author or group, in an order.",
+            "/albums",
+            true,
+        ));
+        r.block(BlockSpec::new::<ItemParams>(
+            "albums.view",
+            "One album with its description.",
+            "/albums/{id}",
+            false,
+        ));
+        r.block(BlockSpec::new::<ItemListParams>(
+            "albums.items",
+            "An album's photos and videos, in order.",
+            "/albums/{id}/items",
+            true,
+        ));
+        r.form(FormSpec::new::<api::NewAlbum>(
+            "albums.new",
+            "Create an album.",
+            FormMethod::Post,
+            "/albums",
+            Some(permissions::CREATE),
+            const {
+                &[
+                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("text_html", Widget::RichText),
+                    FieldHint::new("media_ids", Widget::Media).accept("image,video"),
+                    FieldHint::new("audience", Widget::Select),
+                    FieldHint::new("context_id", Widget::Context),
+                    FieldHint::new("comments_enabled", Widget::Toggle),
+                ]
+            },
+        ));
+        r.form(
+            FormSpec::new::<api::AlbumChanges>(
+                "albums.edit",
+                "Edit an album.",
+                FormMethod::Patch,
+                "/albums/{id}",
+                None,
+                const {
+                    &[
+                        FieldHint::new("title", Widget::Text),
+                        FieldHint::new("text_html", Widget::RichText),
+                        FieldHint::new("audience", Widget::Select),
+                        FieldHint::new("comments_enabled", Widget::Toggle),
+                    ]
+                },
+            )
+            .source("/albums/{id}"),
+        );
+        r.form(FormSpec::new::<api::AddToAlbum>(
+            "albums.add",
+            "Add photos and videos to an album.",
+            FormMethod::Post,
+            "/albums/{id}/items",
+            Some(permissions::CREATE),
+            const { &[FieldHint::new("media_ids", Widget::Media).accept("image,video")] },
+        ));
+        r.routes(
+            OpenApiRouter::new()
+                .merge(api::routes())
+                .merge(browse::routes()),
+        );
+        r.translations("en", include_str!("../i18n/en.json"));
+    }
+}
+
+/// Marker extension: the card source is installed.
+pub struct AlbumsInstalled;
+
+/// An album approved in the shared queue is announced, and its media,
+/// held with it, are approved too.
+struct AlbumModeration;
+
+impl una_social::ModerationHooks for AlbumModeration {
+    fn approved<'a>(
+        &'a self,
+        state: &'a AppState,
+        conn: &'a mut sqlx::PgConnection,
+        item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE content SET moderation = 'approved', updated_at = now()
+                 WHERE id IN (SELECT id FROM file_items WHERE album_id = $1) AND moderation = 'pending'",
+                item.id.get()
+            )
+            .execute(&mut *conn)
+            .await?;
+            if item.state != ContentState::Published {
+                return Ok(());
+            }
+            let event = ItemPublished {
+                item_id: item.id,
+                author_id: item.author_id,
+                anonymous: false,
+                context_id: item.context_id,
+            };
+            una_kernel::publish(conn, state.ids(), &event).await?;
+            Ok(())
+        })
+    }
+}
+
+/// Feeds show an album's title, the start of its description and its
+/// first photos and videos. Those share the album's author, audience and
+/// group, so whoever sees the album in a feed may see them; only published,
+/// approved ones are lent.
+struct AlbumCards;
+
+impl CardSource for AlbumCards {
+    fn cards<'a>(
+        &'a self,
+        state: &'a AppState,
+        ids: &'a [Id],
+    ) -> BoxFuture<'a, una_core::Result<HashMap<Id, Card>>> {
+        Box::pin(async move {
+            let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+            let rows = sqlx::query!(
+                r#"SELECT id AS "id: Id", title, text FROM albums WHERE id = ANY($1)"#,
+                &raw
+            )
+            .fetch_all(state.db().ro())
+            .await?;
+            let mut preview = view::preview_items(state, ids, FEED_PREVIEW).await?;
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let card = Card {
+                        title: Some(r.title),
+                        text: view::excerpt(&r.text),
+                        media_of: preview.remove(&r.id).unwrap_or_default(),
+                        ..Card::default()
+                    };
+                    (r.id, card)
+                })
+                .collect())
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct AlbumsSettings {
+    /// New albums, with their media, wait for a moderator before others
+    /// can see them.
+    pub moderate_new_albums: bool,
+    /// Photos and videos one album may hold.
+    pub max_items: u32,
+    /// Photos and videos one request may add.
+    pub max_per_upload: u32,
+}
+
+impl Default for AlbumsSettings {
+    fn default() -> Self {
+        Self {
+            moderate_new_albums: false,
+            max_items: 1_000,
+            max_per_upload: 50,
+        }
+    }
+}
+
+impl SettingsGroup for AlbumsSettings {
+    const KEY: &'static str = "albums";
+
+    fn validate(&self) -> Result<(), Vec<FieldError>> {
+        let mut errors = Vec::new();
+        if !(1..=10_000).contains(&self.max_items) {
+            errors.push(FieldError::new(
+                "max_items",
+                "out_of_range",
+                "Must be 1 to 10000.",
+            ));
+        }
+        if !(1..=200).contains(&self.max_per_upload) {
+            errors.push(FieldError::new(
+                "max_per_upload",
+                "out_of_range",
+                "Must be 1 to 200.",
+            ));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}

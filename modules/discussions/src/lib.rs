@@ -206,6 +206,7 @@ impl CardSource for DiscussionCards {
                         title: Some(r.title),
                         text: r.text,
                         body_html: None,
+                        ..Card::default()
                     };
                     (r.id, card)
                 })

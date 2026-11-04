@@ -145,7 +145,8 @@ async fn uploads_are_sniffed_and_capped(pool: PgPool) {
     let (_, headers, _) = app.raw(file.body["url"].as_str().unwrap()).await;
     assert_eq!(
         headers["content-disposition"],
-        "attachment; filename=\"original\""
+        "attachment; filename=\"doc.pdf\"; filename*=UTF-8''doc.pdf",
+        "downloads keep the uploaded name"
     );
 
     let settings = MediaSettings {

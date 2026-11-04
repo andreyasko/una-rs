@@ -146,6 +146,30 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
         una_social::links_for(state, &object_ids),
     )?;
     let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
+    // Cards can borrow other items' media (an album shows its first photos).
+    let borrowed: Vec<Id> = cards
+        .values()
+        .flat_map(|c| c.media_of.iter().copied())
+        .collect();
+    let mut media = media;
+    if !borrowed.is_empty() {
+        let lent = una_media::for_content(state, &borrowed).await?;
+        for (id, card) in &cards {
+            if media.get(id).is_some_and(|m| !m.is_empty()) {
+                continue;
+            }
+            let shown: Vec<Media> = card
+                .media_of
+                .iter()
+                .filter_map(|other| lent.get(other))
+                .flatten()
+                .cloned()
+                .collect();
+            if !shown.is_empty() {
+                media.insert(*id, shown);
+            }
+        }
+    }
 
     Ok(rows
         .into_iter()

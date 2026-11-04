@@ -32,7 +32,8 @@ pub(crate) async fn activities(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut marks: HashMap<(String, i64), Marks> = HashMap::new();
     for row in sqlx::query(
         "SELECT type, object_id, pinned, sticked, promoted FROM bx_timeline_events
-         WHERE type IN ('bx_posts', 'bx_forum') AND action = 'added' AND (pinned > 0 OR sticked > 0 OR promoted > 0)",
+         WHERE type IN ('bx_posts', 'bx_forum', 'bx_photos', 'bx_videos', 'bx_files', 'bx_albums')
+           AND action = 'added' AND (pinned > 0 OR sticked > 0 OR promoted > 0)",
     )
     .fetch_all(&import.source)
     .await?
@@ -49,6 +50,10 @@ pub(crate) async fn activities(import: &mut Import<'_>) -> anyhow::Result<()> {
     for (source, kind, activity) in [
         (Entity::Post, "bx_posts", Entity::PostActivity),
         (Entity::Discussion, "bx_forum", Entity::DiscussionActivity),
+        (Entity::Photo, "bx_photos", Entity::PhotoActivity),
+        (Entity::Video, "bx_videos", Entity::VideoActivity),
+        (Entity::File, "bx_files", Entity::FileActivity),
+        (Entity::Album, "bx_albums", Entity::AlbumActivity),
     ] {
         let items = import.legacy_ids(source);
         for chunk in items.chunks(BATCH as usize) {
@@ -123,8 +128,8 @@ async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
             match kind.as_str() {
                 POST => feed_post(import, row).await?,
                 REPOST => repost(import, row).await?,
-                // Posts and discussions came with their own rows.
-                "bx_posts" | "bx_forum" => {}
+                // These items came with their own rows.
+                "bx_posts" | "bx_forum" | "bx_photos" | "bx_videos" | "bx_files" | "bx_albums" => {}
                 other => {
                     *import
                         .report

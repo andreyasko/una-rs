@@ -32,6 +32,10 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_posts::PostsModule),
             Arc::new(una_discussions::DiscussionsModule),
             Arc::new(una_timeline::TimelineModule),
+            Arc::new(una_files::PhotosModule),
+            Arc::new(una_files::VideosModule),
+            Arc::new(una_files::FilesModule),
+            Arc::new(una_albums::AlbumsModule),
         ],
     )
     .await
@@ -41,6 +45,7 @@ async fn import(app: &TestApp, source: &str, full: bool) -> Report {
     let options = Options {
         source: source.to_owned(),
         full,
+        files: std::env::var_os("UNA_IMPORT_FILES").map(Into::into),
     };
     una_importer::run(app.state(), &options).await.unwrap()
 }
@@ -125,4 +130,48 @@ async fn guests_see_what_unas_guests_saw(pool: PgPool) {
         .collect();
     seen.sort();
     assert_eq!(seen, public);
+}
+
+/// With `UNA_IMPORT_FILES` set too: every imported photo, video, file and
+/// album media item serves its file, and album media are in their album.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn media_items_bring_their_files(pool: PgPool) {
+    let (Some(source), Some(_)) = (source(), std::env::var_os("UNA_IMPORT_FILES")) else {
+        return;
+    };
+    let app = app(&pool).await;
+    let report = import(&app, &source, false).await;
+    let rows: Vec<(i64, String, Option<i64>)> = sqlx::query_as(
+        "SELECT f.id, c.kind, f.album_id FROM file_items f JOIN content c ON c.id = f.id
+         WHERE f.media_id IS NOT NULL ORDER BY f.id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let imported: i64 = ["photo", "video", "file", "album_media"]
+        .iter()
+        .filter_map(|e| report.entities.get(e))
+        .map(|c| c.imported as i64)
+        .sum();
+    assert!(imported > 0, "nothing imported: {report}");
+    for (id, kind, album) in &rows {
+        let item: (String,) = sqlx::query_as("SELECT storage_key FROM media WHERE content_id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(item.0, format!("m/{id}/original"));
+        if album.is_some() {
+            assert!(matches!(kind.as_str(), "photo" | "video"), "{kind}");
+        }
+    }
+    // Processing the files makes their copies.
+    app.kernel.run_pending().await.unwrap();
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM media m JOIN file_items f ON f.media_id = m.id WHERE m.kind = 'image' AND m.state <> 'ready'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pending, 0);
 }

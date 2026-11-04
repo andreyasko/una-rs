@@ -3813,11 +3813,13 @@ dependencies = [
  "tracing",
  "una-acl",
  "una-admin",
+ "una-albums",
  "una-api",
  "una-content",
  "una-core",
  "una-db",
  "una-discussions",
+ "una-files",
  "una-graph",
  "una-groups",
  "una-identity",
@@ -3866,6 +3868,36 @@ dependencies = [
  "una-identity",
  "una-kernel",
  "una-testkit",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "una-albums"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "futures",
+ "image",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-files",
+ "una-graph",
+ "una-identity",
+ "una-kernel",
+ "una-media",
+ "una-notify",
+ "una-realtime",
+ "una-social",
+ "una-testkit",
+ "una-timeline",
  "utoipa",
  "utoipa-axum",
 ]
@@ -3968,6 +4000,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "una-files"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "futures",
+ "image",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-graph",
+ "una-groups",
+ "una-identity",
+ "una-kernel",
+ "una-media",
+ "una-notify",
+ "una-realtime",
+ "una-social",
+ "una-testkit",
+ "una-timeline",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "una-graph"
 version = "0.1.0"
 dependencies = [
@@ -4064,11 +4126,14 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "sqlx",
+ "tokio",
  "tracing",
+ "una-albums",
  "una-content",
  "una-core",
  "una-db",
  "una-discussions",
+ "una-files",
  "una-graph",
  "una-groups",
  "una-kernel",
@@ -4156,10 +4221,12 @@ dependencies = [
  "tower",
  "una-acl",
  "una-admin",
+ "una-albums",
  "una-content",
  "una-core",
  "una-db",
  "una-discussions",
+ "una-files",
  "una-graph",
  "una-groups",
  "una-identity",

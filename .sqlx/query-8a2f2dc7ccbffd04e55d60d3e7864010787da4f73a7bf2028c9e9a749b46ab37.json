@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET state = 'deleted', updated_at = now()\n         WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a2f2dc7ccbffd04e55d60d3e7864010787da4f73a7bf2028c9e9a749b46ab37"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\", COALESCE(max(f.album_position) + 1, 0) AS \"next!\"\n           FROM file_items f JOIN content c ON c.id = f.id\n           WHERE f.album_id = $1 AND c.state <> 'deleted'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "next!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "3fb2220b9984c6b83864b680b0d73487c83b003cbed1408eea154c6ac80ee6ce"
+}

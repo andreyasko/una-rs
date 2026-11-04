@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE media SET content_id = $2, position = $3 WHERE id = $1 RETURNING kind AS \"kind: MediaKind\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind: MediaKind",
+        "type_info": {
+          "Custom": {
+            "name": "media_kind",
+            "kind": {
+              "Enum": [
+                "image",
+                "video",
+                "audio",
+                "file"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0936e1609f5ece8a8925a474305f3d3946d17752e532fc0e43a1f42760a79ad8"
+}

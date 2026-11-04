@@ -153,6 +153,10 @@ pub struct FieldHint {
     /// field's own name (see [`FormSpec::source`]).
     #[serde(skip)]
     pub from: Option<&'static str>,
+    /// For `media` fields, what may be uploaded: `image`, `video`, `image,video`
+    /// or `any`. Absent: images (and videos when the field takes several).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accept: Option<&'static str>,
 }
 
 impl FieldHint {
@@ -162,6 +166,7 @@ impl FieldHint {
             widget,
             options: None,
             from: None,
+            accept: None,
         }
     }
 
@@ -171,7 +176,14 @@ impl FieldHint {
             widget: Widget::Select,
             options: Some(options),
             from: None,
+            accept: None,
         }
+    }
+
+    /// What a `media` field takes (see [`FieldHint::accept`]).
+    pub const fn accept(mut self, kinds: &'static str) -> Self {
+        self.accept = Some(kinds);
+        self
     }
 
     /// Prefills the field from the item's `key` instead of its own name.

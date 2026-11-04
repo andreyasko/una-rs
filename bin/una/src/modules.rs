@@ -24,5 +24,9 @@ pub fn all() -> Vec<Arc<dyn Module>> {
         Arc::new(una_discussions::DiscussionsModule),
         Arc::new(una_timeline::TimelineModule),
         Arc::new(una_invites::InvitesModule),
+        Arc::new(una_files::PhotosModule),
+        Arc::new(una_files::VideosModule),
+        Arc::new(una_files::FilesModule),
+        Arc::new(una_albums::AlbumsModule),
     ]
 }

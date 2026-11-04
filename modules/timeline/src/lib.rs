@@ -27,7 +27,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
-use una_content::{Card, CardSource, Cards};
+use una_content::{Card, CardSource, Cards, ItemPublished};
 use una_core::{FieldError, Id, IdGenerator, Result};
 use una_discussions::events::DiscussionStarted;
 use una_graph::events::{Blocked, Unfollowed};
@@ -125,6 +125,19 @@ impl Module for TimelineModule {
                     actor_id: d.author_id,
                     anonymous: false,
                     context_id: d.context_id,
+                };
+                record(&state, e.id, posted).await
+            },
+        );
+        r.on(
+            "record_item",
+            |state: AppState, e: Envelope<ItemPublished>| async move {
+                let i = e.event;
+                let posted = Posted {
+                    object_id: i.item_id,
+                    actor_id: i.author_id,
+                    anonymous: i.anonymous,
+                    context_id: i.context_id,
                 };
                 record(&state, e.id, posted).await
             },
@@ -400,6 +413,7 @@ impl CardSource for FeedPostCards {
                         title: None,
                         text: r.body_text,
                         body_html: Some(r.body_html),
+                        ..Card::default()
                     };
                     (r.id, card)
                 })

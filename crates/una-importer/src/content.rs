@@ -483,6 +483,15 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
     for (entity, target, table) in [
         (Entity::PostComment, Entity::Post, "bx_posts_cmts"),
         (Entity::ForumComment, Entity::Discussion, "bx_forum_cmts"),
+        (Entity::PhotoComment, Entity::Photo, "bx_photos_cmts"),
+        (Entity::VideoComment, Entity::Video, "bx_videos_cmts"),
+        (Entity::FileComment, Entity::File, "bx_files_cmts"),
+        (Entity::AlbumComment, Entity::Album, "bx_albums_cmts"),
+        (
+            Entity::AlbumMediaComment,
+            Entity::AlbumMedia,
+            "bx_albums_cmts_media",
+        ),
     ] {
         let name = entity.name();
         let mark = format!("{name}:id");
@@ -492,12 +501,17 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
              FROM {table} WHERE cmt_id > ? ORDER BY cmt_id LIMIT ?"
         );
         loop {
-            // `table` comes from the list above.
-            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            // `table` comes from the list above; a module's may not exist.
+            let rows = match sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(after)
                 .bind(BATCH)
                 .fetch_all(&import.source)
-                .await?;
+                .await
+            {
+                Ok(rows) => rows,
+                Err(e) if crate::source::missing_table(&e) => break,
+                Err(e) => return Err(e.into()),
+            };
             let Some(last) = rows.last().map(|r| int(r, "cmt_id")) else {
                 break;
             };
@@ -572,7 +586,9 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
         }
         import.set_mark(&mark, after).await?;
         let sql = format!("SELECT cmt_id AS id FROM {table}");
-        remove_missing(import, entity, &sql).await?;
+        if !import.legacy_ids(entity).is_empty() {
+            remove_missing(import, entity, &sql).await?;
+        }
     }
     Ok(())
 }
@@ -581,6 +597,10 @@ pub(crate) async fn reactions(import: &mut Import<'_>) -> anyhow::Result<()> {
     for (target, table) in [
         (Entity::Post, "bx_posts_reactions_track"),
         (Entity::Discussion, "bx_forum_reactions_track"),
+        (Entity::Photo, "bx_photos_reactions_track"),
+        (Entity::Video, "bx_videos_reactions_track"),
+        (Entity::File, "bx_files_reactions_track"),
+        (Entity::Album, "bx_albums_reactions_track"),
     ] {
         let mark = format!("{table}:id");
         let mut after = import.mark(&mark).await?;
@@ -634,7 +654,15 @@ pub(crate) async fn reactions(import: &mut Import<'_>) -> anyhow::Result<()> {
 /// the imported rows.
 pub(crate) async fn recount(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut items: Vec<i64> = Vec::new();
-    for entity in [Entity::Post, Entity::Discussion] {
+    for entity in [
+        Entity::Post,
+        Entity::Discussion,
+        Entity::Photo,
+        Entity::Video,
+        Entity::File,
+        Entity::Album,
+        Entity::AlbumMedia,
+    ] {
         items.extend(
             import
                 .legacy_ids(entity)

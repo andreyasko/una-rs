@@ -135,29 +135,67 @@ impl Job for ProcessVideo {
                 tracing::warn!(media = %self.media_id, error = format!("{e:#}"), "video poster couldn't be made");
             }
         }
-        sqlx::query!(
-            "UPDATE media SET state = 'ready', width = $2, height = $3, duration_ms = $4, variants = $5
-             WHERE id = $1 AND state = 'processing'",
+        let mut tx = state.db().rw().begin().await?;
+        let updated = sqlx::query_scalar!(
+            r#"UPDATE media SET state = 'ready', width = $2, height = $3, duration_ms = $4, variants = $5
+               WHERE id = $1 AND state = 'processing'
+               RETURNING content_id AS "content_id: Id""#,
             self.media_id.get(),
             done.source_width as i32,
             done.source_height as i32,
             done.duration_ms,
             serde_json::to_value(&variants)?,
         )
-        .execute(state.db().rw())
+        .fetch_optional(&mut *tx)
         .await?;
+        if let Some(content_id) = updated {
+            announce(
+                &mut tx,
+                &state,
+                self.media_id,
+                content_id,
+                MediaState::Ready,
+            )
+            .await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 }
 
 async fn mark(state: &AppState, id: Id, to: MediaState) -> anyhow::Result<()> {
-    sqlx::query!(
-        "UPDATE media SET state = $2 WHERE id = $1 AND state = 'processing'",
+    let mut tx = state.db().rw().begin().await?;
+    let updated = sqlx::query_scalar!(
+        r#"UPDATE media SET state = $2 WHERE id = $1 AND state = 'processing'
+           RETURNING content_id AS "content_id: Id""#,
         id.get(),
         to as MediaState,
     )
-    .execute(state.db().rw())
+    .fetch_optional(&mut *tx)
     .await?;
+    if let Some(content_id) = updated {
+        announce(&mut tx, state, id, content_id, to).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Tells the module owning the content a video is attached to that it's
+/// done. Modules that attach a video lock its row while attaching, so this
+/// waits for them and always sees where it went.
+async fn announce(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    media_id: Id,
+    content_id: Option<Id>,
+    to: MediaState,
+) -> anyhow::Result<()> {
+    let event = crate::events::VideoProcessed {
+        media_id,
+        content_id,
+        ready: to == MediaState::Ready,
+    };
+    una_kernel::publish(conn, state.ids(), &event).await?;
     Ok(())
 }
 

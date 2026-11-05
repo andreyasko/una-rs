@@ -37,6 +37,7 @@
  */
 
 import React, { createContext, memo, useContext, type ReactNode } from 'react';
+import i18n from 'i18next';
 import { Platform, type ViewStyle } from 'react-native';
 import { Pressable, View, MotionView, Row } from 'app/design/view';
 import { Text } from 'app/design/typography';
@@ -126,12 +127,19 @@ const ICON_ACCESSIBLE_MAP: Record<string, string> = {
     LogIn: 'Login', LogOut: 'Logout',
 };
 
+const warnedIcons = new Set<string>();
+
 const getAccessibleName = (accessibilityLabel: string | undefined, tooltip: unknown, label: unknown, image: unknown): string | undefined => {
     if (accessibilityLabel) return accessibilityLabel;
     if (tooltip && typeof tooltip === 'string') return tooltip;
     if (label && typeof label === 'string') return label;
     if (typeof image === 'string') {
-        if (ICON_ACCESSIBLE_MAP[image]) return ICON_ACCESSIBLE_MAP[image];
+        // Last resort: a name from the icon. Pass `accessibilityLabel` or `tooltip` instead.
+        if (ICON_ACCESSIBLE_MAP[image]) return i18n.t(ICON_ACCESSIBLE_MAP[image]);
+        if (__DEV__ && !warnedIcons.has(image)) {
+            warnedIcons.add(image);
+            console.warn(`NeoButton: icon-only button "${image}" has no accessibilityLabel or tooltip`);
+        }
         return image.replace(/([A-Z])/g, ' $1').trim();
     }
     return undefined;
@@ -150,7 +158,7 @@ const getAddon = (addon: NeoButtonAddon, hasLabel: boolean) => {
     if (!hasLabel) {
         return (
             <View className={`absolute ${bg} border-2 border-card rounded-full px-1 min-w-6 min-h-6 items-center justify-center ${pos}`}>
-                <Text className={`${textColor} text-xs font-semibold`}>{text}</Text>
+                <Text className={`${textColor} text-xs font-semibold tabular-nums`}>{text}</Text>
             </View>
         );
     }
@@ -158,7 +166,7 @@ const getAddon = (addon: NeoButtonAddon, hasLabel: boolean) => {
     return (
         <View className="flex-1 items-center flex-row">
             <View className={`${bg} rounded-full min-w-5 min-h-5 px-1.5 py-0.5 border border-card/80 items-center`}>
-                <Text className={`${textColor} text-xs font-semibold`}>{text}</Text>
+                <Text className={`${textColor} text-xs font-semibold tabular-nums`}>{text}</Text>
             </View>
         </View>
     );
@@ -472,6 +480,10 @@ export const NeoButton = (rawProps: NeoButtonProps) => {
         // icon-only and keeps the label as its accessible name.
         const label = props.label ?? props.title;
         const dropTitle = titleHidden && !!label && hasImageValue(props.systemImage ?? props.image);
+        // Native views fall back to the raw icon or SF Symbol name ("MoreHorizontal",
+        // "ellipsis"); give them the name the JS button would announce.
+        const accessibilityLabel = props.accessibilityLabel ?? props.alt
+            ?? getAccessibleName(undefined, props.tooltip, label, props.systemImage ?? props.image);
         const expoProps: NeoButtonProps = dropTitle
             ? {
                 ...props,
@@ -480,7 +492,7 @@ export const NeoButton = (rawProps: NeoButtonProps) => {
                 accessibilityLabel: props.accessibilityLabel
                     ?? (typeof label === 'string' || typeof label === 'number' ? String(label) : undefined),
             }
-            : props;
+            : { ...props, accessibilityLabel };
         if (canRenderExpoUIButton(expoProps, native)) {
             return <NeoButtonExpoUI {...expoProps} nativeConfig={native.config} />;
         }
@@ -603,8 +615,11 @@ const NeoButtonStyled = (props: NeoButtonProps & { titleHidden?: boolean }) => {
     const isPressedToggle = !!selected;
     const soundOverride = usePressCueOverride();
 
-    const accessibleName =
+    // An icon-only button's count (the bell's "3") sits inside its aria-label, which hides it; say it in the name.
+    const addonCount = isIconOnly ? parseNeoButtonAddon(addon)?.text : undefined;
+    const baseName =
         loadingName ?? accessibilityLabel ?? alt ?? getAccessibleName(undefined, tooltip, effectiveLabel, effectiveImage);
+    const accessibleName = baseName && addonCount !== undefined && addonCount !== '' ? `${baseName}, ${addonCount}` : baseName;
 
     /* ----------------------- interaction state -------------------------- */
 
@@ -671,7 +686,8 @@ const NeoButtonStyled = (props: NeoButtonProps & { titleHidden?: boolean }) => {
         ? {
               ...(accessibleName ? { 'aria-label': accessibleName, alt: accessibleName } : {}),
               role: accessibilityRole || 'button',
-              ...(isPressedToggle && !isMenuTrigger ? { 'aria-pressed': true } : {}),
+              // React Native has no `aria-pressed`; a selected toggle reports `selected` there.
+              ...(isPressedToggle && !isMenuTrigger ? (isWeb ? { 'aria-pressed': true } : { 'aria-selected': true }) : {}),
               ...(disabled ? { 'aria-disabled': true } : {}),
               ...(loading ? { 'aria-busy': true } : {}),
           }

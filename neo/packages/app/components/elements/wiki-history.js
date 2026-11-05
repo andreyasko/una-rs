@@ -29,7 +29,7 @@ function WikiHistoryItem({ item, editMode, selected, onToggle, t }) {
     const author = item?.author_data
 
     const title = (
-        <Text className="text-sm font-medium text-foreground web:hover:text-primary">
+        <Text className="text-sm font-medium text-foreground web:hover:text-accent-foreground">
             {t('Revision')} {revision}
             {language ? ` (${String(language).toUpperCase()})` : ''}
             {notes ? ` — ${notes}` : ''}

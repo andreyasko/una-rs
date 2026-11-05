@@ -35,7 +35,7 @@ const ProfileCardContent = memo(function ProfileCardContent({ profileData, cover
                     </View>
                     <View className="flex-1 min-w-0 gap-1">
                         <Link href={profileUrl} emulate={true}>
-                            <Text className="text-base font-bold text-foreground web:hover:text-primary">
+                            <Text className="text-base font-bold text-foreground web:hover:text-accent-foreground">
                                 {displayName}
                             </Text>
                         </Link>

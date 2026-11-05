@@ -4,7 +4,7 @@ import { Bot, Plug } from 'lucide-static';
 import { useState, type FormEvent } from 'react';
 import { AppFrame } from '@/components/app-frame';
 import { LoadError } from '@/components/load-error';
-import { Button, Card, Field, Input, Loading, Notice, PageHeader, Select, Switch, Textarea, formatTime } from '@/components/ui';
+import { Button, Card, Field, Input, Loading, Notice, PageHeader, Select, Switch, Textarea, Time } from '@/components/ui';
 import { api, describe, fieldErrors, type Schema } from '@/lib/api';
 import { useConfirmed } from '@/lib/confirm';
 import { useLoad } from '@/lib/use-load';
@@ -67,7 +67,7 @@ function Agents() {
                             <span className="rounded bg-bg px-1.5 py-0.5 text-xs">{agent.trigger}</span>
                             {!agent.active && <span className="rounded bg-bg px-1.5 py-0.5 text-xs">off</span>}
                             <span className="text-xs text-muted">{providers.data?.find((p) => p.id === agent.provider_id)?.name}</span>
-                            <span className="ml-auto text-xs text-muted">{agent.last_run_at ? `Ran ${formatTime(agent.last_run_at)}` : 'Not run yet'}</span>
+                            <span className="ml-auto text-xs text-muted tabular-nums">{agent.last_run_at ? `Ran $<Time iso={agent.last_run_at} />` : 'Not run yet'}</span>
                         </button>
                         {agent.description && <p className="text-sm text-muted">{agent.description}</p>}
                         {open === agent.id && (
@@ -277,7 +277,7 @@ function Extras({ agent, onChanged }: { agent: Agent; onChanged: () => Promise<v
                                 <div className="flex flex-wrap gap-x-3 text-xs text-muted">
                                     <span className={r.status === 'failed' ? 'text-danger' : r.status === 'done' ? 'text-ok' : ''}>{r.status}</span>
                                     <span>{r.trigger}</span>
-                                    <span>{formatTime(r.started_at)}</span>
+                                    <span><Time iso={r.started_at} /></span>
                                     <span>{r.input_tokens + r.output_tokens} tokens</span>
                                     {Array.isArray(r.tool_calls) && r.tool_calls.length > 0 && (
                                         <span>{(r.tool_calls as { tool: string; ok: boolean }[]).map((c) => `${c.tool}${c.ok ? '' : ' (failed)'}`).join(', ')}</span>

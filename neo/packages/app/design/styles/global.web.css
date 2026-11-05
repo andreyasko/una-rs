@@ -1,12 +1,13 @@
 /* Global focus ring. Use solid (not auto) — auto ignores custom outline-color
  * in Firefox/Safari. Keep offset ≥ 0 so overflow:hidden/clip on inputs doesn't
- * eat the ring. Same alpha in light and dark (dark used to force / 0.8 and
- * override this). */
- *:focus-visible {
-    outline-color: rgb(var(--ring) / 0.6);
+ * eat the ring. Opaque: --ring holds 3:1 on the page and cards in both schemes,
+ * and an alpha would take that away. 2px after a 2px gap reaches as far out as
+ * the old 4px ring did. */
+*:focus-visible {
+    outline-color: rgb(var(--ring));
     outline-style: solid;
-    outline-offset: 0px;
-    outline-width: 4px;
+    outline-offset: 2px;
+    outline-width: 2px;
 }
 
 select {
@@ -182,7 +183,7 @@ select {
     --u-link-ghost-shape-radius: calc(var(--u-link-focus-radius, var(--u-link-ghost-radius)) + var(--u-link-focus-offset-ghost) + var(--u-link-focus-width));
     inset: calc(var(--u-link-ghost-inset-y) - var(--u-link-focus-offset-ghost) - var(--u-link-focus-width)) calc(var(--u-link-ghost-inset-x) - var(--u-link-focus-offset-ghost) - var(--u-link-focus-width));
     padding: var(--u-link-focus-offset-ghost);
-    border: var(--u-link-focus-width) solid rgb(var(--ring) / 0.8);
+    border: var(--u-link-focus-width) solid rgb(var(--ring));
     background-clip: content-box;
 }
 
@@ -190,7 +191,7 @@ select {
 [data-theme="dark"] .u-link-ghost.u-link-hitarea-sm:focus-visible::after,
 [data-theme="dark"] .u-link-ghost.u-link-hitarea-md:focus-visible::after,
 [data-theme="dark"] .u-link-ghost.u-link-hitarea-lg:focus-visible::after {
-    border-color: rgb(var(--ring) / 0.8);
+    border-color: rgb(var(--ring));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -198,7 +199,7 @@ select {
     :root .u-link-ghost.u-link-hitarea-sm:focus-visible::after,
     :root .u-link-ghost.u-link-hitarea-md:focus-visible::after,
     :root .u-link-ghost.u-link-hitarea-lg:focus-visible::after {
-        border-color: rgb(var(--ring) / 0.8);
+        border-color: rgb(var(--ring));
     }
 }
 
@@ -324,7 +325,7 @@ select {
  * border-radius / corner-shape the element already carries.
  */
 .u-neo-btn-ring:focus-visible {
-    outline: 3px solid rgb(var(--ring) / 0.8);
+    outline: 3px solid rgb(var(--ring));
     outline-offset: 2px;
 }
 
@@ -333,7 +334,7 @@ select {
 }
 
 .u-neo-btn-link:focus-visible .u-neo-btn-ring {
-    outline: 3px solid rgb(var(--ring) / 0.8);
+    outline: 3px solid rgb(var(--ring));
     outline-offset: 2px;
 }
 
@@ -488,7 +489,7 @@ body {
     overflow-y: visible;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: neutralscale;
+    -moz-osx-font-smoothing: grayscale;
     -ms-overflow-style: scrollbar;
     -webkit-overflow-scrolling: touch;
     font-family: var(--font-main, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
@@ -542,9 +543,6 @@ body,
 }
 
 
-div {
-    scrollbar-width: none;
-}
 
 
 

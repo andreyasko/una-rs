@@ -216,7 +216,7 @@ function ChatActionsImpl({ actions, onReply, repliesEnabled, chosenReply = '' }:
                     />
                 );
             })}
-            {!!formError && <Text className="w-full text-destructive text-sm">{formError}</Text>}
+            {!!formError && <Text className="w-full text-destructive-text text-sm">{formError}</Text>}
             {form && (
                 <Modal scrollable={true} title={form.block.title} onVisible={true} onClose={closeForm}>
                     <form.Block block={form.block} onFormEmpty={completeForm} />

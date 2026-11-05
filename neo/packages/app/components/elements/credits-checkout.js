@@ -192,7 +192,7 @@ export default function CreditsCheckout({ blockWrapperProps, data, onFormEmpty }
 
                 {!!errorMsg && (
                     <View className="bg-destructive/10 rounded-lg px-3 py-2">
-                        <Text className="text-destructive text-center">{errorMsg}</Text>
+                        <Text className="text-destructive-text text-center">{errorMsg}</Text>
                     </View>
                 )}
 

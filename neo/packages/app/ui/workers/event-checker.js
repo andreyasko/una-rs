@@ -82,7 +82,7 @@ export default function WorkerEventChecker(oProps) {
                    
                         <Row >
                             <View className={(item.cover ? 'w-4/5' : 'w-full') + ' gap-y-2'}>
-                                <Text className=" text-popover-foreground  tracking-tight  web:hover:text-primary leading-tight text-base font-bold">{item.title}</Text>
+                                <Text className=" text-popover-foreground  tracking-tight  web:hover:text-accent-foreground leading-tight text-base font-bold">{item.title}</Text>
                                 <Row className='text-center gap-x-2 items-center'>
                                     <NeoButton controlSize="mini" image="CalendarCheck" classNames={{ root: 'self-center' }} />
                                     <Time className=" " ts={item.date_start} />

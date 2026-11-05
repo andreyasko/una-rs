@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
-import { Button, Loading, PageHeader, formatTime } from '@/components/ui';
+import { Button, Loading, PageHeader, Time } from '@/components/ui';
 import { api, type Schema } from '@/lib/api';
 import { useLoad } from '@/lib/use-load';
 
@@ -43,7 +43,7 @@ export default function AuditPage() {
                             <tbody className="divide-y divide-line align-top">
                                 {entries.map((entry) => (
                                     <tr key={entry.id}>
-                                        <td className="px-3 py-2 whitespace-nowrap text-muted">{formatTime(entry.created_at)}</td>
+                                        <td className="px-3 py-2 whitespace-nowrap text-muted"><Time iso={entry.created_at} /></td>
                                         <td className="px-3 py-2 font-mono text-xs">{entry.action}</td>
                                         <td className="px-3 py-2 font-mono text-xs">{entry.target}</td>
                                         <td className="px-3 py-2 font-mono text-xs text-muted">{entry.account_id ?? '–'}</td>

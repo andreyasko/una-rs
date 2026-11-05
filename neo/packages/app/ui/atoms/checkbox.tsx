@@ -66,6 +66,8 @@ export default function Checkbox({
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: selected }}
                 aria-checked={selected}
+                // 24pt mark; the touch target reaches 44pt.
+                hitSlop={10}
                 {...cueAttributes('toggle')}
                 className="items-center justify-center shrink-0 p-0.5"
             >

@@ -175,7 +175,7 @@ export function RsMediaField({ name, caption, multiple, accept }: { name: string
                     />
                 )}
             </MediaTiles>
-            {!!message && <Text accessibilityRole="alert" className="text-sm text-destructive">{message}</Text>}
+            {!!message && <Text accessibilityRole="alert" className="text-sm text-destructive-text">{message}</Text>}
         </View>
     );
 }
@@ -236,7 +236,7 @@ export function ProfileImages({ profileId }: { profileId: string }) {
                     />
                     {!!path && <NeoButton style="borderless" controlSize="small" role="destructive" label={t('Remove')} onPress={() => void set(which, null)} />}
                 </Row>
-                {!!upload.error && <Text accessibilityRole="alert" className="text-sm text-destructive">{upload.error}</Text>}
+                {!!upload.error && <Text accessibilityRole="alert" className="text-sm text-destructive-text">{upload.error}</Text>}
             </View>
         );
     };
@@ -245,7 +245,7 @@ export function ProfileImages({ profileId }: { profileId: string }) {
         <View className="gap-4">
             {picture('avatar')}
             {picture('cover')}
-            {!!error && <Text accessibilityRole="alert" className="text-sm text-destructive">{error}</Text>}
+            {!!error && <Text accessibilityRole="alert" className="text-sm text-destructive-text">{error}</Text>}
         </View>
     );
 }

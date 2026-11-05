@@ -548,7 +548,7 @@ export default function RftTextEnriched(props) {
                     </Text>
                 ) : null}
                 {mediaError && videoProgress == null ? (
-                    <Text className="text-xs text-destructive mt-1" accessibilityRole="alert">
+                    <Text className="text-xs text-destructive-text mt-1" accessibilityRole="alert">
                         {mediaError}
                     </Text>
                 ) : null}

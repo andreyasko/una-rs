@@ -71,7 +71,7 @@ export function AppFrame({ sections, current, onSelect, label: ariaLabel, childr
         section.id === current
             ? 'bg-black/10 font-semibold text-gray-900 dark:bg-white/10 dark:text-white'
             : 'text-gray-800 hover:bg-black/5 dark:text-gray-200 dark:hover:bg-white/5';
-    const focus = 'focus-visible:outline-none focus-visible:ring-[0.3125rem] focus-visible:ring-inset focus-visible:ring-blue-500';
+    const focus = 'focus-visible:outline-[0.3125rem] focus-visible:outline-offset-[-0.3125rem] focus-visible:outline-accent';
     const row = (section: Section) =>
         link(section, `flex h-[3.25rem] w-full items-center gap-3 rounded-2xl p-2 text-base font-medium transition-colors duration-300 ${focus} ${state(section)}`, (
             <>

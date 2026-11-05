@@ -25,6 +25,8 @@
     --accent-foreground: var(--accent-700);
     --destructive: var(--red);
     --destructive-foreground: var(--white);
+    /* Error text and destructive labels (4.5:1 on cards, the page and bg-destructive/20); --destructive is the fill. */
+    --destructive-text: 190 18 60;
     --border: var(--neutral-300);
     --input: var(--white);
     /* Outline that identifies a form control (an unchecked checkbox or radio): 3:1 against inputs, cards and the page. */
@@ -89,7 +91,10 @@
     --muted: var(--neutral-700);
     --muted-foreground: var(--neutral-400);
     --destructive: var(--red);
-    --destructive-foreground: var(--neutral-950);
+    /* 4.7:1 on the red fill (neutral-950 was 4.2:1). */
+    --destructive-foreground: var(--white);
+    /* 4.5:1 on cards, the page and bg-destructive/20 (the red fill is 3.2:1 on a card). */
+    --destructive-text: 251 113 133;
     --border: var(--neutral-700);
     --input: var(--neutral-900);
     --control-border: var(--neutral-500);
@@ -105,10 +110,12 @@
     --button: var(--neutral-800);
     --button-foreground: var(--neutral-200);
     --button-hover: var(--neutral-700);
-    --ring: var(--accent-600);
+    /* accent-600 is 2.9:1 on a dark card; the focus ring needs 3:1 on every surface. */
+    --ring: var(--accent-400);
     --segment: var(--neutral-800);
     --segment-foreground: var(--neutral-200);
-    --link-primary: var(--primary);
+    /* Text, so the accent text colour: --primary (a fill) is 2.9:1 on a dark card. */
+    --link-primary: var(--accent-foreground);
     --link-secondary: var(--secondary-foreground);
     --link-tertiary: var(--muted-foreground);
     --shadow: var(--black);

@@ -11,7 +11,8 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { components } from 'app/components/registry';
 import { useCurrentUser } from 'app/context/user';
-import { NeoButton } from 'app/design/controls';
+import { NeoButton, NeoButtonLink } from 'app/design/controls';
+import ElementLink from 'app/ui/atoms/link';
 import { Text } from 'app/design/typography';
 import { Row, View } from 'app/design/view';
 import { redirectTo, useLocalSearchParams, useRouter } from 'app/lib/hooks/router';
@@ -358,7 +359,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, onDone }: 
                         return Field ? <Field key={field.name} {...props} /> : null;
                     })}
                     {formError ? (
-                        <Text accessibilityRole="alert" className="text-sm text-destructive">{formError}</Text>
+                        <Text accessibilityRole="alert" className="text-sm text-destructive-text">{formError}</Text>
                     ) : null}
                     <NeoButton
                         style="borderedProminent"
@@ -537,7 +538,7 @@ export function FormBlock({ block, signUp = true }: { block: Pick<TypedBlock<'la
             ) : null}
             {form.name === 'identity.profile' && profileOf(form) ? <ProfileImages profileId={profileOf(form)} /> : null}
             {invited.data ? (
-                <Text accessibilityRole={invited.data.valid ? undefined : 'alert'} className={`text-sm ${invited.data.valid ? 'text-muted-foreground' : 'text-destructive'}`}>
+                <Text accessibilityRole={invited.data.valid ? undefined : 'alert'} className={`text-sm ${invited.data.valid ? 'text-muted-foreground' : 'text-destructive-text'}`}>
                     {invited.data.valid ? t('You were invited. Create your account to join.') : t(MESSAGES.invite_invalid!)}
                 </Text>
             ) : null}
@@ -551,24 +552,24 @@ export function FormBlock({ block, signUp = true }: { block: Pick<TypedBlock<'la
             />
             {form.name === 'identity.login' ? (
                 <View className="items-start">
-                    <NeoButton style="link" label={t('Forgot your password?')} onPress={() => router.push('/forgot-password')} />
-                    {signUp && <NeoButton style="link" label={t('Create an account')} onPress={() => router.push('/register')} />}
+                    <NeoButtonLink style="link" label={t('Forgot your password?')} href="/forgot-password" />
+                    {signUp && <NeoButtonLink style="link" label={t('Create an account')} href="/register" />}
                 </View>
             ) : form.name === 'identity.register' ? (
                 <View className="items-start">
                     <Text className="text-sm text-muted-foreground">
                         {t('By signing up, you agree to the')}{' '}
-                        <Text className="text-sm text-accent underline" accessibilityRole="link" onPress={() => router.push('/terms')}>
+                        <ElementLink href="/terms" mode="text" className="text-sm text-accent-foreground underline">
                             {t('Terms of Service')}
-                        </Text>{' '}
+                        </ElementLink>{' '}
                         {t('and')}{' '}
-                        <Text className="text-sm text-accent underline" accessibilityRole="link" onPress={() => router.push('/privacy')}>
+                        <ElementLink href="/privacy" mode="text" className="text-sm text-accent-foreground underline">
                             {t('Privacy Policy')}
-                        </Text>
+                        </ElementLink>
                         .
                     </Text>
-                    <NeoButton style="link" label={t('I have an account')} onPress={() => router.push('/login')} />
-                    {!hidden.invite && <NeoButton style="link" label={t('Request an invitation')} onPress={() => router.push('/request-invite')} />}
+                    <NeoButtonLink style="link" label={t('I have an account')} href="/login" />
+                    {!hidden.invite && <NeoButtonLink style="link" label={t('Request an invitation')} href="/request-invite" />}
                 </View>
             ) : null}
         </View>

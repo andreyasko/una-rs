@@ -444,7 +444,7 @@ export default function TasksFilterSelector({
             );
         }
         if (error) {
-            return <Text className="px-2 py-3 text-sm text-destructive">{error}</Text>;
+            return <Text className="px-2 py-3 text-sm text-destructive-text">{error}</Text>;
         }
         if (activeField) {
             return <FieldOptions field={activeField} activeFilter={activeFilter} onToggle={toggleOption} />;

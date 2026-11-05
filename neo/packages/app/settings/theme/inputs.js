@@ -144,9 +144,9 @@ export const settingsInputs = {
         'u-controls-switcher-thumb-active-small': 'translate-x-3',
         'u-controls-switcher-thumb-active-large': 'translate-x-6',
 
-        // Track Colors
+        // Track Colors (off: 3:1 against cards and the page, so "off" isn't shown by the thumb alone)
         'u-controls-switcher-track-col':
-            ' bg-border  ',
+            ' bg-control-border  ',
         'u-controls-switcher-track-active-col': 'bg-primary ',
     },
     checkbox: {

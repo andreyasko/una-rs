@@ -20,7 +20,7 @@ function MenuChoiceRow({ item, href }) {
         <Link href={href} mode="plain" haptics="Light" alt={title} className="w-full">
             <Row className="w-full items-center gap-3 rounded-xl border border-border bg-card p-3 sm:p-4 web:hover:bg-muted/60 web:transition-colors">
                 <View className="size-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
-                    <Icon icon={item?.icon || 'Circle'} size={20} className="text-primary" />
+                    <Icon icon={item?.icon || 'Circle'} size={20} className="text-accent-foreground" />
                 </View>
                 <View className="min-w-0 flex-1 gap-0.5">
                     <Text className="text-base font-semibold text-card-foreground">{title}</Text>

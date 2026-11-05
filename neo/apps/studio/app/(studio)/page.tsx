@@ -72,7 +72,7 @@ export default function Launcher() {
             </p>
             {editing && (
                 <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center">
-                    <div className="flex items-center gap-3 rounded-full bg-white/90 py-1 pr-1 pl-4 text-sm font-medium text-gray-800 smooth-shadow-lg ring-1 ring-black/5 dark:bg-[#1a1a1a]/90 dark:text-gray-200 dark:ring-white/20">
+                    <div className="flex items-center gap-3 rounded-full bg-panel/90 py-1 pr-1 pl-4 text-sm font-medium text-gray-800 smooth-shadow-lg ring-1 ring-black/5 dark:text-gray-200 dark:ring-white/20">
                         Manage Apps
                         <Button tone="primary" size="mini" className="rounded-full" onClick={() => setEditing(false)}>
                             Done
@@ -118,15 +118,15 @@ function TileView({ tile, picked, wobble, onMove }: { tile: Tile; picked: boolea
                     if (editing || pressed.current) e.preventDefault();
                     pressed.current = false;
                 }}
-                className={`tile relative rounded-2xl transition duration-300 focus-visible:scale-105 focus-visible:shadow-[0_0_0_3px_var(--bg-launcher),0_0_0_8px_var(--accent)] focus-visible:outline-none ${
-                    editing ? '' : 'hover:scale-105 hover:shadow-[0_0_0_0.5rem_rgb(0_0_0/0.05)] active:scale-100 active:opacity-80 dark:hover:shadow-[0_0_0_0.5rem_rgb(255_255_255/0.05)]'
+                className={`tile relative rounded-2xl transition duration-300 motion-safe:focus-visible:scale-105 focus-visible:outline-[5px] focus-visible:outline-offset-[3px] focus-visible:outline-accent ${
+                    editing ? '' : 'motion-safe:hover:scale-105 hover:shadow-[0_0_0_0.5rem_rgb(0_0_0/0.05)] active:scale-100 active:opacity-80 dark:hover:shadow-[0_0_0_0.5rem_rgb(255_255_255/0.05)]'
                 } ${picked ? 'scale-105 shadow-[0_0_0_0.5rem_rgb(0_0_0/0.05)] dark:shadow-[0_0_0_0.5rem_rgb(255_255_255/0.05)]' : ''}`}
             >
                 <span className={`tile-art smooth-shadow-md block size-[4.5rem] ${tile.off ? 'opacity-40' : ''}`}>
                     <AppIcon name={tile.icon} className="size-[4.5rem] rounded-2xl" />
                 </span>
                 {tile.badge && !editing && (
-                    <span className="absolute -top-4 -right-4 flex size-9 items-center justify-center rounded-[1.25rem] border-2 border-black/10 bg-[#ff3b38] text-base leading-8 font-semibold text-white tabular-nums">
+                    <span className="absolute -top-4 -right-4 flex size-9 items-center justify-center rounded-[1.25rem] border-2 border-black/10 bg-red-600 text-base leading-8 font-semibold text-white tabular-nums">
                         {tile.badge}
                     </span>
                 )}

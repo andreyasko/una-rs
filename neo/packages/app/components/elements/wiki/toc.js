@@ -549,7 +549,7 @@ export function WikiTocList({ items, activeIds = [], focusedId = null, onPress, 
                         <Text
                             className={`text-sm leading-snug ${
                                 isInView
-                                    ? 'text-primary font-medium'
+                                    ? 'text-accent-foreground font-medium'
                                     : 'text-muted-foreground web:hover:text-foreground'
                             }`}
                         >
@@ -586,7 +586,7 @@ function WikiTocMenuList({ items, activeIds = [], focusedId = null, onPress }) {
                         <Text
                             className={`text-sm leading-snug ${
                                 isInView
-                                    ? 'text-primary font-medium'
+                                    ? 'text-accent-foreground font-medium'
                                     : 'text-muted-foreground web:hover:text-foreground'
                             }`}
                         >

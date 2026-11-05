@@ -166,12 +166,12 @@ const ComponentsCommentsLogin = () => {
         <View className="py-2">
             <View className="flex-col gap-y-2 items-center opacity-80 justify-center  mx-auto my-auto  py-4 px-8 rounded-2xl  bg-muted-foreground/10 ">
                 <Text className="text-center text-base text-secondary-foreground  ">
-                    <Link className="text-primary" href="/login">
-                        <Text className="text-primary">{t('Login')}</Text>
+                    <Link className="text-accent-foreground" href="/login">
+                        <Text className="text-accent-foreground">{t('Login')}</Text>
                     </Link>{' '}
                     {t('comments_login_or')}{' '}
-                    <Link className="text-primary" href="/create-account">
-                        <Text className="text-primary">{t('create an account')}</Text>
+                    <Link className="text-accent-foreground" href="/create-account">
+                        <Text className="text-accent-foreground">{t('create an account')}</Text>
                     </Link>{' '}
                     {t('comments_login_to_comment')}
                 </Text>

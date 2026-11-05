@@ -76,7 +76,7 @@ function UniPriceCard({ data, onBuy }) {
                                 <Icon
                                     icon={inclusion.icon}
                                     size={24}
-                                    className="text-primary mt-0.5"
+                                    className="text-accent-foreground mt-0.5"
                                 />
                                 <Text className="text-base text-muted-foreground flex-1">
                                     {inclusion.text}

@@ -163,7 +163,7 @@ export default function AiAgentsAdmin({ data }) {
                 </Row>
             </Row>
             {error ? (
-                <Text className="text-xs text-destructive px-1">{error}</Text>
+                <Text className="text-xs text-destructive-text px-1">{error}</Text>
             ) : null}
             {agents.map((agent) => (
                 <AgentRow

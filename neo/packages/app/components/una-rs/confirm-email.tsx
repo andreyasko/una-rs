@@ -63,7 +63,7 @@ export default function RsConfirmEmail() {
             </Text>
             {state === 'sent' && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{t('Sent. Check your inbox.')}</Text>}
             {state === 'failed' && (
-                <Text accessibilityRole="alert" className="text-sm text-destructive">
+                <Text accessibilityRole="alert" className="text-sm text-destructive-text">
                     {token ? t('This link has expired or was already used. Send a new one.') : t('Something went wrong. Try again.')}
                 </Text>
             )}

@@ -123,7 +123,7 @@ export function AgentChat({ data: agent }: { data: BlockData['agents.chat'] }) {
                     ),
                 )}
             </View>
-            {!!error && <Text role="alert" className="text-sm text-destructive">{error}</Text>}
+            {!!error && <Text role="alert" className="text-sm text-destructive-text">{error}</Text>}
             <Row className="items-end gap-2 rounded-2xl bg-card p-2 shadow-card-outline dark:shadow-card-outline-deep">
                 <View className="flex-1">
                     <InputMulti

@@ -138,6 +138,8 @@ export default function Snackbar({
     return (
         <View
             ref={snackbarRef}
+            role="status"
+            aria-live="polite"
             className={`${positionClasses} z-50 pointer-events-none`}
             style={style}
         >
@@ -146,7 +148,7 @@ export default function Snackbar({
                     ${containerClasses}
                     ${translateClass}
                     ${opacityClass}
-                     duration-300 ease-out
+                    transition-[translate,opacity] duration-300 ease-out motion-reduce:transition-none
                     pointer-events-auto
                     ${className || ''}
                 `}

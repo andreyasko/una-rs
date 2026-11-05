@@ -194,7 +194,7 @@ export default function ElementStripe({ seller_id, items, payment_type }) {
     if (phase === 'error') {
         return (
             <View className="p-4">
-                <Text className="text-destructive">{errorMessage}</Text>
+                <Text className="text-destructive-text">{errorMessage}</Text>
             </View>
         );
     }

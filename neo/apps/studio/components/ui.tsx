@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
+import { cloneElement, isValidElement, useId } from 'react';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactElement, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
 
 type Tone = 'primary' | 'plain' | 'danger';
 
 /**
  * UNA's buttons: gradient plates with a double hairline, 36px (44px with
- * `size="form"`), pressed to 95%. Primary is the neutral dark plate; UNA
+ * `size="form"`), pressed to 96%. Primary is the neutral dark plate; UNA
  * has no danger button, so destructive ones are plain plates in red.
  */
 export function Button({ tone = 'plain', size = 'regular', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -17,7 +18,7 @@ export function Button({ tone = 'plain', size = 'regular', className = '', ...pr
     const tones: Record<Tone, string> = {
         primary: 'plate plate-primary',
         plain: 'plate',
-        danger: 'plate !text-danger',
+        danger: 'plate text-danger',
     };
     const sizes = {
         regular: 'h-9 px-3 rounded-lg text-sm leading-5',
@@ -27,39 +28,52 @@ export function Button({ tone = 'plain', size = 'regular', className = '', ...pr
     return (
         <button
             {...props}
-            className={`inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${sizes[size]} ${tones[tone]} ${className}`}
+            className={`inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${sizes[size]} ${tones[tone]} ${className}`}
         />
     );
 }
 
-/** UNA's fields: a black/5 fill with an inset ring and no border. */
-const control = 'field w-full rounded-lg px-3 h-9 text-sm font-medium';
+/**
+ * UNA's fields: a black/5 fill with an inset ring and no border. 16px text on
+ * phones, so iOS doesn't zoom the page when one is focused.
+ */
+const control = 'field w-full rounded-lg px-3 h-9 text-base sm:text-sm font-medium';
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
     return <input {...props} className={`${control} ${props.className ?? ''}`} />;
 }
 
 export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-    return <textarea {...props} className={`field w-full rounded-lg px-3 py-2 font-mono text-xs ${props.className ?? ''}`} />;
+    return <textarea {...props} className={`field w-full rounded-lg px-3 py-2 font-mono text-base sm:text-xs ${props.className ?? ''}`} />;
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
     return <select {...props} className={`${control} ${props.className ?? ''}`} />;
 }
 
-/** A caption above its field, help below in 12px gray; errors in red. */
+/**
+ * A caption above its field, help below in 12px gray; errors in red. The
+ * caption labels the control; help and errors describe it, and an error marks
+ * it invalid.
+ */
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
+    const id = useId();
+    const child = isValidElement(children) ? (children as ReactElement<{ id?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean }>) : null;
+    const controlId = child?.props.id ?? `${id}-control`;
+    const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
     return (
-        <label className="block space-y-[5px]">
-            <span className="text-sm text-gray-700 dark:text-gray-300">{label}</span>
-            {children}
-            {hint && !error && <span className="mt-1 block text-xs text-gray-600 dark:text-gray-400">{hint}</span>}
-            {error && <span className="mt-1 block text-xs italic text-danger">{error}</span>}
-        </label>
+        <div className="space-y-[5px]">
+            <label htmlFor={child ? controlId : undefined} className="block text-sm text-gray-700 dark:text-gray-300">
+                {label}
+            </label>
+            {child ? cloneElement(child, { id: controlId, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined }) : children}
+            {hint && !error && <p id={`${id}-hint`} className="mt-1 text-xs text-gray-600 text-pretty dark:text-gray-400">{hint}</p>}
+            {error && <p id={`${id}-error`} className="mt-1 text-xs italic text-danger">{error}</p>}
+        </div>
     );
 }
 
-/** UNA's switch: 24×44 with a ring; on, a white track with a green knob. */
+/** UNA's switch: 24×44 with a ring; on, a white track with a green knob. Ring and knob hold 3:1. */
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }) {
     return (
         <button
@@ -69,10 +83,10 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
             aria-label={label}
             disabled={disabled}
             onClick={() => onChange(!checked)}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent ring-1 ring-gray-300 transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50 dark:ring-white/10 ${checked ? 'bg-white dark:bg-white/10' : 'bg-black/10 dark:bg-white/10'}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent ring-1 ring-gray-500 transition-colors duration-200 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 dark:ring-white/30 ${checked ? 'bg-white dark:bg-white/10' : 'bg-black/10 dark:bg-white/10'}`}
         >
             <span
-                className={`pointer-events-none inline-block size-5 rounded-full shadow transition duration-200 ease-in-out ${checked ? 'translate-x-5 bg-green-500' : 'translate-x-0 bg-white dark:bg-gray-500'}`}
+                className={`pointer-events-none inline-block size-5 rounded-full shadow transition duration-200 ease-in-out ${checked ? 'translate-x-5 bg-green-600' : 'translate-x-0 bg-white dark:bg-gray-500'}`}
             />
         </button>
     );
@@ -87,8 +101,8 @@ export function PageHeader({ title, description, actions }: { title: string; des
     return (
         <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
             <div>
-                <h1 className="text-xl font-semibold">{title}</h1>
-                {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
+                <h1 className="text-xl font-semibold text-balance">{title}</h1>
+                {description && <p className="mt-1 max-w-2xl text-sm text-muted text-pretty">{description}</p>}
             </div>
             {actions && <div className="flex gap-2">{actions}</div>}
         </header>
@@ -111,7 +125,7 @@ export function Loading() {
 
 export function TextLink({ href, children }: { href: string; children: ReactNode }) {
     return (
-        <Link href={href} className="text-link hover:underline">
+        <Link href={href} className="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">
             {children}
         </Link>
     );
@@ -121,6 +135,15 @@ export function TextLink({ href, children }: { href: string; children: ReactNode
 export function parseList(text: string): string[] | undefined {
     const items = text.split(',').map((s) => s.trim()).filter(Boolean);
     return items.length ? items : undefined;
+}
+
+/** A date and time in the viewer's locale, in figures that keep their width. */
+export function Time({ iso }: { iso: string }) {
+    return (
+        <time dateTime={iso} className="tabular-nums">
+            {formatTime(iso)}
+        </time>
+    );
 }
 
 export function formatTime(iso: string): string {

@@ -261,7 +261,7 @@ function Composer({ placeholder, submitLabel, onSend, autoFocus, minLines = 1 }:
                 style={{ minHeight: 22 * minLines + 18 }}
             />
             <Row className="items-center justify-end gap-3">
-                {!!error && <Text role="alert" className="flex-1 text-sm text-destructive">{error}</Text>}
+                {!!error && <Text role="alert" className="flex-1 text-sm text-destructive-text">{error}</Text>}
                 <NeoButton style="borderedProminent" controlSize="small" label={submitLabel} loading={busy} disabled={!text.trim()} onPress={() => void send()} />
             </Row>
         </View>
@@ -384,7 +384,7 @@ export function FeedComposer({ contextId }: { contextId?: string } = {}) {
             <MediaTiles ids={media} picks={picks} onRemove={(id) => setMedia(media.filter((m) => m !== id))} />
             {poll && <PollDraftEditor value={poll} onChange={setPoll} />}
             <Row className="items-center justify-end gap-3">
-                {!!(error || picks.error) && <Text role="alert" className="flex-1 text-sm text-destructive">{error || picks.error}</Text>}
+                {!!(error || picks.error) && <Text role="alert" className="flex-1 text-sm text-destructive-text">{error || picks.error}</Text>}
                 <NeoButton
                     style="borderless"
                     controlSize="small"
@@ -570,7 +570,7 @@ export function JoinButton({ group, onChange }: { group: Schema<'Group'>; onChan
         <Row className="items-center gap-2">
             <NeoButton style={status ? 'bordered' : 'borderedProminent'} controlSize="small" label={label} onPress={() => void (status ? leave() : join())} />
             {status === 'pending' && <Text className="text-xs text-muted-foreground">{t('Waiting for approval')}</Text>}
-            {error && <Text role="alert" className="text-xs text-destructive">{t("That didn't go through. Try again.")}</Text>}
+            {error && <Text role="alert" className="text-xs text-destructive-text">{t("That didn't go through. Try again.")}</Text>}
         </Row>
     );
 }

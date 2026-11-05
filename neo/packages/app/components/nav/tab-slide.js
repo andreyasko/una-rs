@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useIsFocused, getWindowSafeAreaInsets } from 'app/lib/hooks/router';
 import { isNativeTabsEnabled } from 'app/lib/util';
 import { nativeDriver } from 'app/lib/platform/animation';
@@ -22,6 +22,17 @@ let lastTabKey = null;
 let coveredTabKey = null;
 let holdTabKey = null;
 let slideAnim = null;
+
+// Reduce Motion: tabs switch in place instead of sliding a screen-wide page.
+let reduceMotion = false;
+AccessibilityInfo.isReduceMotionEnabled?.()
+    .then((on) => {
+        reduceMotion = !!on;
+    })
+    .catch(() => {});
+AccessibilityInfo.addEventListener?.('reduceMotionChanged', (on) => {
+    reduceMotion = !!on;
+});
 /** The viewer the slots belong to (getTabsSessionKey). Module-level: the host remounts while a new viewer's tabs load. */
 let slotsSession = null;
 
@@ -112,6 +123,13 @@ function runTabSlideTransition(toKey, width) {
     const fromX = getTranslate(fromKey);
     const toX = getTranslate(toKey);
     slideAnim?.stop();
+    if (reduceMotion) {
+        fromX.setValue(dir * width);
+        toX.setValue(0);
+        coveredTabKey = null;
+        notifyHost();
+        return;
+    }
     fromX.setValue(0);
     toX.setValue(dir * width);
     coveredTabKey = fromKey;

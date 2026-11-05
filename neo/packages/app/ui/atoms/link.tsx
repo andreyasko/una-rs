@@ -116,6 +116,7 @@ export default function ElementLink({
                     openExternalLink(finalHref);
                 }}
                 className={composedClassName}
+                accessibilityRole="link"
                 aria-label={accessibleLabel}
                 accessibilityLabel={accessibleLabel}
             >

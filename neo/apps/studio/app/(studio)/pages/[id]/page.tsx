@@ -195,8 +195,8 @@ export default function PageEditor() {
                                 role="radio"
                                 aria-checked={layout === value}
                                 onClick={() => setLayout(value)}
-                                className={`rounded-2xl bg-black/5 p-2 text-center text-xs focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_#fff,0_0_0_4px_#3b82f6] dark:bg-white/5 ${
-                                    layout === value ? 'shadow-[inset_0_0_0_2px_#3b82f6]' : ''
+                                className={`rounded-2xl bg-black/5 p-2 text-center text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-white/5 ${
+                                    layout === value ? 'shadow-[inset_0_0_0_2px_var(--accent)]' : ''
                                 }`}
                             >
                                 <LayoutPicture layout={value} />
@@ -230,7 +230,7 @@ export default function PageEditor() {
                             className={`space-y-2 rounded-lg border border-dashed p-3 ${cells.includes(cell) ? 'border-black/20 bg-white dark:border-white/20 dark:bg-gray-900' : 'border-danger bg-red-50 dark:bg-red-500/10'}`}
                         >
                             <div className="flex items-center justify-between">
-                                <h2 className="text-xs font-medium tracking-wide text-gray-500 uppercase">{cell}</h2>
+                                <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{cell}</h2>
                                 {cells.includes(cell) && (
                                     <Button size="mini" onClick={() => setAdding(cell)}>Add a block</Button>
                                 )}
@@ -255,7 +255,7 @@ export default function PageEditor() {
                                         onRemove={() => setBlocks((all) => all.filter((b) => b.key !== block.key))}
                                     />
                                 ))}
-                            {!blocks.some((b) => b.cell === cell) && <p className="py-3 text-center text-xs text-gray-500">Drop a block here, or add one.</p>}
+                            {!blocks.some((b) => b.cell === cell) && <p className="py-3 text-center text-xs text-muted">Drop a block here, or add one.</p>}
                         </div>
                     ))}
                 </section>

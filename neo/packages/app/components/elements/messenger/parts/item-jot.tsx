@@ -110,7 +110,7 @@ export default function JotItem({ item, handleReply, unreadCount = 0, onSavedCha
             time={item.created}
             badges={isSaved ? (
                 <View accessibilityLabel={t('Saved')}>
-                    <Icon icon="Bookmark" size={14} className="text-primary" />
+                    <Icon icon="Bookmark" size={14} className="text-accent-foreground" />
                 </View>
             ) : null}
             footer={
@@ -193,7 +193,7 @@ export default function JotItem({ item, handleReply, unreadCount = 0, onSavedCha
         <View className='w-full'>
             <Row className='w-full items-center gap-3 px-4 mt-4' accessibilityRole='header'>
                 <View className='flex-1 h-px bg-primary/60' />
-                <Text className='text-xs font-semibold text-primary'>
+                <Text className='text-xs font-semibold text-accent-foreground'>
                     {t('{{count}} new messages', { count: unreadCount })}
                 </Text>
                 <View className='flex-1 h-px bg-primary/60' />

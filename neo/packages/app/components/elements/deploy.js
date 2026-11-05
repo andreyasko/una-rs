@@ -263,7 +263,7 @@ export default function ElementDeploy({ data, blockWrapperProps, url }) {
                                     href={container.url}
                                     asExternal
                                     mode="text"
-                                    className="text-sm font-medium text-primary web:hover:underline min-w-0 w-full web:break-all"
+                                    className="text-sm font-medium text-accent-foreground web:hover:underline min-w-0 w-full web:break-all"
                                 >
                                     {container.url}
                                 </Link>

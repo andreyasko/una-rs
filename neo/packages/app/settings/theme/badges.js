@@ -8,12 +8,12 @@ export const settingsBadges = {
         'u-badge-accent': ' bg-accent flex items-center justify-center',
         // dark: bg-secondary is the card colour, so the badge takes the button ink there.
         'u-badge-secondary': ' bg-secondary dark:bg-button flex items-center justify-center ',
-        'u-badge-text': ' font-medium whitespace-nowrap flex items-center justify-center ',
-        'u-badge-default-text': ' font-medium text-primary whitespace-nowrap flex items-center justify-center ',
-        'u-badge-destructive-text': ' font-medium text-destructive-foreground whitespace-nowrap flex items-center justify-center ',
-        'u-badge-outline-text': ' font-medium text-card-foreground whitespace-nowrap flex items-center justify-center ',
-        'u-badge-accent-text': ' font-medium text-accent-foreground whitespace-nowrap flex items-center justify-center ',
-        'u-badge-secondary-text': ' font-medium text-secondary-foreground whitespace-nowrap flex items-center justify-center ',
+        'u-badge-text': ' font-medium tabular-nums whitespace-nowrap flex items-center justify-center ',
+        'u-badge-default-text': ' font-medium tabular-nums text-accent-foreground whitespace-nowrap flex items-center justify-center ',
+        'u-badge-destructive-text': ' font-medium tabular-nums text-destructive-foreground whitespace-nowrap flex items-center justify-center ',
+        'u-badge-outline-text': ' font-medium tabular-nums text-card-foreground whitespace-nowrap flex items-center justify-center ',
+        'u-badge-accent-text': ' font-medium tabular-nums text-accent-foreground whitespace-nowrap flex items-center justify-center ',
+        'u-badge-secondary-text': ' font-medium tabular-nums text-secondary-foreground whitespace-nowrap flex items-center justify-center ',
     },
     badge_sizes: {
         default_size: 'sm',

@@ -70,7 +70,7 @@ export default function LoginPage() {
     return (
         // UNA Studio's sign-in (studio/template/login.html): a white card on gray-200.
         <main className="flex min-h-screen items-center justify-center bg-bg p-4">
-            <div className="w-full max-w-[27rem] overflow-hidden rounded-3xl bg-white ring-1 ring-white/50 ring-inset smooth-shadow-lg dark:bg-[#1a1a1a] dark:ring-white/5">
+            <div className="w-full max-w-[27rem] overflow-hidden rounded-3xl bg-panel ring-1 ring-white/50 ring-inset smooth-shadow-lg dark:ring-white/5">
                 <div className="space-y-5 p-6">
                     <div>
                         <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Login</h1>

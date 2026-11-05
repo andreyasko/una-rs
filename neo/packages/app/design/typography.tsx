@@ -142,6 +142,9 @@ export const Text = ({
     )
 }
 
+/** Native headings announce as headings (VoiceOver's rotor, TalkBack's heading navigation); web uses h1–h6. */
+const headerRole = isWeb ? {} : { accessibilityRole: 'header' as const }
+
 /**
  * Components can have defaultProps and styles
  */
@@ -151,7 +154,7 @@ export const H1 = ({ children, className, fontFamily = '', isfirst, islast, ...r
     const spacing = getSpacing('pt-2 mt-2', 'mb-6', isfirst, islast)
 
     return (
-        <HeadingComponent {...noScale} className={`text-4xl xl:text-5xl  tracking-tight leading-tight font-bold text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
+        <HeadingComponent {...noScale} {...headerRole} className={`text-4xl xl:text-5xl  tracking-tight leading-tight web:text-balance font-bold text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
             {decodeTextNode(children)}
         </HeadingComponent>
     )
@@ -162,7 +165,7 @@ export const H1C = ({ children, className, fontFamily = '', isfirst, islast, ...
     const spacing = getSpacing('pt-0', 'pb-4', isfirst, islast)
 
     return (
-        <HeadingComponent {...noScale} className={`text-2xl sm:text-3xl font-bold tracking-tight text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
+        <HeadingComponent {...noScale} {...headerRole} className={`text-2xl sm:text-3xl font-bold tracking-tight web:text-balance text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
             {decodeTextNode(children)}
         </HeadingComponent>
     )
@@ -173,7 +176,7 @@ export const H2 = ({ children, className, fontFamily = '', isfirst, islast, ...r
     const spacing = getSpacing('pt-6', 'pb-4', isfirst, islast)
 
     return (
-        <HeadingComponent {...noScale} className={`text-2xl font-semibold tracking-tight text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
+        <HeadingComponent {...noScale} {...headerRole} className={`text-2xl font-semibold tracking-tight web:text-balance text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
             {decodeTextNode(children)}
         </HeadingComponent>
     )
@@ -184,7 +187,7 @@ export const H3 = ({ children, className, fontFamily = '', isfirst, islast, ...r
     const spacing = getSpacing('pt-4', 'pb-2', isfirst, islast)
 
     return (
-        <HeadingComponent {...noScale} className={`text-lg lg:text-xl font-bold tracking-tight text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
+        <HeadingComponent {...noScale} {...headerRole} className={`text-lg lg:text-xl font-bold tracking-tight web:text-balance text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
             {decodeTextNode(children)}
         </HeadingComponent>
     )
@@ -195,7 +198,7 @@ export const H4 = ({ children, className, fontFamily = '', isfirst, islast, ...r
     const spacing = isfirst !== undefined ? getSpacing('pt-2', 'pb-1', isfirst, islast) : ''
 
     return (
-        <HeadingComponent {...noScale} className={`text-base lg:text-lg font-semibold tracking-tight text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
+        <HeadingComponent {...noScale} {...headerRole} className={`text-base lg:text-lg font-semibold tracking-tight web:text-balance text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
             {decodeTextNode(children)}
         </HeadingComponent>
     )
@@ -206,7 +209,7 @@ export const H5 = ({ children, className, fontFamily = '', isfirst, islast, ...r
     const spacing = isfirst !== undefined ? getSpacing('pt-2', 'pb-1', isfirst, islast) : ''
 
     return (
-        <HeadingComponent {...noScale} className={`text-lg sm:text-xl font-semibold tracking-tight text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
+        <HeadingComponent {...noScale} {...headerRole} className={`text-base font-semibold tracking-tight text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
             {decodeTextNode(children)}
         </HeadingComponent>
     )
@@ -217,7 +220,7 @@ export const H6 = ({ children, className, fontFamily = '', isfirst, islast, ...r
     const spacing = isfirst !== undefined ? getSpacing('pt-2', 'pb-1', isfirst, islast) : ''
 
     return (
-        <HeadingComponent {...noScale} className={` text-base sm:text-lg font-semibold tracking-tight text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
+        <HeadingComponent {...noScale} {...headerRole} className={`text-sm font-semibold tracking-tight text-foreground ${spacing} ${className || ''} ${fontFamily || 'font-title'}`} {...(isWeb ? sanitizeWebTextProps(rest) : rest)}>
             {decodeTextNode(children)}
         </HeadingComponent>
     )

@@ -4,7 +4,7 @@ import { Clock, Flag } from 'lucide-static';
 import { useState } from 'react';
 import { AppFrame } from '@/components/app-frame';
 import { LoadError } from '@/components/load-error';
-import { Button, Card, Loading, Notice, PageHeader, formatTime } from '@/components/ui';
+import { Button, Card, Loading, Notice, PageHeader, Time } from '@/components/ui';
 import { api, describe, type Schema } from '@/lib/api';
 import { useLoad } from '@/lib/use-load';
 
@@ -58,7 +58,7 @@ function Reports() {
                         <span className="text-muted">on {report.target_kind}</span>
                         <span className="font-mono text-xs text-muted">{report.target_id}</span>
                         {report.reports_on_target > 1 && <span className="rounded bg-bg px-1.5 py-0.5 text-xs">{report.reports_on_target} reports</span>}
-                        <span className="ml-auto text-xs text-muted">{formatTime(report.created_at)}</span>
+                        <span className="ml-auto text-xs text-muted"><Time iso={report.created_at} /></span>
                     </div>
                     {report.note && <p className="text-sm whitespace-pre-wrap">{report.note}</p>}
                     <div className="flex flex-wrap gap-2">
@@ -99,7 +99,7 @@ function Pending() {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                         <span className="rounded bg-bg px-1.5 py-0.5 text-xs">{item.kind}</span>
                         <span className="font-medium">{item.author?.display_name ?? 'Unknown author'}</span>
-                        <span className="ml-auto text-xs text-muted">{formatTime(item.created_at)}</span>
+                        <span className="ml-auto text-xs text-muted"><Time iso={item.created_at} /></span>
                     </div>
                     {item.card.title && <div className="font-medium">{item.card.title}</div>}
                     <p className="line-clamp-4 text-sm text-muted">{item.card.text}</p>

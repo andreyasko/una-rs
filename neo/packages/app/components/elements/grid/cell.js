@@ -85,7 +85,7 @@ export default function Cell({ cell, id, label }) {
         case 'datetime':
             return <TimeCell ts={cell.data} format={cell.type} />
         case 'link':
-            return <Link href={cell.data.url}><Text className="text-primary">{cell.data.text}</Text></Link>
+            return <Link href={cell.data.url}><Text className="text-accent-foreground">{cell.data.text}</Text></Link>
         case 'text':
         case 'price':
         case 'period':

@@ -60,11 +60,11 @@ const rawColorValue = (color) => {
 
 function BadgeIcon({ icon, size, textColorClass, rawColor }) {
     const { colors } = useTheme()
-    const iconColorClass = extractTextColorClasses(textColorClass) || 'text-primary'
+    const iconColorClass = extractTextColorClasses(textColorClass) || 'text-accent-foreground'
     const nativeColorClass = iconColorClass
         .split(/\s+/)
         .filter((token) => token.startsWith('text-'))
-        .join(' ') || 'text-primary'
+        .join(' ') || 'text-accent-foreground'
     const hasTextColorClass = /(?:^|\s)(?:dark:)?text-/.test(iconColorClass)
     const resolved = useResolveClassNames(nativeColorClass)
     // Web: empty color so Lucide/mask inherit via currentColor + className (SSR-safe).

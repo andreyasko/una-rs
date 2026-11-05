@@ -40,14 +40,14 @@ function ActivityRowImpl({ item, t }) {
     const when = item.added ? formatDate(Number(item.added) * 1000, t, { showTime: true, month: 'short' }) : '';
     // Where it happened is a link whenever the server could resolve one — it reads as one.
     const text = (
-        <Text className={cn('text-sm', ok ? 'text-card-foreground' : 'text-destructive', item.url ? 'text-primary web:hover:underline' : '')}>
+        <Text className={cn('text-sm', ok ? 'text-card-foreground' : 'text-destructive-text', item.url ? 'text-accent-foreground web:hover:underline' : '')}>
             {item.text}
         </Text>
     );
     return (
         <Row className="gap-2.5 py-2 border-b border-border/40">
             <View className="w-5 pt-0.5 items-center">
-                <Icon icon={ACTION_ICONS[item.action] || 'Activity'} size={16} className={ok ? 'text-muted-foreground' : 'text-destructive'} />
+                <Icon icon={ACTION_ICONS[item.action] || 'Activity'} size={16} className={ok ? 'text-muted-foreground' : 'text-destructive-text'} />
             </View>
             <View className="flex-1 min-w-0 gap-0.5">
                 <Row className="items-start justify-between gap-2">
@@ -118,7 +118,7 @@ function ActivityLog({ agent }) {
 
     return (
         <View className="pt-2">
-            {state.error && sameAgent ? <Text className="text-xs text-destructive py-2">{state.error}</Text> : null}
+            {state.error && sameAgent ? <Text className="text-xs text-destructive-text py-2">{state.error}</Text> : null}
             {items.map((item) => (
                 <ActivityRow key={item.id} item={item} t={t} />
             ))}
@@ -230,7 +230,7 @@ function ChatLog({ agent }) {
     return (
         <View className="pt-2 gap-2 md:flex-row">
             <View className="md:w-64 md:border-r md:border-border/40 md:pr-2">
-                {threadsState.error && loaded ? <Text className="text-xs text-destructive py-2">{threadsState.error}</Text> : null}
+                {threadsState.error && loaded ? <Text className="text-xs text-destructive-text py-2">{threadsState.error}</Text> : null}
                 {!loaded ? (
                     <View className="py-3 items-center">
                         <Loading size="small" />
@@ -251,7 +251,7 @@ function ChatLog({ agent }) {
                         <Loading size="small" />
                     </View>
                 ) : null}
-                {transcriptReady && transcript.error ? <Text className="text-xs text-destructive py-2">{transcript.error}</Text> : null}
+                {transcriptReady && transcript.error ? <Text className="text-xs text-destructive-text py-2">{transcript.error}</Text> : null}
                 <ScrollView className="max-h-96" contentContainerClassName="gap-1 pb-2 pr-1">
                     {transcriptReady
                         ? transcript.messages.map((message) => (

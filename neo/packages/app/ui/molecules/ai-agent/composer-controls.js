@@ -11,7 +11,7 @@ export function ComposerNotice({ message }) {
     if (!message) return null;
     return (
         <View className="px-1 pb-2" accessibilityRole="alert" accessibilityLiveRegion="polite">
-            <Text className="text-sm text-destructive">{message}</Text>
+            <Text className="text-sm text-destructive-text">{message}</Text>
         </View>
     );
 }

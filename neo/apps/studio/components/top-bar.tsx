@@ -47,7 +47,7 @@ export function TopBar() {
                                 <span className="plate size-9 shrink-0 overflow-hidden rounded-lg">
                                     <AppIcon name={app.icon} size={38} className="-m-px" />
                                 </span>
-                                <h1 className="truncate px-1 text-xl leading-7 font-semibold tracking-[-0.02em] text-ink-strong">{app.title}</h1>
+                                <span className="truncate px-1 text-xl leading-7 font-semibold tracking-[-0.02em] text-ink-strong">{app.title}</span>
                             </Link>
                         </>
                     ) : null}
@@ -100,14 +100,14 @@ function SearchField() {
                 aria-label="Search apps"
                 autoComplete="off"
                 spellCheck={false}
-                className="h-9 w-full rounded-lg border-0 bg-transparent px-10 text-sm font-medium text-gray-900 outline-none placeholder:text-gray-600 dark:text-gray-100 dark:placeholder:text-gray-400"
+                className="h-9 w-full rounded-lg border-0 bg-transparent px-10 text-base sm:text-sm font-medium text-gray-900 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent placeholder:text-gray-600 dark:text-gray-100 dark:placeholder:text-gray-400"
             />
             {query && (
                 <button
                     type="button"
                     aria-label="Clear search"
                     onClick={() => setQuery('')}
-                    className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-200 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+                    className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-200 hover:text-gray-700 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent dark:hover:bg-gray-800 dark:hover:text-gray-300"
                 >
                     <Glyph svg={X} className="size-4" />
                 </button>
@@ -206,12 +206,12 @@ function AccountMenu() {
     const profile = me.profiles.find((p) => p.id === me.active_profile_id) ?? me.profiles[0];
     const name = profile?.display_name ?? me.account.email;
     const site = process.env.NEXT_PUBLIC_SITE_URL;
-    const row = 'flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm whitespace-nowrap text-gray-800 hover:bg-black/5 hover:text-black focus-visible:bg-black/5 focus-visible:outline-none active:bg-blue-500/10 dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-white dark:focus-visible:bg-white/5';
+    const row = 'flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm whitespace-nowrap text-gray-800 hover:bg-black/5 hover:text-black focus-visible:bg-black/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent active:bg-blue-500/10 dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-white dark:focus-visible:bg-white/5';
     const icon = 'size-5 opacity-70';
 
-    /** ↑ and ↓ move between the menu's items, Home and End jump. */
+    /** ↑ and ↓ move between the menu's items (the theme choices too), Home and End jump. */
     const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
-        const items = [...(root.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
+        const items = [...(root.current?.querySelectorAll<HTMLElement>('[role=menuitem], [role=menuitemradio]') ?? [])];
         const at = items.indexOf(document.activeElement as HTMLElement);
         const go = (i: number) => items[(i + items.length) % items.length]?.focus();
         if (event.key === 'ArrowDown') go(at + 1);
@@ -241,7 +241,7 @@ function AccountMenu() {
                     role="menu"
                     aria-label="Account"
                     onKeyDown={onKey}
-                    className="pop-in absolute right-0 mt-4 min-w-48 origin-top-right rounded-xl bg-white p-1 ring-1 ring-white/50 ring-inset smooth-shadow-lg dark:bg-[#1a1a1a] dark:ring-white/5"
+                    className="pop-in absolute right-0 mt-4 min-w-48 origin-top-right rounded-xl bg-panel p-1 ring-1 ring-white/50 ring-inset smooth-shadow-lg dark:ring-white/5"
                 >
                     <div className="mb-1 flex h-9 items-center gap-3 border-b border-black/10 px-2.5 pb-1 text-sm font-semibold text-gray-900 dark:border-white/10 dark:text-white">
                         <Glyph svg={CircleUser} className={icon} />
@@ -273,17 +273,17 @@ function AccountMenu() {
                     </button>
                     <div className="mt-1 flex h-9 items-center justify-between gap-3 border-t border-black/10 px-2.5 pt-1 text-sm text-gray-800 dark:border-white/10 dark:text-gray-200">
                         <span id="theme-label">Theme</span>
-                        <div role="radiogroup" aria-labelledby="theme-label" className="flex rounded-full bg-black/5 p-0.5 dark:bg-white/5">
+                        <div role="group" aria-labelledby="theme-label" className="flex rounded-full bg-black/5 p-0.5 dark:bg-white/5">
                             {THEMES.map((t) => (
                                 <button
                                     key={t.value}
                                     type="button"
-                                    role="radio"
+                                    role="menuitemradio"
                                     aria-checked={theme === t.value}
                                     aria-label={t.label}
                                     title={t.label}
                                     onClick={() => setTheme(t.value)}
-                                    className={`flex size-7 items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${theme === t.value ? 'bg-white text-gray-900 smooth-shadow-xs dark:bg-white/10 dark:text-white' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'}`}
+                                    className={`flex size-7 items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${theme === t.value ? 'bg-white text-gray-900 smooth-shadow-xs dark:bg-white/10 dark:text-white' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'}`}
                                 >
                                     <Glyph svg={t.svg} className="size-4" />
                                 </button>

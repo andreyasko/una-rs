@@ -121,7 +121,7 @@ export function PagePreview({ page, path, selected, onPick }: {
     const { width } = VIEWPORTS[viewport];
     const scale = boxWidth ? Math.min(1, boxWidth / width) : 1;
     const segment = (on: boolean) =>
-        `flex h-7 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors duration-150 ${
+        `flex h-7 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
             on ? 'bg-white text-gray-900 smooth-shadow-xs dark:bg-white/10 dark:text-white' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'
         }`;
 
@@ -132,16 +132,16 @@ export function PagePreview({ page, path, selected, onPick }: {
                     {(Object.keys(VIEWPORTS) as Viewport[]).map((v) => (
                         <button key={v} type="button" role="radio" aria-checked={viewport === v} onClick={() => setViewport(v)} className={segment(viewport === v)}>
                             <Glyph svg={VIEWPORTS[v].icon} className="size-4" />
-                            <span className="hidden sm:inline">{VIEWPORTS[v].label}</span>
+                            <span className="sr-only sm:not-sr-only">{VIEWPORTS[v].label}</span>
                         </button>
                     ))}
                 </div>
                 <div role="radiogroup" aria-label="Viewer" className="inline-flex rounded-full bg-black/5 p-0.5 dark:bg-white/5">
                     <button type="button" role="radio" aria-checked={!asGuest} onClick={() => setAsGuest(false)} className={segment(!asGuest)} title="As you, signed in">
-                        <Glyph svg={UserRound} className="size-4" /> <span className="hidden sm:inline">You</span>
+                        <Glyph svg={UserRound} className="size-4" /> <span className="sr-only sm:not-sr-only">You</span>
                     </button>
                     <button type="button" role="radio" aria-checked={asGuest} onClick={() => setAsGuest(true)} className={segment(asGuest)} title="As a guest">
-                        <Glyph svg={UsersRound} className="size-4" /> <span className="hidden sm:inline">Guest</span>
+                        <Glyph svg={UsersRound} className="size-4" /> <span className="sr-only sm:not-sr-only">Guest</span>
                     </button>
                 </div>
                 <div role="radiogroup" aria-label="Scheme" className="inline-flex rounded-full bg-black/5 p-0.5 dark:bg-white/5">
@@ -152,7 +152,7 @@ export function PagePreview({ page, path, selected, onPick }: {
                         <Glyph svg={Moon} className="size-4" />
                     </button>
                 </div>
-                <span className="ml-auto text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
+                <span className="ml-auto text-xs text-muted" aria-live="polite">
                     {loading ? 'Updating…' : `${width}px${scale < 1 ? ` at ${Math.round(scale * 100)}%` : ''}`}
                 </span>
             </div>

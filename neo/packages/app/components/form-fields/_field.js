@@ -253,7 +253,7 @@ export default function Field({
                     </Text>
                 )}
                 {!!mandatoryIcon && (checker || required) ? (
-                    <Text className="text-destructive mb-auto leading-5">
+                    <Text className="text-destructive-text mb-auto leading-5">
                         <Icon icon={mandatoryIcon} size={12} />
                     </Text>
                 ) : (
@@ -370,7 +370,7 @@ export function FormError({ errorText, errorLink, errorId }) {
                 nativeID={errorId}
                 id={errorId}
                 role="alert"
-                className="text-destructive text-xs bg-destructive/20 p-2 rounded-xl dark:bg-destructive dark:text-destructive-foreground"
+                className="text-destructive-text text-xs bg-destructive/20 p-2 rounded-xl"
             >
                 {errorText}
             </Text>

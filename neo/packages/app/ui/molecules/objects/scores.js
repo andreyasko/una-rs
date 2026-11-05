@@ -207,7 +207,7 @@ export default function ElementScore(props) {
                     className={
                         'flex' +
                         (score > scoreOld ? ' flex-col-reverse' : ' flex-col') +
-                        ' transition-allweb:duration-500 ' +
+                        ' web:transition-transform web:duration-500 ' +
                         counterClass
                     }
                 >

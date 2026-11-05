@@ -4,6 +4,7 @@ import { Icon } from 'app/ui/atoms/icon'
 import { useState, useMemo, type ReactNode } from 'react';
 import { Modal, InputWithIcons, TextInputClear, NeoButton } from 'app/design/controls'
 import { Text } from 'app/design/typography';
+import { useThemeValue } from 'app/design/theme';
 import { Platform } from 'react-native'
 import { formatDate, appSetting, cn, useDateLocaleTag, getDateFormatSpec, getMonthTitle, getWeekdayShort } from 'app/lib/util'
 import { useTranslation } from 'react-i18next';
@@ -55,6 +56,8 @@ function TimeSpinField({ value, onChangeText, onBlur, onStep, label }: {
     onStep: (delta: number) => void;
     label: string;
 }) {
+    // --muted-foreground per scheme (an inline colour can't read the CSS variable on native).
+    const placeholderColor = useThemeValue('rgb(82, 82, 91)', 'rgb(161, 161, 170)');
     return (
         // 44px high with rounded-lg corners, concentric with the 52px box around it. The digits are
         // 16px, the input text size (smaller text makes iOS zoom the page on focus).
@@ -65,7 +68,7 @@ function TimeSpinField({ value, onChangeText, onBlur, onStep, label }: {
                 placeholder="00"
                 className="h-full w-9 shrink-0 px-1 text-center text-base tabular-nums leading-none text-card-foreground bg-transparent border-0 outline-none shadow-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 web:focus:shadow-none web:focus-visible:shadow-none"
                 maxLength={2}
-                placeholderTextColor="#6b7280"
+                placeholderTextColor={placeholderColor}
                 value={value}
                 accessibilityLabel={label}
                 {...timeInputKeyboard}
@@ -75,6 +78,8 @@ function TimeSpinField({ value, onChangeText, onBlur, onStep, label }: {
                 <Pressable
                     className="flex-1 items-center justify-center web:hover:bg-button-hover web:active:bg-button-hover"
                     onPress={() => onStep(1)}
+                    // 24×22pt; widen the target sideways (up and down would overlap its twin).
+                    hitSlop={{ left: 10, right: 10 }}
                     accessibilityRole="button"
                     accessibilityLabel={`Increase ${label}`}
                 >
@@ -83,6 +88,7 @@ function TimeSpinField({ value, onChangeText, onBlur, onStep, label }: {
                 <Pressable
                     className="flex-1 items-center justify-center web:hover:bg-button-hover web:active:bg-button-hover"
                     onPress={() => onStep(-1)}
+                    hitSlop={{ left: 10, right: 10 }}
                     accessibilityRole="button"
                     accessibilityLabel={`Decrease ${label}`}
                 >

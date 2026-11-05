@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api, describe, type Schema } from '@/lib/api';
 import { useLoad } from '@/lib/use-load';
 import { LoadError } from './load-error';
-import { Button, Card, Loading, Notice, formatTime } from './ui';
+import { Button, Card, Loading, Notice, Time } from './ui';
 
 type Status = Schema<'InvitationRequestStatus'>;
 
@@ -64,7 +64,7 @@ export function InviteRequests() {
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                                 <span className="font-medium">{request.name}</span>
                                 <span className="text-muted">{request.email}</span>
-                                <span className="ml-auto text-xs text-muted">{formatTime(request.created_at)}</span>
+                                <span className="ml-auto text-xs text-muted"><Time iso={request.created_at} /></span>
                             </div>
                             {request.note && <p className="text-sm text-muted">{request.note}</p>}
                             {request.status === 'pending' && (

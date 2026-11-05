@@ -95,7 +95,7 @@ export function RsPoll({ poll: initial }: { poll: Poll }) {
                 {!poll.results_visible ? ` · ${t('Results show after you vote')}` : ''}
                 {!poll.viewer ? ` · ${t('Sign in to vote')}` : ''}
             </Text>
-            {!!error && <Text accessibilityRole="alert" className="px-1 text-sm text-destructive">{error}</Text>}
+            {!!error && <Text accessibilityRole="alert" className="px-1 text-sm text-destructive-text">{error}</Text>}
         </View>
     );
 }
@@ -233,7 +233,7 @@ export function RsPollField({ name, error }: { name: string; error?: string }) {
                 </View>
             )}
             {Switcher && <Switcher name={`${name}.hidden_results`} type="switcher" format="default" caption={t('Show results only after voting')} value={value.hidden_results ? 1 : 0} />}
-            {!!error && <Text accessibilityRole="alert" className="text-sm text-destructive">{error}</Text>}
+            {!!error && <Text accessibilityRole="alert" className="text-sm text-destructive-text">{error}</Text>}
         </View>
     );
 }

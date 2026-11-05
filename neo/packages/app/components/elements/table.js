@@ -74,7 +74,7 @@ function CellValue({ value }) {
     if (kind === 'url') {
         return (
             <Link href={value}>
-                <Text className="text-primary" numberOfLines={1}>
+                <Text className="text-accent-foreground" numberOfLines={1}>
                     {value}
                 </Text>
             </Link>

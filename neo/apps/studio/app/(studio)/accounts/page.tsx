@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { LoadError } from '@/components/load-error';
-import { Button, Card, Field, Input, Loading, Notice, PageHeader, Select, formatTime } from '@/components/ui';
+import { Button, Card, Field, Input, Loading, Notice, PageHeader, Select, Time } from '@/components/ui';
 import { api, describe, type Schema } from '@/lib/api';
 import { useConfirmed } from '@/lib/confirm';
 import { useSession } from '@/lib/session';
@@ -117,14 +117,14 @@ function AccountCard({ account, roles, onChanged }: { account: Account; roles: R
                 <span className="text-sm">{account.email}</span>
                 {!account.email_verified && <span className="rounded bg-bg px-1.5 py-0.5 text-xs">email not confirmed</span>}
                 {account.status !== 'active' && <span className="rounded bg-bg px-1.5 py-0.5 text-xs">{account.status}</span>}
-                <span className="ml-auto text-xs text-muted">Joined {formatTime(account.created_at)}</span>
+                <span className="ml-auto text-xs text-muted">Joined <Time iso={account.created_at} /></span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 {account.roles.length ? (
                     account.roles.map((r) => (
                         <span key={r.role} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 text-sm">
                             {r.role}
-                            {r.expires_at && <span className="text-xs text-muted">until {formatTime(r.expires_at)}</span>}
+                            {r.expires_at && <span className="text-xs text-muted">until <Time iso={r.expires_at} /></span>}
                             {!(self && r.role === 'admin') && (
                                 <button
                                     type="button"

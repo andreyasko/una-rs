@@ -35,7 +35,7 @@ export const User = ({ data, onSelect, type }) => {
             <Pressable className="" onPress={() => onSelect(data)}>
                 <Row className="  p-1.5 h-9 overflow-hidden truncate bg-muted rounded-full items-center justiy-center">
                     {<Profile displaySize="xs" displayType="unit_wo_info" {...data} showLinks={false} />}
-                    <Text className="text-card-foreground web:hover:text-primary text-sm px-1.5 font-semibold tracking-tight truncate">
+                    <Text className="text-card-foreground web:hover:text-accent-foreground text-sm px-1.5 font-semibold tracking-tight truncate">
                         {data.display_name}
                     </Text>
                 </Row>
@@ -46,7 +46,7 @@ export const User = ({ data, onSelect, type }) => {
         <Pressable className="" onPress={() => onSelect(data)}>
             <Row className=" p-1.5 h-9 overflow-hidden truncate rounded-full shadow-btn-outline dark:shadow-btn-outline-deep bg-card items-center justiy-center">
                 {<Profile displaySize="xs" displayType="unit_wo_info" {...data} showLinks={false} />}
-                <Text className="text-card-foreground px-1.5 web:hover:text-primary text-sm font-semibold tracking-tight truncate">
+                <Text className="text-card-foreground px-1.5 web:hover:text-accent-foreground text-sm font-semibold tracking-tight truncate">
                     {data.display_name}
                 </Text>
                 <Text className="text-card-foreground rounded-full bg-muted p-0.5 my-auto h-6 w-6 items-center justify-center"><Icon icon="X" size={20} /></Text>

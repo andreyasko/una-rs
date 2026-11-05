@@ -230,7 +230,7 @@ export function ElementSearchData(oProps) {
         } catch {
             if (!controller.signal.aborted) {
                 setPopupContent(
-                    <Text className="text-destructive p-2">
+                    <Text className="text-destructive-text p-2">
                         {t('Something didn’t go as planned. Please try again or reload the page.')}
                     </Text>,
                 )

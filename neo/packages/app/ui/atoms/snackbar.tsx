@@ -24,7 +24,7 @@
  */
 
 import { useEffect, useCallback, useState } from 'react';
-import { Pressable } from 'react-native';
+import { AccessibilityInfo, Pressable } from 'react-native';
 import { View } from 'app/design/view';
 import { Text } from 'app/design/typography';
 import { NeoButton, legacyToNeoButtonProps } from 'app/design/controls';
@@ -82,6 +82,8 @@ export default function Snackbar({
     // Handle visibility changes
     useEffect(() => {
         if (visible) {
+            // Screen readers hear it once, as it appears.
+            if (typeof title === 'string' && title) AccessibilityInfo.announceForAccessibility(title);
             // Animate in
             translateY.value = withSpring(0, SPRING_CONFIG);
             opacity.value = withTiming(1, ANIMATION_CONFIG);
@@ -94,7 +96,7 @@ export default function Snackbar({
             const timeout = setTimeout(() => setShouldRender(false), ANIMATION_CONFIG.duration + 50);
             return () => clearTimeout(timeout);
         }
-    }, [visible, position]);
+    }, [visible, position, title]);
 
     // Swipe gesture for dismissal
     const handleDismiss = useCallback(() => {
@@ -160,6 +162,7 @@ export default function Snackbar({
     ) : (
         <Pressable
             onPress={onPress}
+            accessibilityRole="button"
             className={wrapperClasses}
         >
             {icon && <Icon icon={icon} size={16} className="text-primary-foreground" />}

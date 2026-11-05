@@ -70,7 +70,7 @@ export default function TasksBudget({ data, blockWrapperProps }) {
     const currency = budget.currency || budget.currency_code
     const spentPercent = total > 0 ? Math.min(100, Math.max(0, (spent / total) * 100)) : 0
     const overBudget = remains < 0 || spent > total
-    const remainsClass = overBudget ? 'text-destructive' : 'text-foreground'
+    const remainsClass = overBudget ? 'text-destructive-text' : 'text-foreground'
 
     return (
         <BlockWrapper {...blockWrapperProps}>

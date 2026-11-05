@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { Button, Field, Input, Notice } from '@/components/ui';
 import { api, describe, problemOf } from './api';
+import { useModal } from './modal';
 import { useSession } from './session';
 
 type Result = { error?: unknown };
@@ -27,6 +28,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const settle = useRef<((confirmed: boolean) => void) | null>(null);
+    const dialog = useModal(open);
 
     const ask = useCallback(
         () =>
@@ -81,17 +83,19 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         <ConfirmContext.Provider value={run}>
             {children}
             {open && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="presentation">
-                    <form
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="confirm-title"
-                        onSubmit={submit}
-                        className="w-full max-w-sm space-y-4 rounded-lg border border-line bg-panel p-5 shadow-xl"
-                    >
+                <dialog
+                    ref={dialog}
+                    aria-labelledby="confirm-title"
+                    onCancel={(event) => {
+                        event.preventDefault();
+                        finish(false);
+                    }}
+                    className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-lg border border-line bg-panel p-0 text-ink shadow-xl backdrop:bg-black/40"
+                >
+                    <form onSubmit={submit} className="space-y-4 p-5">
                         <div>
                             <h2 id="confirm-title" className="text-base font-semibold">Confirm it's you</h2>
-                            <p className="mt-1 text-sm text-muted">Changes need your password again. You won't be asked for the next ten minutes.</p>
+                            <p className="mt-1 text-sm text-muted text-pretty">Changes need your password again. You won't be asked for the next ten minutes.</p>
                         </div>
                         <Field label="Password">
                             <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus required />
@@ -107,7 +111,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                             <Button type="submit" tone="primary" disabled={busy}>Confirm</Button>
                         </div>
                     </form>
-                </div>
+                </dialog>
             )}
         </ConfirmContext.Provider>
     );

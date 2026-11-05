@@ -89,6 +89,7 @@
     --color-trend-good: rgb(var(--trend-good));
     --color-trend-bad: rgb(var(--trend-bad));
     --color-destructive-foreground: rgb(var(--destructive-foreground));
+    --color-destructive-text: rgb(var(--destructive-text));
     --color-neutral: rgb(var(--neutral));
     --color-neutral-0: rgb(var(--neutral-0));
     --color-neutral-50: rgb(var(--neutral-50));

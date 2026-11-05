@@ -472,7 +472,7 @@ export const settingsButtons = {
                 // Prominent fill as a class: native can't read `var()` in an inline colour.
                 fillClass: 'bg-destructive',
                 // Prominent styles paint the tint as the fill, so their label stays on the foreground.
-                textClass: { default: 'text-destructive', borderedProminent: 'text-destructive-foreground', glassProminent: 'text-destructive-foreground' },
+                textClass: { default: 'text-destructive-text', borderedProminent: 'text-destructive-foreground', glassProminent: 'text-destructive-foreground' },
             },
         },
 

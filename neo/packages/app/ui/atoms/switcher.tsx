@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { useReducedMotion } from 'app/lib/hooks/use-reduced-motion';
 import { useAnimatedValue } from 'app/lib/hooks/use-animated-value';
 import { Animated } from 'react-native'
 import { appSetting, FeedbackHaptics } from 'app/lib/util'
@@ -74,6 +75,8 @@ export default function Switch({
 
     const translateX = useAnimatedValue(value ? travel : 0);
     const scale = useAnimatedValue(1);
+    // Reduce Motion: the thumb moves without the bounce and the scale bump.
+    const reduceMotion = useReducedMotion();
     const mountedRef = useRef(false);
     const travelRef = useRef(travel);
 
@@ -90,6 +93,12 @@ export default function Switch({
 
         if (!mountedRef.current) {
             mountedRef.current = true;
+            translateX.setValue(toX);
+            scale.setValue(1);
+            return;
+        }
+
+        if (reduceMotion) {
             translateX.setValue(toX);
             scale.setValue(1);
             return;
@@ -116,7 +125,7 @@ export default function Switch({
                 }),
             ]),
         ]).start();
-    }, [value, travel, translateX, scale]);
+    }, [value, travel, translateX, scale, reduceMotion]);
 
     const handlePress = useCallback(() => {
         if (disabled) return;

@@ -53,7 +53,7 @@ function TasklistProgress({ percent = 0 }) {
             <ProgressArc className="text-muted-foreground" opacity={0.35} />
             {clamped > 0 ? (
                 <ProgressArc
-                    className="text-primary"
+                    className="text-accent-foreground"
                     dasharray={clamped >= 100 ? undefined : `${dash} ${PROGRESS_CIRCUMFERENCE}`}
                     cap={clamped < 100}
                 />

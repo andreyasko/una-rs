@@ -17,10 +17,21 @@ function read(): Theme {
 
 const SYSTEM_DARK = '(prefers-color-scheme: dark)';
 
-/** Sets the scheme on the page; Auto takes the system's, now. */
+/**
+ * Sets the scheme on the page; Auto takes the system's, now. Transitions are
+ * off for the swap, so every surface changes at once instead of smearing.
+ */
 function apply(theme: Theme) {
     const dark = theme === 'dark' || (theme === 'auto' && window.matchMedia(SYSTEM_DARK).matches);
-    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    const next = dark ? 'dark' : 'light';
+    const root = document.documentElement;
+    if (root.getAttribute('data-theme') === next) return;
+    const still = document.createElement('style');
+    still.textContent = '*,*::before,*::after{transition:none!important}';
+    document.head.appendChild(still);
+    root.setAttribute('data-theme', next);
+    void window.getComputedStyle(document.body).opacity;
+    requestAnimationFrame(() => still.remove());
 }
 
 /** The viewer's theme, kept in this browser; Auto follows the system. */

@@ -216,8 +216,13 @@ export const TextHeader = memo(({ text }) => {
     // (`layout.header.band_scheme`): white on a dark band, back to the app's own once the
     // header floats over content.
     const colorScheme = useNeoButtonColorScheme();
+    // Native screens have no other heading for the page, so the title is it for
+    // VoiceOver and TalkBack. Web pages draw their own h1 (PageTitle).
     const title = (
-        <Text className="font-bold truncate leading-12 text-card-foreground text-2xl tracking-tight">
+        <Text
+            className="font-bold truncate leading-12 text-card-foreground text-2xl tracking-tight"
+            {...(Platform.OS === 'web' ? {} : { accessibilityRole: 'header' })}
+        >
             {text}
         </Text>
     );

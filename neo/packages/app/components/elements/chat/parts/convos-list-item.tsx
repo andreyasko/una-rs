@@ -93,7 +93,7 @@ export default function ConvosListItem({
 
                 {starred ? (
                     <View className="absolute bottom-1 start-3 sm:start-1 bg-card rounded-full p-0.5">
-                        <Icon icon="Star" size={14} className="text-primary" />
+                        <Icon icon="Star" size={14} className="text-accent-foreground" />
                     </View>
                 ) : null}
 

@@ -39,8 +39,16 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
         <LauncherProvider>
             {/* UNA's frame: flat gray-100 (launcher) or gray-200 (apps), a 12px gutter, no max width. */}
             <div className={`min-h-screen ${launcher ? 'bg-[var(--bg-launcher)]' : 'bg-bg'}`}>
+                <a
+                    href="#content"
+                    className="plate sr-only rounded-lg px-3 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                    Skip to content
+                </a>
                 <TopBar />
-                <main className="min-w-0 px-3 pt-[5.75rem] pb-3">{children}</main>
+                <main id="content" tabIndex={-1} className="min-w-0 px-3 pt-[5.75rem] pb-3 focus:outline-none">
+                    {children}
+                </main>
             </div>
         </LauncherProvider>
     );

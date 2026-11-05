@@ -60,12 +60,12 @@ function itemHref(item: SettingsMenuItem): string {
 
 function SettingsRow({ item, first, danger }: Readonly<{ item: SettingsMenuItem; first: boolean; danger: boolean }>) {
     const title = item?.title || item?.name || ''
-    const tone = danger ? 'text-destructive' : 'text-card-foreground'
+    const tone = danger ? 'text-destructive-text' : 'text-card-foreground'
     return (
         <Link href={itemHref(item)} mode="plain" haptics="Light" alt={title} className="w-full">
             {/* A Pressable, not a Row: on native the link hands its press to its child. */}
             <Pressable className={cn('min-h-14 w-full flex-row items-center gap-3 px-4 web:hover:bg-muted/60 web:transition-colors', !first && 'border-t border-border/60')}>
-                <Icon icon={item?.icon || 'Circle'} size={20} className={danger ? 'text-destructive' : 'text-muted-foreground'} />
+                <Icon icon={item?.icon || 'Circle'} size={20} className={danger ? 'text-destructive-text' : 'text-muted-foreground'} />
                 <Text className={cn('min-w-0 flex-1 text-base', tone)} numberOfLines={1}>{title}</Text>
                 {danger ? null : <Icon icon="ChevronRight" size={18} className="shrink-0 text-muted-foreground" />}
             </Pressable>

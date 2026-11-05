@@ -57,6 +57,14 @@ export default function Tooltip({ children, content, enabled = true, side = 'bot
             }
             setVisible(false);
         },
+        // Keyboard users get it too: on keyboard focus (not a click), gone on blur or Escape.
+        onFocus: (event: { target?: unknown }) => {
+            if (event.target instanceof Element && event.target.matches(':focus-visible')) setVisible(true);
+        },
+        onBlur: () => setVisible(false),
+        onKeyDown: (event: { key?: unknown }) => {
+            if (event.key === 'Escape') setVisible(false);
+        },
     };
 
     useEffect(() => {
@@ -111,6 +119,7 @@ export default function Tooltip({ children, content, enabled = true, side = 'bot
         ? createPortal(
             <View
                 ref={tooltipRef}
+                role="tooltip"
                 pointerEvents="none"
                 className="z-50 shadow-lg w-auto bg-popover rounded-full py-1.5 px-3"
                 // RN types lack `position: 'fixed'`; react-native-web supports it.

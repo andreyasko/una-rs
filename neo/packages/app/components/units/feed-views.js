@@ -27,7 +27,7 @@ export const LinkContent = memo(({ url, data }) => (
         </Text>
         <Text
             numberOfLines={2}
-            className=" text-foreground web:hover:text-primary  text-lg font-semibold tracking-tight"
+            className=" text-foreground web:hover:text-accent-foreground  text-lg font-semibold tracking-tight"
         >
             {data.content?.title || ''}
         </Text>
@@ -114,7 +114,7 @@ export const GroupView = memo(({ data, styles, url, isCompact }) => {
                     </Text>
                     <Text
                         numberOfLines={2}
-                        className=" text-foreground web:hover:text-primary text-lg font-semibold tracking-tight"
+                        className=" text-foreground web:hover:text-accent-foreground text-lg font-semibold tracking-tight"
                     >
                         {data.content?.title || ''}
                     </Text>
@@ -223,7 +223,7 @@ export const MarketView = memo(({ data, styles, url, isCompact }) => {
 
                     <Text
                         numberOfLines={2}
-                        className=" text-foreground web:hover:text-primary  text-lg font-semibold tracking-tight"
+                        className=" text-foreground web:hover:text-accent-foreground  text-lg font-semibold tracking-tight"
                     >
                         {data.content?.title || ''}
                     </Text>

@@ -49,6 +49,7 @@ function ModalHeader({ title, headerBorder, onClose, onBack, closeRef }: { title
             {(title && type === 'string') && (
                 <View className='flex-1 px-16  absolute left-0 right-0 top-0 bottom-0 justify-center items-center'>
                     <Text className='text-xl text-center h-14 leading-14 font-bold text-card-foreground'
+                        accessibilityRole='header'
                         numberOfLines={1}
                         ellipsizeMode='tail'
                     >{title}</Text>
@@ -434,8 +435,10 @@ export function Modal({
             style={!isDesktop && isWeb ? {} : styles}
             className={`${padding} flex-auto `}
         >
+            {/* On web a plain click handler: `onPress` would make the whole content an unnamed
+                role="button" that swallows Enter on the links and buttons inside it. */}
             <Pressable
-                onPress={handleContentPress}
+                {...(isWeb ? { onClick: handleContentPress } : { onPress: handleContentPress })}
                 className="flex-auto web:cursor-default"
             >
                 {children}
@@ -449,7 +452,8 @@ export function Modal({
                     ref={fogRef}
                     style={undefined}
                     className={`pointerEvents cursor-default flex justify-start w-full h-full sm:items-center items-start overflow-hidden ${modalSettings.fog} `}/* justify-start for post form small web */
-                    onPress={handleWebOuterPress}
+                    // A click, not `onPress`: the backdrop isn't a control (Escape and Close cover the keyboard).
+                    onClick={handleWebOuterPress}
                 >
                     <RemoveScroll className={`flex-1  flex flex-col w-full sm:justify-center ${autoHeight && 'justify-center'} overflow-hidden`} >
                         <View ref={panelRef} style={{paddingBottom: isKeyboardOpen ? 96 : 0, height: (isDesktop && !isIPadWeb) || autoHeight ? 'auto' : heightActual }} className={`w-full ${maxWidth} left-0 right-0 z-50 w-full mx-auto ${modalSettings.container} `}>

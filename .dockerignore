@@ -4,3 +4,4 @@ target
 una.toml
 # The clients build their own images.
 neo
+.claude

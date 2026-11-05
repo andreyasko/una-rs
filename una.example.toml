@@ -44,6 +44,12 @@ lease_secs = 300
 sessions_seconds = 30          # who is asking: sign-outs, roles, suspensions
 items_seconds = 60             # feed cards, items' media and links, profiles
 
+[realtime]
+# Servers exchange realtime messages over Valkey (or Redis) instead of
+# Postgres NOTIFY, which takes a lock for the whole cluster at every commit
+# that sends one. The compose file runs Valkey on 56379.
+# valkey_url = "redis://127.0.0.1:56379"
+
 [mail]
 transport = "log"              # log | smtp | capture
 # smtp_url = "smtp://localhost:51025"   # the compose Mailpit; UI at http://localhost:58025

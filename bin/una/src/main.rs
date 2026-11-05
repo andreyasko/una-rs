@@ -169,7 +169,9 @@ async fn main() -> anyhow::Result<()> {
 }
 
 fn init(path: Option<&std::path::Path>) -> anyhow::Result<Config> {
-    let config = Config::load(path)?;
+    let mut config = Config::load(path)?;
+    // With Valkey, connections write realtime messages to the outbox.
+    una_realtime::configure(&mut config);
     telemetry::init_tracing(&config.telemetry, config.environment)?;
     Ok(config)
 }

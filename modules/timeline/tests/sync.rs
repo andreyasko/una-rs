@@ -547,3 +547,133 @@ async fn moderators_hear_of_new_reports(pool: PgPool) {
     shutdown.cancel();
     while tasks.join_next().await.is_some() {}
 }
+
+/// Two servers on one database, relaying over Valkey: a change made through
+/// one reaches a socket on the other without `NOTIFY`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn valkey_carries_pushes_between_servers(pool: PgPool) {
+    // Connections as a server configured with Valkey opens them.
+    let options = (*pool.connect_options())
+        .clone()
+        .options([("una.realtime", "outbox")]);
+    let outbox_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(10)
+        .connect_with(options)
+        .await
+        .unwrap();
+    let modules = || -> Vec<Arc<dyn una_kernel::Module>> {
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+            Arc::new(una_media::MediaModule),
+            Arc::new(una_realtime::RealtimeModule),
+            Arc::new(una_notify::NotifyModule),
+            Arc::new(una_groups::GroupsModule),
+            Arc::new(una_posts::PostsModule),
+            Arc::new(una_discussions::DiscussionsModule),
+            Arc::new(una_timeline::TimelineModule),
+        ]
+    };
+    let valkey = |config: &mut una_kernel::Config| {
+        config.sections.insert(
+            "realtime".into(),
+            json!({ "valkey_url": "redis://127.0.0.1:56379" }),
+        );
+    };
+    let writer = TestApp::with_config(&outbox_pool, modules(), valkey).await;
+    let reader = TestApp::with_config(&outbox_pool, modules(), valkey).await;
+    let (ana, bob) = (writer.member("ana").await, writer.member("bob").await);
+    let post = say(&writer, &ana, "Over Valkey").await;
+    writer.kernel.run_pending().await.unwrap();
+    let shown = writer
+        .get(
+            &format!("/api/v1/activities/{}", post["id"].as_str().unwrap()),
+            &bob.auth,
+        )
+        .await
+        .body;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = reader.router.clone();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let Auth::Bearer(token) = &bob.auth else {
+        unreachable!()
+    };
+    let mut request = format!("ws://{address}/api/v1/realtime")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    socket
+        .send(Message::text(
+            json!({ "type": "hello", "holds": [hold(&shown)] }).to_string(),
+        ))
+        .await
+        .unwrap();
+    let mut next_sync = async || loop {
+        let message = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("a frame")
+            .unwrap()
+            .unwrap();
+        let Ok(text) = message.to_text() else {
+            continue;
+        };
+        let frame: Value = serde_json::from_str(text).unwrap();
+        if frame["type"] == "sync" {
+            return frame["data"].clone();
+        }
+    };
+    let first = next_sync().await;
+    assert!(first["changes"].as_array().unwrap().is_empty(), "{first}");
+
+    // Ana reacts through the other server: the item's new count reaches
+    // Bob's socket over Valkey.
+    let before = reader
+        .state()
+        .ext::<una_realtime::ValkeyStats>()
+        .received
+        .load(std::sync::atomic::Ordering::Relaxed);
+    react(&writer, &ana, &shown).await;
+    let pushed = next_sync().await;
+    assert_eq!(pushed["changes"][0]["id"], shown["id"]);
+    assert_eq!(
+        pushed["changes"][0]["data"]["object"]["stats"]["reactions"],
+        1
+    );
+    let received = reader
+        .state()
+        .ext::<una_realtime::ValkeyStats>()
+        .received
+        .load(std::sync::atomic::Ordering::Relaxed);
+    assert!(received > before, "the push came over Valkey");
+    let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM realtime_outbox")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(waiting, 0, "the outbox is drained");
+
+    // Connections without the setting (psql, scripts) still NOTIFY, and
+    // are still heard.
+    sqlx::query("UPDATE content_stats SET comments = comments + 1 WHERE content_id = $1")
+        .bind(
+            shown["object"]["id"]
+                .as_str()
+                .unwrap()
+                .parse::<i64>()
+                .unwrap(),
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    let counted = next_sync().await;
+    assert_eq!(
+        counted["changes"][0]["data"]["object"]["stats"]["comments"],
+        1
+    );
+}

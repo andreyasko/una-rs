@@ -4,7 +4,7 @@
 //! Migrations are a release step (`una migrate`), never something a request
 //! or a booting server does implicitly.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -33,6 +33,10 @@ pub struct DbConfig {
     /// Behind PgBouncer in transaction mode: no prepared-statement cache and
     /// no session parameters, which that mode can't carry.
     pub pgbouncer: bool,
+    /// Settings every connection starts with, such as `una.realtime`
+    /// (set by the server, not configured). Ignored behind PgBouncer.
+    #[serde(skip)]
+    pub session: BTreeMap<String, String>,
 }
 
 impl Default for DbConfig {
@@ -45,6 +49,7 @@ impl Default for DbConfig {
             acquire_timeout_ms: 3_000,
             statement_timeout_ms: 15_000,
             pgbouncer: false,
+            session: BTreeMap::new(),
         }
     }
 }
@@ -132,7 +137,9 @@ async fn pool(config: &DbConfig, url: &str, application_name: &str) -> anyhow::R
     if config.pgbouncer {
         options = options.statement_cache_capacity(0);
     } else {
-        options = options.options([("statement_timeout", config.statement_timeout_ms.to_string())]);
+        options = options
+            .options([("statement_timeout", config.statement_timeout_ms.to_string())])
+            .options(config.session.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     }
     let pool = PgPoolOptions::new()
         .max_connections(config.max_connections)

@@ -1,8 +1,9 @@
 //! Push to signed-in profiles over WebSocket, and the change stream.
 //!
 //! A module calls [`publish`] inside its transaction; the message travels
-//! through Postgres `NOTIFY` when that transaction commits, so every API
-//! node gets it, and each node delivers it to its own connections for that
+//! when that transaction commits, through Postgres `NOTIFY` or, with
+//! `[realtime] valkey_url`, through Valkey ([`valkey`]), so every API node
+//! gets it, and each node delivers it to its own connections for that
 //! profile. Messages are small hints such as "you have a new notification".
 //!
 //! A connection that says `hello` also gets the change stream ([`sync`]):
@@ -17,10 +18,11 @@
 
 mod sync;
 mod topics;
+pub mod valkey;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::State;
@@ -47,6 +49,7 @@ pub use sync::{
     SyncSources, version_of,
 };
 pub use topics::{Authorize, Topics};
+pub use valkey::{RealtimeConfig, ValkeyStats, configure};
 
 const CHANNEL: &str = "una_realtime";
 /// Ids of items that may look different, comma-separated (see the
@@ -59,6 +62,8 @@ const MAX_MESSAGE: usize = 512 * 1024;
 /// `NOTIFY` payloads are capped at 8000 bytes.
 const MAX_PAYLOAD: usize = 7_900;
 const QUEUE: usize = 64;
+/// Bytes read from a socket at a time; larger messages still arrive whole.
+const READ_BUFFER: usize = 8 * 1024;
 const PING_EVERY: Duration = Duration::from_secs(30);
 
 pub struct RealtimeModule;
@@ -74,9 +79,15 @@ impl Module for RealtimeModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
-        r.extension(|_state: AppState| async { Ok(Hub::default()) });
+        // Half the pool for rounds at most; requests keep the rest.
+        r.extension(|state: AppState| async move {
+            Ok(Hub::new(
+                state.config().database.max_connections as usize / 2,
+            ))
+        });
         r.extension(|_state: AppState| async { Ok(SyncSources::default()) });
         r.extension(|_state: AppState| async { Ok(Topics::default()) });
+        r.extension(|_state: AppState| async { Ok(ValkeyStats::default()) });
         r.background("realtime.listener", listen);
         r.routes(
             OpenApiRouter::new()
@@ -162,9 +173,8 @@ async fn notify(conn: &mut PgConnection, envelope: &Envelope) -> Result<()> {
         );
         return Ok(());
     }
-    sqlx::query("SELECT pg_notify($1, $2)")
-        .bind(CHANNEL)
-        .bind(payload)
+    // NOTIFY, or the outbox on a server that relays over Valkey.
+    sqlx::query!("SELECT una_realtime_send($1, $2)", CHANNEL, payload)
         .execute(conn)
         .await?;
     Ok(())
@@ -174,13 +184,27 @@ async fn notify(conn: &mut PgConnection, envelope: &Envelope) -> Result<()> {
 enum Signal {
     /// A hint for its profile, as a JSON text frame.
     Hint(String),
-    /// Items that may look different.
-    Items(Vec<Id>),
+}
+
+/// Items that may look different to one connection, gathered until its
+/// next round. A set rather than queued messages, so a connection whose
+/// rounds fall behind covers everything at once and never misses a change.
+#[derive(Default)]
+struct Changed {
+    items: Mutex<HashSet<Id>>,
+    notify: tokio::sync::Notify,
+}
+
+impl Changed {
+    fn take(&self) -> HashSet<Id> {
+        std::mem::take(&mut *self.items.lock().unwrap_or_else(|e| e.into_inner()))
+    }
 }
 
 #[derive(Default)]
 struct Connections {
     senders: HashMap<u64, mpsc::Sender<Signal>>,
+    changed: HashMap<u64, Arc<Changed>>,
     by_profile: HashMap<Id, HashSet<u64>>,
     /// Who holds something concerning each item.
     by_item: HashMap<Id, HashSet<u64>>,
@@ -189,25 +213,45 @@ struct Connections {
 }
 
 /// This node's open connections, by profile and by the items they hold.
-#[derive(Default)]
 pub struct Hub {
     next: AtomicU64,
     connections: Mutex<Connections>,
+    /// Rounds running at once on this node. They share the database pool
+    /// with requests: past this many, rounds wait (and cover more when they
+    /// run) rather than make writes wait.
+    rounds: tokio::sync::Semaphore,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self::new(8)
+    }
 }
 
 impl Hub {
-    fn join(&self, profile: Id) -> (u64, mpsc::Receiver<Signal>) {
+    fn new(rounds: usize) -> Self {
+        Self {
+            next: AtomicU64::new(0),
+            connections: Mutex::new(Connections::default()),
+            rounds: tokio::sync::Semaphore::new(rounds.max(1)),
+        }
+    }
+
+    fn join(&self, profile: Id) -> (u64, mpsc::Receiver<Signal>, Arc<Changed>) {
         let (sender, receiver) = mpsc::channel(QUEUE);
+        let changed = Arc::new(Changed::default());
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mut c = self.lock();
         c.senders.insert(id, sender);
+        c.changed.insert(id, changed.clone());
         c.by_profile.entry(profile).or_default().insert(id);
-        (id, receiver)
+        (id, receiver, changed)
     }
 
     fn leave(&self, profile: Id, id: u64) {
         let mut c = self.lock();
         c.senders.remove(&id);
+        c.changed.remove(&id);
         if let Some(of_profile) = c.by_profile.get_mut(&profile) {
             of_profile.remove(&id);
             if of_profile.is_empty() {
@@ -300,8 +344,13 @@ impl Hub {
             }
         }
         for (id, items) in by_connection {
-            if let Some(sender) = c.senders.get(&id) {
-                let _ = sender.try_send(Signal::Items(items));
+            if let Some(changed) = c.changed.get(&id) {
+                changed
+                    .items
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .extend(items);
+                changed.notify.notify_one();
             }
         }
     }
@@ -317,6 +366,15 @@ impl Hub {
 }
 
 async fn listen(state: AppState, shutdown: CancellationToken) {
+    let config = state
+        .config()
+        .section::<RealtimeConfig>("realtime")
+        .unwrap_or_default();
+    // Postgres is listened to either way: connections without the outbox
+    // setting (psql, scripts) still NOTIFY.
+    let valkey = config
+        .valkey_url
+        .map(|url| tokio::spawn(valkey::run(state.clone(), shutdown.clone(), url)));
     while !shutdown.is_cancelled() {
         if let Err(e) = relay(&state, &shutdown).await {
             tracing::warn!(error = %e, "realtime listener failed; reconnecting");
@@ -325,6 +383,9 @@ async fn listen(state: AppState, shutdown: CancellationToken) {
             () = tokio::time::sleep(Duration::from_secs(1)) => {}
             () = shutdown.cancelled() => {}
         }
+    }
+    if let Some(valkey) = valkey {
+        let _ = valkey.await;
     }
 }
 
@@ -338,29 +399,38 @@ async fn relay(state: &AppState, shutdown: &CancellationToken) -> sqlx::Result<(
             () = shutdown.cancelled() => return Ok(()),
         };
         if notification.channel() == ITEMS_CHANNEL {
-            let items: Vec<Id> = notification
-                .payload()
-                .split(',')
-                .filter_map(|id| id.parse::<i64>().ok())
-                .map(Id::from_raw)
-                .collect();
-            hub.items_changed(&items);
-            continue;
+            dispatch_items(&hub, notification.payload());
+        } else {
+            dispatch_envelope(&hub, notification.payload());
         }
-        match serde_json::from_str::<Envelope>(notification.payload()) {
-            Ok(envelope) => {
-                if let Some(topic) = &envelope.topic {
-                    hub.deliver_topic(topic, &envelope.data);
-                    continue;
-                }
-                let text =
-                    serde_json::json!({ "type": envelope.kind, "data": envelope.data }).to_string();
-                for profile in envelope.profile.iter().chain(&envelope.profiles) {
-                    hub.deliver(*profile, &text);
-                }
+    }
+}
+
+/// Item ids, comma-separated, to the connections holding them.
+fn dispatch_items(hub: &Hub, payload: &str) {
+    let items: Vec<Id> = payload
+        .split(',')
+        .filter_map(|id| id.parse::<i64>().ok())
+        .map(Id::from_raw)
+        .collect();
+    hub.items_changed(&items);
+}
+
+/// One [`Envelope`] to its profiles' or topic's connections.
+fn dispatch_envelope(hub: &Hub, payload: &str) {
+    match serde_json::from_str::<Envelope>(payload) {
+        Ok(envelope) => {
+            if let Some(topic) = &envelope.topic {
+                hub.deliver_topic(topic, &envelope.data);
+                return;
             }
-            Err(e) => tracing::warn!(error = %e, "ignoring a malformed realtime message"),
+            let text =
+                serde_json::json!({ "type": envelope.kind, "data": envelope.data }).to_string();
+            for profile in envelope.profile.iter().chain(&envelope.profiles) {
+                hub.deliver(*profile, &text);
+            }
         }
+        Err(e) => tracing::warn!(error = %e, "ignoring a malformed realtime message"),
     }
 }
 
@@ -404,6 +474,10 @@ async fn connect(
     viewer.require_profile()?;
     Ok(upgrade
         .max_message_size(MAX_MESSAGE)
+        // Frames are small and written as they're made: the library's
+        // 128 KiB buffers would cost each connection a quarter megabyte.
+        .read_buffer_size(READ_BUFFER)
+        .write_buffer_size(0)
         .on_upgrade(move |socket| session(state, viewer, socket)))
 }
 
@@ -475,7 +549,7 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
         return;
     };
     let hub = state.ext::<Hub>();
-    let (id, mut signals) = hub.join(profile);
+    let (id, mut signals, changed) = hub.join(profile);
     let mut ping = tokio::time::interval(PING_EVERY);
     ping.tick().await;
     let mut stream: Option<Stream> = None;
@@ -493,14 +567,15 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
                     }
                     Some(text)
                 }
-                Some(Signal::Items(items)) => {
-                    if stream.is_some() {
-                        due.items.extend(items);
-                        due.mark();
-                    }
-                    None
-                }
                 None => break,
+            },
+            () = changed.notify.notified() => {
+                let items = changed.take();
+                if stream.is_some() && !items.is_empty() {
+                    due.items.extend(items);
+                    due.mark();
+                }
+                None
             },
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,
@@ -581,6 +656,9 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
                 Some(Ok(_)) => None,
             },
             () = sleep_until(wake), if wake.is_some() => {
+                // Waiting for a turn gathers whatever else changed meanwhile.
+                let _turn = hub.rounds.acquire().await;
+                due.items.extend(changed.take());
                 let round = std::mem::take(&mut due);
                 match &mut stream {
                     Some(s) => {

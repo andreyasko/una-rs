@@ -245,14 +245,29 @@ server side.
   approval), `queue.invites` and `queue.agent_runs`: triggers on their
   tables send a hint, whichever path wrote them, and Studio refetches what
   it shows. Reload buttons are gone. Failed jobs show on the dashboard.
-- **Between servers.** Postgres `NOTIFY` takes a global lock at commit and
-  caps payloads at 8 KB, which is fine for small sites and for invalidation
-  but not for fan-out at scale. With `[realtime] valkey_url` set (the
-  compose file already runs Valkey), servers exchange messages over Valkey
-  pub/sub, and `NOTIFY` stays for cache invalidation. What a client receives
-  never depends on the transport: a lost message is caught up from the
-  cursor. Every write to an item's counts sends a `NOTIFY` today; that's the
-  first thing to move.
+- **Between servers** (slice 5). Postgres `NOTIFY` takes a lock for the
+  whole cluster as each transaction that sent one commits, and every
+  reaction sends one. With `[realtime] valkey_url` set, servers open their
+  database connections with `una.realtime = 'outbox'`, and
+  `una_realtime_send` (which `publish`, topics and the item triggers all
+  call) writes to the unlogged `realtime_outbox` table instead. Every server
+  drains it in batches (`FOR UPDATE SKIP LOCKED`, so a row goes out once),
+  merges the batch's item ids, publishes over Valkey and deletes the batch
+  only once Valkey took it; every server subscribes. Channels are named
+  after the database, so sites can share a Valkey. Servers keep listening
+  on Postgres too: connections without the setting (psql, scripts,
+  PgBouncer in transaction mode, which can't carry it) still `NOTIFY`, and
+  are still heard. `NOTIFY` stays for cache invalidation. What a client
+  receives never depends on the transport: a lost message is made up by
+  its next round.
+- **Rounds under load.** A connection's item changes are gathered into a
+  set until its next round, so one whose rounds fall behind covers
+  everything at once and never misses a change. Rounds share the database
+  pool with requests, so a server runs at most half its pool's worth at
+  once; the rest wait their turn, and gather more while they wait, which
+  keeps writes fast and makes batching grow with load. Sockets read 8 KiB
+  at a time and write frames as they're made (the library's 128 KiB
+  buffers cost a quarter megabyte a connection).
 
 ## Order of work
 
@@ -279,13 +294,16 @@ Each slice ships on its own and is measured.
    reached; reactions, saves, reposts, comments and posts go through the
    pending queue with idempotency keys; wiped on sign-out and when the
    viewer changes.
-5. **Scale.** The Valkey transport, a fan-out load test with many
-   connections, and the Linux run.
+5. **Scale** (done). The Valkey transport, rounds that gather changes and
+   wait their turn, smaller socket buffers, and `load/fanout`, a load test
+   with thousands of sockets, run on macOS and on Linux
+   (`load/results.md`).
 
 ## Open questions
 
 - How many held entities a client sends on `hello` before it's cheaper to
-  resend lists whole. The cap is 2,000; measure it in slice 5.
+  resend lists whole. The cap is 2,000; `load/fanout` measures 20 a
+  socket so far.
 - Whether comments threads and discussion replies are entities in the
   first pass or stay fetched on open.
 - Whether the web gets a service worker, so pages seen before open

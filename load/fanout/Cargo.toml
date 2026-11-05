@@ -1,0 +1,26 @@
+[package]
+name = "una-fanout"
+description = "Load test for the change stream: many sockets holding the same items, measured as they change"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-core = { workspace = true }
+
+anyhow = { workspace = true }
+base64 = { workspace = true }
+clap = { workspace = true }
+futures = { workspace = true }
+rand = { workspace = true }
+reqwest = { workspace = true, features = ["json"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = "0.30.0"
+
+[lints]
+workspace = true

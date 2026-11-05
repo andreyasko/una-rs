@@ -1,5 +1,78 @@
 # Load results
 
+## 2026-11-06: the change stream, fan-out and Valkey
+
+`load/fanout` (`load/README.md`) against the 50k-person dataset
+(`una_seed`), two una servers (the first with the worker), 40 database
+connections each. Every socket holds the same 20 public activities; one
+writer reacts to them at 20 a second, 200 reactions in all, so every
+reaction changes an item every socket holds. Latency is from the
+reaction's answer to the frame carrying the new count, for the newest
+count each frame carries; rounds coalesce changes over 250 ms, which is
+the floor. "Complete" is the share of sockets that ended with every
+item's final count.
+
+**macOS**: M1 Max, servers on the host, Postgres and Valkey in Docker
+Desktop (every query crosses its port forwarding).
+
+Before the round changes, 1,000 sockets on one server: reactions ran at
+8.8 a second (the writer asks for 20) at 101 ms each; delivery p50 366 ms,
+p99 851 ms. Each change started a round on every socket, three queries
+each (57,000 rounds for 200 reactions), and rounds took the pool from the
+writes. Item changes reached a socket through a bounded queue, so a socket
+whose rounds fell behind could miss one. Now changes are gathered into a
+set per socket until its next round, and a server runs at most half its
+pool's worth of rounds at once; the others wait and cover more when they
+run.
+
+| Sockets, servers | Reactions | Write p50 | Delivery p50 / p90 / p99 | Complete | Memory per server |
+|---|---|---|---|---|---|
+| 1,000, one | 20.0/s | 19 ms | 254 / 442 / 548 ms | 100% | 255 MiB |
+| 1,000, two | 19.5/s | 33 ms | 238 / 409 / 525 ms | 100% | 238 and 163 MiB |
+| 5,000, two | 19.1/s | 42 ms | 611 / 1,356 / 2,352 ms | 100% | 590 MiB each |
+| 10,000, two | 17.6/s | 50 ms | 729 / 2,414 / 3,629 ms | 47% after 3 s | 981 and 957 MiB |
+| 5,000, two (8 KiB) | 17.5/s | 49 ms | 674 / 1,760 / 2,898 ms | 100%, 3.0 s after | 240 MiB each |
+| 10,000, two (8 KiB) | 16.0/s | 57 ms | 995 / 5,311 / 6,648 ms | 100%, 6.8 s after | 369 and 362 MiB |
+
+The first four rows ran with the socket library's default 128 KiB
+buffers, the last two with 8 KiB reads and eager writes. Those buffers cost each
+connection about 190 KB; now it's about 30 KB. The 47% at 10,000 was the
+tool stopping 3 seconds after the last write; it now waits for two quiet
+seconds.
+At 5,000 sockets and more the servers deliver 36,000 to 43,000 item
+changes a second between them, using about one core each; the rest is
+waiting on Postgres through the port forwarding.
+
+**Linux**: the same Mac, una and the load tool in one container on the
+compose network (`load/linux`), so database traffic stays on Docker's
+network. The VM has 10 CPUs and 8 GB, shared with Postgres and Valkey.
+
+| Sockets | Reactions | Write p50 | Delivery p50 / p90 / p99 | Complete | Memory per server |
+|---|---|---|---|---|---|
+| 1,000 | 19.8/s | 15 ms | 183 / 307 / 383 ms | 100%, 0.3 s after | 92 MiB |
+| 5,000 | 17.4/s | 34 ms | 626 / 1,166 / 1,823 ms | 100%, 1.8 s after | 210 MiB |
+| 10,000 | 17.0/s | 41 ms | 768 / 2,601 / 3,629 ms | 100%, 3.6 s after | 344 MiB |
+
+At 10,000 sockets the servers deliver 52,000 item changes a second (on
+macOS 36,000). What limits fan-out now is that each socket's round
+renders its items on its own: three queries (visibility, the rows, the
+viewer's own reactions and saves) for every socket that holds a changed
+item. Rendering a changed item once per server and only the viewer's part
+per socket is the next step.
+
+**Writes, `NOTIFY` against Valkey.** 32 people toggling reactions on items
+of their own, 15 seconds, no sockets, one server, alternating runs. Every
+reaction sends one realtime message from a trigger.
+
+| | `NOTIFY` | Valkey |
+|---|---|---|
+| macOS, one run each | 711/s, p50 40 ms, p99 165 ms | 984/s, p50 32 ms, p99 97 ms |
+| Linux, three runs each | 1,700, 1,658 and 1,366/s; p50 17 to 20 ms | 2,082, 2,202 and 2,388/s; p50 12 to 13 ms |
+
+With Valkey, commits no longer queue on `NOTIFY`'s lock: 41% more
+reactions a second on Linux. An idle server polls the outbox 20 times a
+second and uses 0.4% of a core doing it.
+
 ## 2026-11-05: prebuilt item documents
 
 M1 Max on mains power, release builds on the host against the compose

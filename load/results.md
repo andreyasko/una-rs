@@ -1,5 +1,35 @@
 # Load results
 
+## 2026-11-05: prebuilt item documents
+
+Same machine, data and method as the item cache below (3,000 requests at
+concurrency 20 after a warm-up, signed in as one seeded person), both with
+`[cache] items_seconds = 60`. The item-cache build ran against `una_seed`
+and the documents build against a copy migrated for it, alternated, three
+runs each. The machine was busier than for the runs below, so the baseline
+came out lower than it did then; compare within this table.
+
+Queries a page makes, from `pg_stat_statements` over 50 requests:
+
+| Feed | Item cache | Documents |
+|---|---|---|
+| home | 11 | 3 |
+| for-you | 17 | 4 |
+| public | 10 | 2 |
+| hot | 9 | 2 |
+
+| Feed | Item cache | Documents |
+|---|---|---|
+| home | 598, 708 and 514 req/s, p99 57, 45 and 178 ms | 1,849, 906 and 1,871 req/s, p99 21, 155 and 17 ms |
+| for-you | 373, 473 and 337 req/s, p99 158, 63 and 186 ms | 991, 920 and 913 req/s, p99 40, 33 and 67 ms |
+| public | 651, 774 and 755 req/s, p99 77, 39 and 47 ms | 1,407, 810 and 1,077 req/s, p99 29, 144 and 78 ms |
+| hot | 755, 816 and 859 req/s, p99 42, 56 and 35 ms | 1,370, 1,367 and 1,315 req/s, p99 45, 37 and 42 ms |
+
+Roughly twice the throughput, and more than that for home and For You.
+The single slow runs on each side came with p99 spikes from the busy
+machine. Every feed's response, signed in and as a guest, was identical
+between the two builds apart from URL signatures.
+
 ## 2026-11-05: the item cache
 
 Same machine, data and method as the session cache below (3,000 requests

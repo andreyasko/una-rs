@@ -17,7 +17,7 @@ use utoipa::IntoParams;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::view::{self, Activity};
+use crate::view::{self, Activity, COLUMNS, FROM, Row};
 use crate::{ForYou, TimelineSettings};
 
 /// Promoted activities shown above the first page of home and For You.
@@ -66,10 +66,20 @@ struct Before(Id);
 #[derive(Debug, Serialize, Deserialize)]
 struct HotAt(f64, Id);
 
-/// One page of activity ids and where the next one starts.
+/// One page of activities and where the next one starts.
 struct Window {
-    ids: Vec<(Id, Id)>,
+    rows: Vec<Row>,
     next: Option<String>,
+}
+
+/// A row from a query whose parts are the activities shown above the
+/// first page (sticky, pinned or promoted: part 0, newest `top_at` first)
+/// and the page itself (part 1).
+#[derive(sqlx::FromRow)]
+struct Ranked {
+    #[sqlx(flatten)]
+    row: Row,
+    part: i32,
 }
 
 /// The visibility rule for the item, plus the actor: nothing from or
@@ -94,14 +104,26 @@ fn push_filter(sql: &mut QueryBuilder<Postgres>, ctx: &ViewerCtx, mutes: bool) {
     }
 }
 
-const FROM: &str = " FROM activities a JOIN content c ON c.id = a.object_id WHERE ";
+/// Starts one part of a feed query: `(SELECT <row>, part, top_at FROM … WHERE `.
+fn push_part(sql: &mut QueryBuilder<Postgres>, part: i32, top_at: &str) {
+    sql.push(format!(
+        "(SELECT {COLUMNS}, {part} AS part, {top_at} AS top_at{FROM} WHERE "
+    ));
+}
 
-async fn fetch_pairs(state: &AppState, mut sql: QueryBuilder<Postgres>) -> Result<Vec<(Id, Id)>> {
-    let rows: Vec<(i64, i64)> = sql.build_query_as().fetch_all(state.db().ro()).await?;
-    Ok(rows
-        .into_iter()
-        .map(|(a, o)| (Id::from_raw(a), Id::from_raw(o)))
-        .collect())
+/// Runs a query of parts made with [`push_part`] (each closed by the
+/// caller), in order: tops first, then the page.
+async fn fetch_parts(
+    state: &AppState,
+    mut sql: QueryBuilder<Postgres>,
+) -> Result<(Vec<Row>, Vec<Row>)> {
+    sql.push(") u ORDER BY part, top_at DESC NULLS LAST, id DESC");
+    let rows: Vec<Ranked> = sql.build_query_as().fetch_all(state.db().ro()).await?;
+    let (tops, page): (Vec<Ranked>, Vec<Ranked>) = rows.into_iter().partition(|r| r.part == 0);
+    Ok((
+        tops.into_iter().map(|r| r.row).collect(),
+        page.into_iter().map(|r| r.row).collect(),
+    ))
 }
 
 /// Where a chronological feed reads.
@@ -129,12 +151,16 @@ fn push_scope(sql: &mut QueryBuilder<Postgres>, scope: Scope) {
     }
 }
 
-/// Activities shown above the first page: sticky ones in public, pinned
-/// ones on a timeline.
-async fn tops(state: &AppState, ctx: &ViewerCtx, scope: Scope) -> Result<Vec<(Id, Id)>> {
-    let mut sql = QueryBuilder::new(format!("SELECT a.id, a.object_id{FROM}"));
-    push_scope(&mut sql, scope);
-    push_filter(&mut sql, ctx, matches!(scope, Scope::Public));
+/// Appends the activities shown above the first page: sticky ones in
+/// public, pinned ones on a timeline.
+fn push_tops(sql: &mut QueryBuilder<Postgres>, state: &AppState, ctx: &ViewerCtx, scope: Scope) {
+    let top_at = match scope {
+        Scope::Public => "a.sticky_at",
+        Scope::Timeline(_) => "a.pinned_at",
+    };
+    push_part(sql, 0, top_at);
+    push_scope(sql, scope);
+    push_filter(sql, ctx, matches!(scope, Scope::Public));
     match scope {
         Scope::Public => sql
             .push(" AND a.sticky_at IS NOT NULL ORDER BY a.sticky_at DESC LIMIT ")
@@ -147,9 +173,10 @@ async fn tops(state: &AppState, ctx: &ViewerCtx, scope: Scope) -> Result<Vec<(Id
                 state.settings().get::<TimelineSettings>().max_pinned,
             )),
     };
-    fetch_pairs(state, sql).await
+    sql.push(")");
 }
 
+/// A chronological feed in one query, with its tops on the first page.
 async fn chronological(
     state: &AppState,
     ctx: &ViewerCtx,
@@ -157,11 +184,12 @@ async fn chronological(
     request: &PageRequest,
 ) -> Result<Window> {
     let after: Option<Before> = request.after()?;
-    let mut ids = match after {
-        None => tops(state, ctx, scope).await?,
-        Some(_) => Vec::new(),
-    };
-    let mut sql = QueryBuilder::new(format!("SELECT a.id, a.object_id{FROM}"));
+    let mut sql = QueryBuilder::new("SELECT * FROM (");
+    if after.is_none() {
+        push_tops(&mut sql, state, ctx, scope);
+        sql.push(" UNION ALL ");
+    }
+    push_part(&mut sql, 1, "NULL::timestamptz");
     push_scope(&mut sql, scope);
     push_filter(&mut sql, ctx, matches!(scope, Scope::Public));
     match scope {
@@ -175,24 +203,25 @@ async fn chronological(
         sql.push(" AND a.id < ").push_bind(before.get());
     }
     sql.push(" ORDER BY a.id DESC LIMIT ")
-        .push_bind(request.fetch_limit());
-    let page = Page::from_overfetch(fetch_pairs(state, sql).await?, request.limit(), |p| {
-        Before(p.0)
-    });
-    ids.extend(page.items);
+        .push_bind(request.fetch_limit())
+        .push(")");
+    let (mut rows, page) = fetch_parts(state, sql).await?;
+    let page = Page::from_overfetch(page, request.limit(), |r| Before(r.id));
+    rows.extend(page.items);
     Ok(Window {
-        ids,
+        rows,
         next: page.next_cursor,
     })
 }
 
-/// Promoted activities the viewer may see, for the top of the first page.
-async fn promoted(state: &AppState, ctx: &ViewerCtx) -> Result<Vec<(Id, Id)>> {
-    let mut sql = QueryBuilder::new(format!("SELECT a.id, a.object_id{FROM}"));
-    push_filter(&mut sql, ctx, true);
+/// Appends the promoted activities the viewer may see, for the top of the
+/// first page.
+fn push_promoted(sql: &mut QueryBuilder<Postgres>, ctx: &ViewerCtx) {
+    push_part(sql, 0, "a.promoted_at");
+    push_filter(sql, ctx, true);
     sql.push(" AND a.promoted_at IS NOT NULL ORDER BY a.promoted_at DESC LIMIT ")
-        .push_bind(MAX_PROMOTED);
-    fetch_pairs(state, sql).await
+        .push_bind(MAX_PROMOTED)
+        .push(")");
 }
 
 /// Ids from the three home streams, each newest first, below `before`:
@@ -256,15 +285,11 @@ async fn home_window(
     let k = i64::from(request.limit()) * 2 + 10;
     let horizon = horizon(state).get();
     let mut before = after.map_or(i64::MAX, |b| b.0.get());
-    let mut found: Vec<(Id, Id)> = Vec::new();
+    let mut found: Vec<Row> = Vec::new();
     let mut objects = HashSet::new();
-    if after.is_none() {
-        for pair in promoted(state, ctx).await? {
-            objects.insert(pair.1);
-            found.push(pair);
-        }
-    }
-    let promoted_count = found.len();
+    // Promoted activities ride along with the first round's query.
+    let mut tops = after.is_none();
+    let mut promoted_count = 0;
     let mut exhausted = false;
     for _ in 0..HOME_ROUNDS {
         let streams = streams(state, ctx, me, before, horizon, k).await?;
@@ -280,18 +305,36 @@ async fn home_window(
             .flatten()
             .filter(|id| frontier.is_none_or(|f| *id >= f))
             .collect();
-        if !candidates.is_empty() {
-            let mut sql = QueryBuilder::new(format!("SELECT a.id, a.object_id{FROM}a.id = ANY("));
-            sql.push_bind(candidates.into_iter().collect::<Vec<_>>())
-                .push(") AND a.promoted_at IS NULL AND ");
-            push_filter(&mut sql, ctx, true);
-            sql.push(" ORDER BY a.id DESC");
-            for (id, object) in fetch_pairs(state, sql).await? {
-                // A repost of something already in the page adds nothing.
-                if objects.insert(object) {
-                    found.push((id, object));
+        if !candidates.is_empty() || tops {
+            let mut sql = QueryBuilder::new("SELECT * FROM (");
+            if tops {
+                push_promoted(&mut sql, ctx);
+            }
+            if !candidates.is_empty() {
+                if tops {
+                    sql.push(" UNION ALL ");
+                }
+                push_part(&mut sql, 1, "NULL::timestamptz");
+                sql.push("a.id = ANY(")
+                    .push_bind(candidates.into_iter().collect::<Vec<_>>())
+                    .push(") AND a.promoted_at IS NULL AND ");
+                push_filter(&mut sql, ctx, true);
+                sql.push(")");
+            }
+            let (promoted, page) = fetch_parts(state, sql).await?;
+            for row in promoted {
+                if objects.insert(row.object_id) {
+                    found.push(row);
+                    promoted_count += 1;
                 }
             }
+            for row in page {
+                // A repost of something already in the page adds nothing.
+                if objects.insert(row.object_id) {
+                    found.push(row);
+                }
+            }
+            tops = false;
         }
         match frontier {
             None => {
@@ -307,19 +350,26 @@ async fn home_window(
     let mut next = None;
     if found.len() - promoted_count > limit {
         found.truncate(promoted_count + limit);
-        next = found.last().map(|p| Cursor::encode(&Before(p.0)));
+        next = found.last().map(|r| Cursor::encode(&Before(r.id)));
     } else if !exhausted {
         next = Some(Cursor::encode(&Before(Id::from_raw(before))));
     }
-    Ok(Window { ids: found, next })
+    Ok(Window { rows: found, next })
+}
+
+/// A hot-feed row: the activity and its score.
+#[derive(sqlx::FromRow)]
+struct Scored {
+    #[sqlx(flatten)]
+    row: Row,
+    score: f64,
 }
 
 async fn hot_window(state: &AppState, ctx: &ViewerCtx, request: &PageRequest) -> Result<Window> {
     let after: Option<HotAt> = request.after()?;
-    let mut sql = QueryBuilder::new(
-        "SELECT a.id, a.object_id, h.score FROM hot_scores h \
-         JOIN activities a ON a.id = h.activity_id JOIN content c ON c.id = a.object_id WHERE ",
-    );
+    let mut sql = QueryBuilder::new(format!(
+        "SELECT {COLUMNS}, h.score{FROM} JOIN hot_scores h ON h.activity_id = a.id WHERE "
+    ));
     push_filter(&mut sql, ctx, true);
     if let Some(HotAt(score, id)) = after {
         sql.push(" AND (h.score, a.id) < (")
@@ -330,22 +380,17 @@ async fn hot_window(state: &AppState, ctx: &ViewerCtx, request: &PageRequest) ->
     }
     sql.push(" ORDER BY h.score DESC, a.id DESC LIMIT ")
         .push_bind(request.fetch_limit());
-    let rows: Vec<(i64, i64, f64)> = sql.build_query_as().fetch_all(state.db().ro()).await?;
-    let page = Page::from_overfetch(rows, request.limit(), |r| HotAt(r.2, Id::from_raw(r.0)));
+    let rows: Vec<Scored> = sql.build_query_as().fetch_all(state.db().ro()).await?;
+    let page = Page::from_overfetch(rows, request.limit(), |r| HotAt(r.score, r.row.id));
     Ok(Window {
-        ids: page
-            .items
-            .into_iter()
-            .map(|(a, o, _)| (Id::from_raw(a), Id::from_raw(o)))
-            .collect(),
+        rows: page.items.into_iter().map(|r| r.row).collect(),
         next: page.next_cursor,
     })
 }
 
 async fn render(state: &AppState, ctx: &ViewerCtx, window: Window) -> Result<Page<Activity>> {
-    let ids: Vec<Id> = window.ids.iter().map(|p| p.0).collect();
     Ok(Page {
-        items: view::load(state, ctx, &ids).await?,
+        items: view::render(state, ctx, window.rows).await?,
         next_cursor: window.next,
     })
 }
@@ -445,31 +490,30 @@ async fn for_you(
     let hot_share = (limit / 3).max(1);
     let main_share = limit.saturating_sub(hot_share).max(1);
 
-    let main = match at.main.request(main_share) {
-        Some(sub) => Some(match ctx.acting {
-            Some(me) => home_window(&state, &ctx, me, &sub).await?,
-            None => chronological(&state, &ctx, Scope::Public, &sub).await?,
-        }),
-        None => None,
+    // The two windows are independent; read them at once.
+    let main = async {
+        match at.main.request(main_share) {
+            Some(sub) => Ok::<_, una_core::Error>(Some(match ctx.acting {
+                Some(me) => home_window(&state, &ctx, me, &sub).await?,
+                None => chronological(&state, &ctx, Scope::Public, &sub).await?,
+            })),
+            None => Ok(None),
+        }
     };
-    let hot = match at.hot.request(hot_share) {
-        Some(sub) => Some(hot_window(&state, &ctx, &sub).await?),
-        None => None,
+    let hot = async {
+        match at.hot.request(hot_share) {
+            Some(sub) => Ok::<_, una_core::Error>(Some(hot_window(&state, &ctx, &sub).await?)),
+            None => Ok(None),
+        }
     };
-    let (main_ids, main_next) = main.map_or((Vec::new(), None), |w| (w.ids, w.next));
-    let (hot_ids, hot_next) = hot.map_or((Vec::new(), None), |w| (w.ids, w.next));
-    let main_items = view::load(
-        &state,
-        &ctx,
-        &main_ids.iter().map(|p| p.0).collect::<Vec<_>>(),
-    )
-    .await?;
-    let hot_items = view::load(
-        &state,
-        &ctx,
-        &hot_ids.iter().map(|p| p.0).collect::<Vec<_>>(),
-    )
-    .await?;
+    let (main, hot) = futures::try_join!(main, hot)?;
+    let (mut rows, main_next) = main.map_or((Vec::new(), None), |w| (w.rows, w.next));
+    let (hot_rows, hot_next) = hot.map_or((Vec::new(), None), |w| (w.rows, w.next));
+    let main_len = rows.len();
+    rows.extend(hot_rows);
+    // One render, so the page's live state is one query.
+    let mut main_items = view::render(&state, &ctx, rows).await?;
+    let hot_items = main_items.split_off(main_len.min(main_items.len()));
     let ranked = state.ext::<ForYou>().ranker().rank(main_items, hot_items);
     let mut seen = HashSet::new();
     let items = ranked

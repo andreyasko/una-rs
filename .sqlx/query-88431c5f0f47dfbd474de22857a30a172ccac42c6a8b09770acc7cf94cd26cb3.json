@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id AS \"id: Id\", a.verb AS \"verb: Verb\", a.actor_id AS \"actor_id: Id\", a.actor_hidden,\n                  a.object_id AS \"object_id: Id\", a.owner_id AS \"owner_id: Id\",\n                  a.pinned_at IS NOT NULL AS \"pinned!\", a.sticky_at IS NOT NULL AS \"sticky!\",\n                  a.promoted_at IS NOT NULL AS \"promoted!\", a.created_at,\n                  c.kind, c.author_id AS \"author_id: Id\", c.anonymous, c.audience AS \"audience: Audience\",\n                  c.context_id AS \"context_id: Id\", c.published_at, c.comments_enabled,\n                  s.comments, s.reactions, s.reposts, s.views\n           FROM activities a JOIN content c ON c.id = a.object_id JOIN content_stats s ON s.content_id = c.id\n           WHERE a.id = ANY($1)",
+  "query": "SELECT a.id AS \"id: Id\", a.verb AS \"verb: Verb\", a.actor_id AS \"actor_id: Id\", a.actor_hidden,\n                  a.object_id AS \"object_id: Id\", a.owner_id AS \"owner_id: Id\",\n                  a.pinned_at IS NOT NULL AS \"pinned!\", a.sticky_at IS NOT NULL AS \"sticky!\",\n                  a.promoted_at IS NOT NULL AS \"promoted!\", a.created_at,\n                  c.kind, c.author_id AS \"author_id: Id\", c.anonymous, c.audience AS \"audience: Audience\",\n                  c.context_id AS \"context_id: Id\", c.published_at, c.comments_enabled,\n                  s.comments, s.reactions, s.reposts, s.views, COALESCE(d.version, 0) AS \"doc_version!\"\n           FROM activities a JOIN content c ON c.id = a.object_id JOIN content_stats s ON s.content_id = c.id\n           LEFT JOIN content_docs d ON d.content_id = c.id\n           WHERE a.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -242,6 +242,12 @@
             "name": "views"
           }
         }
+      },
+      {
+        "ordinal": 21,
+        "name": "doc_version!",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -270,8 +276,9 @@
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "f731b879ac8357cb8487fcfe6d6d9bd36096f08b437ad71c78d676189bac6edd"
+  "hash": "88431c5f0f47dfbd474de22857a30a172ccac42c6a8b09770acc7cf94cd26cb3"
 }

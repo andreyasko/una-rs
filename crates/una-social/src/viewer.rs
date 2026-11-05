@@ -63,15 +63,35 @@ impl ViewerMarks {
             )
         };
         let (reactions, favorites) = futures::try_join!(reactions_of(state, me, ids), favorites)?;
+        Ok(Self::from_parts(state, ctx, reactions, favorites))
+    }
+
+    /// Marks from reactions and favorites the caller loaded itself, such as
+    /// a feed reading the viewer's whole state for a page in one query.
+    pub fn from_parts(
+        state: &AppState,
+        ctx: &ViewerCtx,
+        reactions: HashMap<Id, String>,
+        favorites: HashSet<Id>,
+    ) -> Self {
+        if ctx.acting.is_none() {
+            return Self {
+                signed_in: false,
+                reactions: HashMap::new(),
+                favorites: HashSet::new(),
+                react: false,
+                comment: false,
+            };
+        }
         let roles = RoleSet::from_names(ctx.roles.iter().cloned());
         let acl = state.ext::<Acl>();
-        Ok(Self {
+        Self {
             signed_in: true,
             reactions,
             favorites,
             react: acl.allows(&roles, permissions::REACT),
             comment: acl.allows(&roles, permissions::COMMENT),
-        })
+        }
     }
 
     /// The viewer's state for one item; `None` for guests. `comments_open`

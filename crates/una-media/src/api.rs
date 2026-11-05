@@ -74,7 +74,9 @@ pub(crate) struct StoredVariant {
     pub(crate) height: u32,
 }
 
-#[derive(Clone)]
+/// A media row without signed URLs, as kept in memory and in prebuilt
+/// item documents.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct MediaRow {
     pub(crate) id: Id,
     pub(crate) account_id: Id,

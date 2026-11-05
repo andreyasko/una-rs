@@ -1,16 +1,19 @@
-//! Activities as clients see them, loaded for a page in a fixed number of
-//! queries whatever kinds of content it mixes.
+//! Activities as clients see them, rendered from a page's rows, its items'
+//! prebuilt documents and one query for what's live, whatever kinds of
+//! content the page mixes.
 
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use una_content::{Audience, Card, Cards, ViewerCtx};
+use una_content::{Audience, Card, ViewerCtx};
 use una_core::{Id, Result};
 use una_identity::Profile;
 use una_kernel::AppState;
 use una_media::Media;
-use una_social::{ItemViewer, ViewerMarks};
+use una_social::{ItemViewer, PollCounts, ViewerMarks};
+
+use crate::docs;
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type, ToSchema)]
@@ -78,12 +81,15 @@ pub struct Activity {
     pub created_at: DateTime<Utc>,
 }
 
-struct Row {
-    id: Id,
+/// One activity of a page, with its item's shared columns, counts and
+/// document version: what a feed's query returns.
+#[derive(sqlx::FromRow)]
+pub(crate) struct Row {
+    pub(crate) id: Id,
     verb: Verb,
     actor_id: Id,
     actor_hidden: bool,
-    object_id: Id,
+    pub(crate) object_id: Id,
     owner_id: Option<Id>,
     pinned: bool,
     sticky: bool,
@@ -100,7 +106,19 @@ struct Row {
     reactions: i32,
     reposts: i32,
     views: i64,
+    doc_version: i64,
 }
+
+/// The columns of [`Row`], for feeds' queries over [`FROM`].
+pub(crate) const COLUMNS: &str = "a.id, a.verb, a.actor_id, a.actor_hidden, a.object_id, a.owner_id, \
+     a.pinned_at IS NOT NULL AS pinned, a.sticky_at IS NOT NULL AS sticky, \
+     a.promoted_at IS NOT NULL AS promoted, a.created_at, \
+     c.kind, c.author_id, c.anonymous, c.audience, c.context_id, c.published_at, c.comments_enabled, \
+     s.comments, s.reactions, s.reposts, s.views, COALESCE(d.version, 0) AS doc_version";
+
+/// Activities with their item (`c`), its counts and its document version.
+pub(crate) const FROM: &str = " FROM activities a JOIN content c ON c.id = a.object_id \
+     JOIN content_stats s ON s.content_id = c.id LEFT JOIN content_docs d ON d.content_id = c.id";
 
 /// Activities for `ids`, in the order given. Callers have already applied
 /// visibility.
@@ -117,8 +135,9 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
                   a.promoted_at IS NOT NULL AS "promoted!", a.created_at,
                   c.kind, c.author_id AS "author_id: Id", c.anonymous, c.audience AS "audience: Audience",
                   c.context_id AS "context_id: Id", c.published_at, c.comments_enabled,
-                  s.comments, s.reactions, s.reposts, s.views
+                  s.comments, s.reactions, s.reposts, s.views, COALESCE(d.version, 0) AS "doc_version!"
            FROM activities a JOIN content c ON c.id = a.object_id JOIN content_stats s ON s.content_id = c.id
+           LEFT JOIN content_docs d ON d.content_id = c.id
            WHERE a.id = ANY($1)"#,
         &raw,
     )
@@ -126,52 +145,145 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
     .await?;
     let order: HashMap<Id, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
     rows.sort_by_key(|r| order.get(&r.id).copied().unwrap_or(usize::MAX));
+    render(state, ctx, rows).await
+}
 
+/// What's live about a page's items for this viewer: their reactions,
+/// favorites, reposts and poll votes, and the polls' counts.
+#[derive(Default)]
+struct Live {
+    reactions: HashMap<Id, String>,
+    favorites: HashSet<Id>,
+    reposted: HashSet<Id>,
+    voted: HashMap<Id, Id>,
+    polls: HashMap<Id, PollCounts>,
+}
+
+impl Live {
+    /// One query. Signed-in viewers' parts match nothing for guests.
+    async fn load(state: &AppState, ctx: &ViewerCtx, objects: &[Id]) -> Result<Self> {
+        let me = ctx.acting.map(Id::get);
+        let raw: Vec<i64> = objects.iter().map(|id| id.get()).collect();
+        let rows = sqlx::query!(
+            r#"SELECT 'r' AS "what!", r.target_id AS "id!", NULL::bigint AS "other", r.kind AS "value", NULL::bigint AS "n"
+               FROM reactions r WHERE r.profile_id = $1 AND r.target_id = ANY($2)
+               UNION ALL
+               SELECT 'f', f.content_id, NULL, NULL, NULL
+               FROM favorites f WHERE f.profile_id = $1 AND f.content_id = ANY($2)
+               UNION ALL
+               SELECT 's', a.object_id, NULL, NULL, NULL
+               FROM activities a WHERE a.verb = 'reposted' AND a.actor_id = $1 AND a.object_id = ANY($2)
+               UNION ALL
+               SELECT 'v', p.content_id, v.option_id, NULL, NULL
+               FROM poll_votes v JOIN polls p ON p.id = v.poll_id
+               WHERE v.profile_id = $1 AND p.content_id = ANY($2)
+               UNION ALL
+               SELECT 'o', p.content_id, o.id, NULL, o.votes::bigint
+               FROM polls p JOIN poll_options o ON o.poll_id = p.id WHERE p.content_id = ANY($2)
+               UNION ALL
+               SELECT 'n', p.content_id, NULL, NULL, p.voters::bigint
+               FROM polls p WHERE p.content_id = ANY($2)"#,
+            me,
+            &raw,
+        )
+        .fetch_all(state.db().ro())
+        .await?;
+        let mut live = Self::default();
+        for row in rows {
+            let id = Id::from_raw(row.id);
+            let count = || row.n.and_then(|n| i32::try_from(n).ok()).unwrap_or(0);
+            match row.what.as_str() {
+                "r" => {
+                    if let Some(kind) = row.value {
+                        live.reactions.insert(id, kind);
+                    }
+                }
+                "f" => {
+                    live.favorites.insert(id);
+                }
+                "s" => {
+                    live.reposted.insert(id);
+                }
+                "v" => {
+                    if let Some(option) = row.other {
+                        live.voted.insert(id, Id::from_raw(option));
+                    }
+                }
+                "o" => {
+                    if let Some(option) = row.other {
+                        let votes = count();
+                        live.polls
+                            .entry(id)
+                            .or_default()
+                            .votes
+                            .insert(Id::from_raw(option), votes);
+                    }
+                }
+                "n" => live.polls.entry(id).or_default().voters = count(),
+                _ => {}
+            }
+        }
+        Ok(live)
+    }
+}
+
+/// Activities for `rows`, in order. A page whose documents and profiles
+/// are in memory costs one query, for what's live; none for a guest when
+/// no item has a poll.
+pub(crate) async fn render(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    rows: Vec<Row>,
+) -> Result<Vec<Activity>> {
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
     let profile_ids: Vec<Id> = rows
         .iter()
         .flat_map(|r| [r.actor_id, r.author_id])
         .collect();
-    let objects: Vec<(Id, String)> = rows.iter().map(|r| (r.object_id, r.kind.clone())).collect();
-    let object_ids: Vec<Id> = objects.iter().map(|(id, _)| *id).collect();
-    // Independent lookups run at once: a page costs one round trip of
-    // latency for them, not five.
-    let card_sources = state.ext::<Cards>();
-    let contexts = state.ext::<una_content::Contexts>();
-    let (profiles, cards, media, marks, reposted, polls, links, moderated) = futures::try_join!(
-        una_identity::load_profiles_by_ids(state, &profile_ids),
-        card_sources.load(state, &objects),
-        una_media::for_content(state, &object_ids),
-        ViewerMarks::load(state, ctx, &object_ids),
-        reposts_of(state, ctx, &object_ids),
-        una_social::polls_for(state, ctx, &object_ids),
-        una_social::links_for(state, &object_ids),
-        contexts.moderated(state, ctx, rows.iter().map(|r| r.context_id)),
-    )?;
-    let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
-    // Cards can borrow other items' media (an album shows its first photos).
-    let borrowed: Vec<Id> = cards
-        .values()
-        .flat_map(|c| c.media_of.iter().copied())
+    let object_ids: Vec<Id> = rows.iter().map(|r| r.object_id).collect();
+    let wanted: Vec<docs::Wanted<'_>> = rows
+        .iter()
+        .map(|r| docs::Wanted {
+            id: r.object_id,
+            kind: &r.kind,
+            version: r.doc_version,
+        })
         .collect();
-    let mut media = media;
-    if !borrowed.is_empty() {
-        let lent = una_media::for_content(state, &borrowed).await?;
-        for (id, card) in &cards {
-            if media.get(id).is_some_and(|m| !m.is_empty()) {
-                continue;
-            }
-            let shown: Vec<Media> = card
-                .media_of
-                .iter()
-                .filter_map(|other| lent.get(other))
-                .flatten()
-                .cloned()
-                .collect();
-            if !shown.is_empty() {
-                media.insert(*id, shown);
-            }
+    let signed_in = ctx.acting.is_some();
+    let live = async {
+        if signed_in {
+            Live::load(state, ctx, &object_ids).await
+        } else {
+            Ok(Live::default())
         }
-    }
+    };
+    let (profiles, documents, live) = futures::try_join!(
+        una_identity::load_profiles_by_ids(state, &profile_ids),
+        docs::resolve(state, &wanted),
+        live,
+    )?;
+    let live = if !signed_in && documents.values().any(|d| d.poll.is_some()) {
+        Live::load(state, ctx, &object_ids).await?
+    } else {
+        live
+    };
+    let moderated = state
+        .ext::<una_content::Contexts>()
+        .moderated(state, ctx, rows.iter().map(|r| r.context_id))
+        .await?;
+    let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
+    let may_vote = una_social::may_vote(state, ctx);
+    let Live {
+        reactions,
+        favorites,
+        reposted,
+        voted,
+        polls,
+    } = live;
+    let marks = ViewerMarks::from_parts(state, ctx, reactions, favorites);
+    let no_counts = PollCounts::default();
 
     Ok(rows
         .into_iter()
@@ -183,9 +295,20 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
                     None
                 }
             };
+            let doc = documents.get(&r.object_id);
             // Feed posts are edited here; other kinds in their own module.
             let feed_post = r.kind == crate::KIND;
             let own = ctx.owns(r.author_id);
+            let poll = doc.and_then(|d| d.poll.as_ref()).map(|def| {
+                def.to_poll(
+                    r.object_id,
+                    r.author_id,
+                    ctx,
+                    may_vote,
+                    polls.get(&r.object_id).unwrap_or(&no_counts),
+                    voted.get(&r.object_id).copied(),
+                )
+            });
             Activity {
                 id: r.id,
                 verb: r.verb,
@@ -193,16 +316,16 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
                 owner_id: r.owner_id,
                 object: Item {
                     id: r.object_id,
-                    kind: r.kind,
                     author: reveal(r.anonymous, r.author_id),
                     anonymous: r.anonymous,
                     audience: r.audience,
                     context_id: r.context_id,
-                    // Several activities in a page can share an object.
-                    card: cards.get(&r.object_id).cloned().unwrap_or_default(),
-                    media: media.get(&r.object_id).cloned().unwrap_or_default(),
-                    poll: polls.get(&r.object_id).cloned(),
-                    links: links.get(&r.object_id).cloned().unwrap_or_default(),
+                    card: doc.map(|d| d.card()).unwrap_or_default(),
+                    media: doc
+                        .map(|d| una_media::sign(state, d.media.iter().cloned()))
+                        .unwrap_or_default(),
+                    poll,
+                    links: doc.map(|d| d.links.clone()).unwrap_or_default(),
                     stats: ItemStats {
                         comments: r.comments,
                         reactions: r.reactions,
@@ -220,6 +343,7 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
                                 || ctx.staff
                                 || r.context_id.is_some_and(|c| moderated.contains(&c))),
                     ),
+                    kind: r.kind,
                 },
                 pinned: r.pinned,
                 sticky: r.sticky,
@@ -232,22 +356,4 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
             }
         })
         .collect())
-}
-
-/// Which of `objects` the viewer reposted.
-async fn reposts_of(state: &AppState, ctx: &ViewerCtx, objects: &[Id]) -> Result<HashSet<Id>> {
-    let Some(me) = ctx.acting else {
-        return Ok(HashSet::new());
-    };
-    let raw: Vec<i64> = objects.iter().map(|id| id.get()).collect();
-    Ok(sqlx::query_scalar!(
-        r#"SELECT object_id AS "id: Id" FROM activities
-           WHERE verb = 'reposted' AND actor_id = $1 AND object_id = ANY($2)"#,
-        me.get(),
-        &raw,
-    )
-    .fetch_all(state.db().ro())
-    .await?
-    .into_iter()
-    .collect())
 }

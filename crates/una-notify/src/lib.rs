@@ -220,15 +220,21 @@ async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx
     else {
         return Ok(None);
     };
+    let memberships = state
+        .ext::<una_content::Contexts>()
+        .memberships(state, profile)
+        .await?;
     Ok(Some(ViewerCtx {
         signed_in: true,
         acting: Some(profile),
         owned: una_identity::owned_profile_ids(state.db(), account).await?,
         staff: false,
-        contexts: state
-            .ext::<una_content::Contexts>()
-            .memberships(state, profile)
-            .await?,
+        moderates: memberships
+            .iter()
+            .filter(|m| m.moderates)
+            .map(|m| m.context)
+            .collect(),
+        contexts: memberships.into_iter().map(|m| m.context).collect(),
         roles: una_identity::profile_roles(state, profile)
             .await?
             .iter()

@@ -34,28 +34,41 @@ The idea: everything about an item that's the same for every viewer is
 built once, when it changes, and stored ready to send. Reading a feed is
 then "which entries, are they still visible, and what did this viewer do
 with them", in a fixed number of queries whatever kinds the page mixes.
+Built in slice 1 (`modules/timeline/src/docs.rs`).
 
-**Item documents.** A table `content_docs (content_id, version, doc)` holds
-each item's prebuilt document: kind, card, author, media rows, link
-previews, poll definition, context, audience. It doesn't hold counts or
-the viewer's state; those change far more often (below).
+**Item documents.** `content_docs (content_id, version, built, doc)` holds
+each item's prebuilt document: its card, media rows (signed as they're
+sent), link previews and poll definition. It doesn't hold counts, the
+item's own row (audience, state, context) or the viewer's state; those
+change far more often or decide visibility, and are read live. Authors
+aren't in it either: a rename would rewrite every document they wrote.
+Profiles are their own entity, kept in memory.
 
-- Modules describe their items; they don't build feeds. The `CardSource`
-  trait becomes an `ItemProjector`: given ids, return the documents' module
-  part (title, text, body, media of other items an album lends). This is
-  how UNA modules plug into the timeline today (`get_timeline_post` hooks),
-  moved from read time to write time.
-- Built on read, kept until changed. The triggers added for the item cache
-  delete an item's document row in the same transaction as the change, so
-  a stored document is never stale. A read that finds no document builds
-  it with today's queries (only for the missing ones), stores it, and
-  serves it. A job warms documents right after a write, so the first reader
-  rarely pays.
-- The in-memory item cache stays in front of the table, keyed by
-  `(id, version)`.
+- Modules describe their items through the `CardSource` trait they
+  already implement, as UNA modules plug into the timeline today
+  (`get_timeline_post` hooks), moved from read time to write time. A kind
+  whose card shows other items (an album's first photos) says so
+  (`cacheable() == false`) and is built for every page instead of kept.
+- **Versions, not deletion.** Triggers give an item a new version from
+  one sequence in the same transaction as any change to its card, media,
+  links or poll. A feed's page query reads each item's current version,
+  and a document is used only if it was built at that version. A missing
+  or outdated one is built from the primary, never from in-memory caches
+  that may not have heard of the change, and stored only if the item is
+  still at the version it was built for. So a stored document is never
+  stale, and the in-memory copies (keyed by version) need no
+  notifications at all.
+- A job builds the document when an activity is created, so the first
+  reader rarely pays.
 
-**Per-viewer state in one query.** The viewer's reaction, save, repost and
-poll vote for a page come from one `UNION ALL` query, not four.
+**The viewer's context** (their account's profiles, their groups and the
+ones they moderate) is kept in memory by acting profile and dropped by
+triggers on `group_members` and `profiles`. It answers "may they delete
+this group post" without a query.
+
+**Per-viewer state in one query.** The viewer's reactions, favorites,
+reposts and poll votes for a page come from one `UNION ALL` query, with
+the polls' counts; guests skip it unless the page has a poll.
 
 **Counts.** `content_stats` stays its own row, joined in the page query.
 Counts travel separately in the sync stream (`stats:<id>`), coalesced, so a
@@ -68,11 +81,11 @@ that after fan-out. Fan-out could pre-filter (skip followers who can't see
 a friends-only post), which makes the read check cheaper but never
 replaces it.
 
-**A feed page then costs:** the session (in memory), the viewer's context
-(profiles and groups, moved into the session cache), one query for ids,
-visibility, documents and counts joined, and one for the viewer's state.
-That's three queries where it was 16, and the same three whatever modules
-the page mixes.
+**A feed page then costs** one query for the page's rows (ids, visibility,
+item columns, counts and document versions joined, with sticky, pinned or
+promoted activities in the same query on the first page) and one for
+what's live, plus the home feed's inbox read. Documents, profiles, the
+session and the viewer's context come from memory when warm.
 
 ## 2. One change stream per viewer
 
@@ -188,10 +201,10 @@ nothing refetched whole.
 
 Each slice ships on its own and is measured.
 
-1. **Prebuilt documents.** `content_docs`, `ItemProjector` in each
-   module, transactional invalidation, warming job; the viewer's state in
-   one query; the viewer's context in the session cache. Feeds in three
-   queries, benchmarked against today.
+1. **Prebuilt documents** (done). `content_docs` with versions bumped
+   in the change's transaction, built from card sources, a warming job;
+   the viewer's state in one query; the viewer's context in memory. Feeds
+   in two or three queries, benchmarked against the item cache.
 2. **The stream, server side.** Entity versions, `GET /sync` with
    tombstones, idempotency keys on every create, and the socket protocol
    (`hello`, catch-up, pushes) next to today's hints.

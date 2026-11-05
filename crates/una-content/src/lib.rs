@@ -44,6 +44,20 @@ impl Module for ContentModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.extension(|_state: AppState| async { Ok(Contexts::default()) });
         r.extension(|state: AppState| async move { Ok(Cards::new(state.config().cache.items())) });
+        r.extension(|state: AppState| async move {
+            Ok(ViewerContexts(una_kernel::IdCache::new(
+                state.config().cache.sessions(),
+            )))
+        });
+        r.on_change_detail(
+            VIEWERS_CHANGED,
+            |state: AppState, id: Option<String>| async move {
+                if let Some(viewers) = state.try_ext::<ViewerContexts>() {
+                    viewers.0.changed(id.as_deref());
+                }
+                Ok(())
+            },
+        );
         r.on_change_detail(
             CARDS_CHANGED,
             |state: AppState, id: Option<String>| async move {
@@ -153,6 +167,8 @@ pub struct ViewerCtx {
     pub staff: bool,
     /// Contexts the acting profile is an active member of.
     pub contexts: Vec<Id>,
+    /// Those of `contexts` whose content it moderates.
+    pub moderates: Vec<Id>,
     /// The requester's roles, for content limited to some roles.
     pub roles: Vec<String>,
 }
@@ -165,27 +181,33 @@ impl ViewerCtx {
         }
     }
 
+    /// The requester's context. For a profile it comes from memory when
+    /// it can: triggers tell servers when a profile's memberships or its
+    /// account's profiles change.
     pub async fn load(state: &AppState, viewer: &MaybeViewer) -> Result<Self> {
         let Some(viewer) = &viewer.0 else {
             return Ok(Self::guest());
         };
-        let memberships = async {
-            match viewer.profile_id {
-                Some(profile) => state.ext::<Contexts>().memberships(state, profile).await,
-                None => Ok(Vec::new()),
-            }
+        let standing = match viewer.profile_id {
+            Some(profile) => state
+                .ext::<ViewerContexts>()
+                .0
+                .get_or_load(&[profile], None, |_| async move {
+                    let standing = Standing::load(state, viewer.account_id, Some(profile)).await?;
+                    Ok::<_, Error>(std::collections::HashMap::from([(profile, standing)]))
+                })
+                .await?
+                .remove(&profile)
+                .unwrap_or_default(),
+            None => Standing::load(state, viewer.account_id, None).await?,
         };
-        // Both are needed for every signed-in request; one round trip.
-        let (owned, contexts) = futures::try_join!(
-            una_identity::owned_profile_ids(state.db(), viewer.account_id),
-            memberships,
-        )?;
         Ok(Self {
             signed_in: true,
             acting: viewer.profile_id,
-            owned,
+            owned: standing.owned,
             staff: viewer.roles.is_staff(),
-            contexts,
+            contexts: standing.contexts,
+            moderates: standing.moderates,
             roles: viewer.roles.iter().map(str::to_owned).collect(),
         })
     }
@@ -194,6 +216,47 @@ impl ViewerCtx {
         self.owned.contains(&author)
     }
 }
+
+/// The change topic whose detail is a profile whose memberships, or whose
+/// account's profiles, changed.
+pub const VIEWERS_CHANGED: &str = "content.viewers";
+
+/// What [`ViewerCtx`] needs from the database about a profile.
+#[derive(Debug, Clone, Default)]
+struct Standing {
+    owned: Vec<Id>,
+    contexts: Vec<Id>,
+    moderates: Vec<Id>,
+}
+
+impl Standing {
+    /// Two queries at once, from the primary: the result is kept.
+    async fn load(state: &AppState, account: Id, profile: Option<Id>) -> Result<Self> {
+        let memberships = async {
+            match profile {
+                Some(profile) => state.ext::<Contexts>().memberships(state, profile).await,
+                None => Ok(Vec::new()),
+            }
+        };
+        let (owned, memberships) = futures::try_join!(
+            una_identity::owned_profile_ids(state.db(), account),
+            memberships,
+        )?;
+        Ok(Self {
+            owned,
+            moderates: memberships
+                .iter()
+                .filter(|m| m.moderates)
+                .map(|m| m.context)
+                .collect(),
+            contexts: memberships.into_iter().map(|m| m.context).collect(),
+        })
+    }
+}
+
+/// Signed-in requesters' standing by acting profile, kept for
+/// `[cache] sessions_seconds`.
+struct ViewerContexts(una_kernel::IdCache<Standing>);
 
 /// How the acting profile relates to an item's author.
 #[derive(Debug, Clone, Copy, Default)]
@@ -455,14 +518,23 @@ pub async fn set_state(conn: &mut PgConnection, id: Id, state: ContentState) -> 
     Ok(())
 }
 
+/// An active membership of a context.
+#[derive(Debug, Clone, Copy)]
+pub struct Membership {
+    pub context: Id,
+    /// The member moderates the context's content.
+    pub moderates: bool,
+}
+
 /// Context memberships, provided by the module that owns contexts (groups).
 pub trait ContextProvider: Send + Sync + 'static {
-    /// Contexts `profile` is an active member of.
+    /// Contexts `profile` is an active member of. Read from the primary:
+    /// the result is kept in memory.
     fn memberships<'a>(
         &'a self,
         state: &'a AppState,
         profile: Id,
-    ) -> BoxFuture<'a, Result<Vec<Id>>>;
+    ) -> BoxFuture<'a, Result<Vec<Membership>>>;
 
     /// The audience content posted by `profile` into `context` gets, given
     /// the one requested, or `Forbidden` when `profile` may not post there.
@@ -481,14 +553,6 @@ pub trait ContextProvider: Send + Sync + 'static {
         profile: Id,
         context: Id,
     ) -> BoxFuture<'a, Result<bool>>;
-
-    /// Which of `contexts` `profile` moderates, in one query.
-    fn moderated<'a>(
-        &'a self,
-        state: &'a AppState,
-        profile: Id,
-        contexts: Vec<Id>,
-    ) -> BoxFuture<'a, Result<HashSet<Id>>>;
 
     /// Active members of `context` with ids above `after`, in id order.
     fn members<'a>(
@@ -517,7 +581,7 @@ impl Contexts {
         self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub async fn memberships(&self, state: &AppState, profile: Id) -> Result<Vec<Id>> {
+    pub async fn memberships(&self, state: &AppState, profile: Id) -> Result<Vec<Membership>> {
         match self.provider() {
             Some(provider) => provider.memberships(state, profile).await,
             None => Ok(Vec::new()),
@@ -550,21 +614,18 @@ impl Contexts {
 
     /// The contexts of a page of items whose content the viewer moderates,
     /// for the delete actions items show (the server checks each delete).
+    /// Answered from the viewer's context, without a query.
     pub async fn moderated(
         &self,
-        state: &AppState,
+        _state: &AppState,
         ctx: &ViewerCtx,
         contexts: impl IntoIterator<Item = Option<Id>>,
     ) -> Result<HashSet<Id>> {
-        let mut contexts: Vec<Id> = contexts.into_iter().flatten().collect();
-        contexts.sort_unstable();
-        contexts.dedup();
-        match (self.provider(), ctx.acting) {
-            (Some(provider), Some(profile)) if !contexts.is_empty() => {
-                provider.moderated(state, profile, contexts).await
-            }
-            _ => Ok(HashSet::new()),
-        }
+        Ok(contexts
+            .into_iter()
+            .flatten()
+            .filter(|c| ctx.moderates.contains(c))
+            .collect())
     }
 
     pub async fn members(
@@ -647,6 +708,40 @@ impl Cards {
             .insert(kind.to_owned(), source);
     }
 
+    fn source(&self, kind: &str) -> Option<Arc<dyn CardSource>> {
+        self.sources
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(kind)
+            .cloned()
+    }
+
+    /// Whether items of `kind` have cards that depend only on their own
+    /// rows, so what's built from them can be kept until those rows change.
+    pub fn keepable(&self, kind: &str) -> bool {
+        self.source(kind).is_some_and(|s| s.cacheable())
+    }
+
+    /// Cards for items of mixed kinds, read from the primary without the
+    /// in-memory copies, for building what's kept elsewhere.
+    pub async fn load_fresh(
+        &self,
+        state: &AppState,
+        items: &[(Id, String)],
+    ) -> Result<std::collections::HashMap<Id, Card>> {
+        let mut by_kind: std::collections::BTreeMap<&str, Vec<Id>> = Default::default();
+        for (id, kind) in items {
+            by_kind.entry(kind.as_str()).or_default().push(*id);
+        }
+        let mut all = std::collections::HashMap::new();
+        for (kind, ids) in by_kind {
+            if let Some(source) = self.source(kind) {
+                all.extend(source.cards(state, &ids).await?);
+            }
+        }
+        Ok(all)
+    }
+
     /// Cards for items of mixed kinds, one query per kind. Kinds without a
     /// source get no card.
     pub async fn load(
@@ -660,13 +755,9 @@ impl Cards {
         }
         let mut all = std::collections::HashMap::new();
         for (kind, ids) in by_kind {
-            let source = self
-                .sources
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .get(kind)
-                .cloned();
-            let Some(source) = source else { continue };
+            let Some(source) = self.source(kind) else {
+                continue;
+            };
             if source.cacheable() {
                 let cards = self
                     .cache

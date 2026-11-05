@@ -170,6 +170,109 @@ pub async fn create_poll(
     Ok(id)
 }
 
+/// A poll as prebuilt item documents keep it: what's the same for everyone.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PollDef {
+    pub id: Id,
+    pub question: String,
+    pub hidden_results: bool,
+    /// Option ids and titles, in display order.
+    pub options: Vec<(Id, String)>,
+}
+
+/// A poll's live counts.
+#[derive(Debug, Clone, Default)]
+pub struct PollCounts {
+    pub voters: i32,
+    pub votes: HashMap<Id, i32>,
+}
+
+impl PollDef {
+    /// The poll as `ctx` sees it. `may_vote` is [`may_vote`] for the viewer;
+    /// `voted` is the option they chose. Counts are hidden, when the poll
+    /// hides them, from everyone but voters, the item's author and staff.
+    pub fn to_poll(
+        &self,
+        content_id: Id,
+        author_id: Id,
+        ctx: &ViewerCtx,
+        may_vote: bool,
+        counts: &PollCounts,
+        voted: Option<Id>,
+    ) -> Poll {
+        let visible = !self.hidden_results || voted.is_some() || ctx.staff || ctx.owns(author_id);
+        Poll {
+            id: self.id,
+            content_id,
+            question: self.question.clone(),
+            options: self
+                .options
+                .iter()
+                .map(|(id, title)| PollOption {
+                    id: *id,
+                    title: title.clone(),
+                    votes: visible.then(|| counts.votes.get(id).copied().unwrap_or(0)),
+                })
+                .collect(),
+            voters: counts.voters,
+            hidden_results: self.hidden_results,
+            results_visible: visible,
+            viewer: ctx.signed_in.then_some(PollViewer {
+                voted,
+                can_vote: may_vote && voted.is_none(),
+            }),
+        }
+    }
+}
+
+/// Whether the viewer may vote in polls at all.
+pub fn may_vote(state: &AppState, ctx: &ViewerCtx) -> bool {
+    ctx.acting.is_some()
+        && state.ext::<Acl>().allows(
+            &RoleSet::from_names(ctx.roles.iter().cloned()),
+            permissions::REACT,
+        )
+}
+
+/// The polls on `content_ids` without counts, by item, in one query. Read
+/// from the primary: prebuilt documents keep them.
+pub async fn poll_definitions(
+    state: &AppState,
+    content_ids: &[Id],
+) -> Result<HashMap<Id, PollDef>> {
+    if content_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let raw: Vec<i64> = content_ids.iter().map(|id| id.get()).collect();
+    let rows = sqlx::query!(
+        r#"SELECT p.id AS "id: Id", p.content_id AS "content_id: Id", p.question, p.hidden_results,
+                  array_agg(o.id ORDER BY o.position) AS "option_ids!: Vec<i64>",
+                  array_agg(o.title ORDER BY o.position) AS "option_titles!: Vec<String>"
+           FROM polls p JOIN poll_options o ON o.poll_id = p.id
+           WHERE p.content_id = ANY($1) GROUP BY p.id"#,
+        &raw,
+    )
+    .fetch_all(state.db().rw())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let def = PollDef {
+                id: r.id,
+                question: r.question,
+                hidden_results: r.hidden_results,
+                options: r
+                    .option_ids
+                    .into_iter()
+                    .map(Id::from_raw)
+                    .zip(r.option_titles)
+                    .collect(),
+            };
+            (r.content_id, def)
+        })
+        .collect())
+}
+
 /// Polls on `content_ids`, which the caller has checked the viewer may see,
 /// by item. Three queries at most.
 pub async fn polls_for(
@@ -223,46 +326,32 @@ pub async fn polls_for(
         )
     };
     let (options, votes) = futures::try_join!(options, votes)?;
-    let mut by_poll: HashMap<Id, Vec<(Id, String, i32)>> = HashMap::new();
+    let mut defs: HashMap<Id, (Vec<(Id, String)>, PollCounts)> = HashMap::new();
     for o in options {
-        by_poll
-            .entry(o.poll_id)
-            .or_default()
-            .push((o.id, o.title, o.votes));
+        let (titles, counts) = defs.entry(o.poll_id).or_default();
+        titles.push((o.id, o.title));
+        counts.votes.insert(o.id, o.votes);
     }
-    let may_vote = ctx.acting.is_some()
-        && state.ext::<Acl>().allows(
-            &RoleSet::from_names(ctx.roles.iter().cloned()),
-            permissions::REACT,
-        );
+    let may_vote = may_vote(state, ctx);
     Ok(polls
         .into_iter()
         .map(|p| {
-            let voted = votes.get(&p.id).copied();
-            let visible =
-                !p.hidden_results || voted.is_some() || ctx.staff || ctx.owns(p.author_id);
-            let poll = Poll {
+            let (options, mut counts) = defs.remove(&p.id).unwrap_or_default();
+            counts.voters = p.voters;
+            let def = PollDef {
                 id: p.id,
-                content_id: p.content_id,
                 question: p.question,
-                options: by_poll
-                    .remove(&p.id)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(id, title, votes)| PollOption {
-                        id,
-                        title,
-                        votes: visible.then_some(votes),
-                    })
-                    .collect(),
-                voters: p.voters,
                 hidden_results: p.hidden_results,
-                results_visible: visible,
-                viewer: ctx.signed_in.then_some(PollViewer {
-                    voted,
-                    can_vote: may_vote && voted.is_none(),
-                }),
+                options,
             };
+            let poll = def.to_poll(
+                p.content_id,
+                p.author_id,
+                ctx,
+                may_vote,
+                &counts,
+                votes.get(&p.id).copied(),
+            );
             (p.content_id, poll)
         })
         .collect())

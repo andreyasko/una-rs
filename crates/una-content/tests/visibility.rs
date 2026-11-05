@@ -180,6 +180,7 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                 owned: vec![Id::from_raw(4)],
                 staff: true,
                 contexts: vec![],
+                moderates: vec![],
                 roles: vec!["admin".into(), "member".into()],
             },
         ];
@@ -200,6 +201,7 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                 owned,
                 staff: false,
                 contexts,
+                moderates: vec![],
                 roles: if rng.random_bool(0.3) {
                     vec!["member".into(), "premium".into()]
                 } else {

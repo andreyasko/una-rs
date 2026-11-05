@@ -33,8 +33,12 @@ use utoipa_axum::router::OpenApiRouter;
 
 pub use links::{
     LinkImage, LinkPreview, LinkPreviewSettings, LinkPreviewState, extract_urls, links_for,
+    load_links_for,
 };
-pub use polls::{NewPoll, Poll, PollOption, PollViewer, check_poll, create_poll, polls_for};
+pub use polls::{
+    NewPoll, Poll, PollCounts, PollDef, PollOption, PollViewer, check_poll, create_poll, may_vote,
+    poll_definitions, polls_for,
+};
 pub use spam::{Checked, SpamSettings, check_content, check_edit};
 pub use tags::{extract_mentions, extract_tags, index_imported_text, index_text};
 pub use viewer::{ItemViewer, ViewerMarks};

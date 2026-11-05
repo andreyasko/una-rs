@@ -106,7 +106,7 @@ pub enum LinkPreviewState {
     Failed,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct LinkImage {
     /// A stable path on this server, `/api/v1/link-previews/{id}/image`.
     pub path: String,
@@ -114,7 +114,7 @@ pub struct LinkImage {
     pub height: i32,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct LinkPreview {
     pub id: Id,
     pub url: String,
@@ -316,6 +316,18 @@ pub async fn links_for(
         })
         .await?;
     Ok(links.into_iter().filter(|(_, l)| !l.is_empty()).collect())
+}
+
+/// Like [`links_for`], read from the primary without the in-memory
+/// copies, for building what's kept elsewhere.
+pub async fn load_links_for(
+    state: &AppState,
+    content_ids: &[Id],
+) -> Result<HashMap<Id, Vec<LinkPreview>>> {
+    if content_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    load_links(state, content_ids).await
 }
 
 /// The change topic whose detail is an item whose link previews changed.

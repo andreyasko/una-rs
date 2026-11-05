@@ -62,11 +62,14 @@ async fn cards_and_authors_come_from_memory_until_they_change(pool: PgPool) {
     live.settle().await;
     assert_eq!(first(&app).await, ("Hello".into(), "ana".into()));
 
-    // A change that announces nothing isn't seen: the card is in memory.
+    // A change that neither announces itself nor bumps the item's version
+    // isn't seen: the document is in memory.
     for statement in [
         "ALTER TABLE feed_posts DISABLE TRIGGER feed_posts_card_updated",
+        "ALTER TABLE feed_posts DISABLE TRIGGER feed_posts_doc_updated",
         "UPDATE feed_posts SET body_text = 'Unannounced'",
         "ALTER TABLE feed_posts ENABLE TRIGGER feed_posts_card_updated",
+        "ALTER TABLE feed_posts ENABLE TRIGGER feed_posts_doc_updated",
     ] {
         sqlx::query(statement).execute(&pool).await.unwrap();
     }

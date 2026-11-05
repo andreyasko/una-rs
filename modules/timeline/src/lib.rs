@@ -15,6 +15,7 @@
 //!   author's timeline and never reach the author's followers.
 
 mod api;
+mod docs;
 pub mod events;
 mod fanout;
 mod feeds;
@@ -73,6 +74,9 @@ impl Module for TimelineModule {
             state.ext::<Cards>().install(KIND, Arc::new(FeedPostCards));
             Ok(ForYou::default())
         });
+        r.extension(
+            |state: AppState| async move { Ok(docs::Docs::new(state.config().cache.items())) },
+        );
         let permission = |key, description, granted_to, quota| PermissionSpec {
             key,
             description,
@@ -146,6 +150,12 @@ impl Module for TimelineModule {
             "fan_out",
             |state: AppState, e: Envelope<ActivityCreated>| async move {
                 fanout::fan_out(&state, e.event.activity_id).await
+            },
+        );
+        r.on(
+            "build_doc",
+            |state: AppState, e: Envelope<ActivityCreated>| async move {
+                Ok(docs::warm(&state, e.event.activity_id).await?)
             },
         );
         r.on(

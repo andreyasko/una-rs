@@ -392,6 +392,24 @@ pub async fn attach(
 /// Media attached to each of `content_ids`, in order. The caller has
 /// already checked that the viewer may see those items.
 pub async fn for_content(state: &AppState, content_ids: &[Id]) -> Result<HashMap<Id, Vec<Media>>> {
+    Ok(stored_for_content(state, content_ids)
+        .await?
+        .into_iter()
+        .map(|(id, media)| (id, sign(state, media)))
+        .collect())
+}
+
+/// An item's media as kept in prebuilt documents: everything but the
+/// URLs, which [`sign`] adds as the media is sent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct StoredMedia(api::MediaRow);
+
+/// The media of each of `content_ids` that has any, in order, unsigned.
+pub async fn stored_for_content(
+    state: &AppState,
+    content_ids: &[Id],
+) -> Result<HashMap<Id, Vec<StoredMedia>>> {
     let rows = state
         .ext::<ContentMedia>()
         .0
@@ -409,19 +427,40 @@ pub async fn for_content(state: &AppState, content_ids: &[Id]) -> Result<HashMap
             Ok::<_, una_core::Error>(grouped)
         })
         .await?;
-    // URLs are signed as they're sent, so a kept row never carries an old one.
-    let storage = state.ext::<Storage>();
     Ok(rows
         .into_iter()
         .filter(|(_, rows)| !rows.is_empty())
-        .map(|(id, rows)| {
-            let media = rows
-                .into_iter()
-                .map(|row| api::to_media(&storage, row))
-                .collect();
-            (id, media)
-        })
+        .map(|(id, rows)| (id, rows.into_iter().map(StoredMedia).collect()))
         .collect())
+}
+
+/// Like [`stored_for_content`], read from the primary without the
+/// in-memory copies, for building what's kept elsewhere.
+pub async fn load_stored_for_content(
+    state: &AppState,
+    content_ids: &[Id],
+) -> Result<HashMap<Id, Vec<StoredMedia>>> {
+    let ids: Vec<i64> = content_ids.iter().map(|id| id.get()).collect();
+    let mut grouped: HashMap<Id, Vec<StoredMedia>> = HashMap::new();
+    for row in api::load_rows_for_content(state, &ids).await? {
+        if let Some(content_id) = row.content_id {
+            grouped
+                .entry(Id::from_raw(content_id))
+                .or_default()
+                .push(StoredMedia(row));
+        }
+    }
+    Ok(grouped)
+}
+
+/// Media with freshly signed URLs. URLs are signed as they're sent, so a
+/// kept row never carries an expired one.
+pub fn sign(state: &AppState, media: impl IntoIterator<Item = StoredMedia>) -> Vec<Media> {
+    let storage = state.ext::<Storage>();
+    media
+        .into_iter()
+        .map(|m| api::to_media(&storage, m.0))
+        .collect()
 }
 
 /// The change topic whose detail is an item whose media changed.

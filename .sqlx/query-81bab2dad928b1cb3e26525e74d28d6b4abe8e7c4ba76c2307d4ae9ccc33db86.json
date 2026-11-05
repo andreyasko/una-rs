@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_docs (content_id, version, built, doc)\n         SELECT d.id, d.version, d.version, d.doc\n         FROM UNNEST($1::bigint[], $2::bigint[], $3::jsonb[]) AS d(id, version, doc)\n         WHERE EXISTS (SELECT 1 FROM content c WHERE c.id = d.id)\n         ON CONFLICT (content_id) DO UPDATE SET built = EXCLUDED.built, doc = EXCLUDED.doc\n         WHERE content_docs.version = EXCLUDED.built",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "81bab2dad928b1cb3e26525e74d28d6b4abe8e7c4ba76c2307d4ae9ccc33db86"
+}

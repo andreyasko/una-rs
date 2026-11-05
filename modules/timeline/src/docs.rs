@@ -1,0 +1,273 @@
+//! Prebuilt item documents: what every viewer sees the same way about an
+//! item (its card, media, link previews and poll), built once and kept in
+//! `content_docs` and in memory until the item changes.
+//!
+//! Triggers give an item a new version in the same transaction as any
+//! change to those rows, and a feed's page query reads each item's current
+//! version. A document is used only when it was built at that version, so
+//! the kept copies need no notifications to stay correct: a changed item
+//! simply misses and is built again. Building reads the primary directly,
+//! never the in-memory caches, which may not have heard of a change yet,
+//! and a document is stored only if its item is still at the version it
+//! was built for.
+//!
+//! Kinds whose cards show other items (albums) aren't kept: no trigger
+//! knows when those change. They're built for every page, as before.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use una_content::{Card, Cards};
+use una_core::{Id, Result};
+use una_kernel::{AppState, IdCache};
+use una_media::StoredMedia;
+use una_social::{LinkPreview, PollDef};
+
+/// Bumped when the document's shape or meaning changes, so kept documents
+/// built by older servers are rebuilt rather than misread.
+const FORMAT: u32 = 1;
+
+/// Documents one server keeps in memory at most.
+const CAPACITY: usize = 20_000;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct ItemDoc {
+    format: u32,
+    title: Option<String>,
+    text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    body_html: Option<String>,
+    #[serde(default)]
+    pub(crate) media: Vec<StoredMedia>,
+    #[serde(default)]
+    pub(crate) links: Vec<LinkPreview>,
+    #[serde(default)]
+    pub(crate) poll: Option<PollDef>,
+}
+
+impl ItemDoc {
+    pub(crate) fn card(&self) -> Card {
+        Card {
+            title: self.title.clone(),
+            text: self.text.clone(),
+            body_html: self.body_html.clone(),
+            media_of: Vec::new(),
+        }
+    }
+}
+
+/// Kept documents by item, with the version each was built at.
+pub(crate) struct Docs(IdCache<(i64, Arc<ItemDoc>)>);
+
+impl Docs {
+    pub(crate) fn new(ttl: std::time::Duration) -> Self {
+        Self(IdCache::with_capacity(ttl, CAPACITY))
+    }
+}
+
+/// An item a page shows: its id, kind and current version.
+pub(crate) struct Wanted<'a> {
+    pub(crate) id: Id,
+    pub(crate) kind: &'a str,
+    pub(crate) version: i64,
+}
+
+/// Documents for `items`: from memory, then from `content_docs`, and the
+/// rest built and stored. A page whose documents are all in memory costs
+/// no query.
+pub(crate) async fn resolve(
+    state: &AppState,
+    items: &[Wanted<'_>],
+) -> Result<HashMap<Id, Arc<ItemDoc>>> {
+    let cards = state.ext::<Cards>();
+    let docs = state.ext::<Docs>();
+    let mut out: HashMap<Id, Arc<ItemDoc>> = HashMap::new();
+    let mut wanted: HashMap<Id, i64> = HashMap::new();
+    let mut live: Vec<(Id, String)> = Vec::new();
+    let mut seen = HashSet::new();
+    for item in items {
+        if !seen.insert(item.id) {
+            continue;
+        }
+        if cards.keepable(item.kind) {
+            wanted.insert(item.id, item.version);
+        } else {
+            live.push((item.id, item.kind.to_owned()));
+        }
+    }
+
+    let ids: Vec<Id> = wanted.keys().copied().collect();
+    let lookup = docs.0.lookup(&ids);
+    for (id, (version, doc)) in &lookup.found {
+        if wanted.get(id) == Some(version) {
+            out.insert(*id, doc.clone());
+        }
+    }
+    let mut missing: Vec<Id> = ids.into_iter().filter(|id| !out.contains_key(id)).collect();
+
+    if !missing.is_empty() {
+        let raw: Vec<i64> = missing.iter().map(|id| id.get()).collect();
+        let stored = sqlx::query!(
+            r#"SELECT content_id AS "id: Id", built AS "built!", doc AS "doc!" FROM content_docs
+               WHERE content_id = ANY($1) AND built IS NOT NULL"#,
+            &raw,
+        )
+        .fetch_all(state.db().ro())
+        .await?;
+        let mut found = Vec::new();
+        for row in stored {
+            if wanted.get(&row.id) != Some(&row.built) {
+                continue;
+            }
+            // A document an older server wrote in another shape is rebuilt.
+            let Ok(doc) = serde_json::from_value::<ItemDoc>(row.doc) else {
+                continue;
+            };
+            if doc.format != FORMAT {
+                continue;
+            }
+            let doc = Arc::new(doc);
+            out.insert(row.id, doc.clone());
+            found.push((row.id, (row.built, doc)));
+        }
+        docs.0.store(&lookup, found);
+        missing.retain(|id| !out.contains_key(id));
+    }
+
+    if missing.is_empty() && live.is_empty() {
+        return Ok(out);
+    }
+    let kinds: HashMap<Id, &str> = items.iter().map(|i| (i.id, i.kind)).collect();
+    let mut to_build: Vec<(Id, String)> = missing
+        .iter()
+        .map(|id| (*id, kinds.get(id).copied().unwrap_or_default().to_owned()))
+        .collect();
+    to_build.extend(live.iter().cloned());
+    let built = build(state, &to_build).await?;
+
+    let mut keep = Vec::new();
+    for id in &missing {
+        if let (Some(doc), Some(version)) = (built.get(id), wanted.get(id)) {
+            keep.push((*id, *version, doc.clone()));
+        }
+    }
+    store(state, &keep).await?;
+    docs.0.store(
+        &lookup,
+        keep.iter()
+            .map(|(id, version, doc)| (*id, (*version, Arc::new(doc.clone())))),
+    );
+    for (id, doc) in built {
+        out.insert(id, Arc::new(doc));
+    }
+    Ok(out)
+}
+
+/// Builds documents from the primary: cards, media, link previews and
+/// polls, one query per kind and source, run at once.
+async fn build(state: &AppState, items: &[(Id, String)]) -> Result<HashMap<Id, ItemDoc>> {
+    let ids: Vec<Id> = items.iter().map(|(id, _)| *id).collect();
+    let sources = state.ext::<Cards>();
+    let (cards, mut media, mut links, mut polls) = futures::try_join!(
+        sources.load_fresh(state, items),
+        una_media::load_stored_for_content(state, &ids),
+        una_social::load_links_for(state, &ids),
+        una_social::poll_definitions(state, &ids),
+    )?;
+    // Cards can borrow other items' media (an album shows its first photos).
+    let borrowed: Vec<Id> = cards
+        .values()
+        .flat_map(|c| c.media_of.iter().copied())
+        .collect();
+    let lent = if borrowed.is_empty() {
+        HashMap::new()
+    } else {
+        una_media::load_stored_for_content(state, &borrowed).await?
+    };
+    Ok(ids
+        .into_iter()
+        .map(|id| {
+            let card = cards.get(&id).cloned().unwrap_or_default();
+            let mut own = media.remove(&id).unwrap_or_default();
+            if own.is_empty() {
+                own = card
+                    .media_of
+                    .iter()
+                    .filter_map(|other| lent.get(other))
+                    .flatten()
+                    .cloned()
+                    .collect();
+            }
+            let doc = ItemDoc {
+                format: FORMAT,
+                title: card.title,
+                text: card.text,
+                body_html: card.body_html,
+                media: own,
+                links: links.remove(&id).unwrap_or_default(),
+                poll: polls.remove(&id),
+            };
+            (id, doc)
+        })
+        .collect())
+}
+
+/// Stores documents built at `version`, unless their item has moved on
+/// since: a change that committed while they were built gave it a newer one.
+async fn store(state: &AppState, docs: &[(Id, i64, ItemDoc)]) -> Result<()> {
+    if docs.is_empty() {
+        return Ok(());
+    }
+    let mut ids = Vec::with_capacity(docs.len());
+    let mut versions = Vec::with_capacity(docs.len());
+    let mut values = Vec::with_capacity(docs.len());
+    for (id, version, doc) in docs {
+        ids.push(id.get());
+        versions.push(*version);
+        values.push(serde_json::to_value(doc).map_err(anyhow::Error::from)?);
+    }
+    sqlx::query!(
+        "INSERT INTO content_docs (content_id, version, built, doc)
+         SELECT d.id, d.version, d.version, d.doc
+         FROM UNNEST($1::bigint[], $2::bigint[], $3::jsonb[]) AS d(id, version, doc)
+         WHERE EXISTS (SELECT 1 FROM content c WHERE c.id = d.id)
+         ON CONFLICT (content_id) DO UPDATE SET built = EXCLUDED.built, doc = EXCLUDED.doc
+         WHERE content_docs.version = EXCLUDED.built",
+        &ids,
+        &versions,
+        &values,
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(())
+}
+
+/// Builds the document of a new activity's item ahead of its first reader.
+pub(crate) async fn warm(state: &AppState, activity: Id) -> Result<()> {
+    let Some(row) = sqlx::query!(
+        r#"SELECT c.id AS "id: Id", c.kind, COALESCE(d.version, 0) AS "version!"
+           FROM activities a JOIN content c ON c.id = a.object_id
+           LEFT JOIN content_docs d ON d.content_id = c.id
+           WHERE a.id = $1"#,
+        activity.get(),
+    )
+    .fetch_optional(state.db().rw())
+    .await?
+    else {
+        return Ok(());
+    };
+    if !state.ext::<Cards>().keepable(&row.kind) {
+        return Ok(());
+    }
+    resolve(
+        state,
+        &[Wanted {
+            id: row.id,
+            kind: &row.kind,
+            version: row.version,
+        }],
+    )
+    .await?;
+    Ok(())
+}

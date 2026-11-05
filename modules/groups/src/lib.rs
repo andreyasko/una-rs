@@ -17,13 +17,12 @@ pub mod events;
 mod members;
 mod model;
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use una_content::{Audience, ContextProvider, Contexts};
+use una_content::{Audience, ContextProvider, Contexts, Membership};
 use una_core::{Error, FieldError, Id, Result};
 use una_kernel::{
     AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemParams, ListParams,
@@ -237,14 +236,21 @@ impl ContextProvider for GroupContexts {
         &'a self,
         state: &'a AppState,
         profile: Id,
-    ) -> BoxFuture<'a, Result<Vec<Id>>> {
+    ) -> BoxFuture<'a, Result<Vec<Membership>>> {
         Box::pin(async move {
-            Ok(sqlx::query_scalar!(
-                r#"SELECT group_id AS "id: Id" FROM group_members WHERE profile_id = $1 AND status = 'active'"#,
+            Ok(sqlx::query!(
+                r#"SELECT group_id AS "id: Id", role IN ('owner', 'admin', 'moderator') AS "moderates!"
+                   FROM group_members WHERE profile_id = $1 AND status = 'active'"#,
                 profile.get(),
             )
-            .fetch_all(state.db().ro())
-            .await?)
+            .fetch_all(state.db().rw())
+            .await?
+            .into_iter()
+            .map(|m| Membership {
+                context: m.id,
+                moderates: m.moderates,
+            })
+            .collect())
         })
     }
 
@@ -283,28 +289,6 @@ impl ContextProvider for GroupContexts {
                 .await?
                 .and_then(|m| m.active_role());
             Ok(role.is_some_and(|r| r.at_least(Role::Moderator)))
-        })
-    }
-
-    fn moderated<'a>(
-        &'a self,
-        state: &'a AppState,
-        profile: Id,
-        contexts: Vec<Id>,
-    ) -> BoxFuture<'a, Result<HashSet<Id>>> {
-        Box::pin(async move {
-            let raw: Vec<i64> = contexts.iter().map(|c| c.get()).collect();
-            Ok(sqlx::query_scalar!(
-                r#"SELECT group_id AS "id: Id" FROM group_members
-                   WHERE profile_id = $1 AND group_id = ANY($2) AND status = 'active'
-                     AND role IN ('owner', 'admin', 'moderator')"#,
-                profile.get(),
-                &raw,
-            )
-            .fetch_all(state.db().ro())
-            .await?
-            .into_iter()
-            .collect())
         })
     }
 

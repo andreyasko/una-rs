@@ -1,27 +1,27 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", uri, layout AS \"layout: Layout\", title, title_key, visible_to\n               FROM pages ORDER BY uri LIMIT 1000",
+  "query": "SELECT uri, system, layout AS \"layout: Layout\", title, title_key, visible_to FROM pages WHERE id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id: Id",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "id"
-          }
-        }
-      },
-      {
-        "ordinal": 1,
         "name": "uri",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "pages",
             "name": "uri"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "system",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "system"
           }
         }
       },
@@ -83,7 +83,9 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Int8"
+      ]
     },
     "nullable": [
       false,
@@ -94,5 +96,5 @@
       true
     ]
   },
-  "hash": "a867a61b88bfd24f615d5208bafcd612d633459dd3c1cfc82d088da647206bec"
+  "hash": "3bd902b1faffa181f27b74d7480198bda3a6a6f885dce88f9fa08ab83adfa51d"
 }

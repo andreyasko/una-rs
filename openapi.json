@@ -1504,6 +1504,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "A system page (`system_page`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -13589,6 +13599,7 @@
         "required": [
           "id",
           "uri",
+          "system",
           "layout",
           "title",
           "blocks"
@@ -13599,6 +13610,10 @@
           },
           "uri": {
             "type": "string"
+          },
+          "system": {
+            "type": "boolean",
+            "description": "A page every site has (home, about, terms, privacy): it can be\nedited but not deleted, and keeps its path."
           },
           "layout": {
             "$ref": "#/components/schemas/Layout"
@@ -13675,6 +13690,7 @@
         "required": [
           "id",
           "uri",
+          "system",
           "layout",
           "title"
         ],
@@ -13684,6 +13700,9 @@
           },
           "uri": {
             "type": "string"
+          },
+          "system": {
+            "type": "boolean"
           },
           "layout": {
             "$ref": "#/components/schemas/Layout"

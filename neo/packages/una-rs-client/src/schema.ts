@@ -4272,6 +4272,11 @@ export interface components {
         PageDefinition: {
             id: components["schemas"]["Id"];
             uri: string;
+            /**
+             * @description A page every site has (home, about, terms, privacy): it can be
+             *     edited but not deleted, and keeps its path.
+             */
+            system: boolean;
             layout: components["schemas"]["Layout"];
             title: string;
             title_key?: string | null;
@@ -4291,6 +4296,7 @@ export interface components {
         PageSummary: {
             id: components["schemas"]["Id"];
             uri: string;
+            system: boolean;
             layout: components["schemas"]["Layout"];
             title: string;
             title_key?: string | null;
@@ -6542,6 +6548,15 @@ export interface operations {
             };
             /** @description `permission_denied` or `two_factor_required`. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A system page (`system_page`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

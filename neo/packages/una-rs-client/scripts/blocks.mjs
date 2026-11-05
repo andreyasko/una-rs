@@ -26,7 +26,7 @@ type GetResponse<P extends keyof paths> = paths[P] extends {
 export interface BlockData {
 ${data.join('\n')}
     /** Built into the layout module: the block's own text. */
-    'layout.text': { body_html: string };
+    'layout.text': { body_html: string; translations?: Record<string, string> };
     /** Built into the layout module: the menu it names, for this viewer. */
     'layout.menu': components['schemas']['MenuItem'][];
 }

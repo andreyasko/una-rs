@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM pages WHERE id = $1 RETURNING uri",
+  "query": "SELECT uri, system FROM pages WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -13,6 +13,17 @@
             "name": "uri"
           }
         }
+      },
+      {
+        "ordinal": 1,
+        "name": "system",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "system"
+          }
+        }
       }
     ],
     "parameters": {
@@ -21,8 +32,9 @@
       ]
     },
     "nullable": [
+      false,
       false
     ]
   },
-  "hash": "7f0762d5009a1a04bf661445e775cea40e5341d77c7bf094d33047ce3d74db81"
+  "hash": "bb6e30dece57cb4e4a072e88274fdd8c51104bafda35f7d74976d7aa46a41800"
 }

@@ -132,8 +132,13 @@ export function GroupView({ data: group }: { data: BlockData['groups.view'] }) {
     );
 }
 
+/** A text block in the viewer's language (`pt-BR`, then `pt`), or its default body. */
 export function TextView({ data }: { data: BlockData['layout.text'] }) {
-    return <RsHtml html={data.body_html} />;
+    const { i18n } = useTranslation();
+    const translations: Record<string, string> = data.translations ?? {};
+    const lang = i18n.language || '';
+    const html = translations[lang] ?? translations[lang.split('-')[0] ?? ''] ?? data.body_html;
+    return <RsHtml html={html} />;
 }
 
 /** A layout menu block: its links, one per row, with Lucide icons. */

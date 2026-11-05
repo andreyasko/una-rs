@@ -104,8 +104,25 @@ impl SettingsGroup for LayoutSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TextParams {
-    /// Rich text; sanitized when the page is saved.
+    /// Rich text; sanitized when the page is saved. `{site_title}` is
+    /// replaced by the site's name when the page is resolved.
     pub body_html: String,
+    /// The body in other languages, by locale (`ru`, `pt-BR`). Clients show
+    /// the viewer's language and fall back to `body_html`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub translations: std::collections::BTreeMap<String, String>,
+}
+
+/// Locales a text block can hold besides its default body.
+pub(crate) const MAX_TRANSLATIONS: usize = 40;
+
+/// A locale tag such as `en`, `pt-BR` or `zh-Hant`.
+pub(crate) fn valid_locale(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let first = parts.next().unwrap_or_default();
+    (2..=3).contains(&first.len())
+        && first.bytes().all(|b| b.is_ascii_lowercase())
+        && parts.all(|p| (2..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 /// Parameters of a menu block.

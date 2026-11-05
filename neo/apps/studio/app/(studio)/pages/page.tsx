@@ -75,6 +75,7 @@ export default function PagesList() {
                                     <div className="text-xs text-muted">{page.title || page.title_key || 'Untitled'}</div>
                                 </div>
                                 <div className="flex gap-2 text-xs text-muted">
+                                    {page.system && <span title="Every site has this page: it can be edited but not deleted or moved">System</span>}
                                     {page.visible_to && <span>{page.visible_to.length ? page.visible_to.join(', ') : 'hidden from everyone'}</span>}
                                     <span>{LAYOUT_NAMES[page.layout]}</span>
                                 </div>

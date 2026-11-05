@@ -115,8 +115,8 @@ export default function PageEditor() {
             <div className="space-y-6">
                 <Card>
                     <div className="grid gap-4 sm:grid-cols-2">
-                        <Field label="Path" error={errors.uri}>
-                            <Input value={uri} onChange={(e) => setUri(e.target.value)} />
+                        <Field label="Path" hint={page.data.system ? 'A system page keeps its path.' : undefined} error={errors.uri}>
+                            <Input value={uri} onChange={(e) => setUri(e.target.value)} disabled={page.data.system} />
                         </Field>
                         <Field label="Title" error={errors.title}>
                             <Input value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -182,7 +182,7 @@ export default function PageEditor() {
                 {saved && <Notice tone="ok">Saved.</Notice>}
                 <div className="flex flex-wrap justify-between gap-2">
                     <Button tone="primary" onClick={() => void save()} disabled={busy || orphaned.length > 0}>Save page</Button>
-                    <Button tone="danger" onClick={() => void remove()}>Delete page</Button>
+                    {!page.data.system && <Button tone="danger" onClick={() => void remove()}>Delete page</Button>}
                 </div>
             </div>
         </>

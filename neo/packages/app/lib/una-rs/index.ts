@@ -28,6 +28,7 @@ const MENUS: Record<string, string> = {
     sys_tabbar: 'main',
     sys_account_popup: 'account',
     sys_profile_stats: 'account',
+    sys_footer: 'footer',
 };
 
 /** The menu a `get_menu` call asks for, as NEO's menu data. */

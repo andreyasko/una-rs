@@ -320,7 +320,7 @@ async fn pages_are_checked_when_saved(pool: PgPool) {
     );
 
     let page = json!({
-        "uri": "/about",
+        "uri": "/team",
         "layout": "sidebar_right",
         "title": "About us",
         "blocks": [
@@ -345,14 +345,14 @@ async fn pages_are_checked_when_saved(pool: PgPool) {
         Some("uri_taken")
     );
 
-    let about = resolve(&app, &Auth::None, "/about").await.body;
+    let about = resolve(&app, &Auth::None, "/team").await.body;
     assert_eq!(blocks(&about), ["main/layout.text", "side/layout.menu"]);
     assert_eq!(
         block(&about, "layout.text")["data"]["body_html"],
         "<h2>Hi</h2>"
     );
     assert_eq!(block(&about, "layout.menu")["data"][0]["label"], "Home");
-    let native = resolve(&app, &Auth::None, "/about&platform=native")
+    let native = resolve(&app, &Auth::None, "/team&platform=native")
         .await
         .body;
     assert_eq!(blocks(&native).len(), 3);
@@ -412,16 +412,16 @@ async fn pages_are_checked_when_saved(pool: PgPool) {
         .put(
             &format!("/api/v1/admin/layout/pages/{id}"),
             &boss.auth,
-            json!({ "uri": "/about", "layout": "single", "visible_to": ["member"], "blocks": [] }),
+            json!({ "uri": "/team", "layout": "single", "visible_to": ["member"], "blocks": [] }),
         )
         .await;
     assert_eq!(replaced.status, StatusCode::OK, "{}", replaced.body);
     assert_eq!(
-        resolve(&app, &Auth::None, "/about").await.status,
+        resolve(&app, &Auth::None, "/team").await.status,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        resolve(&app, &ana.auth, "/about").await.body["cells"][0]["blocks"],
+        resolve(&app, &ana.auth, "/team").await.body["cells"][0]["blocks"],
         json!([])
     );
 
@@ -678,7 +678,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 43);
+    assert_eq!(pages.as_array().unwrap().len(), 46);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -894,4 +894,84 @@ async fn guests_get_pages_from_memory_for_a_while(pool: PgPool) {
     let fresh = resolve(&app, &Auth::None, "/posts").await.body;
     assert_eq!(titles(&fresh), ["Fresh"]);
     assert_eq!(fresh["title"], "All posts");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn every_site_has_about_terms_and_privacy(pool: PgPool) {
+    let app = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_kernel::SiteSettings {
+                name: "Ana & Co".into(),
+                ..una_kernel::SiteSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+    for (path, title_key) in [
+        ("/about", "page.about"),
+        ("/terms", "page.terms"),
+        ("/privacy", "page.privacy"),
+    ] {
+        let page = resolve(&app, &Auth::None, path).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}: {}", page.body);
+        assert_eq!(page.body["title_key"], title_key, "{path}");
+        let text = block(&page.body, "layout.text");
+        let html = text["data"]["body_html"].as_str().unwrap();
+        assert!(!html.contains("{site_title}"), "{path}");
+        if path != "/about" {
+            assert!(
+                html.contains("Ana &amp; Co"),
+                "{path}: the site's name, escaped"
+            );
+        }
+    }
+    let footer = app.get("/api/v1/layout/menus/footer", &Auth::None).await;
+    assert_eq!(footer.status, StatusCode::OK);
+    let paths: Vec<&str> = footer.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["target"]["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["/about", "/terms", "/privacy"]);
+
+    // System pages can be edited, but not deleted or moved.
+    let boss = admin(&app).await;
+    let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
+    let about = pages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["uri"] == "/about")
+        .unwrap();
+    assert_eq!(about["system"], true);
+    let id = about["id"].as_str().unwrap();
+    let path = format!("/api/v1/admin/layout/pages/{id}");
+    let mut page = app.get(&path, &boss.auth).await.body;
+    let deleted = app.delete(&path, &boss.auth).await;
+    assert_eq!(deleted.code(), Some("system_page"));
+    page["uri"] = json!("/about-us");
+    let moved = app.put(&path, &boss.auth, page.clone()).await;
+    assert_eq!(moved.code(), Some("system_page_path"));
+
+    // A text block can carry other languages; each is sanitized.
+    page["uri"] = json!("/about");
+    page["blocks"][0]["params"] = json!({
+        "body_html": "<p>Hello {site_title}</p>",
+        "translations": { "de": "<p>Hallo</p><script>alert(1)</script>", "pt-BR": "<p>Olá</p>" },
+    });
+    let saved = app.put(&path, &boss.auth, page.clone()).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let resolved = resolve(&app, &Auth::None, "/about").await.body;
+    let data = &block(&resolved, "layout.text")["data"];
+    assert_eq!(data["body_html"], "<p>Hello Ana &amp; Co</p>");
+    assert_eq!(data["translations"]["de"], "<p>Hallo</p>");
+    assert_eq!(data["translations"]["pt-BR"], "<p>Olá</p>");
+    page["blocks"][0]["params"] =
+        json!({ "body_html": "<p>x</p>", "translations": { "not a locale": "x" } });
+    let bad = app.put(&path, &boss.auth, page).await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
 }

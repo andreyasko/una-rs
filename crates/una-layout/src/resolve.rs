@@ -225,7 +225,7 @@ async fn fill(
     };
     match kind(state, &row.kind) {
         None => return Ok(None),
-        Some(Kind::Text) => block.data = Some(row.params.clone()),
+        Some(Kind::Text) => block.data = Some(text_data(state, &row.params)),
         Some(Kind::Menu) => {
             let menu = serde_json::from_value::<MenuParams>(row.params.clone())
                 .map_err(|e| Error::Internal(e.into()))?;
@@ -458,4 +458,30 @@ async fn menu(
 ) -> ApiResult<Json<Menu>> {
     let items = load_menu(&state, &viewer, &name, query.platform).await?;
     Ok(Json(Menu { name, items }))
+}
+
+/// A text block's stored parameters with `{site_title}` replaced by the
+/// site's name, escaped for HTML.
+fn text_data(state: &AppState, params: &Value) -> Value {
+    let site = state.settings().get::<una_kernel::SiteSettings>();
+    let name = site.name.as_str();
+    let name = name
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    let fill = |v: &Value| match v {
+        Value::String(html) => Value::String(html.replace("{site_title}", &name)),
+        other => other.clone(),
+    };
+    let mut data = params.clone();
+    if let Some(body) = data.get("body_html").map(fill) {
+        data["body_html"] = body;
+    }
+    if let Some(Value::Object(translations)) = data.get_mut("translations") {
+        for body in translations.values_mut() {
+            *body = fill(body);
+        }
+    }
+    data
 }

@@ -556,6 +556,17 @@ export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'd
                 </View>
             ) : form.name === 'identity.register' ? (
                 <View className="items-start">
+                    <Text className="text-sm text-muted-foreground">
+                        {t('By signing up, you agree to the')}{' '}
+                        <Text className="text-sm text-accent underline" accessibilityRole="link" onPress={() => router.push('/terms')}>
+                            {t('Terms of Service')}
+                        </Text>{' '}
+                        {t('and')}{' '}
+                        <Text className="text-sm text-accent underline" accessibilityRole="link" onPress={() => router.push('/privacy')}>
+                            {t('Privacy Policy')}
+                        </Text>
+                        .
+                    </Text>
                     <NeoButton style="link" label={t('I have an account')} onPress={() => router.push('/login')} />
                     {!hidden.invite && <NeoButton style="link" label={t('Request an invitation')} onPress={() => router.push('/request-invite')} />}
                 </View>

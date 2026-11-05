@@ -39,7 +39,7 @@ export interface BlockData {
     "videos.list": GetResponse<"/api/v1/videos">;
     "videos.view": GetResponse<"/api/v1/videos/{id}">;
     /** Built into the layout module: the block's own text. */
-    'layout.text': { body_html: string };
+    'layout.text': { body_html: string; translations?: Record<string, string> };
     /** Built into the layout module: the menu it names, for this viewer. */
     'layout.menu': components['schemas']['MenuItem'][];
 }

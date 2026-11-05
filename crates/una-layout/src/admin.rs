@@ -142,6 +142,9 @@ pub struct BlockDefinition {
 pub struct PageDefinition {
     pub id: Id,
     pub uri: String,
+    /// A page every site has (home, about, terms, privacy): it can be
+    /// edited but not deleted, and keeps its path.
+    pub system: bool,
     pub layout: Layout,
     pub title: String,
     pub title_key: Option<String>,
@@ -153,6 +156,7 @@ pub struct PageDefinition {
 pub struct PageSummary {
     pub id: Id,
     pub uri: String,
+    pub system: bool,
     pub layout: Layout,
     pub title: String,
     pub title_key: Option<String>,
@@ -211,7 +215,34 @@ fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<Value>> {
                 Value::Null
             }
             Some(Kind::Text) => match serde_json::from_value::<TextParams>(block.params.clone()) {
-                Ok(text) => json!({ "body_html": sanitize(&text.body_html).html }),
+                Ok(text) if text.translations.len() > crate::MAX_TRANSLATIONS => {
+                    errors.push(FieldError::new(
+                        at("params.translations"),
+                        "too_many",
+                        format!("At most {} languages.", crate::MAX_TRANSLATIONS),
+                    ));
+                    Value::Null
+                }
+                Ok(text) if !text.translations.keys().all(|l| crate::valid_locale(l)) => {
+                    errors.push(FieldError::new(
+                        at("params.translations"),
+                        "invalid_locale",
+                        "Name each language by its locale, such as `de` or `pt-BR`.",
+                    ));
+                    Value::Null
+                }
+                Ok(text) => {
+                    let translations: serde_json::Map<String, Value> = text
+                        .translations
+                        .iter()
+                        .map(|(locale, body)| (locale.clone(), Value::String(sanitize(body).html)))
+                        .collect();
+                    let mut stored = json!({ "body_html": sanitize(&text.body_html).html });
+                    if !translations.is_empty() {
+                        stored["translations"] = Value::Object(translations);
+                    }
+                    stored
+                }
                 Err(e) => {
                     errors.push(FieldError::new(
                         at("params"),
@@ -336,7 +367,7 @@ async fn write_blocks(
 
 async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     let page = sqlx::query!(
-        r#"SELECT uri, layout AS "layout: Layout", title, title_key, visible_to FROM pages WHERE id = $1"#,
+        r#"SELECT uri, system, layout AS "layout: Layout", title, title_key, visible_to FROM pages WHERE id = $1"#,
         id.get()
     )
     .fetch_optional(&mut *conn)
@@ -352,6 +383,7 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     Ok(PageDefinition {
         id,
         uri: page.uri,
+        system: page.system,
         layout: page.layout,
         title: page.title,
         title_key: page.title_key,
@@ -391,7 +423,7 @@ async fn list_pages(
     Ok(Json(
         sqlx::query_as!(
             PageSummary,
-            r#"SELECT id AS "id: Id", uri, layout AS "layout: Layout", title, title_key, visible_to
+            r#"SELECT id AS "id: Id", uri, system, layout AS "layout: Layout", title, title_key, visible_to
                FROM pages ORDER BY uri LIMIT 1000"#
         )
         .fetch_all(state.db().ro())
@@ -484,6 +516,17 @@ async fn update_page(
     let account = require_admin_change(&state, &viewer).await?;
     let params = validate_page(&state, &input)?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let current = sqlx::query!(
+        "SELECT uri, system FROM pages WHERE id = $1 FOR UPDATE",
+        id.get()
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Error::from)?
+    .ok_or(Error::not_found("page"))?;
+    if current.system && current.uri != input.uri {
+        return Err(Error::conflict("system_page_path").into());
+    }
     let updated = sqlx::query!(
         "UPDATE pages SET uri = $2, layout = $3, title = $4, title_key = $5, visible_to = $6, updated_at = now()
          WHERE id = $1",
@@ -522,7 +565,11 @@ async fn update_page(
 
 #[utoipa::path(
     delete, path = "/admin/layout/pages/{id}", tag = "layout", operation_id = "deletePage", params(("id" = Id, Path)),
-    responses((status = 204), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+    responses(
+        (status = 204),
+        (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "A system page (`system_page`).", body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn delete_page(
     State(state): State<AppState>,
@@ -531,10 +578,20 @@ async fn delete_page(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer).await?;
-    let uri = sqlx::query_scalar!("DELETE FROM pages WHERE id = $1 RETURNING uri", id.get())
+    let system = sqlx::query_scalar!("SELECT system FROM pages WHERE id = $1", id.get())
         .fetch_optional(state.db().rw())
         .await
         .map_err(Error::from)?;
+    if system == Some(true) {
+        return Err(Error::conflict("system_page").into());
+    }
+    let uri = sqlx::query_scalar!(
+        "DELETE FROM pages WHERE id = $1 AND NOT system RETURNING uri",
+        id.get()
+    )
+    .fetch_optional(state.db().rw())
+    .await
+    .map_err(Error::from)?;
     state
         .ext::<crate::cache::LayoutCache>()
         .reload(state.db())

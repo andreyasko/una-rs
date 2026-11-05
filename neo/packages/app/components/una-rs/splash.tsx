@@ -2,14 +2,15 @@
  * The `una_rs_splash` element: what a guest sees instead of the home page
  * when una-rs sends `splash` with it. The same layout as NEO's splash for
  * UNA (`ui/molecules/sections/splash.js`), with the words and switches
- * from una-rs's splash settings and the una-rs sign-in form.
+ * from una-rs's splash settings and the una-rs sign-in form. It sits in the
+ * page shell, whose footer it keeps (NEO's own splash replaces the shell
+ * and draws one itself).
  */
 import { useTranslation } from 'react-i18next';
 import { H1, Text } from 'app/design/typography';
 import { Row, View } from 'app/design/view';
 import Link from 'app/ui/atoms/link';
 import Illustration from 'app/ui/molecules/content/illustration';
-import MenuFooter from 'app/components/nav/menu-footer';
 import { PageHeaderOptions } from 'app/ui/molecules/header/options';
 import { appSetting } from 'app/lib/util';
 import type { Schema } from 'app/lib/una-rs/client';
@@ -62,7 +63,6 @@ export default function RsSplash({ data }: { data: Splash }) {
                     </View>
                 )}
             </View>
-            {data.footer && <MenuFooter />}
         </View>
     );
 }

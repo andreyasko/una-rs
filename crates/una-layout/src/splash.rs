@@ -40,8 +40,6 @@ pub struct SplashSettings {
     pub sign_in: bool,
     /// The link to create an account.
     pub sign_up: bool,
-    /// The footer menu's links (about, terms, privacy).
-    pub footer: bool,
 }
 
 impl Default for SplashSettings {
@@ -55,7 +53,6 @@ impl Default for SplashSettings {
             illustration: true,
             sign_in: true,
             sign_up: true,
-            footer: true,
         }
     }
 }
@@ -135,7 +132,6 @@ pub struct Splash {
     pub illustration: bool,
     pub sign_in: bool,
     pub sign_up: bool,
-    pub footer: bool,
 }
 
 impl From<SplashSettings> for Splash {
@@ -147,7 +143,6 @@ impl From<SplashSettings> for Splash {
             illustration: s.illustration,
             sign_in: s.sign_in,
             sign_up: s.sign_up,
-            footer: s.footer,
         }
     }
 }

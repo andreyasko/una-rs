@@ -28,6 +28,8 @@
     "NEO_EDGE",
     "NEO_BACKEND",
     "NEXT_PUBLIC_NEO_BACKEND",
+    "NEXT_PUBLIC_STUDIO_URL",
+    "STUDIO_URL",
     "UNA_RS_URL"
   ],
   "tasks": {

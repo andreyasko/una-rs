@@ -34,6 +34,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(resolve))
         .routes(routes!(menu))
+        .routes(routes!(preview))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -498,4 +499,122 @@ fn text_data(state: &AppState, params: &Value) -> Value {
         }
     }
     data
+}
+
+/// A page being edited, to see before saving it.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PagePreviewRequest {
+    pub page: crate::admin::PageInput,
+    /// A path the page's pattern matches, such as `/posts/123`, whose
+    /// segments fill the blocks' parameters. Without one, blocks that need
+    /// a segment come back with an error.
+    pub path: Option<String>,
+    #[serde(default)]
+    pub platform: Platform,
+    /// See the page as a guest does, not as yourself.
+    #[serde(default)]
+    pub as_guest: bool,
+}
+
+/// A page as it would resolve, without saving it: checked as a save would
+/// check it, then filled with each block's data for the viewer asked for.
+/// Blocks are numbered from 1 in the order given, so an editor can tell
+/// which is which. Disabled blocks and ones hidden from that viewer or
+/// platform are left out, as they would be.
+#[utoipa::path(
+    post, path = "/admin/layout/preview", tag = "layout", operation_id = "previewPage",
+    request_body = PagePreviewRequest,
+    responses(
+        (status = 200, body = ResolvedPage),
+        (status = 403, description = "`permission_denied` or `two_factor_required`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn preview(
+    State(state): State<AppState>,
+    Extension(api): Extension<ApiRouter>,
+    admin: una_identity::Viewer,
+    Json(request): Json<PagePreviewRequest>,
+) -> ApiResult<Json<ResolvedPage>> {
+    una_admin::require_admin(&state, &admin).await?;
+    let stored = crate::admin::validate_page(&state, &request.page)?;
+    let page = &request.page;
+    let pattern = Pattern::parse(&page.uri)
+        .map_err(|_| Error::invalid("uri", "invalid_uri", "Not a page path."))?;
+    let params = match request.path.as_deref() {
+        Some(path) => segments(path)
+            .and_then(|parts| pattern.matches(&parts))
+            .ok_or_else(|| {
+                Error::invalid(
+                    "path",
+                    "path_mismatch",
+                    "The path doesn't match the page's pattern.",
+                )
+            })?,
+        None => BTreeMap::new(),
+    };
+    let viewer = if request.as_guest {
+        MaybeViewer(None)
+    } else {
+        MaybeViewer(Some(admin))
+    };
+    let roles = viewer.roles();
+    let rows: Vec<BlockRow> = page
+        .blocks
+        .iter()
+        .zip(stored)
+        .enumerate()
+        .filter(|(_, (b, _))| b.enabled)
+        .map(|(i, (b, params))| BlockRow {
+            id: Id::from_raw(i as i64 + 1),
+            cell: b.cell.clone(),
+            kind: b.kind.clone(),
+            params,
+            title: b.title.clone(),
+            title_key: b.title_key.clone(),
+            visible_to: b.visible_to.clone(),
+            platforms: b
+                .platforms
+                .as_ref()
+                .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect()),
+        })
+        .filter(|b| {
+            allows(b.visible_to.as_deref(), &roles)
+                && on_platform(b.platforms.as_deref(), request.platform)
+        })
+        .collect();
+    let pending: Vec<_> = rows
+        .iter()
+        .map(|b| fill(&state, &api, &viewer, b, &params, request.platform))
+        .collect();
+    let filled: Vec<Result<Option<ResolvedBlock>>> = futures::stream::iter(pending)
+        .buffered(CONCURRENT_BLOCKS)
+        .collect()
+        .await;
+    let mut cells: Vec<Cell> = page
+        .layout
+        .cells()
+        .iter()
+        .map(|name| Cell {
+            name: (*name).to_owned(),
+            blocks: Vec::new(),
+        })
+        .collect();
+    for (row, block) in rows.iter().zip(filled) {
+        if let Some(block) = block?
+            && let Some(cell) = cells.iter_mut().find(|c| c.name == row.cell)
+        {
+            cell.blocks.push(block);
+        }
+    }
+    Ok(Json(ResolvedPage {
+        id: Id::from_raw(0),
+        uri: page.uri.clone(),
+        layout: page.layout,
+        title: page.title.clone(),
+        title_key: page.title_key.clone(),
+        params,
+        cells,
+        splash: None,
+    }))
 }

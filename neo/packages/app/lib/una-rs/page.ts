@@ -229,6 +229,15 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
     if (missing) {
         return { status: 404, code: 404, data: { title: '', page_status: 404, user, elements: {} } };
     }
+    return { status: 200, data: pageData(page, normalized, messages, user) };
+}
+
+/**
+ * NEO's page data for a resolved una-rs page at `normalized` (`/` for home):
+ * its cells as UNA elements, its title from the catalog. The page shell and
+ * Studio's live preview both use it.
+ */
+export function pageData(page: ResolvedPage, normalized: string, messages: Messages, user: PageData['user']): PageData {
     // Block titles from una-rs's catalog where a block has none of its own.
     for (const cell of page.cells) {
         for (const block of cell.blocks) block.title ||= (block.title_key && messages[block.title_key]) || '';
@@ -260,8 +269,6 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
         elements[key] = [...(elements[key] ?? []), ...blocks];
     }
     return {
-        status: 200,
-        data: {
             id: page.id,
             title,
             name: title,
@@ -287,6 +294,5 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
             config: '',
             elements,
             user,
-        },
     };
 }

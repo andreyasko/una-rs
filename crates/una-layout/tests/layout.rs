@@ -1027,3 +1027,85 @@ async fn guests_get_the_splash_on_the_home_page(pool: PgPool) {
         .await;
     assert_eq!(denied.status, StatusCode::FORBIDDEN);
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admins_preview_pages_before_saving_them(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = admin(&app).await;
+    let post = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "A post", "body_html": "<p>Body</p>" }),
+        )
+        .await;
+    assert_eq!(post.status, StatusCode::CREATED, "{}", post.body);
+    let post_id = post.body["id"].as_str().unwrap().to_owned();
+    app.kernel.run_pending().await.unwrap();
+
+    let draft = json!({
+        "uri": "/showcase/{id}",
+        "layout": "sidebar_right",
+        "title": "Showcase",
+        "blocks": [
+            { "cell": "main", "kind": "layout.text", "params": { "body_html": "<p>Hi {site_title}</p><script>x()</script>" } },
+            { "cell": "main", "kind": "posts.view", "params": {} },
+            { "cell": "side", "kind": "layout.menu", "params": { "menu": "main" }, "visible_to": ["member"] },
+            { "cell": "side", "kind": "timeline.public", "params": { "limit": 3 }, "enabled": false },
+        ],
+    });
+    let preview = |body: serde_json::Value| {
+        let app = &app;
+        let auth = boss.auth.clone();
+        async move { app.post("/api/v1/admin/layout/preview", &auth, body).await }
+    };
+
+    // Without a path, blocks that need the item say so.
+    let bare = preview(json!({ "page": draft })).await;
+    assert_eq!(bare.status, StatusCode::OK, "{}", bare.body);
+    assert_eq!(
+        blocks(&bare.body),
+        ["main/layout.text", "main/posts.view", "side/layout.menu"]
+    );
+    let text = block(&bare.body, "layout.text");
+    assert_eq!(text["id"], "1");
+    assert!(
+        !text["data"]["body_html"]
+            .as_str()
+            .unwrap()
+            .contains("script")
+    );
+    assert!(block(&bare.body, "posts.view")["error"].is_object());
+
+    // With one, they're filled; nothing is saved.
+    let real = preview(json!({ "page": draft, "path": format!("/showcase/{post_id}") })).await;
+    assert_eq!(block(&real.body, "posts.view")["data"]["title"], "A post");
+    assert_eq!(
+        resolve(&app, &boss.auth, &format!("/showcase/{post_id}"))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // As a guest: member-only blocks drop out.
+    let guest = preview(json!({ "page": draft, "as_guest": true })).await;
+    assert_eq!(blocks(&guest.body), ["main/layout.text", "main/posts.view"]);
+
+    let mismatch = preview(json!({ "page": draft, "path": "/elsewhere/1" })).await;
+    assert_eq!(mismatch.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut broken = draft.clone();
+    broken["blocks"][0]["kind"] = json!("nope.nothing");
+    assert_eq!(
+        preview(json!({ "page": broken })).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let denied = app
+        .post(
+            "/api/v1/admin/layout/preview",
+            &ana.auth,
+            json!({ "page": draft }),
+        )
+        .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+}

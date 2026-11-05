@@ -1610,6 +1610,55 @@
         }
       }
     },
+    "/api/v1/admin/layout/preview": {
+      "post": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "A page as it would resolve, without saving it: checked as a save would\ncheck it, then filled with each block's data for the viewer asked for.\nBlocks are numbered from 1 in the order given, so an editor can tell\nwhich is which. Disabled blocks and ones hidden from that viewer or\nplatform are left out, as they would be.",
+        "operationId": "previewPage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PagePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/modules": {
       "get": {
         "tags": [
@@ -13852,6 +13901,32 @@
           }
         }
       },
+      "PagePreviewRequest": {
+        "type": "object",
+        "description": "A page being edited, to see before saving it.",
+        "required": [
+          "page"
+        ],
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PageInput"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A path the page's pattern matches, such as `/posts/123`, whose\nsegments fill the blocks' parameters. Without one, blocks that need\na segment come back with an error."
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "as_guest": {
+            "type": "boolean",
+            "description": "See the page as a guest does, not as yourself."
+          }
+        }
+      },
       "PageSummary": {
         "type": "object",
         "required": [
@@ -17169,8 +17244,7 @@
           "translations",
           "illustration",
           "sign_in",
-          "sign_up",
-          "footer"
+          "sign_up"
         ],
         "properties": {
           "title": {
@@ -17196,9 +17270,6 @@
             "type": "boolean"
           },
           "sign_up": {
-            "type": "boolean"
-          },
-          "footer": {
             "type": "boolean"
           }
         }

@@ -450,6 +450,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/layout/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A page as it would resolve, without saving it: checked as a save would
+         *     check it, then filled with each block's data for the viewer asked for.
+         *     Blocks are numbered from 1 in the order given, so an editor can tell
+         *     which is which. Disabled blocks and ones hidden from that viewer or
+         *     platform are left out, as they would be.
+         */
+        post: operations["previewPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/modules": {
         parameters: {
             query?: never;
@@ -4348,6 +4371,19 @@ export interface components {
             visible_to?: string[] | null;
             blocks?: components["schemas"]["BlockInput"][];
         };
+        /** @description A page being edited, to see before saving it. */
+        PagePreviewRequest: {
+            page: components["schemas"]["PageInput"];
+            /**
+             * @description A path the page's pattern matches, such as `/posts/123`, whose
+             *     segments fill the blocks' parameters. Without one, blocks that need
+             *     a segment come back with an error.
+             */
+            path?: string | null;
+            platform?: components["schemas"]["Platform"];
+            /** @description See the page as a guest does, not as yourself. */
+            as_guest?: boolean;
+        };
         PageSummary: {
             id: components["schemas"]["Id"];
             uri: string;
@@ -5229,7 +5265,6 @@ export interface components {
             illustration: boolean;
             sign_in: boolean;
             sign_up: boolean;
-            footer: boolean;
         };
         /** @description The splash's words in one language. */
         SplashText: {
@@ -6704,6 +6739,46 @@ export interface operations {
             };
             /** @description A system page (`system_page`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PagePreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedPage"];
+                };
+            };
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

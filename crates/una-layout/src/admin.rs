@@ -165,7 +165,7 @@ pub struct PageSummary {
 
 /// Checks a page and returns its blocks' stored parameters: normalized by
 /// their type, with text sanitized.
-fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<Value>> {
+pub(crate) fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<Value>> {
     let mut errors = Vec::new();
     let pattern = match Pattern::parse(&input.uri) {
         Ok(p) => Some(p),

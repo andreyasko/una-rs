@@ -3,6 +3,7 @@
  * component for its kind. Data is typed per kind by the generated client.
  */
 import { useEffect, type ComponentType } from 'react';
+import { isWeb } from 'app/lib/util';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { BlockWrapper as JsBlockWrapper } from 'app/components/block-wrapper';
@@ -14,6 +15,7 @@ import { refreshLists } from 'app/lib/una-rs/actions';
 import { useMyGroups } from 'app/lib/una-rs/my-groups';
 import { layoutForList } from 'app/customization/functions';
 import { rs, type BlockData, type BlockKind, type Page, type TypedBlock } from 'app/lib/una-rs/client';
+import type { PreviewBlock } from 'app/lib/una-rs/samples';
 import { CommentComposer, FeedComposer } from './actions';
 import { AgentChat } from './agent-chat';
 import { ActivityCard, CommentItem, DiscussionCard, GroupCard, InviteItem, NotificationItem, PostCard } from './cards';
@@ -172,14 +174,45 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
 type ElementProps = { data: TypedBlock; blockWrapperProps?: Record<string, any> };
 
 export default function UnaRsBlock({ data: block, blockWrapperProps }: ElementProps) {
-    if (block.error) return null;
+    const preview = (block as PreviewBlock).preview;
     const Item = (LISTS[block.kind] ?? VIEWS[block.kind]) as ComponentType<{ block: TypedBlock }> | undefined;
-    if (!Item) return null;
-    // Lists draw their own title and cards; views sit on the block's surface.
-    if (block.kind in LISTS) return <Item block={block} />;
+    let inner: React.ReactNode = null;
+    if (block.error || !Item) {
+        // In Studio's preview a block that can't show says so; on the site it's left out.
+        if (!preview) return null;
+        inner = <PreviewProblem block={block} />;
+    } else if (block.kind in LISTS) {
+        // Lists draw their own title and cards; views sit on the block's surface.
+        inner = <Item block={block} />;
+    } else {
+        inner = (
+            <BlockWrapper {...blockWrapperProps}>
+                <Item block={block} />
+            </BlockWrapper>
+        );
+    }
+    if (!preview) return inner;
     return (
-        <BlockWrapper {...blockWrapperProps}>
-            <Item block={block} />
-        </BlockWrapper>
+        // `data-rs-block`, which the preview picks blocks by (web only).
+        <View {...((isWeb ? { 'data-rs-block': block.id } : {}) as object)} className="relative">
+            {inner}
+            {preview.sample && (
+                <View pointerEvents="none" className="absolute top-2 right-2 rounded-full bg-amber-400/90 px-2 py-0.5">
+                    <Text className="text-[11px] font-semibold text-amber-950">{'Sample'}</Text>
+                </View>
+            )}
+        </View>
+    );
+}
+
+/** A block the preview can't draw: its type has no view here, or its data failed. */
+function PreviewProblem({ block }: { block: TypedBlock }) {
+    return (
+        <View className="rounded-2xl border border-dashed border-border p-4">
+            <Text className="text-sm font-medium text-foreground">{block.title || block.kind}</Text>
+            <Text className="text-xs text-muted-foreground">
+                {block.error ? `No data to show (${block.error.code ?? block.error.status}).` : 'This block type has no view in NEO yet.'}
+            </Text>
+        </View>
     );
 }

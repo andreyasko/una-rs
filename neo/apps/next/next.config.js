@@ -202,6 +202,8 @@ const nextConfig = {
             '',
         // `una-rs` switches pages and lists to a una-rs server (app/lib/una-rs).
         NEXT_PUBLIC_NEO_BACKEND: process.env.NEXT_PUBLIC_NEO_BACKEND || process.env.NEO_BACKEND || '',
+        // Studio, which frames /studio-preview to show pages as they're edited.
+        NEXT_PUBLIC_STUDIO_URL: process.env.NEXT_PUBLIC_STUDIO_URL || process.env.STUDIO_URL || '',
         // Preview backends (see UNA_PREVIEW_DOMAIN in proxy.js); the browser needs it for
         // the image allowlist. Only the domain, never the key.
         NEXT_PUBLIC_UNA_PREVIEW_DOMAIN:
@@ -251,7 +253,19 @@ const nextConfig = {
         };
     },
     async headers() {
+        const studio = (() => {
+            try {
+                return new URL(process.env.NEXT_PUBLIC_STUDIO_URL || process.env.STUDIO_URL || '').origin;
+            } catch {
+                return null;
+            }
+        })();
         return [
+            {
+                // Studio's live preview: only Studio may frame it.
+                source: '/studio-preview',
+                headers: [{ key: 'Content-Security-Policy', value: `frame-ancestors ${studio ?? "'none'"}` }],
+            },
             {
                 // Unversioned URLs (older pages, links from outside): a Lucide upgrade must reach browsers.
                 source: '/lucide/:path*',

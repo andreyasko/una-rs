@@ -144,6 +144,18 @@ function SchemaField({ name, schema: raw, defs, value, onChange, errors, path }:
             );
         }
         case 'string':
+            // Rich text (`*_html`) gets room to write in.
+            if (name.endsWith('_html') || name === 'body_html')
+                return (
+                    <Field label={title} hint={hint ?? 'HTML: paragraphs, headings, lists, links. Anything else is removed when saved.'} error={error}>
+                        <textarea
+                            rows={10}
+                            value={value == null ? '' : String(value)}
+                            onChange={(e) => onChange(e.target.value === '' && nullable ? null : e.target.value)}
+                            className="field w-full rounded-lg px-3 py-2 font-mono text-xs leading-5"
+                        />
+                    </Field>
+                );
             return (
                 <Field label={title} hint={hint} error={error}>
                     <Input

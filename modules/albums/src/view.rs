@@ -113,9 +113,10 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
 
 /// The first `per_album` published, approved items of each album, in
 /// order, among those sharing the album's author, audience and group:
-/// they're visible to whoever may see the album.
+/// they're visible to whoever may see the album. Read from `pool`: the
+/// primary when the result is kept.
 pub(crate) async fn preview_items(
-    state: &AppState,
+    pool: &sqlx::PgPool,
     albums: &[Id],
     per_album: i64,
 ) -> Result<HashMap<Id, Vec<Id>>> {
@@ -134,7 +135,7 @@ pub(crate) async fn preview_items(
         &raw,
         per_album,
     )
-    .fetch_all(state.db().ro())
+    .fetch_all(pool)
     .await?;
     let mut grouped: HashMap<Id, Vec<Id>> = HashMap::new();
     for r in rows {
@@ -172,7 +173,7 @@ pub(crate) async fn hydrate(
     let contexts = state.ext::<una_content::Contexts>();
     let (authors, preview, counts, marks, mut links, moderated) = futures::try_join!(
         una_identity::load_profiles_by_ids(state, &author_ids),
-        preview_items(state, &ids, CARD_PREVIEW),
+        preview_items(state.db().ro(), &ids, CARD_PREVIEW),
         item_counts(state, &ids),
         ViewerMarks::load(state, ctx, &ids),
         una_social::links_for(state, &ids),

@@ -201,6 +201,11 @@ impl una_social::ModerationHooks for AlbumModeration {
 /// first photos and videos. Those share the album's author, audience and
 /// group, so whoever sees the album in a feed may see them; only published,
 /// approved ones are lent.
+///
+/// Cards are kept in memory and in prebuilt documents. Besides the album's
+/// row, triggers watch what its preview depends on: which items it holds
+/// and in what order (`file_items`), their shared rows (`content`: state,
+/// moderation, audience, group, roles) and their media.
 struct AlbumCards;
 
 impl CardSource for AlbumCards {
@@ -219,9 +224,9 @@ impl CardSource for AlbumCards {
                 r#"SELECT id AS "id: Id", title, text FROM albums WHERE id = ANY($1)"#,
                 &raw
             )
-            .fetch_all(state.db().ro())
+            .fetch_all(state.db().rw())
             .await?;
-            let mut preview = view::preview_items(state, ids, FEED_PREVIEW).await?;
+            let mut preview = view::preview_items(state.db().rw(), ids, FEED_PREVIEW).await?;
             Ok(rows
                 .into_iter()
                 .map(|r| {
@@ -235,11 +240,6 @@ impl CardSource for AlbumCards {
                 })
                 .collect())
         })
-    }
-
-    /// The card shows other items, which change on their own.
-    fn cacheable(&self) -> bool {
-        false
     }
 }
 

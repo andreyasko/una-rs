@@ -47,8 +47,11 @@ Profiles are their own entity, kept in memory.
 - Modules describe their items through the `CardSource` trait they
   already implement, as UNA modules plug into the timeline today
   (`get_timeline_post` hooks), moved from read time to write time. A kind
-  whose card shows other items (an album's first photos) says so
-  (`cacheable() == false`) and is built for every page instead of kept.
+  whose card shows other items, such as an album's first photos, is kept
+  too, with triggers on what it shows: albums watch their items' membership
+  and order, the items' shared rows and their media. A kind that can't say
+  when its card changes opts out (`cacheable() == false`) and is built for
+  every page.
 - **Versions, not deletion.** Triggers give an item a new version from
   one sequence in the same transaction as any change to its card, media,
   links or poll. A feed's page query reads each item's current version,

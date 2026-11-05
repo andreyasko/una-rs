@@ -287,3 +287,101 @@ async fn albums_refuse_other_kinds_and_bad_titles(pool: PgPool) {
     // Nothing was written by the refused requests.
     assert!(field(&app.get("/api/v1/albums", &ana.auth).await.body, "title").is_empty());
 }
+
+/// The album in the public feed, as a guest sees it: title and how many
+/// photos its card shows.
+async fn in_feed(app: &TestApp, album: &str) -> Option<(String, usize)> {
+    let page = app.get("/api/v1/feeds/public", &Auth::None).await.body;
+    page["items"].as_array().unwrap().iter().find_map(|a| {
+        let item = &a["object"];
+        (item["id"].as_str() == Some(album)).then(|| {
+            (
+                item["card"]["title"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                item["media"].as_array().map_or(0, Vec::len),
+            )
+        })
+    })
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn album_cards_in_feeds_follow_their_photos(pool: PgPool) {
+    // Album cards are kept in memory and in prebuilt documents; every
+    // change below must reach the feed at once.
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let first = upload(&app, &ana, "one.jpg", &jpeg()).await;
+    let created = app
+        .post(
+            "/api/v1/albums",
+            &ana.auth,
+            json!({ "title": "Trip", "media_ids": [first] }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let album = created.body["id"].as_str().unwrap().to_owned();
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(in_feed(&app, &album).await, Some(("Trip".into(), 1)));
+    let kept: (i64, Option<i64>) =
+        sqlx::query_as("SELECT version, built FROM content_docs WHERE content_id = $1")
+            .bind(album.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept.1, Some(kept.0), "the album's document is kept");
+
+    let more = [
+        upload(&app, &ana, "two.jpg", &jpeg()).await,
+        upload(&app, &ana, "three.jpg", &jpeg()).await,
+    ];
+    let added = app
+        .post(
+            &format!("/api/v1/albums/{album}/items"),
+            &ana.auth,
+            json!({ "media_ids": more }),
+        )
+        .await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
+    assert_eq!(in_feed(&app, &album).await, Some(("Trip".into(), 3)));
+
+    let renamed = app
+        .patch(
+            &format!("/api/v1/albums/{album}"),
+            &ana.auth,
+            json!({ "title": "Trip to the sea" }),
+        )
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+    assert_eq!(
+        in_feed(&app, &album).await,
+        Some(("Trip to the sea".into(), 3))
+    );
+
+    let photo = added.body[0]["id"].as_str().unwrap().to_owned();
+    let deleted = app
+        .delete(&format!("/api/v1/photos/{photo}"), &ana.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        in_feed(&app, &album).await,
+        Some(("Trip to the sea".into(), 2))
+    );
+
+    // A photo whose audience no longer matches the album's isn't lent.
+    let kept_photo = added.body[1]["id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    sqlx::query("UPDATE content SET audience = 'private' WHERE id = $1")
+        .bind(kept_photo)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        in_feed(&app, &album).await,
+        Some(("Trip to the sea".into(), 1))
+    );
+}

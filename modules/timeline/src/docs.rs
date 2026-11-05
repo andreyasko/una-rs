@@ -11,8 +11,9 @@
 //! and a document is stored only if its item is still at the version it
 //! was built for.
 //!
-//! Kinds whose cards show other items (albums) aren't kept: no trigger
-//! knows when those change. They're built for every page, as before.
+//! A kind that can't tell when its card changes opts out
+//! (`CardSource::cacheable`) and is built for every page. Albums, whose
+//! cards show other items, are kept: triggers watch those items too.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

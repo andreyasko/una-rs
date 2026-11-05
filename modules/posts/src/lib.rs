@@ -207,6 +207,10 @@ impl una_social::ModerationHooks for PostModeration {
 struct PostCards;
 
 impl CardSource for PostCards {
+    fn table(&self) -> &'static str {
+        "posts"
+    }
+
     fn cards<'a>(
         &'a self,
         state: &'a AppState,

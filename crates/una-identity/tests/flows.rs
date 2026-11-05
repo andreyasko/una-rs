@@ -43,6 +43,7 @@ async fn app(pool: &PgPool) -> App {
     let options = KernelOptions {
         clock: Some(clock.clone() as Arc<dyn Clock>),
         metrics: None,
+        redeliver: true,
     };
     let mut kernel = Kernel::new(
         config,

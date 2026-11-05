@@ -113,6 +113,15 @@ impl Db {
             .collect())
     }
 
+    /// A pool of one connection to the primary for a `LISTEN`er, apart
+    /// from the shared pools: a listener holds its connection for good, so
+    /// taking it from the shared pool would leave requests one short.
+    pub fn listener_pool(&self) -> PgPool {
+        PgPoolOptions::new()
+            .max_connections(1)
+            .connect_lazy_with((*self.rw.connect_options()).clone())
+    }
+
     pub async fn ping(&self) -> Result<(), sqlx::Error> {
         sqlx::query("SELECT 1").execute(&self.rw).await.map(|_| ())
     }

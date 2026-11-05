@@ -676,12 +676,30 @@ pub trait CardSource: Send + Sync + 'static {
         ids: &'a [Id],
     ) -> BoxFuture<'a, Result<std::collections::HashMap<Id, Card>>>;
 
-    /// Whether a card depends only on its item's own row in the kind's
-    /// table, which then tells servers when it changes (a trigger sending
-    /// `content.cards`). An album's card shows other items, so it isn't.
+    /// The table holding the kind's own rows, keyed by content id (`id`),
+    /// that its cards are read from. A cacheable source's table must have
+    /// the triggers that keep copies current: `una_rows_changed('content.cards', 'id')`
+    /// and `content_docs_rows_changed('id')`, after UPDATE and after DELETE.
+    /// A guardrail test checks every installed source.
+    fn table(&self) -> &'static str;
+
+    /// Whether a card depends only on its item's own row in [`table`],
+    /// which then tells servers when it changes. Cards of such sources are
+    /// kept in memory and in prebuilt documents. An album's card shows
+    /// other items, so it isn't.
+    ///
+    /// [`table`]: CardSource::table
     fn cacheable(&self) -> bool {
         true
     }
+}
+
+/// An installed card source, for guardrail tests.
+#[derive(Debug, Clone)]
+pub struct CardSourceInfo {
+    pub kind: String,
+    pub table: &'static str,
+    pub cacheable: bool,
 }
 
 /// The change topic whose detail is an item whose card changed.
@@ -714,6 +732,21 @@ impl Cards {
             .unwrap_or_else(|e| e.into_inner())
             .get(kind)
             .cloned()
+    }
+
+    /// Every installed source, by kind.
+    pub fn installed(&self) -> Vec<CardSourceInfo> {
+        let sources = self.sources.read().unwrap_or_else(|e| e.into_inner());
+        let mut all: Vec<CardSourceInfo> = sources
+            .iter()
+            .map(|(kind, source)| CardSourceInfo {
+                kind: kind.clone(),
+                table: source.table(),
+                cacheable: source.cacheable(),
+            })
+            .collect();
+        all.sort_by(|a, b| a.kind.cmp(&b.kind));
+        all
     }
 
     /// Whether items of `kind` have cards that depend only on their own

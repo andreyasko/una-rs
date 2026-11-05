@@ -33,6 +33,10 @@ pub struct KernelOptions {
     /// Defaults to the system clock.
     pub clock: Option<Arc<dyn Clock>>,
     pub metrics: Option<PrometheusHandle>,
+    /// `run_pending` runs every job that succeeds a second time with the
+    /// same payload, as at-least-once delivery may, and fails if that run
+    /// fails. Tests turn it on so every handler proves it's idempotent.
+    pub redeliver: bool,
 }
 
 /// What a process runs besides HTTP.
@@ -52,6 +56,7 @@ pub struct Kernel {
     cron: Arc<Vec<CronSpec>>,
     background: Vec<(&'static str, BackgroundTask)>,
     signals: Signals,
+    redeliver: bool,
 }
 
 impl Kernel {
@@ -109,6 +114,7 @@ impl Kernel {
             cron: Arc::new(registry.cron),
             background: registry.background,
             signals: Signals::default(),
+            redeliver: options.redeliver,
         })
     }
 
@@ -193,11 +199,13 @@ impl Kernel {
     }
 
     fn worker(&self) -> Worker {
-        Worker::new(
+        let mut worker = Worker::new(
             self.state.clone(),
             self.jobs.clone(),
             self.signals.jobs.clone(),
-        )
+        );
+        worker.redeliver = self.redeliver;
+        worker
     }
 
     fn dispatcher(&self) -> Dispatcher {

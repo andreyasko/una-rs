@@ -53,7 +53,7 @@ async fn listen(
     signals: &Signals,
     shutdown: &CancellationToken,
 ) -> sqlx::Result<()> {
-    let mut listener = PgListener::connect_with(state.db().rw()).await?;
+    let mut listener = PgListener::connect_with(&state.db().listener_pool()).await?;
     listener.listen_all([JOBS, OUTBOX, CHANGES]).await?;
     // Anything could have changed while this process wasn't listening.
     catch_up(state, signals).await;

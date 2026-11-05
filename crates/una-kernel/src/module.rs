@@ -179,8 +179,25 @@ impl Registrar<'_> {
     }
 
     pub fn job<J: Job>(&mut self) {
+        if !self.owns(J::KIND) {
+            self.registry.errors.push(format!(
+                "job kind `{}` must start with `{}.`",
+                J::KIND,
+                self.module
+            ));
+            return;
+        }
         self.registry
             .add_job(self.module, J::KIND.to_owned(), JobEntry::of::<J>());
+    }
+
+    /// Whether `name` is in this module's namespace: the module's name, or
+    /// `<module>.<what>`.
+    fn owns(&self, name: &str) -> bool {
+        name == self.module
+            || name
+                .split_once('.')
+                .is_some_and(|(module, rest)| module == self.module && !rest.is_empty())
     }
 
     /// Subscribes `handler` to events of type `E`. Each delivery runs as its
@@ -242,6 +259,13 @@ impl Registrar<'_> {
     /// Runs `job` on a schedule. `expression` has six fields, seconds first:
     /// `sec min hour day-of-month month day-of-week`, evaluated in UTC.
     pub fn cron<J: Job>(&mut self, name: &'static str, expression: &str, job: J) {
+        if !self.owns(name) {
+            self.registry.errors.push(format!(
+                "cron entry `{name}` must start with `{}.`",
+                self.module
+            ));
+            return;
+        }
         if self.registry.cron.iter().any(|s| s.name == name) {
             self.registry
                 .errors

@@ -21,6 +21,19 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
 - **IDs** are `una_core::Id`: time-ordered, generated with `state.new_id()`, sent as JSON strings.
 - **No HTML in JSON** except sanitized rich text in fields named `*_html`.
 
+## Performance rules, and the tests that hold them
+
+una-rs is meant to stay fast as modules are added. These rules are enforced by tests and by checks at startup, so a new feature that breaks one fails CI rather than slowing production. Don't weaken a guardrail to make a feature pass; change the feature.
+
+- **Lists cost a fixed number of queries.** A page of 3 items makes exactly as many queries as a page of 1, and no more than its budget. `bin/una/tests/guardrails.rs` calls every paginated route in the OpenAPI document, with the caches on and off, and fails for a new list route until it has a budget entry and seeded data. Load a page's related rows with one query per kind (`= ANY($1)`), never one per item. If you make a list cheaper, lower its budget.
+- **Feeds read prebuilt documents.** What every viewer sees the same way about an item lives in `content_docs`, built from the kind's `CardSource` and versioned by triggers (`docs/sync-design.md`, slice 1). A new content kind implements `CardSource`, names its table in `table()`, and adds two triggers on that table, after UPDATE and after DELETE each: `una_rows_changed('content.cards', 'id')` and `content_docs_rows_changed('id')`. The guardrail test checks both for every cacheable source. A kind whose card shows other items says `cacheable() == false`. Rows that a document reads from another table, as polls and media do, need their own version triggers.
+- **Caches are invalidated by the database, never by hand.** In-memory caches (`una_kernel::IdCache`, the session cache, documents) learn of changes from triggers that `pg_notify`, or from versions read in the same query, so every write path is covered, including SQL run outside the API. Fill caches from the primary.
+- **Tests run like servers.** `TestApp` turns the caches on with production lifetimes and runs the change listener; each request first waits until the listener has applied every committed change (`TestApp::sync`). A write that leaves a cache stale therefore fails its own module's read-after-write tests. After changing the database with SQL in a test, call `app.sync()`.
+- **Every job and event handler is idempotent.** `run_pending` in tests delivers every job twice, and fails if the second run fails. A duplicate side effect, such as a second email or notification, fails the test that counts it. Deduplicate with `Envelope::id`, a unique key or a recorded delivery (see `mail_deliveries`).
+- **Names are namespaced.** Job kinds, cron entries and permissions start with `<module>.`; registration fails otherwise.
+- **Listeners have their own connection.** `LISTEN` uses `Db::listener_pool()`, never the shared pools.
+- **Measure what you change.** Performance work records before-and-after numbers in `load/results.md` (method in `load/README.md`).
+
 ## Clients
 
 `neo/` is a yarn workspace with NEO (web and native) and Studio (`neo/apps/studio`). It has its own notes in `neo/AGENTS.md`. After changing routes or schemas, regenerate `openapi.json` and then the client types with `yarn workspace una-rs-client generate` from `neo/`. Admin writes call `una_admin::require_admin_change`, which needs a recent `POST /me/confirm`; tests confirm with `TestApp::confirm`.

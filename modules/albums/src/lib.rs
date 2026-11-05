@@ -204,6 +204,10 @@ impl una_social::ModerationHooks for AlbumModeration {
 struct AlbumCards;
 
 impl CardSource for AlbumCards {
+    fn table(&self) -> &'static str {
+        "albums"
+    }
+
     fn cards<'a>(
         &'a self,
         state: &'a AppState,

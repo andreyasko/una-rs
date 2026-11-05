@@ -186,6 +186,10 @@ pub struct DiscussionsInstalled;
 struct DiscussionCards;
 
 impl CardSource for DiscussionCards {
+    fn table(&self) -> &'static str {
+        "discussions"
+    }
+
     fn cards<'a>(
         &'a self,
         state: &'a AppState,

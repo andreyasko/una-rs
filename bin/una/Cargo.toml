@@ -43,5 +43,9 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 
+[dev-dependencies]
+image = { workspace = true }
+una-testkit = { workspace = true }
+
 [lints]
 workspace = true

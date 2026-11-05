@@ -403,6 +403,10 @@ async fn record(state: &AppState, event: Id, posted: Posted) -> anyhow::Result<(
 struct FeedPostCards;
 
 impl CardSource for FeedPostCards {
+    fn table(&self) -> &'static str {
+        "feed_posts"
+    }
+
     fn cards<'a>(
         &'a self,
         state: &'a AppState,

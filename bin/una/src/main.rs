@@ -191,6 +191,7 @@ async fn run(
     let options = KernelOptions {
         clock: Some(Arc::new(SystemClock)),
         metrics: Some(metrics),
+        redeliver: false,
     };
     let mut kernel = Kernel::new(config.clone(), registry, db, options).await?;
 
@@ -258,6 +259,7 @@ async fn tool_kernel(path: Option<&std::path::Path>, name: &str) -> anyhow::Resu
     let options = KernelOptions {
         clock: Some(Arc::new(SystemClock)),
         metrics: None,
+        redeliver: false,
     };
     Kernel::new(config, registry, db, options).await
 }

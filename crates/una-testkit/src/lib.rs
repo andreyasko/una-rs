@@ -1,10 +1,20 @@
 //! An in-process app for module integration tests: the real router and
 //! kernel on a per-test database, a manual clock, captured email and
 //! helpers to create signed-in members.
+//!
+//! Tests run the way servers do, so they guard what makes una-rs fast:
+//! - The in-memory caches are on, with production lifetimes, and the
+//!   change listener runs. Every request first waits until the listener
+//!   has applied every change committed before it, so a read after a write
+//!   is deterministic, and a write path that leaves a cache stale fails the
+//!   module's own read-after-write tests.
+//! - `Kernel::run_pending` delivers every job and event twice, so a
+//!   handler that isn't idempotent fails its module's tests.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Router;
 use axum::body::Body;
@@ -16,7 +26,10 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use una_core::{Clock, Id, ManualClock};
 use una_db::Db;
-use una_kernel::{AppState, Config, Kernel, KernelOptions, Module, Registry};
+use una_kernel::{
+    AppState, CacheConfig, Config, Kernel, KernelOptions, Manifest, Module, Registrar, Registry,
+    Roles,
+};
 use una_mail::{Mailer, SentEmail};
 
 pub use serde_json;
@@ -35,6 +48,41 @@ pub struct TestApp {
     pub router: Router,
     pub kernel: Kernel,
     pub clock: Arc<ManualClock>,
+    next_sync: AtomicU64,
+    shutdown: tokio_util::sync::CancellationToken,
+    _tasks: tokio::task::JoinSet<()>,
+}
+
+/// Notices the listener has applied, so a test knows it caught up.
+struct Synced(AtomicU64);
+
+const SYNC_TOPIC: &str = "testkit.sync";
+
+/// Registers the listener's catch-up marker.
+struct TestkitModule;
+
+impl Module for TestkitModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "testkit",
+            version: env!("CARGO_PKG_VERSION"),
+            core: true,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.extension(|_state: AppState| async { Ok(Synced(AtomicU64::new(0))) });
+        r.on_change_detail(
+            SYNC_TOPIC,
+            |state: AppState, detail: Option<String>| async move {
+                if let Some(n) = detail.and_then(|d| d.parse::<u64>().ok()) {
+                    state.ext::<Synced>().0.fetch_max(n, Ordering::AcqRel);
+                }
+                Ok(())
+            },
+        );
+    }
 }
 
 /// How a request authenticates.
@@ -76,7 +124,21 @@ impl TestApp {
         modules: Vec<Arc<dyn Module>>,
         configure: impl FnOnce(&mut Config),
     ) -> Self {
+        let mut all = core_modules();
+        all.extend(modules);
+        Self::with_modules(pool, all, configure).await
+    }
+
+    /// An app of exactly `modules`, core ones included, as the server
+    /// binary lists them.
+    pub async fn with_modules(
+        pool: &PgPool,
+        modules: Vec<Arc<dyn Module>>,
+        configure: impl FnOnce(&mut Config),
+    ) -> Self {
         let mut config = Config::for_tests();
+        // The caches as servers run them; the listener keeps them current.
+        config.cache = CacheConfig::default();
         // Tests don't reach the internet; those that serve pages turn it on.
         config
             .sections
@@ -94,14 +156,15 @@ impl TestApp {
             json!({ "local_path": media_dir.to_string_lossy() }),
         );
         configure(&mut config);
-        let mut all = core_modules();
-        all.extend(modules);
+        let mut all = modules;
+        all.insert(0, Arc::new(TestkitModule));
         let clock = Arc::new(ManualClock::new(
             Utc.with_ymd_and_hms(2026, 11, 3, 12, 0, 0).unwrap(),
         ));
         let options = KernelOptions {
             clock: Some(clock.clone() as Arc<dyn Clock>),
             metrics: None,
+            redeliver: true,
         };
         // Guests see each page as it is now, not as it was a moment ago.
         sqlx::query("INSERT INTO settings (key, value) VALUES ('layout', '{\"guest_cache_seconds\": 0}') ON CONFLICT DO NOTHING")
@@ -117,10 +180,95 @@ impl TestApp {
         .await
         .unwrap();
         let router = una_api::app(&mut kernel);
-        Self {
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let tasks = kernel.spawn(Roles { worker: false }, shutdown.clone());
+        let app = Self {
             router,
             kernel,
             clock,
+            next_sync: AtomicU64::new(0),
+            shutdown,
+            _tasks: tasks,
+        };
+        app.sync().await;
+        app
+    }
+
+    /// `f`'s result and how many statements it sent to the database,
+    /// counted by `pg_stat_statements` for this test's database only (the
+    /// compose Postgres preloads it). Changes committed before are applied
+    /// first, so the listener's work isn't counted, and so are sqlx's type
+    /// lookups, which a new connection makes once.
+    pub async fn count_queries<F, Fut, T>(&self, f: F) -> (T, i64)
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = T>,
+    {
+        let (out, statements) = self.statements(f).await;
+        (out, statements.iter().map(|(_, calls)| calls).sum())
+    }
+
+    /// Like [`TestApp::count_queries`], with each statement's text and how
+    /// many times it ran.
+    pub async fn statements<F, Fut, T>(&self, f: F) -> (T, Vec<(String, i64)>)
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = T>,
+    {
+        let pool = self.state().db().rw();
+        sqlx::query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+            .execute(pool)
+            .await
+            .expect("pg_stat_statements must be preloaded (see docker-compose.yml)");
+        self.sync().await;
+        sqlx::query(
+            "SELECT pg_stat_statements_reset(0, (SELECT oid FROM pg_database WHERE datname = current_database()), 0) /* testkit */",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        let out = f().await;
+        let statements: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT query, calls FROM pg_stat_statements
+             WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+               AND query NOT LIKE '%testkit%' AND query NOT LIKE '%pg_stat_statements%'
+               -- sqlx looks up custom types once per new connection.
+               AND query NOT LIKE '%FROM pg_catalog.pg_type%'
+               AND query NOT LIKE '%INNER JOIN pg_catalog.pg_type%'
+             ORDER BY calls DESC, query /* testkit */",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        (out, statements)
+    }
+
+    /// Waits until the change listener has applied every change committed
+    /// so far: notifications arrive in commit order, so once a marker sent
+    /// now has arrived, everything before it has too. Requests call it
+    /// first; call it after writing to the database directly.
+    pub async fn sync(&self) {
+        let n = self.next_sync.fetch_add(1, Ordering::AcqRel) + 1;
+        let synced = self.state().ext::<Synced>();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            // Sent again until it arrives: the first ones may go out before
+            // the listener is listening.
+            sqlx::query("SELECT pg_notify('una_changes', $1) /* testkit */")
+                .bind(format!("ext:{SYNC_TOPIC}:{n}"))
+                .execute(self.state().db().rw())
+                .await
+                .unwrap();
+            for _ in 0..50 {
+                if synced.0.load(Ordering::Acquire) >= n {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the change listener didn't catch up"
+            );
         }
     }
 
@@ -135,6 +283,7 @@ impl TestApp {
     }
 
     pub async fn call(&self, method: Method, uri: &str, auth: &Auth, body: Option<Value>) -> Reply {
+        self.sync().await;
         let mut request = Request::builder().method(method).uri(uri);
         if let Auth::Bearer(token) = auth {
             request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
@@ -158,6 +307,7 @@ impl TestApp {
     /// A POST whose response is read as text, for streamed responses
     /// (server-sent events), once the stream has ended.
     pub async fn post_text(&self, uri: &str, auth: &Auth, body: Value) -> (StatusCode, String) {
+        self.sync().await;
         let mut request = Request::post(uri).header(header::CONTENT_TYPE, "application/json");
         if let Auth::Bearer(token) = auth {
             request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
@@ -175,6 +325,7 @@ impl TestApp {
 
     /// Sends `bytes` as multipart field `file` to `/api/v1/uploads`.
     pub async fn upload(&self, auth: &Auth, filename: &str, bytes: &[u8]) -> Reply {
+        self.sync().await;
         let boundary = "una-test-boundary";
         let mut body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
@@ -205,6 +356,7 @@ impl TestApp {
 
     /// A GET returning the raw response, for downloads. `url` may be absolute.
     pub async fn raw(&self, url: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        self.sync().await;
         let path = url.split_once("://").map_or(url, |(_, rest)| {
             &rest[rest.find('/').unwrap_or(rest.len())..]
         });
@@ -287,35 +439,11 @@ impl TestApp {
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     }
 
-    /// Runs the change listener, as servers do, so in-memory caches hear of
-    /// changes; returns once it listens and has caught up. Pair it with a
-    /// configuration that turns the caches on (`config.cache`). The
-    /// listener stops when the returned value is dropped.
-    pub async fn listen(&self) -> Listening {
-        let shutdown = tokio_util::sync::CancellationToken::new();
-        let tasks = self
-            .kernel
-            .spawn(una_kernel::Roles { worker: false }, shutdown.clone());
-        let pool = self.state().db().rw();
-        for _ in 0..250 {
-            let listening: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                                WHERE datname = current_database() AND query ILIKE 'LISTEN%' AND state = 'idle')",
-            )
-            .fetch_one(pool)
-            .await
-            .unwrap();
-            if listening {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        // Connecting makes the listener forget everything once; let it.
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        Listening {
-            _tasks: tasks,
-            shutdown,
-        }
+    /// The change listener every test app runs, for waiting on changes
+    /// made outside a request.
+    pub async fn listen(&self) -> Listening<'_> {
+        self.sync().await;
+        Listening { app: self }
     }
 
     /// Gives a member's account a role, such as `moderator`.
@@ -326,21 +454,21 @@ impl TestApp {
     }
 }
 
-/// The change listener [`TestApp::listen`] started.
-pub struct Listening {
-    _tasks: tokio::task::JoinSet<()>,
-    shutdown: tokio_util::sync::CancellationToken,
+/// The change listener, as [`TestApp::listen`] returns it.
+pub struct Listening<'a> {
+    app: &'a TestApp,
 }
 
-impl Listening {
-    /// Waits until `check` holds, for at most two seconds: notifications
-    /// arrive a moment after the commit that sent them.
+impl Listening<'_> {
+    /// Waits until `check` holds, for at most two seconds, catching up with
+    /// the listener before each try.
     pub async fn until<F, Fut>(&self, mut check: F) -> bool
     where
         F: FnMut() -> Fut,
         Fut: std::future::Future<Output = bool>,
     {
         for _ in 0..100 {
+            self.app.sync().await;
             if check().await {
                 return true;
             }
@@ -349,13 +477,13 @@ impl Listening {
         false
     }
 
-    /// Lets notifications already sent arrive before going on.
+    /// Lets every change committed so far reach the caches.
     pub async fn settle(&self) {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        self.app.sync().await;
     }
 }
 
-impl Drop for Listening {
+impl Drop for TestApp {
     fn drop(&mut self) {
         self.shutdown.cancel();
     }

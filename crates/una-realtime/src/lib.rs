@@ -180,7 +180,7 @@ async fn listen(state: AppState, shutdown: CancellationToken) {
 }
 
 async fn relay(state: &AppState, shutdown: &CancellationToken) -> sqlx::Result<()> {
-    let mut listener = PgListener::connect_with(state.db().rw()).await?;
+    let mut listener = PgListener::connect_with(&state.db().listener_pool()).await?;
     listener.listen(CHANNEL).await?;
     let hub = state.ext::<Hub>();
     loop {

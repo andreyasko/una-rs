@@ -1,6 +1,6 @@
 //! Outgoing email.
 //!
-//! Modules queue a [`SendEmail`] job inside the transaction that warrants
+//! Modules queue a [`SendEmail`] inside the transaction that warrants
 //! the email; the job renders the subject and body from message catalogs in
 //! the recipient's locale and hands the result to the configured transport.
 
@@ -33,7 +33,9 @@ impl Module for MailModule {
             let config: MailConfig = state.config().section("mail")?;
             Mailer::new(&config, state.config().environment)
         });
-        r.job::<SendEmail>();
+        r.job::<Delivery>();
+        r.job::<PruneDeliveries>();
+        r.cron("mail.prune_deliveries", "0 50 3 * * *", PruneDeliveries);
     }
 }
 
@@ -167,26 +169,82 @@ pub struct SendEmail {
 impl SendEmail {
     /// Queues the email on `conn`, normally the transaction that warrants it.
     pub async fn queue(&self, conn: &mut PgConnection, ids: &IdGenerator) -> anyhow::Result<()> {
-        Enqueue::new(self)?.send(conn, ids).await?;
+        let delivery = Delivery {
+            key: Some(ids.next_id()),
+            email: self.clone(),
+        };
+        Enqueue::new(&delivery)?.send(conn, ids).await?;
         Ok(())
     }
 }
 
-impl Job for SendEmail {
+/// The job that sends a queued [`SendEmail`] once, keyed so that running
+/// it again after it succeeded sends nothing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Delivery {
+    /// Absent for jobs queued before keys existed.
+    #[serde(default)]
+    key: Option<una_core::Id>,
+    #[serde(flatten)]
+    email: SendEmail,
+}
+
+impl Job for Delivery {
     const KIND: &'static str = "mail.send";
     const MAX_ATTEMPTS: i32 = 8;
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
+        if let Some(key) = self.key {
+            let sent = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM mail_deliveries WHERE key = $1) AS "sent!""#,
+                key.get()
+            )
+            .fetch_one(state.db().rw())
+            .await?;
+            if sent {
+                return Ok(());
+            }
+        }
+        let email = self.email;
         let site = state.settings().get::<SiteSettings>();
-        let mut args: Vec<(&str, &str)> = self
+        let mut args: Vec<(&str, &str)> = email
             .args
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
         args.push(("site", &site.name));
         let i18n = state.i18n();
-        let subject = i18n.translate(&self.locale, &format!("{}.subject", self.template), &args);
-        let body = i18n.translate(&self.locale, &format!("{}.body", self.template), &args);
-        state.ext::<Mailer>().send(&self.to, &subject, &body).await
+        let subject = i18n.translate(&email.locale, &format!("{}.subject", email.template), &args);
+        let body = i18n.translate(&email.locale, &format!("{}.body", email.template), &args);
+        state
+            .ext::<Mailer>()
+            .send(&email.to, &subject, &body)
+            .await?;
+        // Recorded after sending: a crash in between can send it twice,
+        // which beats losing it.
+        if let Some(key) = self.key {
+            sqlx::query!(
+                "INSERT INTO mail_deliveries (key) VALUES ($1) ON CONFLICT DO NOTHING",
+                key.get()
+            )
+            .execute(state.db().rw())
+            .await?;
+        }
+        Ok(())
+    }
+}
+
+/// Forgets deliveries older than a week; no job is retried that late.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct PruneDeliveries;
+
+impl Job for PruneDeliveries {
+    const KIND: &'static str = "mail.prune_deliveries";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        sqlx::query!("DELETE FROM mail_deliveries WHERE sent_at < now() - interval '7 days'")
+            .execute(state.db().rw())
+            .await?;
+        Ok(())
     }
 }

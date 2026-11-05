@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail_deliveries WHERE sent_at < now() - interval '7 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e1c51b272aaaa242b069ab75f9ebc4cb1bf8ffea4d3e7bd0d4bea8657a218c50"
+}

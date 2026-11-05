@@ -452,6 +452,10 @@ impl una_social::ModerationHooks for ItemModeration {
 struct ItemCards;
 
 impl CardSource for ItemCards {
+    fn table(&self) -> &'static str {
+        "file_items"
+    }
+
     fn cards<'a>(
         &'a self,
         state: &'a AppState,

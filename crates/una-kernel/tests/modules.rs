@@ -45,7 +45,7 @@ impl Module for NeedsMissing {
 struct Tick;
 
 impl Job for Tick {
-    const KIND: &'static str = "test.tick";
+    const KIND: &'static str = "ticker.tick";
 
     async fn run(self, _: AppState) -> anyhow::Result<()> {
         Ok(())
@@ -66,7 +66,7 @@ impl Module for Ticker {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.job::<Tick>();
-        r.cron("test.every_second", "* * * * * *", Tick);
+        r.cron("ticker.every_second", "* * * * * *", Tick);
     }
 }
 
@@ -83,7 +83,7 @@ impl Module for BadCron {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
-        r.cron("test.never", "whenever", Tick);
+        r.cron("bad_cron.never", "whenever", Tick);
     }
 }
 
@@ -165,7 +165,7 @@ async fn one_scheduler_queues_each_occurrence_once(pool: PgPool) {
     );
 
     let keys: Vec<String> = sqlx::query_scalar(
-        "SELECT unique_key FROM jobs WHERE kind = 'test.tick' ORDER BY unique_key",
+        "SELECT unique_key FROM jobs WHERE kind = 'ticker.tick' ORDER BY unique_key",
     )
     .fetch_all(&pool)
     .await
@@ -177,7 +177,7 @@ async fn one_scheduler_queues_each_occurrence_once(pool: PgPool) {
     let seconds: Vec<i64> = keys
         .iter()
         .map(|k| {
-            k.strip_prefix("cron:test.every_second:")
+            k.strip_prefix("cron:ticker.every_second:")
                 .unwrap()
                 .parse()
                 .unwrap()

@@ -166,6 +166,8 @@ pub(crate) struct Worker {
     pub(crate) jobs: Arc<HashMap<String, JobEntry>>,
     pub(crate) wake: Arc<Notify>,
     pub(crate) worker_id: String,
+    /// See `KernelOptions::redeliver`; only `run_ready` honours it.
+    pub(crate) redeliver: bool,
 }
 
 impl Worker {
@@ -180,6 +182,7 @@ impl Worker {
             jobs,
             wake,
             worker_id,
+            redeliver: false,
         }
     }
 
@@ -252,13 +255,25 @@ impl Worker {
         claimed.sort_by_key(|job| job.id);
         let count = claimed.len();
         for job in claimed {
-            execute(
+            let again = self
+                .redeliver
+                .then(|| (job.kind.clone(), job.payload.clone()));
+            let succeeded = execute(
                 self.state.clone(),
                 self.jobs.clone(),
                 self.worker_id.clone(),
                 job,
             )
             .await;
+            if let (true, Some((kind, payload))) = (succeeded, again)
+                && let Some(entry) = self.jobs.get(&kind)
+            {
+                (entry.handler)(self.state.clone(), payload)
+                    .await
+                    .with_context(|| {
+                        format!("job `{kind}` failed when delivered a second time; handlers must be idempotent")
+                    })?;
+            }
         }
         Ok(count)
     }
@@ -287,12 +302,14 @@ impl Worker {
     }
 }
 
+/// Runs one claimed job and records how it went. Returns whether it
+/// succeeded.
 async fn execute(
     state: AppState,
     jobs: Arc<HashMap<String, JobEntry>>,
     worker_id: String,
     job: Claimed,
-) {
+) -> bool {
     let started = Instant::now();
     let Claimed {
         id,
@@ -346,6 +363,7 @@ async fn execute(
         }
         Err(e) => warn!(job = %id, kind, error = %e, "failed to record job outcome"),
     }
+    outcome.is_ok()
 }
 
 async fn complete(db: &Db, id: Id, worker_id: &str) -> sqlx::Result<()> {

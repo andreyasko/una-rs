@@ -237,6 +237,23 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
     const isHome = normalized === '/';
     const title = pageTitle(page, messages);
     const elements: Record<string, any> = {};
+    // A guest on the home page gets the splash instead (settings in Studio's Designer).
+    if (page.splash) {
+        elements.cell_center = [
+            {
+                id: 'rs-splash',
+                source: 'una-rs:splash',
+                module: 'una_rs',
+                title: '',
+                designbox_id: 0,
+                config_api: '',
+                menu: '',
+                hidden_on: '',
+                content_empty: '',
+                content: [{ id: 1, type: 'una_rs_splash', data: page.splash }],
+            },
+        ];
+    }
     for (const cell of page.cells) {
         const key = cells[cell.name] ?? 'cell_center';
         const blocks = cell.blocks.map(toElement).filter((b): b is PageElement => b !== null);
@@ -257,7 +274,7 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
             module: pageModule(page),
             type: 1,
             // A page that is only a form (sign-in, an editor) takes a narrower column.
-            layout: onlyForms(page) ? 'layout_1_column_half' : (LAYOUTS[page.layout] ?? 'layout_bar_right'),
+            layout: page.splash ? 'layout_1_column' : onlyForms(page) ? 'layout_1_column_half' : (LAYOUTS[page.layout] ?? 'layout_bar_right'),
             layout_parsed: true,
             cover_block: '',
             // The cover shows the page's title on phones (and above the blocks on

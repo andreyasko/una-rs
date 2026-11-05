@@ -292,6 +292,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/branding/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Puts an upload in a branding slot. The image that was there is let go
+         *     and expires like any unattached upload.
+         */
+        put: operations["setBrandingImage"];
+        post?: never;
+        /** Empties a branding slot; NEO falls back to its own file. */
+        delete: operations["clearBrandingImage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/dashboard": {
         parameters: {
             query?: never;
@@ -988,6 +1009,23 @@ export interface paths {
          *     only as `unconfirmed` if the site requires verified emails.
          */
         post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The site's name, logos, icon, cover and app colours. */
+        get: operations["getBranding"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3320,6 +3358,23 @@ export interface components {
              */
             params: Record<string, unknown>;
         };
+        /** @description The site's branding, for everyone. */
+        Branding: {
+            name: string;
+            /** @description Images that are set, by slot, as stable paths on this server. */
+            images: {
+                [key: string]: string;
+            };
+            logo_alt: string;
+            app_name: string;
+            app_short_name: string;
+            theme_color: string;
+            background_color: string;
+        };
+        BrandingImageRequest: {
+            /** @description An image the admin uploaded and hasn't attached to anything else. */
+            media_id: components["schemas"]["Id"];
+        };
         /** @description What a feed shows of an item, beyond the shared columns. */
         Card: {
             title?: string | null;
@@ -5023,6 +5078,7 @@ export interface components {
             };
             /** @description The layout's cells in reading order, empty ones included. */
             cells: components["schemas"]["Cell"][];
+            splash?: components["schemas"]["Splash"] | null;
         };
         Revision: {
             /** Format: int32 */
@@ -5161,6 +5217,24 @@ export interface components {
             /** @description JSON Schema of the group's value, for generating forms. */
             schema: unknown;
             value: unknown;
+        };
+        /** @description The splash a guest gets instead of the home page. */
+        Splash: {
+            title: string;
+            slogan: string;
+            /** @description Title and slogan in other languages; clients show the viewer's. */
+            translations: {
+                [key: string]: components["schemas"]["SplashText"];
+            };
+            illustration: boolean;
+            sign_in: boolean;
+            sign_up: boolean;
+            footer: boolean;
+        };
+        /** @description The splash's words in one language. */
+        SplashText: {
+            title: string;
+            slogan: string;
         };
         Stats: {
             /** Format: int32 */
@@ -6152,6 +6226,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_AuditEntry"];
+                };
+            };
+        };
+    };
+    setBrandingImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `logo`, `logo_dark`, `mark`, `mark_dark`, `icon` or `cover`. */
+                slot: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandingImageRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branding"];
+                };
+            };
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `unknown_media` or `not_an_image`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    clearBrandingImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `logo`, `logo_dark`, `mark`, `mark_dark`, `icon` or `cover`. */
+                slot: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -7760,6 +7907,25 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBranding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branding"];
                 };
             };
         };

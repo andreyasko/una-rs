@@ -1017,6 +1017,98 @@
         }
       }
     },
+    "/api/v1/admin/branding/{slot}": {
+      "put": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Puts an upload in a branding slot. The image that was there is let go\nand expires like any unattached upload.",
+        "operationId": "setBrandingImage",
+        "parameters": [
+          {
+            "name": "slot",
+            "in": "path",
+            "description": "`logo`, `logo_dark`, `mark`, `mark_dark`, `icon` or `cover`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandingImageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Branding"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`unknown_media` or `not_an_image`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Empties a branding slot; NEO falls back to its own file.",
+        "operationId": "clearBrandingImage",
+        "parameters": [
+          {
+            "name": "slot",
+            "in": "path",
+            "description": "`logo`, `logo_dark`, `mark`, `mark_dark`, `icon` or `cover`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/dashboard": {
       "get": {
         "tags": [
@@ -3052,6 +3144,26 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branding": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "The site's name, logos, icon, cover and app colours.",
+        "operationId": "getBranding",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Branding"
                 }
               }
             }
@@ -10348,6 +10460,61 @@
           }
         }
       },
+      "Branding": {
+        "type": "object",
+        "description": "The site's branding, for everyone.",
+        "required": [
+          "name",
+          "images",
+          "logo_alt",
+          "app_name",
+          "app_short_name",
+          "theme_color",
+          "background_color"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "images": {
+            "type": "object",
+            "description": "Images that are set, by slot, as stable paths on this server.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "logo_alt": {
+            "type": "string"
+          },
+          "app_name": {
+            "type": "string"
+          },
+          "app_short_name": {
+            "type": "string"
+          },
+          "theme_color": {
+            "type": "string"
+          },
+          "background_color": {
+            "type": "string"
+          }
+        }
+      },
+      "BrandingImageRequest": {
+        "type": "object",
+        "required": [
+          "media_id"
+        ],
+        "properties": {
+          "media_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "An image the admin uploaded and hasn't attached to anything else."
+          }
+        }
+      },
       "Card": {
         "type": "object",
         "description": "What a feed shows of an item, beyond the shared columns.",
@@ -16580,6 +16747,17 @@
               "$ref": "#/components/schemas/Cell"
             },
             "description": "The layout's cells in reading order, empty ones included."
+          },
+          "splash": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Splash",
+                "description": "For a guest on the home page, when the splash is on for this\nplatform: show it instead. The cells are then empty."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -16981,6 +17159,66 @@
           },
           "value": {}
         }
+      },
+      "Splash": {
+        "type": "object",
+        "description": "The splash a guest gets instead of the home page.",
+        "required": [
+          "title",
+          "slogan",
+          "translations",
+          "illustration",
+          "sign_in",
+          "sign_up",
+          "footer"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "slogan": {
+            "type": "string"
+          },
+          "translations": {
+            "type": "object",
+            "description": "Title and slogan in other languages; clients show the viewer's.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SplashText"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "illustration": {
+            "type": "boolean"
+          },
+          "sign_in": {
+            "type": "boolean"
+          },
+          "sign_up": {
+            "type": "boolean"
+          },
+          "footer": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SplashText": {
+        "type": "object",
+        "description": "The splash's words in one language.",
+        "required": [
+          "title",
+          "slogan"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "slogan": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Stats": {
         "type": "object",
@@ -17746,44 +17984,20 @@
     }
   ],
   "x-una-blocks": {
-    "agents.chat": {
-      "endpoint": "/api/v1/agents/{id}",
+    "identity.profile": {
+      "endpoint": "/api/v1/profiles/{id}",
       "paged": false
     },
-    "albums.items": {
-      "endpoint": "/api/v1/albums/{id}/items",
+    "social.comments": {
+      "endpoint": "/api/v1/content/{id}/comments",
       "paged": true
     },
-    "albums.list": {
-      "endpoint": "/api/v1/albums",
+    "notify.list": {
+      "endpoint": "/api/v1/notifications",
       "paged": true
     },
-    "albums.view": {
-      "endpoint": "/api/v1/albums/{id}",
-      "paged": false
-    },
-    "discussions.categories": {
-      "endpoint": "/api/v1/discussions/categories",
-      "paged": false
-    },
-    "discussions.list": {
-      "endpoint": "/api/v1/discussions",
-      "paged": true
-    },
-    "discussions.participants": {
-      "endpoint": "/api/v1/discussions/{id}/participants",
-      "paged": false
-    },
-    "discussions.view": {
-      "endpoint": "/api/v1/discussions/{id}",
-      "paged": false
-    },
-    "files.list": {
-      "endpoint": "/api/v1/files",
-      "paged": true
-    },
-    "files.view": {
-      "endpoint": "/api/v1/files/{id}",
+    "layout.form": {
+      "endpoint": "/api/v1/forms/{name}",
       "paged": false
     },
     "groups.list": {
@@ -17794,20 +18008,56 @@
       "endpoint": "/api/v1/groups/{id}",
       "paged": false
     },
-    "identity.profile": {
-      "endpoint": "/api/v1/profiles/{id}",
+    "posts.list": {
+      "endpoint": "/api/v1/posts",
+      "paged": true
+    },
+    "posts.view": {
+      "endpoint": "/api/v1/posts/{id}",
+      "paged": false
+    },
+    "discussions.list": {
+      "endpoint": "/api/v1/discussions",
+      "paged": true
+    },
+    "discussions.view": {
+      "endpoint": "/api/v1/discussions/{id}",
+      "paged": false
+    },
+    "discussions.categories": {
+      "endpoint": "/api/v1/discussions/categories",
+      "paged": false
+    },
+    "discussions.participants": {
+      "endpoint": "/api/v1/discussions/{id}/participants",
+      "paged": false
+    },
+    "timeline.home": {
+      "endpoint": "/api/v1/feeds/home",
+      "paged": true
+    },
+    "timeline.public": {
+      "endpoint": "/api/v1/feeds/public",
+      "paged": true
+    },
+    "timeline.hot": {
+      "endpoint": "/api/v1/feeds/hot",
+      "paged": true
+    },
+    "timeline.for_you": {
+      "endpoint": "/api/v1/feeds/for-you",
+      "paged": true
+    },
+    "timeline.profile": {
+      "endpoint": "/api/v1/profiles/{id}/timeline",
+      "paged": true
+    },
+    "timeline.feed_post": {
+      "endpoint": "/api/v1/feed-posts/{id}",
       "paged": false
     },
     "invites.mine": {
       "endpoint": "/api/v1/invites",
-      "paged": true
-    },
-    "layout.form": {
-      "endpoint": "/api/v1/forms/{name}",
-      "paged": false
-    },
-    "notify.list": {
-      "endpoint": "/api/v1/notifications",
       "paged": true
     },
     "photos.list": {
@@ -17818,48 +18068,36 @@
       "endpoint": "/api/v1/photos/{id}",
       "paged": false
     },
-    "posts.list": {
-      "endpoint": "/api/v1/posts",
-      "paged": true
-    },
-    "posts.view": {
-      "endpoint": "/api/v1/posts/{id}",
-      "paged": false
-    },
-    "social.comments": {
-      "endpoint": "/api/v1/content/{id}/comments",
-      "paged": true
-    },
-    "timeline.feed_post": {
-      "endpoint": "/api/v1/feed-posts/{id}",
-      "paged": false
-    },
-    "timeline.for_you": {
-      "endpoint": "/api/v1/feeds/for-you",
-      "paged": true
-    },
-    "timeline.home": {
-      "endpoint": "/api/v1/feeds/home",
-      "paged": true
-    },
-    "timeline.hot": {
-      "endpoint": "/api/v1/feeds/hot",
-      "paged": true
-    },
-    "timeline.profile": {
-      "endpoint": "/api/v1/profiles/{id}/timeline",
-      "paged": true
-    },
-    "timeline.public": {
-      "endpoint": "/api/v1/feeds/public",
-      "paged": true
-    },
     "videos.list": {
       "endpoint": "/api/v1/videos",
       "paged": true
     },
     "videos.view": {
       "endpoint": "/api/v1/videos/{id}",
+      "paged": false
+    },
+    "files.list": {
+      "endpoint": "/api/v1/files",
+      "paged": true
+    },
+    "files.view": {
+      "endpoint": "/api/v1/files/{id}",
+      "paged": false
+    },
+    "albums.list": {
+      "endpoint": "/api/v1/albums",
+      "paged": true
+    },
+    "albums.view": {
+      "endpoint": "/api/v1/albums/{id}",
+      "paged": false
+    },
+    "albums.items": {
+      "endpoint": "/api/v1/albums/{id}/items",
+      "paged": true
+    },
+    "agents.chat": {
+      "endpoint": "/api/v1/agents/{id}",
       "paged": false
     }
   }

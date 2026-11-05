@@ -13,6 +13,7 @@
 //!   Unattached uploads expire.
 
 mod api;
+mod branding;
 pub mod events;
 mod process;
 mod profile_images;
@@ -42,6 +43,7 @@ use una_kernel::{
 use utoipa::ToSchema;
 
 pub use api::Media;
+pub use branding::{Branding, BrandingSettings, Slot as BrandingSlot};
 pub use process::thumbnail;
 
 pub const UPLOAD: &str = "media.upload";
@@ -92,7 +94,12 @@ impl Module for MediaModule {
             "0 */15 * * * *",
             process::PruneUploads,
         );
-        r.routes(api::routes().merge(profile_images::routes()));
+        r.settings::<BrandingSettings>();
+        r.routes(
+            api::routes()
+                .merge(profile_images::routes())
+                .merge(branding::routes()),
+        );
     }
 }
 

@@ -87,6 +87,10 @@ pub struct ResolvedPage {
     pub params: BTreeMap<String, String>,
     /// The layout's cells in reading order, empty ones included.
     pub cells: Vec<Cell>,
+    /// For a guest on the home page, when the splash is on for this
+    /// platform: show it instead. The cells are then empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub splash: Option<crate::Splash>,
 }
 
 /// The segments of a requested path, or `None` if it can't name a page.
@@ -149,7 +153,16 @@ async fn resolve(
         return Err(Error::not_found("page").into());
     }
 
-    let blocks = cache.blocks(page.id);
+    let splash = (viewer.0.is_none() && page.uri == "/")
+        .then(|| state.settings().get::<crate::SplashSettings>())
+        .filter(|s| s.shown_on(query.platform))
+        .map(|s| crate::Splash::from((*s).clone()));
+    // A guest who gets the splash doesn't need the home page's blocks.
+    let blocks = if splash.is_some() {
+        Vec::new()
+    } else {
+        cache.blocks(page.id)
+    };
     let shown: Vec<BlockRow> = blocks
         .into_iter()
         .filter(|b| {
@@ -191,6 +204,7 @@ async fn resolve(
         title_key: page.title_key,
         params,
         cells,
+        splash,
     };
     let body = Bytes::from(serde_json::to_vec(&resolved).map_err(|e| Error::Internal(e.into()))?);
     if let Some(key) = guest_key {

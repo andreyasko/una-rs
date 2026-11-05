@@ -17,6 +17,7 @@ mod cache;
 mod forms;
 pub mod model;
 mod resolve;
+mod splash;
 
 use serde::{Deserialize, Serialize};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar, SettingsGroup};
@@ -26,6 +27,7 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
 pub use resolve::{Menu, ResolvedPage};
+pub use splash::{Splash, SplashSettings, SplashText};
 
 pub const TEXT: &str = "layout.text";
 pub const MENU: &str = "layout.menu";
@@ -46,6 +48,7 @@ impl Module for LayoutModule {
         // Titles and labels of the starting site's pages, blocks and menus.
         r.translations("en", include_str!("../i18n/en.json"));
         r.settings::<LayoutSettings>();
+        r.settings::<SplashSettings>();
         r.extension(|state: AppState| async move {
             let cache = cache::LayoutCache::default();
             cache.reload(state.db()).await?;

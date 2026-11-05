@@ -218,7 +218,8 @@ async fn image(
         r#"SELECT m.storage_key, m.mime, m.variants FROM media m
            WHERE m.id = $1 AND m.kind = 'image' AND m.state <> 'failed'
              AND (EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = $1 AND status = 'active')
-                  OR EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = $1 AND status = 'active'))"#,
+                  OR EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = $1 AND status = 'active')
+                  OR EXISTS (SELECT 1 FROM site_images WHERE media_id = $1))"#,
         id.get(),
     )
     .fetch_optional(state.db().ro())

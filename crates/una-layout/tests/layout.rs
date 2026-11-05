@@ -100,7 +100,8 @@ async fn pages_come_with_their_data(pool: PgPool) {
         .await;
     assert_eq!(said.status, StatusCode::CREATED);
 
-    let home = resolve(&app, &Auth::None, "/").await;
+    // Guests get the splash on the home page; members get its blocks.
+    let home = resolve(&app, &ana.auth, "/").await;
     assert_eq!(home.status, StatusCode::OK, "{}", home.body);
     assert_eq!(home.body["layout"], "sidebar_right");
     assert_eq!(
@@ -123,7 +124,7 @@ async fn pages_come_with_their_data(pool: PgPool) {
         .set_enabled(app.state().db(), "discussions", false)
         .await
         .unwrap();
-    let home = resolve(&app, &Auth::None, "/").await.body;
+    let home = resolve(&app, &ana.auth, "/").await.body;
     assert_eq!(
         blocks(&home),
         ["main/timeline.for_you", "side/timeline.hot"]
@@ -974,4 +975,55 @@ async fn every_site_has_about_terms_and_privacy(pool: PgPool) {
         json!({ "body_html": "<p>x</p>", "translations": { "not a locale": "x" } });
     let bad = app.put(&path, &boss.auth, page).await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn guests_get_the_splash_on_the_home_page(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let home = resolve(&app, &Auth::None, "/").await.body;
+    assert_eq!(home["splash"]["title"], "Connect. Share. Create.");
+    assert_eq!(home["splash"]["sign_in"], true);
+    assert!(blocks(&home).is_empty(), "no blocks behind the splash");
+    let native = resolve(&app, &Auth::None, "/&platform=native").await.body;
+    assert!(native["splash"].is_object());
+    // Members get the home page; other pages never have a splash.
+    let mine = resolve(&app, &ana.auth, "/").await.body;
+    assert!(mine["splash"].is_null());
+    assert!(!blocks(&mine).is_empty());
+    assert!(resolve(&app, &Auth::None, "/explore").await.body["splash"].is_null());
+
+    // Admins edit it as settings; off on the web leaves the apps' on.
+    let boss = admin(&app).await;
+    let saved = app
+        .put(
+            "/api/v1/admin/settings/splash",
+            &boss.auth,
+            json!({ "web": false, "title": "Hello", "translations": { "de": { "title": "Hallo", "slogan": "" } } }),
+        )
+        .await;
+    assert!(saved.status.is_success(), "{}", saved.body);
+    app.sync().await;
+    let web = resolve(&app, &Auth::None, "/").await.body;
+    assert!(web["splash"].is_null());
+    assert!(!blocks(&web).is_empty());
+    let native = resolve(&app, &Auth::None, "/&platform=native").await.body;
+    assert_eq!(native["splash"]["title"], "Hello");
+    assert_eq!(native["splash"]["translations"]["de"]["title"], "Hallo");
+    let bad = app
+        .put(
+            "/api/v1/admin/settings/splash",
+            &boss.auth,
+            json!({ "title": " " }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let denied = app
+        .put(
+            "/api/v1/admin/settings/splash",
+            &ana.auth,
+            json!({ "web": false }),
+        )
+        .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
 }

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT slot, media_id AS \"media_id: Id\" FROM site_images",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "slot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "site_images",
+            "name": "slot"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "media_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "site_images",
+            "name": "media_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a3665649450aedff7bad6b6169ac20693f6d4a765cb6fb94ace80a92d9b89f2c"
+}

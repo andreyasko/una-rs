@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM site_images WHERE slot = $1 RETURNING media_id AS \"media_id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "media_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "site_images",
+            "name": "media_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "14076666ec5495e05d07aeca265eabfed63ffb4543358489b90561c11dcd929c"
+}

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 una-acl = { workspace = true }
+una-admin = { workspace = true }
 una-content = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
@@ -37,6 +38,7 @@ utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
+chrono = { workspace = true }
 serde_json = { workspace = true }
 una-graph = { workspace = true }
 una-testkit = { workspace = true }

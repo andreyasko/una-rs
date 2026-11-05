@@ -433,16 +433,16 @@ const SUBMIT_LABELS: Record<string, string> = {
     'invites.request': 'Send request',
 };
 
-/** The sign-in form outside a page, for NEO's sign-in dialog. */
-export function RsSignInForm() {
+/** The sign-in form outside a page, for NEO's sign-in dialog and the splash. */
+export function RsSignInForm({ signUp = true }: { signUp?: boolean } = {}) {
     const { data } = useQuery(['una-rs', 'form', 'identity.login'], () =>
         unaRsRequest<FormDoc>('/api/v1/forms/identity.login').then((r) => r.body),
     );
-    return data ? <FormBlock block={{ data }} /> : null;
+    return data ? <FormBlock block={{ data }} signUp={signUp} /> : null;
 }
 
 /** The `layout.form` block: a form on its own page (sign-in, sign-up, editors). */
-export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'data'> }) {
+export function FormBlock({ block, signUp = true }: { block: Pick<TypedBlock<'layout.form'>, 'data'>; signUp?: boolean }) {
     const { t } = useTranslation();
     const router = useRouter();
     const { currentUser, setCurrentUser } = useCurrentUser();
@@ -552,7 +552,7 @@ export function FormBlock({ block }: { block: Pick<TypedBlock<'layout.form'>, 'd
             {form.name === 'identity.login' ? (
                 <View className="items-start">
                     <NeoButton style="link" label={t('Forgot your password?')} onPress={() => router.push('/forgot-password')} />
-                    <NeoButton style="link" label={t('Create an account')} onPress={() => router.push('/register')} />
+                    {signUp && <NeoButton style="link" label={t('Create an account')} onPress={() => router.push('/register')} />}
                 </View>
             ) : form.name === 'identity.register' ? (
                 <View className="items-start">

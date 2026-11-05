@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE media SET expires_at = now() + interval '1 hour'\n         WHERE id = (SELECT media_id FROM site_images WHERE slot = $1) AND id <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b8aa8ffbd5e735280be974dc0c75acb2173b6bfe0b194d2192b2f6ed618bec07"
+}

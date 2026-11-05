@@ -26,6 +26,8 @@ export default function PageEditor() {
 
     const [uri, setUri] = useState('');
     const [title, setTitle] = useState('');
+    // Kept as loaded: the translated title must survive a save.
+    const [titleKey, setTitleKey] = useState<string | null>(null);
     const [layout, setLayout] = useState<Layout>('single');
     const [visibleTo, setVisibleTo] = useState('');
     const [blocks, setBlocks] = useState<Draft[]>([]);
@@ -38,6 +40,7 @@ export default function PageEditor() {
         if (!p) return;
         setUri(p.uri);
         setTitle(p.title);
+        setTitleKey(p.title_key ?? null);
         setLayout(p.layout);
         setVisibleTo(p.visible_to?.join(', ') ?? '');
         setBlocks(p.blocks.map(({ id: _id, ...block }) => ({ ...block, key: nextKey.current++ })));
@@ -72,6 +75,7 @@ export default function PageEditor() {
         const body = {
             uri,
             title,
+            title_key: titleKey,
             layout,
             visible_to: parseList(visibleTo) ?? null,
             blocks: blocks.map(({ key: _key, ...block }) => block),

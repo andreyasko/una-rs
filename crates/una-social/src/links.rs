@@ -308,6 +308,24 @@ pub async fn links_for(
     if content_ids.is_empty() {
         return Ok(HashMap::new());
     }
+    let links = state
+        .ext::<ContentLinks>()
+        .0
+        .get_or_load(content_ids, Some(Vec::new()), |missing| async move {
+            load_links(state, &missing).await
+        })
+        .await?;
+    Ok(links.into_iter().filter(|(_, l)| !l.is_empty()).collect())
+}
+
+/// The change topic whose detail is an item whose link previews changed.
+pub(crate) const LINKS_CHANGED: &str = "social.links";
+
+/// Items' ready link previews, kept for `[cache] items_seconds`.
+pub(crate) struct ContentLinks(pub(crate) una_kernel::IdCache<Vec<LinkPreview>>);
+
+/// Read from the primary: the results are kept in memory.
+async fn load_links(state: &AppState, content_ids: &[Id]) -> Result<HashMap<Id, Vec<LinkPreview>>> {
     let raw: Vec<i64> = content_ids.iter().map(|id| id.get()).collect();
     let rows = sqlx::query!(
         r#"SELECT cl.content_id AS "content_id: Id", l.id AS "id: Id", l.url, l.state AS "state: LinkPreviewState",
@@ -317,7 +335,7 @@ pub async fn links_for(
            ORDER BY cl.content_id, cl.position"#,
         &raw,
     )
-    .fetch_all(state.db().ro())
+    .fetch_all(state.db().rw())
     .await?;
     let mut grouped: HashMap<Id, Vec<LinkPreview>> = HashMap::new();
     for r in rows {

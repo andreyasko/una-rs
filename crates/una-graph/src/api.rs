@@ -465,7 +465,7 @@ async fn page(
 ) -> Result<Page<Connected>> {
     let ids: Vec<Id> = rows.iter().map(|(id, _)| *id).collect();
     let mut profiles: std::collections::HashMap<Id, Profile> =
-        una_identity::load_profiles_by_ids(state.db(), &ids)
+        una_identity::load_profiles_by_ids(state, &ids)
             .await?
             .into_iter()
             .map(|p| (p.id, p))

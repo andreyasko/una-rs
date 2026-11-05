@@ -36,6 +36,7 @@ pub struct Config {
     pub database: DbConfig,
     pub telemetry: TelemetryConfig,
     pub worker: WorkerConfig,
+    pub cache: CacheConfig,
     /// Server secret for signing and encrypting (CSRF tokens, 2FA secrets).
     /// At least 32 characters in production; rotating it signs everyone out
     /// of 2FA setup in progress and invalidates CSRF tokens.
@@ -43,6 +44,42 @@ pub struct Config {
     /// Configuration owned by modules, keyed by section name (`[mail]`, ...).
     #[serde(flatten)]
     pub sections: BTreeMap<String, serde_json::Value>,
+}
+
+/// A server that misses a change notification lags by at most this long.
+const MAX_SESSION_CACHE_SECS: u64 = 300;
+const MAX_ITEM_CACHE_SECS: u64 = 3_600;
+
+/// How long servers answer from memory. Every change to cached data
+/// reaches every server through the database at once; these bound how long
+/// a server that lost that connection could lag. 0 turns a cache off.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CacheConfig {
+    /// Signed-in sessions: who is asking and what they may do.
+    pub sessions_seconds: u64,
+    /// What every viewer sees the same way: feed cards, items' media and
+    /// link previews, profiles.
+    pub items_seconds: u64,
+}
+
+impl Default for CacheConfig {
+    fn default() -> Self {
+        Self {
+            sessions_seconds: 30,
+            items_seconds: 60,
+        }
+    }
+}
+
+impl CacheConfig {
+    pub fn sessions(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.sessions_seconds)
+    }
+
+    pub fn items(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.items_seconds)
+    }
 }
 
 const DEV_SECRET: &str = "una-development-secret-do-not-use-in-production";
@@ -56,6 +93,7 @@ impl Default for Config {
             database: DbConfig::default(),
             telemetry: TelemetryConfig::default(),
             worker: WorkerConfig::default(),
+            cache: CacheConfig::default(),
             secret_key: DEV_SECRET.into(),
             sections: BTreeMap::new(),
         }
@@ -103,16 +141,14 @@ impl Config {
 
     /// Defaults suitable for tests.
     pub fn for_tests() -> Self {
-        let mut sections = BTreeMap::new();
-        // Tests don't run the change listener, so each request reads its
-        // session from the database; the session cache has its own tests.
-        sections.insert(
-            "sessions".to_owned(),
-            serde_json::json!({ "cache_seconds": 0 }),
-        );
         Self {
             environment: Environment::Test,
-            sections,
+            // Tests don't run the change listener, so each request reads
+            // from the database; the caches have their own tests.
+            cache: CacheConfig {
+                sessions_seconds: 0,
+                items_seconds: 0,
+            },
             ..Self::default()
         }
     }
@@ -123,6 +159,12 @@ impl Config {
                 "node_id must be below {IMPORT_NODES} (higher ids are reserved for imports), got {}",
                 self.node_id
             );
+        }
+        if self.cache.sessions_seconds > MAX_SESSION_CACHE_SECS {
+            bail!("cache.sessions_seconds must be at most {MAX_SESSION_CACHE_SECS}");
+        }
+        if self.cache.items_seconds > MAX_ITEM_CACHE_SECS {
+            bail!("cache.items_seconds must be at most {MAX_ITEM_CACHE_SECS}");
         }
         if self.worker.concurrency == 0 {
             bail!("worker.concurrency must be at least 1");

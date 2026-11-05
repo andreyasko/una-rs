@@ -138,7 +138,7 @@ pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Resul
     let card_sources = state.ext::<Cards>();
     let contexts = state.ext::<una_content::Contexts>();
     let (profiles, cards, media, marks, reposted, polls, links, moderated) = futures::try_join!(
-        una_identity::load_profiles_by_ids(state.db(), &profile_ids),
+        una_identity::load_profiles_by_ids(state, &profile_ids),
         card_sources.load(state, &objects),
         una_media::for_content(state, &object_ids),
         ViewerMarks::load(state, ctx, &object_ids),

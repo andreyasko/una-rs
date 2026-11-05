@@ -193,12 +193,11 @@ pub(crate) async fn hydrate(
         .flat_map(|r| [Some(r.author_id), r.last_reply_by])
         .flatten()
         .collect();
-    let profiles: HashMap<Id, Profile> =
-        una_identity::load_profiles_by_ids(state.db(), &profile_ids)
-            .await?
-            .into_iter()
-            .map(|p| (p.id, p))
-            .collect();
+    let profiles: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state, &profile_ids)
+        .await?
+        .into_iter()
+        .map(|p| (p.id, p))
+        .collect();
     let mut conn = state.db().ro().acquire().await?;
     let tree = Tree::load(&mut conn).await?;
     drop(conn);

@@ -232,6 +232,11 @@ impl CardSource for AlbumCards {
                 .collect())
         })
     }
+
+    /// The card shows other items, which change on their own.
+    fn cacheable(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

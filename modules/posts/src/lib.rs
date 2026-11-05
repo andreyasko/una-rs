@@ -218,7 +218,7 @@ impl CardSource for PostCards {
                 r#"SELECT id AS "id: Id", title, summary FROM posts WHERE id = ANY($1)"#,
                 &raw
             )
-            .fetch_all(state.db().ro())
+            .fetch_all(state.db().rw())
             .await?;
             Ok(rows
                 .into_iter()

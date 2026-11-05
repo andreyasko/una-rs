@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at\n           FROM profiles WHERE id = ANY($1)",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                          handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                          avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at\n                   FROM profiles WHERE id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -149,5 +149,5 @@
       false
     ]
   },
-  "hash": "bacc24bdec088a8694c1e924d5231d8029e03adcaf9aabf6eeb5d0917a9307b4"
+  "hash": "9c1b7bcb69213f310f1344617eb31590d8276f75d6f2b0efce4acab699b7122e"
 }

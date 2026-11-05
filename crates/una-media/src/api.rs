@@ -74,6 +74,7 @@ pub(crate) struct StoredVariant {
     pub(crate) height: u32,
 }
 
+#[derive(Clone)]
 pub(crate) struct MediaRow {
     pub(crate) id: Id,
     pub(crate) account_id: Id,
@@ -138,6 +139,7 @@ async fn load_row(state: &AppState, id: Id) -> Result<Option<MediaRow>> {
     .await?)
 }
 
+/// Read from the primary: the results are kept in memory.
 pub(crate) async fn load_rows_for_content(state: &AppState, ids: &[i64]) -> Result<Vec<MediaRow>> {
     Ok(sqlx::query_as!(
         MediaRow,
@@ -146,7 +148,7 @@ pub(crate) async fn load_rows_for_content(state: &AppState, ids: &[i64]) -> Resu
            FROM media WHERE content_id = ANY($1) ORDER BY content_id, position"#,
         ids,
     )
-    .fetch_all(state.db().ro())
+    .fetch_all(state.db().rw())
     .await?)
 }
 

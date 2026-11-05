@@ -280,7 +280,7 @@ async fn pending(
     let items: Vec<(Id, String)> = page.items.iter().map(|r| (r.id, r.kind.clone())).collect();
     let mut cards = state.ext::<Cards>().load(&state, &items).await?;
     let authors: Vec<Id> = page.items.iter().map(|r| r.author_id).collect();
-    let profiles = una_identity::load_profiles_by_ids(state.db(), &authors).await?;
+    let profiles = una_identity::load_profiles_by_ids(&state, &authors).await?;
     Ok(Json(Page {
         items: page
             .items

@@ -404,7 +404,7 @@ impl CardSource for FeedPostCards {
                 r#"SELECT id AS "id: Id", body_html, body_text FROM feed_posts WHERE id = ANY($1)"#,
                 &raw
             )
-            .fetch_all(state.db().ro())
+            .fetch_all(state.db().rw())
             .await?;
             Ok(rows
                 .into_iter()

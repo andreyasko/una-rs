@@ -369,7 +369,7 @@ async fn list(
     .await
     .map_err(Error::from)?;
     let actor_ids: Vec<Id> = rows.iter().filter_map(|r| r.actor_id).collect();
-    let actors: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state.db(), &actor_ids)
+    let actors: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(&state, &actor_ids)
         .await?
         .into_iter()
         .map(|p| (p.id, p))

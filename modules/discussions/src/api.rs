@@ -782,7 +782,7 @@ async fn participants(
     .await
     .map_err(Error::from)?;
     let ids: Vec<Id> = counts.iter().map(|c| c.author_id).collect();
-    let mut profiles = una_identity::load_profiles_by_ids(state.db(), &ids).await?;
+    let mut profiles = una_identity::load_profiles_by_ids(&state, &ids).await?;
     Ok(Json(
         counts
             .into_iter()

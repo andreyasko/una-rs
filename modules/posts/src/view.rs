@@ -121,7 +121,7 @@ pub(crate) async fn hydrate(
     can_edit_any: bool,
 ) -> Result<Vec<Post>> {
     let author_ids: Vec<Id> = rows.iter().map(|r| r.author_id).collect();
-    let authors: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state.db(), &author_ids)
+    let authors: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state, &author_ids)
         .await?
         .into_iter()
         .map(|p| (p.id, p))

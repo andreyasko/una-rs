@@ -61,6 +61,20 @@ impl Module for MediaModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<MediaSettings>();
         r.extension(|state: AppState| async move { Storage::new(&state) });
+        r.extension(|state: AppState| async move {
+            Ok(ContentMedia(una_kernel::IdCache::new(
+                state.config().cache.items(),
+            )))
+        });
+        r.on_change_detail(
+            MEDIA_CHANGED,
+            |state: AppState, id: Option<String>| async move {
+                if let Some(media) = state.try_ext::<ContentMedia>() {
+                    media.0.changed(id.as_deref());
+                }
+                Ok(())
+            },
+        );
         r.permission(PermissionSpec {
             key: UPLOAD,
             description: "Upload files.",
@@ -378,20 +392,43 @@ pub async fn attach(
 /// Media attached to each of `content_ids`, in order. The caller has
 /// already checked that the viewer may see those items.
 pub async fn for_content(state: &AppState, content_ids: &[Id]) -> Result<HashMap<Id, Vec<Media>>> {
-    let ids: Vec<i64> = content_ids.iter().map(|id| id.get()).collect();
-    let rows = api::load_rows_for_content(state, &ids).await?;
+    let rows = state
+        .ext::<ContentMedia>()
+        .0
+        .get_or_load(content_ids, Some(Vec::new()), |missing| async move {
+            let ids: Vec<i64> = missing.iter().map(|id| id.get()).collect();
+            let mut grouped: HashMap<Id, Vec<api::MediaRow>> = HashMap::new();
+            for row in api::load_rows_for_content(state, &ids).await? {
+                if let Some(content_id) = row.content_id {
+                    grouped
+                        .entry(Id::from_raw(content_id))
+                        .or_default()
+                        .push(row);
+                }
+            }
+            Ok::<_, una_core::Error>(grouped)
+        })
+        .await?;
+    // URLs are signed as they're sent, so a kept row never carries an old one.
     let storage = state.ext::<Storage>();
-    let mut grouped: HashMap<Id, Vec<Media>> = HashMap::new();
-    for row in rows {
-        if let Some(content_id) = row.content_id {
-            grouped
-                .entry(Id::from_raw(content_id))
-                .or_default()
-                .push(api::to_media(&storage, row));
-        }
-    }
-    Ok(grouped)
+    Ok(rows
+        .into_iter()
+        .filter(|(_, rows)| !rows.is_empty())
+        .map(|(id, rows)| {
+            let media = rows
+                .into_iter()
+                .map(|row| api::to_media(&storage, row))
+                .collect();
+            (id, media)
+        })
+        .collect())
 }
+
+/// The change topic whose detail is an item whose media changed.
+pub const MEDIA_CHANGED: &str = "media.content";
+
+/// Items' media rows, kept for `[cache] items_seconds`.
+pub(crate) struct ContentMedia(una_kernel::IdCache<Vec<api::MediaRow>>);
 
 /// Makes `media_ids`, in order, the attachments of `content_id`: uploads no
 /// longer listed are detached and expire; new ones must be the account's

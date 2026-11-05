@@ -66,6 +66,20 @@ impl Module for SocialModule {
         r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
         r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
         r.extension(|state: AppState| async move {
+            Ok(links::ContentLinks(una_kernel::IdCache::new(
+                state.config().cache.items(),
+            )))
+        });
+        r.on_change_detail(
+            links::LINKS_CHANGED,
+            |state: AppState, id: Option<String>| async move {
+                if let Some(links) = state.try_ext::<links::ContentLinks>() {
+                    links.0.changed(id.as_deref());
+                }
+                Ok(())
+            },
+        );
+        r.extension(|state: AppState| async move {
             state
                 .ext::<una_identity::SignupChecks>()
                 .install(Arc::new(spam::SpamSignupCheck));

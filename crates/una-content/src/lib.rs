@@ -43,7 +43,16 @@ impl Module for ContentModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.extension(|_state: AppState| async { Ok(Contexts::default()) });
-        r.extension(|_state: AppState| async { Ok(Cards::default()) });
+        r.extension(|state: AppState| async move { Ok(Cards::new(state.config().cache.items())) });
+        r.on_change_detail(
+            CARDS_CHANGED,
+            |state: AppState, id: Option<String>| async move {
+                if let Some(cards) = state.try_ext::<Cards>() {
+                    cards.cache.changed(id.as_deref());
+                }
+                Ok(())
+            },
+        );
     }
 }
 
@@ -598,21 +607,41 @@ pub struct Card {
 /// Loads cards for one content kind. Implemented by the module that owns
 /// the kind, so feeds show its items without depending on it.
 pub trait CardSource: Send + Sync + 'static {
-    /// Cards for `ids`, all of this kind; missing ids are skipped.
+    /// Cards for `ids`, all of this kind; missing ids are skipped. Cards of
+    /// cacheable sources are kept in memory, so read them from the primary.
     fn cards<'a>(
         &'a self,
         state: &'a AppState,
         ids: &'a [Id],
     ) -> BoxFuture<'a, Result<std::collections::HashMap<Id, Card>>>;
+
+    /// Whether a card depends only on its item's own row in the kind's
+    /// table, which then tells servers when it changes (a trigger sending
+    /// `content.cards`). An album's card shows other items, so it isn't.
+    fn cacheable(&self) -> bool {
+        true
+    }
 }
 
-/// Card sources by content kind.
-#[derive(Default)]
-pub struct Cards(RwLock<std::collections::HashMap<String, Arc<dyn CardSource>>>);
+/// The change topic whose detail is an item whose card changed.
+pub const CARDS_CHANGED: &str = "content.cards";
+
+/// Card sources by content kind, and the cards of cacheable kinds.
+pub struct Cards {
+    sources: RwLock<std::collections::HashMap<String, Arc<dyn CardSource>>>,
+    cache: una_kernel::IdCache<Card>,
+}
 
 impl Cards {
+    pub fn new(ttl: std::time::Duration) -> Self {
+        Self {
+            sources: RwLock::default(),
+            cache: una_kernel::IdCache::new(ttl),
+        }
+    }
+
     pub fn install(&self, kind: &str, source: Arc<dyn CardSource>) {
-        self.0
+        self.sources
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .insert(kind.to_owned(), source);
@@ -632,12 +661,21 @@ impl Cards {
         let mut all = std::collections::HashMap::new();
         for (kind, ids) in by_kind {
             let source = self
-                .0
+                .sources
                 .read()
                 .unwrap_or_else(|e| e.into_inner())
                 .get(kind)
                 .cloned();
-            if let Some(source) = source {
+            let Some(source) = source else { continue };
+            if source.cacheable() {
+                let cards = self
+                    .cache
+                    .get_or_load(&ids, None, |missing| async move {
+                        source.cards(state, &missing).await
+                    })
+                    .await?;
+                all.extend(cards);
+            } else {
                 all.extend(source.cards(state, &ids).await?);
             }
         }

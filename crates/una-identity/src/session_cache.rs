@@ -5,7 +5,8 @@
 //! switched profile, a role, a suspension) tells every server which account
 //! to forget, from triggers in the database. A server that loses its
 //! notification connection forgets everyone when it reconnects, and entries
-//! never outlive `cache_seconds`, a session's expiry or a role's expiry.
+//! never outlive `[cache] sessions_seconds`, a session's expiry or a role's
+//! expiry.
 
 use std::collections::HashMap;
 use std::sync::RwLock;
@@ -13,7 +14,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
 use una_core::Id;
 
 use crate::viewer::SessionRow;
@@ -22,22 +22,6 @@ use crate::viewer::SessionRow;
 pub(crate) const CHANGE_TOPIC: &str = "identity.sessions";
 /// Sessions kept at most; a full cache starts over.
 const MAX_SESSIONS: usize = 200_000;
-/// Longest `cache_seconds` accepted: a missed notification lasts no longer.
-const MAX_CACHE_SECONDS: u64 = 300;
-
-/// The `[sessions]` section of the server configuration.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
-pub(crate) struct SessionsConfig {
-    /// How long a server answers from memory; 0 asks the database every time.
-    pub(crate) cache_seconds: u64,
-}
-
-impl Default for SessionsConfig {
-    fn default() -> Self {
-        Self { cache_seconds: 30 }
-    }
-}
 
 struct Cached {
     row: SessionRow,
@@ -58,9 +42,9 @@ pub(crate) struct SessionCache {
 }
 
 impl SessionCache {
-    pub(crate) fn new(config: &SessionsConfig) -> Self {
+    pub(crate) fn new(ttl: Duration) -> Self {
         Self {
-            ttl: Duration::from_secs(config.cache_seconds.min(MAX_CACHE_SECONDS)),
+            ttl,
             inner: RwLock::default(),
             generation: AtomicU64::new(0),
         }
@@ -179,7 +163,7 @@ mod tests {
     }
 
     fn cache() -> SessionCache {
-        SessionCache::new(&SessionsConfig { cache_seconds: 30 })
+        SessionCache::new(Duration::from_secs(30))
     }
 
     fn put(cache: &SessionCache, token: &[u8], row: SessionRow) {
@@ -219,7 +203,7 @@ mod tests {
 
     #[test]
     fn zero_seconds_turns_it_off() {
-        let cache = SessionCache::new(&SessionsConfig { cache_seconds: 0 });
+        let cache = SessionCache::new(Duration::ZERO);
         put(&cache, b"a1", row(1, 10));
         assert!(cache.get(b"a1").is_none());
     }

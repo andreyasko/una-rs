@@ -304,7 +304,7 @@ async fn list_members(
     .map_err(Error::from)?;
     let ids: Vec<Id> = rows.iter().map(|r| r.profile_id).collect();
     let profiles: std::collections::HashMap<Id, Profile> =
-        una_identity::load_profiles_by_ids(state.db(), &ids)
+        una_identity::load_profiles_by_ids(&state, &ids)
             .await?
             .into_iter()
             .map(|p| (p.id, p))

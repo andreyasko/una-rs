@@ -1,5 +1,22 @@
 # Load results
 
+## 2026-11-05: the item cache
+
+Same machine, data and method as the session cache below (3,000 requests
+at concurrency 20 after a warm-up), `UNA_CACHE__ITEMS_SECONDS=0` against
+`60`, alternated, two runs each. Cards, items' media and link previews and
+profiles come from memory: a page makes 12 queries instead of 16.
+
+| Feed | Cache off | Cache on |
+|---|---|---|
+| home | 519 and 557 req/s, p99 74 and 55 ms | 798 and 766 req/s, p99 35 and 40 ms |
+| for-you | 287 and 339 req/s, p99 270 and 89 ms | 500 and 495 req/s, p99 57 and 58 ms |
+| public | 541 and 595 req/s, p99 71 and 49 ms | 822 and 872 req/s, p99 35 and 34 ms |
+| hot | 564 and 643 req/s, p99 214 and 45 ms | 803 and 914 req/s, p99 40 and 33 ms |
+
+Every feed but For You is now under the plan's 50 ms p99 target with the
+queries still crossing Docker Desktop's port forwarding.
+
 ## 2026-11-05: the session cache
 
 M1 Max, release build on the host against the compose Postgres, the

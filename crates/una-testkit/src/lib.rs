@@ -287,11 +287,77 @@ impl TestApp {
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     }
 
+    /// Runs the change listener, as servers do, so in-memory caches hear of
+    /// changes; returns once it listens and has caught up. Pair it with a
+    /// configuration that turns the caches on (`config.cache`). The
+    /// listener stops when the returned value is dropped.
+    pub async fn listen(&self) -> Listening {
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let tasks = self
+            .kernel
+            .spawn(una_kernel::Roles { worker: false }, shutdown.clone());
+        let pool = self.state().db().rw();
+        for _ in 0..250 {
+            let listening: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                                WHERE datname = current_database() AND query ILIKE 'LISTEN%' AND state = 'idle')",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if listening {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        // Connecting makes the listener forget everything once; let it.
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        Listening {
+            _tasks: tasks,
+            shutdown,
+        }
+    }
+
     /// Gives a member's account a role, such as `moderator`.
     pub async fn grant(&self, member: &Member, role: &str) {
         una_acl::assign_role(self.state().db(), member.account_id, role, None, None)
             .await
             .unwrap();
+    }
+}
+
+/// The change listener [`TestApp::listen`] started.
+pub struct Listening {
+    _tasks: tokio::task::JoinSet<()>,
+    shutdown: tokio_util::sync::CancellationToken,
+}
+
+impl Listening {
+    /// Waits until `check` holds, for at most two seconds: notifications
+    /// arrive a moment after the commit that sent them.
+    pub async fn until<F, Fut>(&self, mut check: F) -> bool
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = bool>,
+    {
+        for _ in 0..100 {
+            if check().await {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    /// Lets notifications already sent arrive before going on.
+    pub async fn settle(&self) {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.shutdown.cancel();
     }
 }
 

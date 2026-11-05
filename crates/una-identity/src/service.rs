@@ -434,19 +434,34 @@ pub async fn mark_email_verified(db: &Db, account_id: Id) -> Result<()> {
 }
 
 /// Profiles by id, in no particular order; missing ids are skipped.
-pub async fn load_profiles_by_ids(db: &Db, ids: &[Id]) -> Result<Vec<Profile>> {
-    let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
-    Ok(sqlx::query_as!(
-        Profile,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
-                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
-           FROM profiles WHERE id = ANY($1)"#,
-        &ids,
-    )
-    .fetch_all(db.ro())
-    .await?)
+/// Profiles for `ids`, in no particular order; unknown ids are skipped.
+/// Kept in memory for `[cache] items_seconds`, so feeds and lists don't ask
+/// for the same authors again and again.
+pub async fn load_profiles_by_ids(state: &AppState, ids: &[Id]) -> Result<Vec<Profile>> {
+    let profiles = state
+        .ext::<crate::Identity>()
+        .profiles
+        .get_or_load(ids, None, |missing| async move {
+            let raw: Vec<i64> = missing.iter().map(|id| id.get()).collect();
+            // From the primary: what's read here is kept.
+            let rows = sqlx::query_as!(
+                Profile,
+                r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                          handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                          avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
+                   FROM profiles WHERE id = ANY($1)"#,
+                &raw,
+            )
+            .fetch_all(state.db().rw())
+            .await?;
+            Ok::<_, una_core::Error>(rows.into_iter().map(|p| (p.id, p)).collect())
+        })
+        .await?;
+    Ok(profiles.into_values().collect())
 }
+
+/// The change topic whose detail is a profile that changed.
+pub(crate) const PROFILES_CHANGED: &str = "identity.profiles";
 
 /// Ids of every profile an account owns, groups included.
 pub async fn owned_profile_ids(db: &Db, account_id: Id) -> Result<Vec<Id>> {

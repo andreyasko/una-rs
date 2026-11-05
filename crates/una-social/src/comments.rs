@@ -109,7 +109,7 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
     let author_ids: Vec<Id> = rows.iter().map(|r| Id::from_raw(r.author_id)).collect();
     let ids: Vec<Id> = rows.iter().map(|r| Id::from_raw(r.id)).collect();
     let (authors, marks) = futures::try_join!(
-        una_identity::load_profiles_by_ids(state.db(), &author_ids),
+        una_identity::load_profiles_by_ids(state, &author_ids),
         ViewerMarks::load(state, ctx, &ids),
     )?;
     let authors: HashMap<Id, Profile> = authors.into_iter().map(|p| (p.id, p)).collect();

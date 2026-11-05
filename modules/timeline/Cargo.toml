@@ -34,6 +34,7 @@ utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
+image = { workspace = true }
 una-admin = { workspace = true }
 una-layout = { workspace = true }
 una-testkit = { workspace = true }

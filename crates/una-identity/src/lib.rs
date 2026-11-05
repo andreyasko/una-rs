@@ -71,6 +71,15 @@ impl Module for IdentityModule {
         r.extension(|state: AppState| async move { Identity::new(&state).await });
         r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
         r.on_change_detail(
+            service::PROFILES_CHANGED,
+            |state: AppState, profile: Option<String>| async move {
+                if let Some(identity) = state.try_ext::<Identity>() {
+                    identity.profiles.changed(profile.as_deref());
+                }
+                Ok(())
+            },
+        );
+        r.on_change_detail(
             session_cache::CHANGE_TOPIC,
             |state: AppState, account: Option<String>| async move {
                 if let Some(identity) = state.try_ext::<Identity>() {
@@ -179,6 +188,7 @@ pub(crate) struct Identity {
     /// Verified against when an email is unknown, to equalize timing.
     pub(crate) dummy_hash: String,
     pub(crate) sessions: session_cache::SessionCache,
+    pub(crate) profiles: una_kernel::IdCache<Profile>,
 }
 
 /// Forgets an account's cached sessions on this server at once, after a
@@ -189,11 +199,12 @@ pub(crate) fn forget_sessions(state: &AppState, account: una_core::Id) {
 
 impl Identity {
     async fn new(state: &AppState) -> anyhow::Result<Self> {
-        let config: session_cache::SessionsConfig = state.config().section("sessions")?;
+        let cache = &state.config().cache;
         Ok(Self {
             keys: crypto::Keys::derive(&state.config().secret_key),
             dummy_hash: crypto::hash_password(crypto::random_token()?).await?,
-            sessions: session_cache::SessionCache::new(&config),
+            sessions: session_cache::SessionCache::new(cache.sessions()),
+            profiles: una_kernel::IdCache::new(cache.items()),
         })
     }
 }

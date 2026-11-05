@@ -134,7 +134,7 @@ pub(crate) async fn hydrate(
     let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
     let contexts = state.ext::<una_content::Contexts>();
     let (authors, mut media, marks, mut links, moderated) = futures::try_join!(
-        una_identity::load_profiles_by_ids(state.db(), &author_ids),
+        una_identity::load_profiles_by_ids(state, &author_ids),
         una_media::for_content(state, &ids),
         ViewerMarks::load(state, ctx, &ids),
         una_social::links_for(state, &ids),

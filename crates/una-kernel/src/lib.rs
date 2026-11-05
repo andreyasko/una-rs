@@ -10,6 +10,7 @@
 //! - [`layout`]: block and form types for server-driven pages.
 
 mod builtin;
+pub mod cache;
 pub mod config;
 pub mod cron;
 pub mod events;
@@ -28,7 +29,8 @@ mod state;
 pub mod telemetry;
 
 pub use builtin::{KernelSettings, SiteSettings};
-pub use config::{Config, Environment};
+pub use cache::IdCache;
+pub use config::{CacheConfig, Config, Environment};
 pub use events::{AnyEvent, DomainEvent, Envelope, publish};
 pub use extension::{notify, notify_detail};
 pub use jobs::{Enqueue, Job, JobStatus};

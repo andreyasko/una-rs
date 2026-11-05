@@ -24,6 +24,9 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+/// Marker extension: Studio's topics are installed.
+struct TopicsInstalled;
+
 mod accounts;
 mod role_admin;
 mod studio;
@@ -48,6 +51,21 @@ impl Module for AdminModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<AdminSettings>();
+        // Studio's live topics. Social registers before realtime, so its
+        // moderation queue is declared here, by the key of social's
+        // `social.moderate` (social's crate depends on this one).
+        r.extension(|state: AppState| async move {
+            if let Some(topics) = state.try_ext::<una_realtime::Topics>() {
+                let admins: una_realtime::Authorize =
+                    std::sync::Arc::new(|state: AppState, viewer: Viewer| {
+                        Box::pin(async move { require_admin(&state, &viewer).await.map(|_| ()) })
+                    });
+                topics.install(studio::DASHBOARD_TOPIC, admins);
+                topics.install_for("queue.moderation", "social.moderate");
+            }
+            Ok(TopicsInstalled)
+        });
+        r.background("admin.live_dashboard", studio::live_dashboard);
         r.settings::<RoleSettings>();
         r.translations("en", include_str!("../i18n/en.json"));
         r.job::<role_admin::RemindExpiring>();

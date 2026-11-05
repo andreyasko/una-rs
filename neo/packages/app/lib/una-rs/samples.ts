@@ -99,6 +99,8 @@ function activity(i: number): Schema<'Activity'> {
         sticky: false,
         promoted: false,
         created_at: at(i),
+        // Samples aren't real entities, so the change stream never holds them.
+        version: '',
     };
 }
 

@@ -2,8 +2,9 @@
 
 import type { ReactNode } from 'react';
 import { LoadError } from '@/components/load-error';
-import { Button, Loading, formatTime } from '@/components/ui';
-import { api } from '@/lib/api';
+import { Loading, formatTime } from '@/components/ui';
+import { api, type Schema } from '@/lib/api';
+import { useTopic } from '@/lib/live';
 import { useLoad } from '@/lib/use-load';
 
 const number = new Intl.NumberFormat();
@@ -41,18 +42,22 @@ function Figures({ items }: { items: [string, ReactNode][] }) {
     );
 }
 
-/** The site at a glance, as UNA's dashboard: the server, people, content, storage and queues. */
+type Dashboard = Schema<'Dashboard'>;
+
+/**
+ * The site at a glance, as UNA's dashboard: the server, people, content,
+ * storage and queues. It keeps itself current: una-rs pushes it again
+ * whenever it changes (`admin.dashboard`).
+ */
 export default function DashboardPage() {
-    const { data, error, loading, reload } = useLoad(() => api.GET('/api/v1/admin/dashboard'));
+    const { data, error, loading, reload, setData } = useLoad(() => api.GET('/api/v1/admin/dashboard'));
+    useTopic('admin.dashboard', (pushed) => (pushed ? setData(pushed as Dashboard) : void reload()));
     if (error) return <LoadError error={error} />;
     if (loading && !data) return <Loading />;
     if (!data) return null;
     const { server, users, content, storage, queues } = data;
     return (
         <div className="space-y-4">
-            <div className="flex justify-end">
-                <Button onClick={() => void reload()} disabled={loading}>Refresh</Button>
-            </div>
             <div className="grid gap-4 lg:grid-cols-2">
                 <Block title="People">
                     <Figures

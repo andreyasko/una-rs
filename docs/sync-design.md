@@ -217,10 +217,17 @@ server side.
   them only for its connections holding them, which checks again who may
   see them. Rounds within 250 ms share one. Nothing is pushed that the
   viewer's own `POST /sync` wouldn't answer.
-- **Studio.** The dashboard subscribes to `admin.dashboard`; a debounced job
-  recomputes the counters when the events behind them happen and pushes
-  them. Queues (moderation, invitation requests, failed jobs) and badges
-  work the same way. Reload buttons go. (Not built yet.)
+- **Topics.** For what isn't one profile's, a connection sends
+  `subscribe {topics}`. Modules install each topic with the check a viewer
+  must pass (`una_realtime::Topics`); it's checked on subscribe and every
+  half minute after, and a topic lost is answered with `unsubscribed`.
+- **Studio** (slice 3). The dashboard subscribes to `admin.dashboard`
+  (admins): each node reads the dashboard every ten seconds while someone
+  on it watches and pushes it when it changed. The queues are
+  `queue.moderation` (moderators: reports, and items waiting for
+  approval), `queue.invites` and `queue.agent_runs`: triggers on their
+  tables send a hint, whichever path wrote them, and Studio refetches what
+  it shows. Reload buttons are gone. Failed jobs show on the dashboard.
 - **Between servers.** Postgres `NOTIFY` takes a global lock at commit and
   caps payloads at 8 KB, which is fine for small sites and for invalidation
   but not for fan-out at scale. With `[realtime] valkey_url` set (the
@@ -242,9 +249,13 @@ Each slice ships on its own and is measured.
    with tombstones, notifications by snapshot cursor, new home entries,
    `Idempotency-Key` on every signed-in write, and the socket protocol
    (`hello`, catch-up, pushes) next to today's hints.
-3. **Live NEO and Studio.** The clients apply pushed changes to what they
-   show. Feeds, counts, notifications, profiles and Studio's dashboard and
-   queues update by themselves.
+3. **Live NEO and Studio** (done). NEO says `hello` with the activities in
+   its cached lists and its home head, holds lists as they load and
+   releases them as they go, and applies what comes back: changed
+   activities replace their cached copies everywhere, gone ones are
+   dropped, new home entries go on top, notifications and the unread count
+   follow, and coming back to the app asks for a round. For You still
+   refetches on `feed.new`. Studio's dashboard and queues follow topics.
 4. **Local store.** SQLite on native and web, reads from the store,
    optimistic writes with the pending queue, offline reading and queued
    writes, wipe on sign-out.

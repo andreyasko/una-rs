@@ -13,6 +13,7 @@ una-core = { workspace = true }
 una-db = { workspace = true }
 una-graph = { workspace = true }
 una-identity = { workspace = true }
+una-realtime = { workspace = true }
 una-kernel = { workspace = true }
 una-mail = { workspace = true }
 una-notify = { workspace = true }
@@ -33,7 +34,6 @@ utoipa-axum = { workspace = true }
 [dev-dependencies]
 una-testkit = { workspace = true }
 una-content = { workspace = true }
-una-realtime = { workspace = true }
 una-social = { workspace = true }
 una-media = { workspace = true }
 serde_json = { workspace = true }

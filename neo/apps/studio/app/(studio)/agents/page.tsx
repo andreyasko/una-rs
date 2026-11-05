@@ -7,6 +7,7 @@ import { LoadError } from '@/components/load-error';
 import { Button, Card, Field, Input, Loading, Notice, PageHeader, Select, Switch, Textarea, Time } from '@/components/ui';
 import { api, describe, fieldErrors, type Schema } from '@/lib/api';
 import { useConfirmed } from '@/lib/confirm';
+import { useTopic } from '@/lib/live';
 import { useLoad } from '@/lib/use-load';
 
 type Agent = Schema<'AgentInfo'>;
@@ -222,13 +223,14 @@ function AgentForm({ agent, providers, onDone }: { agent?: Agent; providers: Pro
 function Extras({ agent, onChanged }: { agent: Agent; onChanged: () => Promise<void> }) {
     const confirmed = useConfirmed();
     const runs = useLoad(() => api.GET('/api/v1/admin/agents/{id}/runs', { params: { path: { id: agent.id }, query: { limit: 20 } } }), [agent.id]);
+    // Runs appear and finish by themselves (`queue.agent_runs`).
+    useTopic('queue.agent_runs', () => void runs.reload());
     const [input, setInput] = useState('');
     const [note, setNote] = useState('');
     const [key, setKey] = useState<Schema<'WebhookKey'> | null>(null);
     const run = async () => {
         const { error } = await api.POST('/api/v1/admin/agents/{id}/run', { params: { path: { id: agent.id } }, body: { input } });
-        setNote(error ? describe(error) : 'Started. Its run appears below when it finishes.');
-        setTimeout(() => void runs.reload(), 4000);
+        setNote(error ? describe(error) : 'Started. Its run appears below.');
     };
     const issue = async () => {
         const { data, error } = await confirmed(() => api.POST('/api/v1/admin/agents/{id}/webhook-key', { params: { path: { id: agent.id } } }));
@@ -262,10 +264,7 @@ function Extras({ agent, onChanged }: { agent: Agent; onChanged: () => Promise<v
                 </div>
             )}
             <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold">Activity</h3>
-                    <Button onClick={() => void runs.reload()}>Refresh</Button>
-                </div>
+                <h3 className="text-sm font-semibold">Activity</h3>
                 {runs.error ? (
                     <LoadError error={runs.error} />
                 ) : !runs.data?.items.length ? (

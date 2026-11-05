@@ -309,6 +309,42 @@ pub struct QueueState {
 #[utoipa::path(get, path = "/admin/dashboard", tag = "admin", operation_id = "getDashboard", responses((status = 200, body = Dashboard)))]
 async fn dashboard(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Dashboard>> {
     require_admin(&state, &viewer).await?;
+    Ok(Json(load_dashboard(&state).await?))
+}
+
+/// The topic Studio's dashboard subscribes to: the dashboard again whenever
+/// it changes, read every ten seconds by each node while anyone on it watches.
+pub(crate) const DASHBOARD_TOPIC: &str = "admin.dashboard";
+
+pub(crate) async fn live_dashboard(state: AppState, shutdown: tokio_util::sync::CancellationToken) {
+    let mut last: Option<serde_json::Value> = None;
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(10));
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            () = shutdown.cancelled() => return,
+        }
+        let Some(hub) = state.try_ext::<una_realtime::Hub>() else {
+            continue;
+        };
+        if !hub.listening(DASHBOARD_TOPIC) {
+            last = None;
+            continue;
+        }
+        match load_dashboard(&state).await {
+            Ok(dashboard) => {
+                let value = serde_json::to_value(&dashboard).unwrap_or_default();
+                if last.as_ref() != Some(&value) {
+                    hub.deliver_topic(DASHBOARD_TOPIC, &value);
+                    last = Some(value);
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "couldn't read the dashboard"),
+        }
+    }
+}
+
+async fn load_dashboard(state: &AppState) -> una_core::Result<Dashboard> {
     let db = state.db().ro();
     let week_ago = Id::min_at((Utc::now() - Duration::days(7)).timestamp_millis());
     let row = sqlx::query!(
@@ -344,7 +380,7 @@ async fn dashboard(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
     .fetch_all(db)
     .await
     .map_err(Error::from)?;
-    Ok(Json(Dashboard {
+    Ok(Dashboard {
         server: ServerInfo {
             version: env!("CARGO_PKG_VERSION"),
             node_id: state.config().node_id,
@@ -371,5 +407,5 @@ async fn dashboard(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
             events_waiting: row.events,
             oldest_event_secs: row.oldest_event,
         },
-    }))
+    })
 }

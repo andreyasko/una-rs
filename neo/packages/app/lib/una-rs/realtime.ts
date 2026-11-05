@@ -1,8 +1,9 @@
 /**
- * una-rs's push channel (`GET /api/v1/realtime`, a WebSocket): small hints for
- * the signed-in profile, such as `notification` with the unread count or
- * `feed.new`. Clients fetch details over the API. One connection per app,
- * opened while someone listens and reconnecting with backoff.
+ * una-rs's push channel (`GET /api/v1/realtime`, a WebSocket): hints for the
+ * signed-in profile, such as `notification` with the unread count, and the
+ * change stream once the app says `hello` (`live.ts`). One connection per
+ * app, opened while someone listens and reconnecting with backoff. Each time
+ * it opens, listeners get `{ type: 'open' }`, so they can say hello again.
  */
 import { Platform } from 'react-native';
 import { UNA_RS_URL } from 'app/config';
@@ -31,6 +32,7 @@ async function open() {
     socket = ws;
     ws.onopen = () => {
         attempts = 0;
+        for (const listener of listeners) listener({ type: 'open', data: null });
     };
     ws.onmessage = (event) => {
         let message: RealtimeMessage | null = null;
@@ -51,6 +53,13 @@ async function open() {
             void open();
         }, delay);
     };
+}
+
+/** Sends a message if the connection is open; returns whether it was sent. */
+export function sendRealtime(message: unknown): boolean {
+    if (!socket || socket.readyState !== 1) return false;
+    socket.send(JSON.stringify(message));
+    return true;
 }
 
 /** Calls `listener` with every message while subscribed; returns the unsubscribe. */

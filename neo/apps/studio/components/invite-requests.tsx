@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { api, describe, type Schema } from '@/lib/api';
+import { useTopic } from '@/lib/live';
 import { useLoad } from '@/lib/use-load';
 import { LoadError } from './load-error';
 import { Button, Card, Loading, Notice, Time } from './ui';
@@ -22,6 +23,7 @@ export function InviteRequests() {
         () => api.GET('/api/v1/invites/requests', { params: { query: { status, cursor, limit: 25 } } }),
         [status, cursor],
     );
+    useTopic('queue.invites', () => void reload());
     const [actionError, setActionError] = useState<unknown>(null);
 
     const decide = async (id: string, decision: Schema<'InvitationRequestDecision'>) => {

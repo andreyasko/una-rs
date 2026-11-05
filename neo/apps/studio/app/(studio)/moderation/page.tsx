@@ -6,6 +6,7 @@ import { AppFrame } from '@/components/app-frame';
 import { LoadError } from '@/components/load-error';
 import { Button, Card, Loading, Notice, PageHeader, Time } from '@/components/ui';
 import { api, describe, type Schema } from '@/lib/api';
+import { useTopic } from '@/lib/live';
 import { useLoad } from '@/lib/use-load';
 
 type Resolution = Schema<'ReportResolution'>;
@@ -36,6 +37,8 @@ function Reports() {
         () => api.GET('/api/v1/moderation/reports', { params: { query: { cursor, limit: 25 } } }),
         [cursor],
     );
+    // New reports and ones handled elsewhere show up by themselves.
+    useTopic('queue.moderation', () => void reload());
     const [actionError, setActionError] = useState<unknown>(null);
 
     const resolve = async (id: string, action: Resolution) => {
@@ -79,6 +82,7 @@ function Pending() {
         () => api.GET('/api/v1/moderation/pending', { params: { query: { cursor, limit: 25 } } }),
         [cursor],
     );
+    useTopic('queue.moderation', () => void reload());
     const [actionError, setActionError] = useState<unknown>(null);
 
     const decide = async (id: string, decision: Schema<'ModerationDecision'>) => {

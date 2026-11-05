@@ -3012,10 +3012,17 @@ export interface paths {
          * @description To receive the change stream, send `{"type": "hello", "cursor": ...,
          *     "holds": [...], "heads": {...}}` (as `POST /sync` takes them). The answer
          *     is a `sync` frame shaped like `POST /sync`'s, and more follow as things
-         *     change. Then `{"type": "hold", "holds": [...]}` adds entities,
+         *     change. Then `{"type": "hold", "holds": [...], "heads": {...}}` adds
+         *     entities and lists,
          *     `{"type": "release", "holds": [...]}` drops them (versions ignored) and
          *     `{"type": "sync"}` asks for a round now, such as when the app returns to
          *     the foreground. A refused message is answered with an `error` frame.
+         *
+         *     `{"type": "subscribe", "topics": [...]}` subscribes to topics such as
+         *     `admin.dashboard`, each checked against the viewer's permissions when
+         *     asked and again every half minute; the answer is a `subscribed` frame
+         *     listing what was accepted and refused. Topic messages arrive as
+         *     `{"type": <topic>, "data": ...}`. `unsubscribe` takes the same shape.
          */
         get: operations["connectRealtime"];
         put?: never;

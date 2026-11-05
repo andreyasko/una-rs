@@ -62,6 +62,15 @@ impl Module for AgentsModule {
             Ok(Http(client))
         });
         r.extension(|state: AppState| async move {
+            if let Some(topics) = state.try_ext::<una_realtime::Topics>() {
+                let admins: una_realtime::Authorize =
+                    Arc::new(|state: AppState, viewer: una_identity::Viewer| {
+                        Box::pin(async move {
+                            una_admin::require_admin(&state, &viewer).await.map(|_| ())
+                        })
+                    });
+                topics.install("queue.agent_runs", admins);
+            }
             let listeners = EventAgents::default();
             listeners.reload(&state).await?;
             Ok(listeners)

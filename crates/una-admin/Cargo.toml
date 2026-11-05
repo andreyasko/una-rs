@@ -13,13 +13,18 @@ una-core = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
 una-mail = { workspace = true }
+una-realtime = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
+futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
 utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 

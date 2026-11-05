@@ -55,6 +55,9 @@ impl Module for InvitesModule {
         r.settings::<InvitesSettings>();
         r.extension(|state: AppState| async move {
             state.ext::<SignupChecks>().install(Arc::new(InviteCheck));
+            if let Some(topics) = state.try_ext::<una_realtime::Topics>() {
+                topics.install_for("queue.invites", permissions::MANAGE);
+            }
             Ok(InvitesInstalled)
         });
         r.permission(PermissionSpec {

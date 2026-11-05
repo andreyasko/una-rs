@@ -438,3 +438,112 @@ async fn the_socket_catches_up_then_pushes(pool: PgPool) {
     shutdown.cancel();
     while tasks.join_next().await.is_some() {}
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn moderators_hear_of_new_reports(pool: PgPool) {
+    let app = TestApp::new(
+        &pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+            Arc::new(una_media::MediaModule),
+            Arc::new(una_realtime::RealtimeModule),
+            Arc::new(una_notify::NotifyModule),
+            Arc::new(una_admin::AdminModule),
+            Arc::new(una_groups::GroupsModule),
+            Arc::new(una_posts::PostsModule),
+            Arc::new(una_discussions::DiscussionsModule),
+            Arc::new(una_timeline::TimelineModule),
+        ],
+    )
+    .await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mia").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let post = say(&app, &ana, "Report me").await;
+
+    let shutdown = CancellationToken::new();
+    let mut tasks = app.kernel.spawn(Roles { worker: true }, shutdown.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = app.router.clone();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let connect = |m: &Member| {
+        let Auth::Bearer(token) = &m.auth else {
+            unreachable!()
+        };
+        let mut request = format!("ws://{address}/api/v1/realtime")
+            .into_client_request()
+            .unwrap();
+        request.headers_mut().insert(
+            "authorization",
+            HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+        );
+        tokio_tungstenite::connect_async(request)
+    };
+    async fn frame(
+        socket: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        kind: &str,
+    ) -> Value {
+        loop {
+            let message = tokio::time::timeout(Duration::from_secs(10), socket.next())
+                .await
+                .expect("a frame")
+                .unwrap()
+                .unwrap();
+            let Ok(text) = message.to_text() else {
+                continue;
+            };
+            let frame: Value = serde_json::from_str(text).unwrap();
+            if frame["type"] == kind {
+                return frame["data"].clone();
+            }
+        }
+    }
+    let subscribe =
+        json!({ "type": "subscribe", "topics": ["queue.moderation", "admin.dashboard", "nope"] })
+            .to_string();
+
+    let (mut moderator, _) = connect(&mod_).await.unwrap();
+    moderator
+        .send(Message::text(subscribe.clone()))
+        .await
+        .unwrap();
+    let answer = frame(&mut moderator, "subscribed").await;
+    assert_eq!(answer["topics"], json!(["queue.moderation"]));
+    assert_eq!(answer["refused"], json!(["admin.dashboard", "nope"]));
+
+    let (mut member, _) = connect(&bob).await.unwrap();
+    member.send(Message::text(subscribe)).await.unwrap();
+    let refused = frame(&mut member, "subscribed").await;
+    assert_eq!(refused["topics"], json!([]));
+
+    let item = post["object"]["id"].as_str().unwrap();
+    let reported = app
+        .post(
+            &format!("/api/v1/content/{item}/report"),
+            &bob.auth,
+            json!({ "reason": "spam" }),
+        )
+        .await;
+    assert_eq!(reported.status, StatusCode::ACCEPTED, "{}", reported.body);
+    let hint = frame(&mut moderator, "queue.moderation").await;
+    assert_eq!(hint, json!({ "queue": "moderation" }));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), async {
+            frame(&mut member, "queue.moderation").await
+        })
+        .await
+        .is_err(),
+        "members don't hear of reports"
+    );
+
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+}

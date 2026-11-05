@@ -16,6 +16,7 @@
 //! entities it may see.
 
 mod sync;
+mod topics;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
@@ -45,6 +46,7 @@ pub use sync::{
     Change, Held, LIST_LIMIT, ListUpdate, Part, SyncCtx, SyncRequest, SyncResponse, SyncSource,
     SyncSources, version_of,
 };
+pub use topics::{Authorize, Topics};
 
 const CHANNEL: &str = "una_realtime";
 /// Ids of items that may look different, comma-separated (see the
@@ -74,6 +76,7 @@ impl Module for RealtimeModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.extension(|_state: AppState| async { Ok(Hub::default()) });
         r.extension(|_state: AppState| async { Ok(SyncSources::default()) });
+        r.extension(|_state: AppState| async { Ok(Topics::default()) });
         r.background("realtime.listener", listen);
         r.routes(
             OpenApiRouter::new()
@@ -85,6 +88,9 @@ impl Module for RealtimeModule {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Envelope {
+    /// For a topic's subscribers instead of profiles (see [`Topics`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    topic: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     profiles: Vec<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,6 +104,7 @@ struct Envelope {
 /// once `conn`'s transaction commits. Oversized messages are dropped.
 pub async fn publish(conn: &mut PgConnection, profile: Id, kind: &str, data: Value) -> Result<()> {
     let envelope = Envelope {
+        topic: None,
         profiles: Vec::new(),
         profile: Some(profile),
         kind: kind.to_owned(),
@@ -119,6 +126,7 @@ pub async fn publish_many(
 ) -> Result<()> {
     for chunk in profiles.chunks(PROFILES_PER_MESSAGE) {
         let envelope = Envelope {
+            topic: None,
             profiles: chunk.to_vec(),
             profile: None,
             kind: kind.to_owned(),
@@ -127,6 +135,20 @@ pub async fn publish_many(
         notify(conn, &envelope).await?;
     }
     Ok(())
+}
+
+/// Sends `{"type": topic, "data": data}` to every connection subscribed to
+/// `topic` once `conn`'s transaction commits. Triggers can do the same with
+/// `una_publish_topic` (see `migrations/*_realtime_topics.sql`).
+pub async fn publish_topic(conn: &mut PgConnection, topic: &str, data: Value) -> Result<()> {
+    let envelope = Envelope {
+        topic: Some(topic.to_owned()),
+        profiles: Vec::new(),
+        profile: None,
+        kind: topic.to_owned(),
+        data,
+    };
+    notify(conn, &envelope).await
 }
 
 async fn notify(conn: &mut PgConnection, envelope: &Envelope) -> Result<()> {
@@ -163,6 +185,7 @@ struct Connections {
     /// Who holds something concerning each item.
     by_item: HashMap<Id, HashSet<u64>>,
     watching: HashMap<u64, HashSet<Id>>,
+    by_topic: HashMap<String, HashSet<u64>>,
 }
 
 /// This node's open connections, by profile and by the items they hold.
@@ -192,6 +215,46 @@ impl Hub {
             }
         }
         Self::unwatch_all(&mut c, id);
+        c.by_topic.retain(|_, subscribers| {
+            subscribers.remove(&id);
+            !subscribers.is_empty()
+        });
+    }
+
+    fn subscribe(&self, id: u64, topic: &str) {
+        self.lock()
+            .by_topic
+            .entry(topic.to_owned())
+            .or_default()
+            .insert(id);
+    }
+
+    fn unsubscribe(&self, id: u64, topic: &str) {
+        let mut c = self.lock();
+        if let Some(subscribers) = c.by_topic.get_mut(topic) {
+            subscribers.remove(&id);
+            if subscribers.is_empty() {
+                c.by_topic.remove(topic);
+            }
+        }
+    }
+
+    /// Whether a connection on this node is subscribed to `topic`, for
+    /// work done only while someone watches.
+    pub fn listening(&self, topic: &str) -> bool {
+        self.lock().by_topic.contains_key(topic)
+    }
+
+    /// Hands `{"type": topic, "data": data}` to this node's subscribers of
+    /// `topic`, for what each node computes for itself.
+    pub fn deliver_topic(&self, topic: &str, data: &Value) {
+        let text = serde_json::json!({ "type": topic, "data": data }).to_string();
+        let c = self.lock();
+        for id in c.by_topic.get(topic).into_iter().flatten() {
+            if let Some(sender) = c.senders.get(id) {
+                let _ = sender.try_send(Signal::Hint(text.clone()));
+            }
+        }
     }
 
     /// Replaces what connection `id` listens for.
@@ -286,6 +349,10 @@ async fn relay(state: &AppState, shutdown: &CancellationToken) -> sqlx::Result<(
         }
         match serde_json::from_str::<Envelope>(notification.payload()) {
             Ok(envelope) => {
+                if let Some(topic) = &envelope.topic {
+                    hub.deliver_topic(topic, &envelope.data);
+                    continue;
+                }
                 let text =
                     serde_json::json!({ "type": envelope.kind, "data": envelope.data }).to_string();
                 for profile in envelope.profile.iter().chain(&envelope.profiles) {
@@ -304,10 +371,17 @@ async fn relay(state: &AppState, shutdown: &CancellationToken) -> sqlx::Result<(
 /// To receive the change stream, send `{"type": "hello", "cursor": ...,
 /// "holds": [...], "heads": {...}}` (as `POST /sync` takes them). The answer
 /// is a `sync` frame shaped like `POST /sync`'s, and more follow as things
-/// change. Then `{"type": "hold", "holds": [...]}` adds entities,
+/// change. Then `{"type": "hold", "holds": [...], "heads": {...}}` adds
+/// entities and lists,
 /// `{"type": "release", "holds": [...]}` drops them (versions ignored) and
 /// `{"type": "sync"}` asks for a round now, such as when the app returns to
 /// the foreground. A refused message is answered with an `error` frame.
+///
+/// `{"type": "subscribe", "topics": [...]}` subscribes to topics such as
+/// `admin.dashboard`, each checked against the viewer's permissions when
+/// asked and again every half minute; the answer is a `subscribed` frame
+/// listing what was accepted and refused. Topic messages arrive as
+/// `{"type": <topic>, "data": ...}`. `unsubscribe` takes the same shape.
 #[utoipa::path(
     get, path = "/realtime", tag = "realtime", operation_id = "connectRealtime",
     responses((status = 101, description = "Switched to the WebSocket protocol.")),
@@ -344,13 +418,26 @@ enum ClientMessage {
         heads: BTreeMap<String, Id>,
     },
     Hold {
+        #[serde(default)]
         holds: Vec<Held>,
+        /// Lists the client started showing since `hello`.
+        #[serde(default)]
+        heads: BTreeMap<String, Id>,
     },
     Release {
         holds: Vec<Held>,
     },
     Sync,
+    Subscribe {
+        topics: Vec<String>,
+    },
+    Unsubscribe {
+        topics: Vec<String>,
+    },
 }
+
+/// Topics one connection may subscribe to at once.
+const MAX_TOPICS: usize = 16;
 
 /// A connection's side of the change stream, once it said hello.
 #[derive(Default)]
@@ -369,7 +456,10 @@ struct Due {
     at: Option<Instant>,
     lists: bool,
     all_holds: bool,
+    /// Items that changed: the holds they concern are checked.
     items: HashSet<Id>,
+    /// Holds to check by key, such as ones just added.
+    held: HashSet<(String, Id)>,
 }
 
 impl Due {
@@ -391,6 +481,7 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
     let mut stream: Option<Stream> = None;
     let mut due = Due::default();
     let mut rewatch = false;
+    let mut topics: HashSet<String> = HashSet::new();
     loop {
         let wake = due.at;
         let outgoing: Option<String> = tokio::select! {
@@ -415,6 +506,32 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                 Some(Ok(Message::Text(text))) => {
                     match serde_json::from_str::<ClientMessage>(&text) {
+                        Ok(ClientMessage::Subscribe { topics: asked }) => {
+                            let mut accepted = Vec::new();
+                            let mut refused = Vec::new();
+                            for topic in asked {
+                                let allowed = topics.len() < MAX_TOPICS
+                                    && state.ext::<Topics>().authorize(&state, &viewer, &topic).await;
+                                if allowed {
+                                    hub.subscribe(id, &topic);
+                                    topics.insert(topic.clone());
+                                    accepted.push(topic);
+                                } else {
+                                    refused.push(topic);
+                                }
+                            }
+                            Some(serde_json::json!({
+                                "type": "subscribed",
+                                "data": { "topics": accepted, "refused": refused },
+                            }).to_string())
+                        }
+                        Ok(ClientMessage::Unsubscribe { topics: dropped }) => {
+                            for topic in dropped {
+                                hub.unsubscribe(id, &topic);
+                                topics.remove(&topic);
+                            }
+                            None
+                        }
                         Ok(message) => {
                             let s = stream.get_or_insert_with(Stream::default);
                             match message {
@@ -426,10 +543,13 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
                                     due.at = Some(Instant::now());
                                     None
                                 }
-                                ClientMessage::Hold { holds } => {
-                                    due.items.extend(holds.iter().map(|h| h.id));
-                                    due.all_holds = true;
+                                ClientMessage::Hold { holds, heads } => {
+                                    due.held.extend(holds.iter().map(|h| (h.kind.clone(), h.id)));
                                     hold(s, holds);
+                                    if !heads.is_empty() {
+                                        s.heads.extend(heads);
+                                        due.lists = true;
+                                    }
                                     due.mark();
                                     None
                                 }
@@ -451,6 +571,8 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
                                     due.at = Some(Instant::now());
                                     None
                                 }
+                                // Answered above.
+                                ClientMessage::Subscribe { .. } | ClientMessage::Unsubscribe { .. } => None,
                             }
                         }
                         Err(_) => Some(error_frame("invalid_message")),
@@ -482,6 +604,21 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
                 if !una_identity::session_live(&state, viewer.session_id).await.unwrap_or(true) {
                     let _ = socket.send(Message::Close(None)).await;
                     break;
+                }
+                // Permissions can be taken away while a topic stays open.
+                let mut lost = Vec::new();
+                for topic in &topics {
+                    if !state.ext::<Topics>().authorize(&state, &viewer, topic).await {
+                        lost.push(topic.clone());
+                    }
+                }
+                for topic in &lost {
+                    hub.unsubscribe(id, topic);
+                    topics.remove(topic);
+                }
+                if !lost.is_empty() {
+                    let frame = serde_json::json!({ "type": "unsubscribed", "data": { "topics": lost } });
+                    if socket.send(Message::Text(frame.to_string().into())).await.is_err() { break }
                 }
                 if socket.send(Message::Ping(Default::default())).await.is_err() { break }
                 None
@@ -533,7 +670,7 @@ async fn run_round(
     let holds: Vec<Held> = if due.all_holds {
         stream.holds.values().cloned().collect()
     } else {
-        let mut keys = HashSet::new();
+        let mut keys = due.held.clone();
         for item in &due.items {
             keys.extend(stream.concerns.get(item).into_iter().flatten().cloned());
         }

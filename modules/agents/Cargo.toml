@@ -13,6 +13,7 @@ una-admin = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
 una-identity = { workspace = true }
+una-realtime = { workspace = true }
 una-kernel = { workspace = true }
 
 anyhow = { workspace = true }
@@ -40,7 +41,6 @@ una-graph = { workspace = true }
 una-media = { workspace = true }
 una-notify = { workspace = true }
 una-posts = { workspace = true }
-una-realtime = { workspace = true }
 una-social = { workspace = true }
 una-timeline = { workspace = true }
 una-testkit = { workspace = true }

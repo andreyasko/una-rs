@@ -12,20 +12,59 @@ import { useCurrentUser } from 'app/context/user';
 import { refreshLists } from 'app/lib/una-rs/actions';
 import { applySync, cachesChanged, hello, isListQuery, resetLive, syncNow, type SyncFrame } from 'app/lib/una-rs/live';
 import { subscribeRealtime } from 'app/lib/una-rs/realtime';
+import { cursorChanged, flush, forgetDirty, isStoredList, listChanged } from 'app/lib/una-rs/keep';
+import { connectionBack, drain } from 'app/lib/una-rs/pending';
+import * as store from 'app/lib/una-rs/store';
+import { onConnectionBack } from 'app/lib/una-rs/online';
 
 export default function RsRealtime() {
     const qc = useQueryClient();
     const { currentUser, setCurrentUser } = useCurrentUser();
     const signedIn = !!currentUser;
+    const profile = currentUser ? String(currentUser.id) : currentUser;
+
+    // The device's store follows the viewer: theirs while signed in, nothing for guests.
+    useEffect(() => {
+        if (profile === false) {
+            forgetDirty();
+            void store.wipe();
+        } else if (profile) {
+            void store.openFor(profile).then(() => drain());
+        }
+    }, [profile]);
+
+    // Lists and the cursor are kept on the device; writes go out when the connection is back.
+    useEffect(() => {
+        if (!signedIn) return;
+        // Lists a page brought (added with their first page) and lists that changed since.
+        for (const query of qc.getQueryCache().getAll()) if (isStoredList(query)) listChanged(qc, query);
+        const unwatch = qc.getQueryCache().subscribe((event) => {
+            if ((event.type === 'added' || event.type === 'updated') && isStoredList(event.query)) listChanged(qc, event.query);
+        });
+        const unNet = onConnectionBack(connectionBack);
+        const onHide = () => void flush(qc);
+        const appState = Platform.OS === 'web' ? null : AppState.addEventListener('change', (s) => s !== 'active' && onHide());
+        if (Platform.OS === 'web' && typeof window !== 'undefined') window.addEventListener('pagehide', onHide);
+        return () => {
+            unwatch();
+            unNet();
+            appState?.remove();
+            if (Platform.OS === 'web' && typeof window !== 'undefined') window.removeEventListener('pagehide', onHide);
+        };
+    }, [signedIn, qc]);
+
     useEffect(() => {
         if (!signedIn) return;
         const setUnread = (unread: number) => setCurrentUser({ notifications: unread, notificationsTs: Date.now() });
         const stop = subscribeRealtime(({ type, data }) => {
-            if (type === 'open') hello(qc);
-            else if (type === 'sync' && data) {
+            if (type === 'open') {
+                void hello(qc);
+                connectionBack();
+            } else if (type === 'sync' && data) {
                 applySync(qc, data as SyncFrame, (badges) => {
                     if (typeof badges.notifications === 'number') setUnread(badges.notifications);
                 });
+                cursorChanged(qc);
             } else if ((type === 'notification' || type === 'notifications_read') && typeof data?.unread === 'number') {
                 setUnread(data.unread);
             } else if (type === 'feed.new') {

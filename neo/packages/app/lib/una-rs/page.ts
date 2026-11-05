@@ -10,6 +10,9 @@ import { unaRsRequest } from './http';
 import { saveSession } from './session';
 import { catalog, type Messages } from './i18n';
 import { imageUrl } from './client';
+import { queryClient } from 'app/lib/platform/query-client';
+import { seedLists } from './keep';
+import * as store from './store';
 
 type ResolvedPage = Schema<'ResolvedPage'>;
 type ResolvedBlock = Schema<'ResolvedBlock'>;
@@ -177,6 +180,11 @@ export function toUser(me: Schema<'Me'> | null) {
 }
 
 
+/** A copy to keep, before the page is turned into NEO's page data in place. */
+function structuredCloneOf<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value)) as T;
+}
+
 /** Pages NEO needs that una-rs doesn't describe: sign-out. */
 async function builtInPage(path: string, cookie: string | undefined, user: any) {
     const page = (uri: string, source: string, item: any) => ({
@@ -196,11 +204,64 @@ async function builtInPage(path: string, cookie: string | undefined, user: any) 
         // Ends the session at una-rs; NEO's logout element then clears the client.
         await unaRsRequest('/api/v1/auth/logout', { method: 'POST', body: {}, cookie });
         await saveSession(null);
+        if (onDevice(cookie)) await store.wipe();
         const signedOut = page('logout', 'system:logout', { id: 1, type: 'logout', data: { uri: '/' } });
         signedOut.data.user = undefined;
         return signedOut;
     }
     return null;
+}
+
+/** A page as kept on the device, for when una-rs can't be reached. */
+type StoredPage = { page: ResolvedPage; unread: number };
+
+/** Whether this runs on the viewer's device (the app, the browser), which has a store. */
+function onDevice(cookie?: string): boolean {
+    return !cookie && (Platform.OS !== 'web' || typeof window !== 'undefined');
+}
+
+/** unaRsRequest answers a request that never reached una-rs as 503 with no body. */
+export function unreachable(response: { status: number; body: unknown }): boolean {
+    return response.status === 503 && response.body === null;
+}
+
+/**
+ * Notes who una-rs says is signed in: the store keeps their data and wipes
+ * another's, and a guest's device keeps nothing.
+ */
+export async function noteViewer(me: { status: number; body: Schema<'Me'> | null }) {
+    if (me.status === 401) await store.wipe();
+    else if (me.status === 200 && me.body?.active_profile_id) {
+        await store.openFor(String(me.body.active_profile_id));
+        await store.setMeta('me', me.body);
+    }
+}
+
+/** The viewer kept on the device, when una-rs can't be reached. */
+export async function storedViewer(): Promise<Schema<'Me'> | null> {
+    if (!(await store.adoptStored())) return null;
+    return (await store.getMeta<Schema<'Me'>>('me')) ?? null;
+}
+
+/**
+ * The page as it was last seen, with its lists as the device keeps them
+ * (the stream has kept those current since), or null.
+ */
+async function storedPage(normalized: string) {
+    const me = await storedViewer();
+    const viewer = toUser(me);
+    if (!viewer) return null;
+    const stored = await store.loadPage<StoredPage>(normalized);
+    if (!stored) return null;
+    const page = stored.page;
+    const blocks = page.cells.flatMap((cell) => cell.blocks);
+    await seedLists(queryClient, blocks.flatMap((b) => (b.endpoint ? [b.endpoint] : [])));
+    for (const block of blocks) {
+        const seeded = block.endpoint ? queryClient.getQueryData<{ pages: unknown[] }>(['una-rs', 'list', block.endpoint]) : undefined;
+        if (seeded?.pages[0]) (block as { data: unknown }).data = seeded.pages[0];
+    }
+    const messages = await catalog(me?.account?.locale ?? 'en');
+    return { status: 200, data: pageData(page, normalized, messages, { ...viewer, notifications: stored.unread }) };
 }
 
 /** The UNA page envelope for `path`, built from una-rs. */
@@ -212,6 +273,18 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
         unaRsRequest<Schema<'Me'>>('/api/v1/me', { cookie }),
         unaRsRequest<Schema<'UnreadCount'>>('/api/v1/notifications/unread-count', { cookie }),
     ]);
+    const device = onDevice(cookie);
+    if (device && unreachable(resolved) && normalized !== '/logout') {
+        const offline = await storedPage(normalized);
+        if (offline) return offline;
+    }
+    if (device) await noteViewer(me);
+    if (device && resolved.status === 200 && resolved.body && me.status === 200) {
+        void store.savePage<StoredPage>(normalized, {
+            page: structuredCloneOf(resolved.body),
+            unread: unread.status === 200 ? (unread.body?.unread ?? 0) : 0,
+        });
+    }
     const viewer = me.status === 200 ? toUser(me.body) : undefined;
     const messages = await catalog(me.body?.account?.locale ?? 'en');
     // The header's badge; realtime keeps it current (components/una-rs/realtime.tsx).

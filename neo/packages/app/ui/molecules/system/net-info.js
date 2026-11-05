@@ -9,6 +9,7 @@ import { Text } from 'app/design/typography';
 import { NeoButton } from 'app/design/controls';
 import * as SplashScreen from 'expo-splash-screen';
 import { useTranslation } from 'react-i18next';
+import { USES_UNA_RS } from 'app/lib/una-rs';
 
 /** Don't block UI on the first offline signal (iOS often sends a false offline on resume). */
 const OFFLINE_DEBOUNCE_MS = 1500;
@@ -167,6 +168,20 @@ export function NetworkStatus({ children }) {
         // iOS edge offset immediately. A blank placeholder left the home-
         // indicator slab visible until tabs finished bootstrapping.
         return children;
+    }
+
+    if (blocked && USES_UNA_RS) {
+        // una-rs keeps what the viewer saw on the device, and their changes wait to be sent.
+        return (
+            <>
+                {children}
+                <View pointerEvents="none" className="absolute inset-x-0 top-16 items-center" accessibilityLiveRegion="polite">
+                    <Text className="rounded-full bg-card px-3 py-1 text-xs text-muted-foreground shadow-card-outline dark:shadow-card-outline-deep">
+                        {t('Offline. Showing what you saw last.')}
+                    </Text>
+                </View>
+            </>
+        );
     }
 
     if (blocked) {

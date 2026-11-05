@@ -11,7 +11,8 @@ import { getPath, rs, type Schema } from 'app/lib/una-rs/client';
 import { useCatalog } from 'app/lib/una-rs/use-catalog';
 import { useObjectState } from 'app/lib/object-state';
 import { BAR_HEIGHT, BAR_ITEM_WIDTH, BAR_PADDING, ReactionBar, ReactionPopover, type ReactionItem } from 'app/ui/molecules/objects/reactions';
-import { patchCached, refreshLists, textToHtml, withReaction } from 'app/lib/una-rs/actions';
+import { patchCached, refreshLists, staleCached, textToHtml, withReaction } from 'app/lib/una-rs/actions';
+import { discard, send as sendWrite, settled, useWaiting } from 'app/lib/una-rs/pending';
 import { refreshMyGroups } from 'app/lib/una-rs/my-groups';
 import { RsLinks } from './attachments';
 import { MediaTiles, usePickAndUpload } from './media';
@@ -68,12 +69,21 @@ export function ReactButton({ id, viewer, count }: { id: string; viewer: ItemVie
         const before = state;
         const delta = (kind ? 1 : 0) - (before.reaction ? 1 : 0);
         setState({ reaction: kind, count: Math.max(0, before.count + delta) });
-        const path = { params: { path: { id } } };
-        const { error } = kind
-            ? await rs().PUT('/api/v1/content/{id}/reaction', { ...path, body: { kind } })
-            : await rs().DELETE('/api/v1/content/{id}/reaction', path);
-        if (error) return setState(before);
         patchCached(qc, id, (item) => withReaction(item, kind));
+        // Offline, it waits on the device and goes out when the connection is back.
+        const result = await settled(
+            sendWrite({
+                method: kind ? 'PUT' : 'DELETE',
+                path: `/api/v1/content/${id}/reaction`,
+                body: kind ? { kind } : undefined,
+                slot: 'reaction:' + id,
+                kind: 'reaction',
+            }),
+        );
+        if (result.status !== 'refused') return;
+        setState((now: typeof before) => (now.reaction === kind ? before : now));
+        patchCached(qc, id, (item) => withReaction(item, before.reaction));
+        staleCached(qc, id);
     };
     const mine = state.reaction;
     const emoji = mine ? REACTION_EMOJI[mine] : undefined;
@@ -123,12 +133,16 @@ export function FavoriteButton({ id, viewer }: { id: string; viewer: ItemViewer 
     const toggle = async () => {
         const next = !saved;
         setSaved(next);
-        const path = { params: { path: { id } } };
-        const { error } = next
-            ? await rs().PUT('/api/v1/content/{id}/favorite', path)
-            : await rs().DELETE('/api/v1/content/{id}/favorite', path);
-        if (error) return setSaved(!next);
-        patchCached(qc, id, (item) => ({ ...item, viewer: item.viewer && { ...item.viewer, favorited: next } }));
+        const mark = (favorited: boolean) =>
+            patchCached(qc, id, (item) => ({ ...item, viewer: item.viewer && { ...item.viewer, favorited } }));
+        mark(next);
+        const result = await settled(
+            sendWrite({ method: next ? 'PUT' : 'DELETE', path: `/api/v1/content/${id}/favorite`, slot: 'favorite:' + id, kind: 'favorite' }),
+        );
+        if (result.status !== 'refused') return;
+        setSaved(!next);
+        mark(!next);
+        staleCached(qc, id);
     };
     return (
         <NeoButton
@@ -152,9 +166,16 @@ export function RepostButton({ activity }: { activity: Schema<'Activity'> }) {
     const repost = async () => {
         const before = state;
         setState({ reposted: true, count: state.count + 1 });
-        const { error } = await rs().POST('/api/v1/activities/{id}/repost', { params: { path: { id: activity.id } } });
-        if (error) return setState(before);
         patchCached(qc, activity.id, (a) => ({ ...a, viewer: a.viewer && { ...a.viewer, reposted: true } }));
+        const result = await settled(
+            sendWrite({ method: 'POST', path: `/api/v1/activities/${activity.id}/repost`, slot: 'repost:' + activity.id, kind: 'repost' }),
+        );
+        if (result.status === 'refused') {
+            setState(before);
+            patchCached(qc, activity.id, (a) => ({ ...a, viewer: a.viewer && { ...a.viewer, reposted: false } }));
+            staleCached(qc, activity.id);
+            return;
+        }
         void refreshLists(qc, (e) => e.includes('/timeline') || e.includes('/feeds/home'));
     };
     return (
@@ -269,7 +290,7 @@ function Composer({ placeholder, submitLabel, onSend, autoFocus, minLines = 1 }:
 }
 
 /** Why a change was refused, in a sentence; codes come from una-rs. */
-function useRefusal() {
+export function useRefusal() {
     const { t } = useTranslation();
     return (error: unknown) => {
         const code = (error as { code?: string } | undefined)?.code;
@@ -279,6 +300,41 @@ function useRefusal() {
         if (code === 'invalid_input') return t('Check what you wrote and try again.');
         return t("That didn't go through. Try again.");
     };
+}
+
+/**
+ * Posts or comments made while una-rs couldn't be reached, under the box
+ * they were written in: waiting, sending, or why una-rs refused them.
+ */
+export function WaitingWrites({ kind, target }: { kind: string; target: string }) {
+    const { t } = useTranslation();
+    const refusal = useRefusal();
+    const waiting = useWaiting().filter((w) => w.kind === kind && w.target === target);
+    if (!waiting.length) return null;
+    return (
+        <View className="gap-2" role="status">
+            {waiting.map((w) => (
+                <Row key={w.key} className="items-center gap-2 rounded-xl bg-bubble px-3 py-2">
+                    <Icon icon={w.refused ? 'CircleAlert' : 'Clock'} size={14} className={w.refused ? 'text-destructive-text' : 'text-muted-foreground'} />
+                    <View className="flex-1 gap-0.5">
+                        {!!w.label && <Text numberOfLines={2} className="text-sm text-foreground">{w.label}</Text>}
+                        <Text className={w.refused ? 'text-xs text-destructive-text' : 'text-xs text-muted-foreground'}>
+                            {w.refused ? refusal(w.refused) : w.sending ? t('Sending…') : t('Waiting for a connection. It will be sent when you are back online.')}
+                        </Text>
+                    </View>
+                    {!w.sending && (
+                        <NeoButton
+                            style="borderless"
+                            controlSize="mini"
+                            image={<Icon icon="X" size={14} />}
+                            accessibilityLabel={w.refused ? t('Dismiss') : t('Discard')}
+                            onPress={() => discard(w.key)}
+                        />
+                    )}
+                </Row>
+            ))}
+        </View>
+    );
 }
 
 /** Writes a comment on an item, or a reply to a comment. */
@@ -291,20 +347,31 @@ export function CommentComposer({ targetId, parentId, onPosted, autoFocus }: {
     const { t } = useTranslation();
     const refusal = useRefusal();
     return (
-        <Composer
-            placeholder={parentId ? t('Write a reply') : t('Write a comment')}
+        <View className="gap-2">
+            <Composer
+                placeholder={parentId ? t('Write a reply') : t('Write a comment')}
             submitLabel={parentId ? t('Reply') : t('Comment')}
             autoFocus={autoFocus}
             onSend={async (body) => {
-                const { data, error } = await rs().POST('/api/v1/content/{id}/comments', {
-                    params: { path: { id: targetId } },
+                const sent = await sendWrite<Schema<'Comment'>>({
+                    method: 'POST',
+                    path: `/api/v1/content/${targetId}/comments`,
                     body: { body: body.trim(), parent_id: parentId ?? null },
+                    kind: 'comment',
+                    label: body.trim(),
+                    target: parentId ?? targetId,
                 });
-                if (error || !data) return refusal(error);
-                onPosted(data);
+                if (sent.status === 'refused') return refusal(sent.error);
+                if (sent.status === 'sent') onPosted(sent.data);
+                // Offline: it waits under the box and shows in the thread once sent.
+                else if (sent.status === 'queued') void sent.settled.then((r) => {
+                    if (r.status === 'sent') onPosted(r.data);
+                });
                 return null;
             }}
         />
+        <WaitingWrites kind="comment" target={parentId ?? targetId} />
+        </View>
     );
 }
 
@@ -329,32 +396,46 @@ export function FeedComposer({ contextId }: { contextId?: string } = {}) {
         if (!ready || busy) return;
         setBusy(true);
         setError(null);
-        const { data, error } = await rs().POST('/api/v1/feed-posts', {
+        const closed = dismissed;
+        const sent = await sendWrite<Schema<'Activity'>>({
+            method: 'POST',
+            path: '/api/v1/feed-posts',
             body: {
                 body_html: text.trim() ? textToHtml(text) : '',
                 ...(contextId ? { context_id: contextId } : {}),
                 ...(media.length ? { media_ids: media } : {}),
                 ...(poll ? { poll: { question: poll.question.trim(), options, hidden_results: poll.hidden } } : {}),
             },
+            kind: 'post',
+            label: poll?.question.trim() || text.trim(),
+            target: contextId ?? 'feed',
         });
-        if (error || !data) {
+        if (sent.status === 'refused') {
             setBusy(false);
-            setError(refusal(error));
+            setError(refusal(sent.error));
             return;
         }
         // A preview the author closed stays off the post.
-        const item = data.object;
-        await Promise.all(
-            item.links
-                .filter((l) => dismissed.includes(l.url))
-                .map((l) => rs().DELETE('/api/v1/content/{id}/links/{link_id}', { params: { path: { id: item.id, link_id: l.id } } })),
-        );
+        const posted = async (activity: Schema<'Activity'> | undefined) => {
+            const item = activity?.object;
+            if (!item) return;
+            await Promise.all(
+                item.links
+                    .filter((l) => closed.includes(l.url))
+                    .map((l) => rs().DELETE('/api/v1/content/{id}/links/{link_id}', { params: { path: { id: item.id, link_id: l.id } } })),
+            );
+            await refreshLists(qc, (e) => e.includes('/feeds/') || e.includes('/timeline'));
+        };
+        if (sent.status === 'sent') await posted(sent.data);
+        // Offline: it waits under the box and goes out when the connection is back.
+        else if (sent.status === 'queued') void sent.settled.then((r) => {
+            if (r.status === 'sent') void posted(r.data);
+        });
         setBusy(false);
         setText('');
         setPoll(null);
         setDismissed([]);
         setMedia([]);
-        await refreshLists(qc, (e) => e.includes('/feeds/') || e.includes('/timeline'));
     };
 
     return (
@@ -382,6 +463,7 @@ export function FeedComposer({ contextId }: { contextId?: string } = {}) {
                 </View>
             )}
             <MediaTiles ids={media} picks={picks} onRemove={(id) => setMedia(media.filter((m) => m !== id))} />
+            <WaitingWrites kind="post" target={contextId ?? 'feed'} />
             {poll && <PollDraftEditor value={poll} onChange={setPoll} />}
             <Row className="items-center justify-end gap-3">
                 {!!(error || picks.error) && <Text role="alert" className="flex-1 text-sm text-destructive-text">{error || picks.error}</Text>}

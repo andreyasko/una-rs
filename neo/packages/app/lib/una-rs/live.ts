@@ -13,6 +13,7 @@
 import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query';
 import type { Page } from './client';
 import { sendRealtime } from './realtime';
+import * as store from './store';
 
 type Entity = { id: string; version?: string; verb?: string; promoted?: boolean; [key: string]: unknown };
 type Change = { type: string; id: string; version?: string; data?: any; gone?: boolean };
@@ -89,8 +90,18 @@ function homeHead(qc: QueryClient): string | undefined {
 const toHolds = (entries: Iterable<[string, string]>) =>
     [...entries].map(([id, version]) => ({ type: 'activity', id, version }));
 
-/** Says hello on a freshly opened socket: the cursor, the holds and the heads. */
-export function hello(qc: QueryClient) {
+/** The stream's cursor, to keep with the stored lists. */
+export function currentCursor(): string | undefined {
+    return cursor;
+}
+
+/**
+ * Says hello on a freshly opened socket: the cursor, the holds and the heads.
+ * After a restart the cursor comes from the device's store, kept with the
+ * lists it went with.
+ */
+export async function hello(qc: QueryClient) {
+    if (!cursor && store.currentOwner()) cursor = (await store.getMeta<string>('cursor')) ?? cursor;
     announced = cachedActivities(qc);
     const head = homeHead(qc);
     announcedHead = head;
@@ -171,11 +182,13 @@ function prepend(qc: QueryClient, matches: (endpoint: string) => boolean, entrie
 export function applySync(qc: QueryClient, frame: SyncFrame, onBadges: (badges: Record<string, number>) => void) {
     cursor = frame.cursor;
     const notifications: Entity[] = [];
+    const gone: string[] = [];
     for (const change of frame.changes) {
         if (change.type === 'activity') {
             if (change.gone) {
                 dropEverywhere(qc, change.id);
                 announced.delete(change.id);
+                gone.push(change.id);
             } else if (change.data) {
                 replaceEverywhere(qc, change.data);
                 if (change.version) announced.set(change.id, change.version);
@@ -208,10 +221,13 @@ export function applySync(qc: QueryClient, frame: SyncFrame, onBadges: (badges: 
     if (frame.reset) {
         void qc.invalidateQueries({ predicate: (q) => isList(q) && (HOME.test(endpointOf(q)) || NOTIFICATIONS.test(endpointOf(q))) });
     }
+    if (gone.length) void store.forgetActivities(gone);
     if (Object.keys(frame.badges).length) onBadges(frame.badges);
 }
 
 /** Forgets the cursor and holds, when the viewer signs out or switches. */
+store.onWipe(() => resetLive());
+
 export function resetLive() {
     cursor = undefined;
     announced = new Map();

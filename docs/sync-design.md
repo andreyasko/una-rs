@@ -168,33 +168,50 @@ threads, group and profile feeds, and Studio's topics.
 
 ## 3. Local-first clients
 
-NEO and Studio read from a local database and render from it at once; the
-network only brings the local copy up to date.
+NEO keeps what the viewer has seen on the device and sends its changes
+through a queue that survives a lost connection (slice 4). The network
+brings the local copy up to date; the change stream (section 4) keeps it
+current.
 
-- **Storage.** SQLite through `expo-sqlite` on native. On web, SQLite in
-  the browser (wa-sqlite over OPFS) where available, IndexedDB otherwise.
-  Tables: `entities (type, id, version, doc)`, `lists (list, position, id)`,
-  `pending (mutation, key, body, tries)` and `cursors`.
-- **Reading.** Components ask the store, not the network. A page shows
-  what's stored straight away (the last home feed, a profile seen before,
-  notifications) and updates in place as the stream brings changes. React
-  Query stays for things that aren't entities (forms, search).
-- **Writing.** A change is applied to the local copy first (an optimistic
-  version), queued in `pending`, and sent in the background with its
-  idempotency key; when the server answers, its version replaces the
-  optimistic one, and a refusal rolls it back and says why. Offline, the
-  queue waits and drains when the connection is back. The server decides
-  conflicts: the latest accepted write wins per field, and since everything
-  is per author, real conflicts are rare.
-- **What works offline.** Reading anything already seen, and reacting,
-  saving, commenting, posting and editing your own items (queued).
-  Searching, browsing what was never loaded, and admin changes (which need
-  a recent confirmation) need the server.
-- **Privacy on the device.** One database per account, wiped on sign-out
-  and when the server says the session ended. Tombstones remove what the
-  viewer lost access to. Nothing is stored for guests beyond public pages.
-  Native keeps the database in the app's sandbox; web storage is per
-  origin and cleared with the site's data.
+- **Storage** (`neo/packages/app/lib/una-rs/store`). SQLite through
+  `expo-sqlite` on native, in the app's sandbox; IndexedDB on web
+  (SQLite over OPFS needs a cross-origin-isolated page, and IndexedDB is
+  enough for a few hundred items). Both hold four tables of keyed JSON
+  rows: `entities` (activities by id, stored once however many lists show
+  them, and pages as una-rs resolved them), `lists` (each list's first
+  three pages, up to 120 items, by endpoint), `pending` (writes waiting)
+  and `meta` (the owner, the stream cursor, the viewer, menus, catalogs).
+  Sixty lists and forty pages are kept, the least recently saved dropped
+  first; activities no list shows are dropped once a session.
+- **Keeping it.** Lists are written a second after they load or change,
+  and the stream's cursor after them, so the stored cursor never runs
+  ahead of the stored lists: after a restart `hello` sends the stored
+  cursor with the restored holds and gets whatever happened since. A
+  tombstone deletes the stored activity.
+- **Reading.** Pages come from una-rs as before, each with its lists'
+  first page. When una-rs can't be reached, the app shows the page as it
+  was last resolved, with its lists as the device keeps them (the stream
+  kept those current), the viewer, menus and catalog as last seen. On
+  native the "No internet connection" screen gives way to a notice. The
+  web renders pages on the server, so a page never visited in the
+  browser's session can't open offline; what's on screen stays, and
+  writes queue. A service worker would close that gap.
+- **Writing** (`lib/una-rs/pending.ts`). Reactions, saves, reposts,
+  comments and posts are applied on screen first and sent with an
+  `Idempotency-Key`, kept in `pending` before the first try, so a restart
+  mid-request sends the same key again. When una-rs can't be reached the
+  write waits and goes out, in order, when the socket opens, the device
+  is online again or the app returns; una-rs asking to wait (5xx, 409,
+  429) is retried with backoff. Writes to one slot (an item's reaction)
+  replace each other while waiting. A refusal rolls the change back and
+  marks the held activity stale, so the stream sends it as una-rs has it.
+  Posts and comments waiting show under the box they were written in, with
+  why if una-rs refused them, until dismissed. A write still waiting after
+  a week is dropped. Editing, following, joining and votes still need the
+  server.
+- **Privacy on the device.** The store belongs to one profile: another
+  profile opening it wipes it, as do signing out, a guest page and a 401
+  on a queued write (the session ended). Nothing is kept for guests.
 
 ## 4. Realtime as the open stream
 
@@ -256,9 +273,12 @@ Each slice ships on its own and is measured.
    dropped, new home entries go on top, notifications and the unread count
    follow, and coming back to the app asks for a round. For You still
    refetches on `feed.new`. Studio's dashboard and queues follow topics.
-4. **Local store.** SQLite on native and web, reads from the store,
-   optimistic writes with the pending queue, offline reading and queued
-   writes, wipe on sign-out.
+4. **Local store** (done). The device's store (SQLite on native,
+   IndexedDB on web) keeps pages, lists, activities, the cursor, the
+   viewer, menus and catalogs; pages fall back to it when una-rs can't be
+   reached; reactions, saves, reposts, comments and posts go through the
+   pending queue with idempotency keys; wiped on sign-out and when the
+   viewer changes.
 5. **Scale.** The Valkey transport, a fan-out load test with many
    connections, and the Linux run.
 
@@ -268,5 +288,7 @@ Each slice ships on its own and is measured.
   resend lists whole. The cap is 2,000; measure it in slice 5.
 - Whether comments threads and discussion replies are entities in the
   first pass or stay fetched on open.
-- Whether the web store is SQLite over OPFS or IndexedDB first; OPFS needs
-  a cross-origin-isolated page for its fastest mode.
+- Whether the web gets a service worker, so pages seen before open
+  offline too.
+- Whether queued posts show in the feed itself (as a draft card) rather
+  than under the composer.

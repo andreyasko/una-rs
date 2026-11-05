@@ -16,7 +16,8 @@ import { Platform } from 'react-native';
 import { unaRsRequest } from './http';
 import i18n from 'i18next';
 import { catalog } from './i18n';
-import { menuContent, toUser, unaRsPage } from './page';
+import { menuContent, noteViewer, storedViewer, toUser, unaRsPage, unreachable } from './page';
+import * as store from './store';
 
 export { unaRsPage } from './page';
 
@@ -53,9 +54,17 @@ const MENU_TTL_MS = 60_000;
 function menuItems(name: string): Promise<Schema<'MenuItem'>[]> {
     const cached = menuCache.get(name);
     if (cached && Date.now() - cached.at < MENU_TTL_MS) return cached.items;
-    const items = unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${name}?platform=${Platform.OS === 'web' ? 'web' : 'native'}`).then((response) =>
-        response.status === 200 ? (response.body?.items ?? []) : [],
-    );
+    const items = unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${name}?platform=${Platform.OS === 'web' ? 'web' : 'native'}`).then(async (response) => {
+        if (response.status === 200) {
+            const found = response.body?.items ?? [];
+            void store.setMeta('menu:' + name, found);
+            return found;
+        }
+        // Offline: the menu as last seen, and asked again next time.
+        menuCache.delete(name);
+        if (unreachable(response)) return (await store.getMeta<Schema<'MenuItem'>[]>('menu:' + name)) ?? [];
+        return [];
+    });
     menuCache.set(name, { at: Date.now(), items });
     return items;
 }
@@ -69,6 +78,13 @@ async function fetchViewer() {
         unaRsRequest<Schema<'Me'>>('/api/v1/me'),
         unaRsRequest<Schema<'UnreadCount'>>('/api/v1/notifications/unread-count'),
     ]);
+    if (unreachable(me)) {
+        // Offline: whoever used the app last, so it shows what they saw.
+        const stored = await storedViewer();
+        const user = toUser(stored);
+        return user ? { status: 200, data: { ...user, notifications: 0 } } : {};
+    }
+    await noteViewer(me);
     if (me.status === 401) return { status: 200, data: null };
     if (me.status !== 200) return {};
     const user = toUser(me.body);

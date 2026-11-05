@@ -27,6 +27,23 @@ export function patchCached(qc: QueryClient, id: string, change: (item: any) => 
     );
 }
 
+/**
+ * Marks the cached activities showing `id` as out of date, so the change
+ * stream sends them as una-rs has them (after a refused change rolled back
+ * a guess).
+ */
+export function staleCached(qc: QueryClient, id: string) {
+    qc.setQueriesData<InfiniteData<Page<Item>>>({ predicate: (q) => isListKey(q.queryKey) }, (data) =>
+        data && {
+            ...data,
+            pages: data.pages.map((page) => ({
+                ...page,
+                items: page.items.map((item) => (item.id === id || item.object?.id === id ? { ...item, version: 'stale' } : item)),
+            })),
+        },
+    );
+}
+
 /** Drops an item from every cached list. */
 export function removeCached(qc: QueryClient, id: string) {
     qc.setQueriesData<InfiniteData<Page<Item>>>({ predicate: (q) => isListKey(q.queryKey) }, (data) =>

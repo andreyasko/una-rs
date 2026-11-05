@@ -7,6 +7,7 @@
  */
 import type { Schema } from 'una-rs-client';
 import { unaRsRequest } from './http';
+import * as store from './store';
 
 export type Messages = Record<string, string>;
 
@@ -18,8 +19,16 @@ export function catalog(locale = 'en'): Promise<Messages> {
     const key = locale.toLowerCase();
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.messages;
-    const messages = unaRsRequest<Schema<'MessageCatalog'>>(`/api/v1/i18n/${encodeURIComponent(key)}`).then((r) => {
-        if (r.status === 200 && r.body) return r.body.messages;
+    const messages = unaRsRequest<Schema<'MessageCatalog'>>(`/api/v1/i18n/${encodeURIComponent(key)}`).then(async (r): Promise<Messages> => {
+        if (r.status === 200 && r.body) {
+            void store.setMeta('catalog:' + key, r.body.messages);
+            return r.body.messages;
+        }
+        if (r.status === 503 && r.body === null) {
+            // Offline: the catalog as last seen, and asked again next time.
+            cache.delete(key);
+            return (await store.getMeta<Messages>('catalog:' + key)) ?? {};
+        }
         if (key !== 'en') return catalog('en');
         cache.delete(key);
         return {};

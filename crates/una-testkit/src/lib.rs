@@ -283,8 +283,24 @@ impl TestApp {
     }
 
     pub async fn call(&self, method: Method, uri: &str, auth: &Auth, body: Option<Value>) -> Reply {
+        self.call_with(method, uri, auth, body, &[]).await.0
+    }
+
+    /// [`call`](Self::call) with extra request headers, also returning the
+    /// response's headers.
+    pub async fn call_with(
+        &self,
+        method: Method,
+        uri: &str,
+        auth: &Auth,
+        body: Option<Value>,
+        headers: &[(&str, &str)],
+    ) -> (Reply, axum::http::HeaderMap) {
         self.sync().await;
         let mut request = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
         if let Auth::Bearer(token) = auth {
             request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
@@ -297,11 +313,15 @@ impl TestApp {
         .unwrap();
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
+        let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        Reply {
-            status,
-            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        }
+        (
+            Reply {
+                status,
+                body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            },
+            headers,
+        )
     }
 
     /// A POST whose response is read as text, for streamed responses

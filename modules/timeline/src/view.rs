@@ -79,6 +79,9 @@ pub struct Activity {
     /// Absent for guests.
     pub viewer: Option<ActivityViewer>,
     pub created_at: DateTime<Utc>,
+    /// Changes whenever anything shown here changes for this viewer, except
+    /// view counts. Send it to `POST /sync` to learn of changes.
+    pub version: String,
 }
 
 /// One activity of a page, with its item's shared columns, counts and
@@ -93,7 +96,7 @@ pub(crate) struct Row {
     owner_id: Option<Id>,
     pinned: bool,
     sticky: bool,
-    promoted: bool,
+    pub(crate) promoted: bool,
     created_at: DateTime<Utc>,
     kind: String,
     author_id: Id,
@@ -288,6 +291,7 @@ pub(crate) async fn render(
     Ok(rows
         .into_iter()
         .map(|r| {
+            let doc_version = r.doc_version;
             let reveal = |hidden: bool, who: Id| {
                 if !hidden || ctx.owns(who) || ctx.staff {
                     profiles.get(&who).cloned()
@@ -309,51 +313,73 @@ pub(crate) async fn render(
                     voted.get(&r.object_id).copied(),
                 )
             });
-            Activity {
-                id: r.id,
-                verb: r.verb,
-                actor: reveal(r.actor_hidden, r.actor_id),
-                owner_id: r.owner_id,
-                object: Item {
-                    id: r.object_id,
-                    author: reveal(r.anonymous, r.author_id),
-                    anonymous: r.anonymous,
-                    audience: r.audience,
-                    context_id: r.context_id,
-                    card: doc.map(|d| d.card()).unwrap_or_default(),
-                    media: doc
-                        .map(|d| una_media::sign(state, d.media.iter().cloned()))
-                        .unwrap_or_default(),
-                    poll,
-                    links: doc.map(|d| d.links.clone()).unwrap_or_default(),
-                    stats: ItemStats {
-                        comments: r.comments,
-                        reactions: r.reactions,
-                        reposts: r.reposts,
-                        views: r.views,
+            (
+                doc_version,
+                Activity {
+                    id: r.id,
+                    verb: r.verb,
+                    actor: reveal(r.actor_hidden, r.actor_id),
+                    owner_id: r.owner_id,
+                    object: Item {
+                        id: r.object_id,
+                        author: reveal(r.anonymous, r.author_id),
+                        anonymous: r.anonymous,
+                        audience: r.audience,
+                        context_id: r.context_id,
+                        card: doc.map(|d| d.card()).unwrap_or_default(),
+                        media: doc
+                            .map(|d| una_media::sign(state, d.media.iter().cloned()))
+                            .unwrap_or_default(),
+                        poll,
+                        links: doc.map(|d| d.links.clone()).unwrap_or_default(),
+                        stats: ItemStats {
+                            comments: r.comments,
+                            reactions: r.reactions,
+                            reposts: r.reposts,
+                            views: r.views,
+                        },
+                        published_at: r.published_at,
+                        viewer: marks.viewer(
+                            r.object_id,
+                            r.comments_enabled,
+                            feed_post && own,
+                            // Group moderators delete feed posts in their group.
+                            feed_post
+                                && (own
+                                    || ctx.staff
+                                    || r.context_id.is_some_and(|c| moderated.contains(&c))),
+                        ),
+                        kind: r.kind,
                     },
-                    published_at: r.published_at,
-                    viewer: marks.viewer(
-                        r.object_id,
-                        r.comments_enabled,
-                        feed_post && own,
-                        // Group moderators delete feed posts in their group.
-                        feed_post
-                            && (own
-                                || ctx.staff
-                                || r.context_id.is_some_and(|c| moderated.contains(&c))),
-                    ),
-                    kind: r.kind,
+                    pinned: r.pinned,
+                    sticky: r.sticky,
+                    promoted: r.promoted,
+                    viewer: ctx.acting.map(|_| ActivityViewer {
+                        reposted: reposted.contains(&r.object_id),
+                        can_repost: matches!(r.audience, Audience::Public | Audience::Members),
+                    }),
+                    created_at: r.created_at,
+                    version: String::new(),
                 },
-                pinned: r.pinned,
-                sticky: r.sticky,
-                promoted: r.promoted,
-                viewer: ctx.acting.map(|_| ActivityViewer {
-                    reposted: reposted.contains(&r.object_id),
-                    can_repost: matches!(r.audience, Audience::Public | Audience::Members),
-                }),
-                created_at: r.created_at,
-            }
+            )
+        })
+        .map(|(doc_version, mut activity)| {
+            activity.version = version(&activity, doc_version);
+            activity
         })
         .collect())
+}
+
+/// A digest of the activity as the viewer sees it. Media URLs are signed
+/// afresh on every request, so the document's version stands for them, and
+/// view counts are left out: they change too often to be worth a push.
+fn version(activity: &Activity, doc_version: i64) -> String {
+    let mut value = serde_json::to_value(activity).unwrap_or_default();
+    if let Some(object) = value.get_mut("object").and_then(|o| o.as_object_mut()) {
+        object.remove("media");
+        if let Some(stats) = object.get_mut("stats").and_then(|s| s.as_object_mut()) {
+            stats.remove("views");
+        }
+    }
+    una_realtime::version_of(&serde_json::json!([doc_version, value]))
 }

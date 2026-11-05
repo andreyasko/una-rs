@@ -46,7 +46,7 @@ pub use service_accounts::{
     rename_service_profile, seal_secret,
 };
 pub use signup::{SignupAttempt, SignupCheck, SignupChecks};
-pub use viewer::{MaybeViewer, Viewer, profile_roles};
+pub use viewer::{MaybeViewer, Viewer, profile_roles, session_live};
 
 pub mod permissions {
     pub const PROFILES_CREATE: &str = "identity.profiles.create";

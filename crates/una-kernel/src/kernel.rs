@@ -146,7 +146,10 @@ impl Kernel {
             ));
             merged = merged.merge(gated);
         }
-        merged
+        merged.layer(middleware::from_fn_with_state(
+            self.state.clone(),
+            crate::idempotency::check,
+        ))
     }
 
     /// Starts background tasks. They stop when `shutdown` is cancelled.

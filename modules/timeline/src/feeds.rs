@@ -67,9 +67,9 @@ struct Before(Id);
 struct HotAt(f64, Id);
 
 /// One page of activities and where the next one starts.
-struct Window {
-    rows: Vec<Row>,
-    next: Option<String>,
+pub(crate) struct Window {
+    pub(crate) rows: Vec<Row>,
+    pub(crate) next: Option<String>,
 }
 
 /// A row from a query whose parts are the activities shown above the
@@ -86,7 +86,7 @@ struct Ranked {
 /// reposted by a profile blocked either way, and, in feeds, nothing from
 /// muted profiles. Anonymous items ignore mutes, which would reveal who
 /// wrote them.
-fn push_filter(sql: &mut QueryBuilder<Postgres>, ctx: &ViewerCtx, mutes: bool) {
+pub(crate) fn push_filter(sql: &mut QueryBuilder<Postgres>, ctx: &ViewerCtx, mutes: bool) {
     push_visible(sql, "c", ctx);
     let me = ctx.acting.map(Id::get);
     sql.push(" AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ")
@@ -274,7 +274,7 @@ async fn streams(
 
 /// The viewer's home feed: their inbox, merged with what large accounts
 /// they follow and large groups they're in posted.
-async fn home_window(
+pub(crate) async fn home_window(
     state: &AppState,
     ctx: &ViewerCtx,
     me: Id,

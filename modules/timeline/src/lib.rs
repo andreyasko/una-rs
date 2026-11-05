@@ -19,6 +19,7 @@ mod docs;
 pub mod events;
 mod fanout;
 mod feeds;
+mod stream;
 mod view;
 
 use std::collections::HashMap;
@@ -72,6 +73,9 @@ impl Module for TimelineModule {
         r.settings::<TimelineSettings>();
         r.extension(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(FeedPostCards));
+            state
+                .ext::<una_realtime::SyncSources>()
+                .install(Arc::new(stream::TimelineSync));
             Ok(ForYou::default())
         });
         r.extension(

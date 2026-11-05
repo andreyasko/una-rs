@@ -6,7 +6,10 @@
 //! notify each other, and a profile is never told about content it can't
 //! see. Every change pushes the unread count over realtime.
 
+mod stream;
+
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -37,6 +40,12 @@ impl Module for NotifyModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.extension(|state: AppState| async move {
+            state
+                .ext::<una_realtime::SyncSources>()
+                .install(Arc::new(stream::NotificationsSync));
+            Ok(stream::Installed)
+        });
         r.on(
             "followed",
             |state: AppState, e: Envelope<Followed>| async move {
@@ -307,7 +316,7 @@ pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<
     Ok(())
 }
 
-async fn unread(conn: &mut sqlx::PgConnection, recipient: Id) -> Result<i64> {
+pub(crate) async fn unread(conn: &mut sqlx::PgConnection, recipient: Id) -> Result<i64> {
     Ok(sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM notifications WHERE recipient_id = $1 AND read_at IS NULL"#,
         recipient.get(),

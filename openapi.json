@@ -9223,6 +9223,7 @@
           "realtime"
         ],
         "summary": "Opens a WebSocket that receives the acting profile's messages, as JSON\ntext frames `{\"type\": ..., \"data\": ...}`. Reconnect after switching\nprofiles.",
+        "description": "To receive the change stream, send `{\"type\": \"hello\", \"cursor\": ...,\n\"holds\": [...], \"heads\": {...}}` (as `POST /sync` takes them). The answer\nis a `sync` frame shaped like `POST /sync`'s, and more follow as things\nchange. Then `{\"type\": \"hold\", \"holds\": [...]}` adds entities,\n`{\"type\": \"release\", \"holds\": [...]}` drops them (versions ignored) and\n`{\"type\": \"sync\"}` asks for a round now, such as when the app returns to\nthe foreground. A refused message is answered with an `error` frame.",
         "operationId": "connectRealtime",
         "responses": {
           "101": {
@@ -9316,6 +9317,54 @@
                   "items": {
                     "$ref": "#/components/schemas/Profile"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync": {
+      "post": {
+        "tags": [
+          "realtime"
+        ],
+        "summary": "What changed for the acting profile since `cursor`: held entities that\nlook different or are gone, new list entries and badge counts. Changes\narrive on the WebSocket too, once it has said `hello`.",
+        "operationId": "sync",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -9738,7 +9787,8 @@
           "pinned",
           "sticky",
           "promoted",
-          "created_at"
+          "created_at",
+          "version"
         ],
         "properties": {
           "id": {
@@ -9795,6 +9845,10 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "version": {
+            "type": "string",
+            "description": "Changes whenever anything shown here changes for this viewer, except\nview counts. Send it to `POST /sync` to learn of changes."
           }
         }
       },
@@ -10624,6 +10678,41 @@
             "items": {
               "$ref": "#/components/schemas/ResolvedBlock"
             }
+          }
+        }
+      },
+      "Change": {
+        "type": "object",
+        "description": "An entity that changed, or a tombstone for one the viewer may no longer see.",
+        "required": [
+          "type",
+          "id"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "`activity`, `notification`, …"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back in `holds`. Absent on tombstones."
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The entity as its own endpoint answers it (an `activity` is shaped\nlike `getActivity`'s answer). Absent on tombstones."
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "The viewer may no longer see it: drop it."
           }
         }
       },
@@ -11888,6 +11977,28 @@
           }
         }
       },
+      "Held": {
+        "type": "object",
+        "description": "An entity the client holds.",
+        "required": [
+          "type",
+          "id",
+          "version"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "`activity`, …"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "string",
+            "description": "The `version` it came with."
+          }
+        }
+      },
       "Hit": {
         "type": "object",
         "required": [
@@ -12522,6 +12633,27 @@
           "ready",
           "failed"
         ]
+      },
+      "ListUpdate": {
+        "type": "object",
+        "description": "New entries at the top of a list the client shows.",
+        "required": [
+          "entries",
+          "gap"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "description": "Newer than the head sent, newest first, each with its `version`."
+          },
+          "gap": {
+            "type": "boolean",
+            "description": "More arrived than fit: reload the list from the top."
+          }
+        }
       },
       "LoginRequest": {
         "type": "object",
@@ -13987,7 +14119,8 @@
                 "pinned",
                 "sticky",
                 "promoted",
-                "created_at"
+                "created_at",
+                "version"
               ],
               "properties": {
                 "id": {
@@ -14044,6 +14177,10 @@
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "version": {
+                  "type": "string",
+                  "description": "Changes whenever anything shown here changes for this viewer, except\nview counts. Send it to `POST /sync` to learn of changes."
                 }
               }
             }
@@ -17461,6 +17598,88 @@
               "type": "string"
             },
             "description": "Reaction kinds this site offers."
+          }
+        }
+      },
+      "SyncRequest": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cursor from the previous answer; absent the first time."
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Held"
+            },
+            "description": "What the client shows, up to 2,000 entities."
+          },
+          "heads": {
+            "type": "object",
+            "description": "For each list the client shows, the newest entry it has: `home`\ntakes an activity id. Lists left out aren't checked.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "SyncResponse": {
+        "type": "object",
+        "required": [
+          "cursor",
+          "changes",
+          "lists",
+          "badges",
+          "more",
+          "reset"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "description": "Send it with the next sync."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            }
+          },
+          "lists": {
+            "type": "object",
+            "description": "By list name, for the heads sent: `home`.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ListUpdate"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "badges": {
+            "type": "object",
+            "description": "Counts to show on badges: `notifications` (unread).",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "More changes are waiting: sync again at once."
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "The cursor was for another profile, or too old: reload lists."
           }
         }
       },

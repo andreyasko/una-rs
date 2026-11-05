@@ -1,0 +1,290 @@
+//! `Idempotency-Key`: a client that resends a request after a dropped
+//! connection gets the first answer again instead of running it twice.
+//!
+//! Signed-in requests that change something and carry the header are
+//! recorded by session and key before they run. A repeat with the same key
+//! replays the stored answer (with `Idempotent-Replayed: true`); one still
+//! running answers 409 `idempotency_in_progress`; one with a different
+//! method, path or body answers 422 `idempotency_key_reused`. Server errors,
+//! conflicts and rate limits aren't stored, so the client can retry them,
+//! and neither are streamed answers, sign-in routes (`/auth/…`) or answers
+//! that set cookies, which carry credentials. Keys are kept for a day.
+//!
+//! The answer is stored after the handler commits, so a server that dies in
+//! between leaves the key pending; after a minute a repeat runs again.
+
+use axum::body::{Body, Bytes, HttpBody};
+use axum::extract::{Request, State};
+use axum::http::header::{
+    AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, ETAG, LOCATION, SET_COOKIE,
+};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::http::{ApiError, SESSION_COOKIE};
+use crate::jobs::Job;
+use crate::state::AppState;
+
+pub const HEADER: HeaderName = HeaderName::from_static("idempotency-key");
+const REPLAYED: HeaderName = HeaderName::from_static("idempotent-replayed");
+/// Answers larger than this run normally but aren't stored.
+const MAX_STORED: u64 = 1024 * 1024;
+/// A pending key older than this belongs to a request that died.
+const ABANDONED_SECS: f64 = 60.0;
+
+pub(crate) async fn check(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    ) {
+        return next.run(request).await;
+    }
+    let Some(key) = request.headers().get(HEADER) else {
+        return next.run(request).await;
+    };
+    let Some(key) = key
+        .to_str()
+        .ok()
+        .filter(|k| (1..=255).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_graphic()))
+        .map(str::to_owned)
+    else {
+        return ApiError::new(StatusCode::BAD_REQUEST, "invalid_idempotency_key").into_response();
+    };
+    let Some(scope) = credential(request.headers()) else {
+        return next.run(request).await;
+    };
+    // Sign-in and session answers carry credentials, which aren't stored.
+    if request.uri().path().starts_with("/api/v1/auth/") {
+        return next.run(request).await;
+    }
+    // Uploads stream their bodies; they're made idempotent by upload sessions.
+    let multipart = request
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("multipart/"));
+    if multipart {
+        return next.run(request).await;
+    }
+
+    let (parts, body) = request.into_parts();
+    let limit = state.config().http.body_limit_bytes;
+    let Ok(bytes) = axum::body::to_bytes(body, limit).await else {
+        return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large").into_response();
+    };
+    let mut hasher = Sha256::new();
+    hasher.update(parts.method.as_str());
+    hasher.update([0]);
+    hasher.update(parts.uri.path());
+    hasher.update([0]);
+    hasher.update(parts.uri.query().unwrap_or(""));
+    hasher.update([0]);
+    hasher.update(&bytes);
+    let fingerprint = hasher.finalize().to_vec();
+
+    match claim(&state, &scope, &key, &fingerprint).await {
+        Ok(Claim::Run) => {}
+        Ok(Claim::Replay(response)) => return response,
+        Ok(Claim::Refuse(error)) => return error.into_response(),
+        Err(e) => return ApiError::from(e).into_response(),
+    }
+
+    let response = next
+        .run(Request::from_parts(parts, Body::from(bytes)))
+        .await;
+    let status = response.status();
+    let keep = !status.is_server_error()
+        && !response.headers().contains_key(SET_COOKIE)
+        && !matches!(
+            status,
+            StatusCode::REQUEST_TIMEOUT
+                | StatusCode::CONFLICT
+                | StatusCode::TOO_EARLY
+                | StatusCode::TOO_MANY_REQUESTS
+        )
+        && response
+            .body()
+            .size_hint()
+            .upper()
+            .is_some_and(|n| n <= MAX_STORED);
+    if !keep {
+        release(&state, &scope, &key).await;
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_STORED as usize).await else {
+        release(&state, &scope, &key).await;
+        return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal").into_response();
+    };
+    let headers: Vec<(String, String)> = [CONTENT_TYPE, LOCATION, ETAG]
+        .iter()
+        .filter_map(|name| {
+            let value = parts.headers.get(name)?.to_str().ok()?;
+            Some((name.as_str().to_owned(), value.to_owned()))
+        })
+        .collect();
+    let stored = sqlx::query!(
+        "UPDATE idempotency_keys SET status = $3, headers = $4, body = $5 WHERE scope = $1 AND key = $2",
+        &scope,
+        &key,
+        i16::try_from(status.as_u16()).unwrap_or(0),
+        serde_json::json!(headers),
+        bytes.as_ref(),
+    )
+    .execute(state.db().rw())
+    .await;
+    if let Err(e) = stored {
+        tracing::warn!(error = %e, "couldn't store an idempotent answer");
+    }
+    Response::from_parts(parts, Body::from(bytes))
+}
+
+enum Claim {
+    Run,
+    Replay(Response),
+    Refuse(ApiError),
+}
+
+async fn claim(
+    state: &AppState,
+    scope: &[u8],
+    key: &str,
+    fingerprint: &[u8],
+) -> sqlx::Result<Claim> {
+    let fresh = sqlx::query!(
+        "INSERT INTO idempotency_keys (scope, key, fingerprint) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        scope,
+        key,
+        fingerprint,
+    )
+    .execute(state.db().rw())
+    .await?;
+    if fresh.rows_affected() == 1 {
+        return Ok(Claim::Run);
+    }
+    let Some(row) = sqlx::query!(
+        r#"SELECT fingerprint, status, headers, body,
+                  extract(epoch FROM now() - created_at)::float8 AS "age!"
+           FROM idempotency_keys WHERE scope = $1 AND key = $2"#,
+        scope,
+        key,
+    )
+    .fetch_optional(state.db().rw())
+    .await?
+    else {
+        // Pruned or released between the two statements.
+        return Ok(Claim::Refuse(conflict()));
+    };
+    if row.fingerprint != fingerprint {
+        return Ok(Claim::Refuse(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "idempotency_key_reused",
+        )));
+    }
+    let Some(status) = row.status else {
+        if row.age < ABANDONED_SECS {
+            return Ok(Claim::Refuse(conflict()));
+        }
+        let taken = sqlx::query!(
+            "UPDATE idempotency_keys SET created_at = now()
+             WHERE scope = $1 AND key = $2 AND status IS NULL
+               AND created_at < now() - make_interval(secs => $3)",
+            scope,
+            key,
+            ABANDONED_SECS,
+        )
+        .execute(state.db().rw())
+        .await?;
+        return Ok(if taken.rows_affected() == 1 {
+            Claim::Run
+        } else {
+            Claim::Refuse(conflict())
+        });
+    };
+    let mut response = Response::new(Body::from(Bytes::from(row.body.unwrap_or_default())));
+    *response.status_mut() =
+        StatusCode::from_u16(u16::try_from(status).unwrap_or(500)).unwrap_or(StatusCode::OK);
+    let headers = response.headers_mut();
+    let stored: Vec<(String, String)> = row
+        .headers
+        .and_then(|h| serde_json::from_value(h).ok())
+        .unwrap_or_default();
+    for (name, value) in stored {
+        if let (Ok(name), Ok(value)) = (
+            HeaderName::try_from(name.as_str()),
+            HeaderValue::try_from(value.as_str()),
+        ) {
+            headers.insert(name, value);
+        }
+    }
+    headers.remove(CONTENT_LENGTH);
+    headers.insert(REPLAYED, HeaderValue::from_static("true"));
+    Ok(Claim::Replay(response))
+}
+
+fn conflict() -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, "idempotency_in_progress").retry_after(1)
+}
+
+/// Forgets a key whose request shouldn't be replayed, so it can be retried.
+async fn release(state: &AppState, scope: &[u8], key: &str) {
+    let result = sqlx::query!(
+        "DELETE FROM idempotency_keys WHERE scope = $1 AND key = $2",
+        scope,
+        key
+    )
+    .execute(state.db().rw())
+    .await;
+    if let Err(e) = result {
+        tracing::warn!(error = %e, "couldn't release an idempotency key");
+    }
+}
+
+/// SHA-256 of the session credential: the bearer token, else the session
+/// cookie. Keys belong to the session that sent them.
+fn credential(headers: &axum::http::HeaderMap) -> Option<Vec<u8>> {
+    let token = match headers.get(AUTHORIZATION) {
+        Some(value) => value
+            .to_str()
+            .ok()?
+            .strip_prefix("Bearer ")?
+            .trim()
+            .to_owned(),
+        None => headers
+            .get_all(COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .find_map(|pair| {
+                let (name, value) = pair.trim().split_once('=')?;
+                (name == SESSION_COOKIE).then(|| value.to_owned())
+            })?,
+    };
+    (!token.is_empty()).then(|| Sha256::digest(token.as_bytes()).to_vec())
+}
+
+/// Forgets keys older than a day.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct PruneIdempotencyKeys;
+
+impl Job for PruneIdempotencyKeys {
+    const KIND: &'static str = "kernel.prune_idempotency_keys";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        loop {
+            let done = sqlx::query!(
+                "DELETE FROM idempotency_keys WHERE ctid IN (
+                     SELECT ctid FROM idempotency_keys
+                     WHERE created_at < now() - interval '1 day' LIMIT 5000)"
+            )
+            .execute(state.db().rw())
+            .await?;
+            if done.rows_affected() < 5000 {
+                return Ok(());
+            }
+        }
+    }
+}

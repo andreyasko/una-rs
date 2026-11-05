@@ -3009,6 +3009,13 @@ export interface paths {
          * Opens a WebSocket that receives the acting profile's messages, as JSON
          *     text frames `{"type": ..., "data": ...}`. Reconnect after switching
          *     profiles.
+         * @description To receive the change stream, send `{"type": "hello", "cursor": ...,
+         *     "holds": [...], "heads": {...}}` (as `POST /sync` takes them). The answer
+         *     is a `sync` frame shaped like `POST /sync`'s, and more follow as things
+         *     change. Then `{"type": "hold", "holds": [...]}` adds entities,
+         *     `{"type": "release", "holds": [...]}` drops them (versions ignored) and
+         *     `{"type": "sync"}` asks for a round now, such as when the app returns to
+         *     the foreground. A refused message is answered with an `error` frame.
          */
         get: operations["connectRealtime"];
         put?: never;
@@ -3050,6 +3057,27 @@ export interface paths {
         get: operations["searchProfiles"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What changed for the acting profile since `cursor`: held entities that
+         *     look different or are gone, new list entries and badge counts. Changes
+         *     arrive on the WebSocket too, once it has said `hello`.
+         */
+        post: operations["sync"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3185,6 +3213,11 @@ export interface components {
             viewer?: components["schemas"]["ActivityViewer"] | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description Changes whenever anything shown here changes for this viewer, except
+             *     view counts. Send it to `POST /sync` to learn of changes.
+             */
+            version: string;
         };
         /**
          * @description What the signed-in viewer did with the activity. Their reaction is the
@@ -3414,6 +3447,21 @@ export interface components {
         Cell: {
             name: string;
             blocks: components["schemas"]["ResolvedBlock"][];
+        };
+        /** @description An entity that changed, or a tombstone for one the viewer may no longer see. */
+        Change: {
+            /** @description `activity`, `notification`, … */
+            type: string;
+            id: components["schemas"]["Id"];
+            /** @description Send it back in `holds`. Absent on tombstones. */
+            version?: string | null;
+            /**
+             * @description The entity as its own endpoint answers it (an `activity` is shaped
+             *     like `getActivity`'s answer). Absent on tombstones.
+             */
+            data?: Record<string, unknown> | null;
+            /** @description The viewer may no longer see it: drop it. */
+            gone?: boolean;
         };
         ChangePasswordRequest: {
             current_password: string;
@@ -3760,6 +3808,14 @@ export interface components {
             join_policy?: components["schemas"]["JoinPolicy"] | null;
             post_policy?: components["schemas"]["PostPolicy"] | null;
         };
+        /** @description An entity the client holds. */
+        Held: {
+            /** @description `activity`, … */
+            type: string;
+            id: components["schemas"]["Id"];
+            /** @description The `version` it came with. */
+            version: string;
+        };
         Hit: {
             content_id: components["schemas"]["Id"];
             kind: string;
@@ -3939,6 +3995,13 @@ export interface components {
         };
         /** @enum {string} */
         LinkPreviewState: "pending" | "ready" | "failed";
+        /** @description New entries at the top of a list the client shows. */
+        ListUpdate: {
+            /** @description Newer than the head sent, newest first, each with its `version`. */
+            entries: components["schemas"]["Change"][];
+            /** @description More arrived than fit: reload the list from the top. */
+            gap: boolean;
+        };
         LoginRequest: {
             email: string;
             password: string;
@@ -4407,6 +4470,11 @@ export interface components {
                 viewer?: components["schemas"]["ActivityViewer"] | null;
                 /** Format: date-time */
                 created_at: string;
+                /**
+                 * @description Changes whenever anything shown here changes for this viewer, except
+                 *     view counts. Send it to `POST /sync` to learn of changes.
+                 */
+                version: string;
             }[];
             next_cursor?: string | null;
         };
@@ -5337,6 +5405,36 @@ export interface components {
             featured: boolean;
             /** @description Reaction kinds this site offers. */
             available_reactions: string[];
+        };
+        SyncRequest: {
+            /** @description The cursor from the previous answer; absent the first time. */
+            cursor?: string | null;
+            /** @description What the client shows, up to 2,000 entities. */
+            holds?: components["schemas"]["Held"][];
+            /**
+             * @description For each list the client shows, the newest entry it has: `home`
+             *     takes an activity id. Lists left out aren't checked.
+             */
+            heads?: {
+                [key: string]: components["schemas"]["Id"];
+            };
+        };
+        SyncResponse: {
+            /** @description Send it with the next sync. */
+            cursor: string;
+            changes: components["schemas"]["Change"][];
+            /** @description By list name, for the heads sent: `home`. */
+            lists: {
+                [key: string]: components["schemas"]["ListUpdate"];
+            };
+            /** @description Counts to show on badges: `notifications` (unread). */
+            badges: {
+                [key: string]: number;
+            };
+            /** @description More changes are waiting: sync again at once. */
+            more: boolean;
+            /** @description The cursor was for another profile, or too old: reload lists. */
+            reset: boolean;
         };
         SystemInfo: {
             /** @description Server software version. */
@@ -12337,6 +12435,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Profile"][];
+                };
+            };
+        };
+    };
+    sync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

@@ -73,10 +73,9 @@ this group post" without a query.
 reposts and poll votes for a page come from one `UNION ALL` query, with
 the polls' counts; guests skip it unless the page has a poll.
 
-**Counts.** `content_stats` stays its own row, joined in the page query.
-Counts travel separately in the sync stream (`stats:<id>`), coalesced, so a
-popular post's reactions don't rewrite its document a hundred times a
-minute.
+**Counts.** `content_stats` stays its own row, joined in the page query,
+so a popular post's reactions don't rewrite its document a hundred times a
+minute. In the stream they're part of the activity's version (below).
 
 **Visibility.** The page query keeps the visibility predicate: inboxes may
 hold rows the viewer can't see, and a block or a group leaving can change
@@ -92,39 +91,64 @@ session and the viewer's context come from memory when warm.
 
 ## 2. One change stream per viewer
 
-Each thing a client shows is an *entity* with a type, an id and a version:
+Built in slice 2: `POST /sync` and the WebSocket's `hello`
+(`crates/una-realtime/src/sync.rs`). Modules answer for their own
+entities and lists through the `SyncSource` trait, as they do for cards.
 
 | Entity | What it is | Version |
 |---|---|---|
-| `item` | A content document | bumped when its document changes |
-| `stats` | An item's counts | bumped on change, sent coalesced |
-| `mine` | The viewer's reaction, save, repost or vote on an item | per viewer |
-| `profile` | A profile | bumped on change |
-| `entry` | One place in one of the viewer's lists (home, a group's feed, notifications) | its activity id |
-| `notification` | One notification | bumped when read |
-| `membership` | The viewer's groups and roles | per viewer |
+| `activity` | A feed entry with its item, as the viewer sees it | a digest of that, in every feed answer |
+| `notification` | One notification | the transaction that last wrote it |
 
-Versions come from one database sequence, so "everything after N" is well
-defined, and every entity carries the version it was sent at.
+**Versions are digests for what's per viewer.** An activity's `version`
+is a hash of the activity as this viewer sees it: its document version,
+the item's row, its counts, the viewer's reaction, save, repost and vote,
+the poll's counts and the author's profile. View counts are left out, and
+signed media URLs are stood for by the document version. Sequence-numbered
+versions per entity would need a version per viewer for the viewer's own
+state, and triggers on every counter; a digest is exact and costs nothing
+to keep. The price is that checking held entities renders them, which is
+cheap now that documents are prebuilt: one round costs the same few
+queries for one held activity or two thousand (a test holds it there).
 
-**Reading the stream.** `GET /sync?since=<cursor>` returns what changed for
-this viewer since the cursor, newest last, with a new cursor. It's made of
-two parts:
+**Reading the stream.** `POST /sync` (a body, since it carries holds)
+takes `{cursor, holds, heads}` and answers `{cursor, changes, lists,
+badges, more, reset}`:
 
-- **Lists the viewer owns.** New home entries since the cursor are new
-  `feed_inbox` rows, notifications are their own table, memberships are
-  the viewer's rows. These are already per viewer, so no per-viewer log
-  table is needed.
-- **Entities the client holds.** The client sends what it has: ids with
-  versions, capped at a few thousand recent ones. The server returns newer
-  versions and **tombstones** for ones the viewer may no longer see (an
-  unfollow, a block, a deletion, a group gone private). Tombstones are what
-  makes a local copy safe to keep.
+- **Entities the client holds.** The client sends what it shows: types,
+  ids and versions, at most 2,000. The server answers the ones whose
+  version differs, rendered, and **tombstones** (`gone`) for ones the
+  viewer may no longer see: deleted, hidden, blocked either way, a group
+  gone private. Who may see what is the feeds' rule, mutes aside.
+  Tombstones are what make a local copy safe to keep.
+- **Lists the viewer owns, since the cursor.** Notifications are read by
+  database snapshot: rows remember the transaction that last wrote them
+  (`xact`), the cursor holds the snapshot the last round read with, and
+  the next round sends the rows that snapshot couldn't see
+  (`pg_visible_in_snapshot`). Nothing is missed however transactions
+  interleave. Transaction ids are cluster-wide, so a snapshot with more
+  than 32 transactions in flight is kept as its oldest one, and rows after
+  it may come twice; clients drop repeats by version. The unread count
+  comes as a badge.
+- **New entries at the top of lists.** `heads` names the newest entry the
+  client shows per list (`home`); the answer has the entries above it,
+  read with the feed's own query (so accounts too large to fan out are
+  included), with `gap` when more arrived than fit and the client should
+  reload from the top.
+- Without a cursor the answer starts one and carries no list changes:
+  clients take it before loading lists. A cursor for another profile
+  starts over with `reset`.
 
-**Writing.** Changes go through the REST API as they do now, each with a
-client-made `Idempotency-Key`, so a retried request after a dropped
-connection never posts twice. The answer carries the new entity versions,
-and the stream carries them to the viewer's other devices.
+**Writing.** Changes go through the REST API as they do now. A signed-in
+request that changes something may carry an `Idempotency-Key`: the first
+answer is stored by session and key for a day, and a retry gets it again
+(`Idempotent-Replayed: true`) instead of running twice; the same key with
+another body is refused, and one still running answers 409. Server
+errors, conflicts and rate limits aren't stored, so they can be retried.
+The answer is stored after the handler commits, so a server dying in
+between leaves the key pending; a minute later a retry runs again.
+Uploads are left out: they're multipart, and upload sessions make them
+safe to retry.
 
 **Why not a ready-made sync engine.** Postgres-replication sync tools
 (ElectricSQL, PowerSync, Zero) replicate rows to clients through filters.
@@ -137,6 +161,10 @@ protocol on top of what una-rs already has. On the client, TanStack DB
 (collections, live queries and optimistic changes over a custom sync
 source) is worth evaluating against a thin store of our own; both sit on
 the same protocol.
+
+**Not yet in the stream:** profiles held on their own (a rename already
+reaches held activities through their version), memberships, comment
+threads, group and profile feeds, and Studio's topics.
 
 ## 3. Local-first clients
 
@@ -171,34 +199,36 @@ network only brings the local copy up to date.
 ## 4. Realtime as the open stream
 
 The WebSocket carries the same stream, so a connected client never polls
-and a reconnecting one catches up from its cursor, with nothing lost and
-nothing refetched whole.
+and a reconnecting one catches up from its cursor. Slice 2 built the
+server side.
 
-- **Protocol.** The client opens with `hello { cursor, holds }` (`holds` is
-  the ids and versions it has). The server answers with what changed since
-  the cursor (as `GET /sync`), then pushes changes as they happen, each with
-  its version and a new cursor. Server-sent events are the fallback where
-  WebSockets are blocked; a plain `GET /sync` every so often is the last
-  resort.
-- **What a connection receives.** It gets its own lists and its own state;
-  entities it holds (an edit, new counts, a rename); and topics it may
-  read. A topic like `admin.dashboard` is checked against the viewer's
-  permissions when subscribed and again when roles change. Public items'
-  documents are pushed whole. For anything else the connection gets the id
-  and version, and the client fetches it through the API, which checks
-  visibility. That keeps one change to a popular private item from needing
-  thousands of visibility checks at push time.
+- **Protocol.** The client sends `hello {cursor, holds, heads}` and gets
+  a `sync` frame shaped like `POST /sync`'s answer, then more as things
+  change. `hold` and `release` change what it holds; `sync` asks for a
+  round now (the app returning to the foreground). Today's hints
+  (`notification`, `feed.new`) still arrive as before. Server-sent events
+  as a fallback where WebSockets are blocked are still to come; `POST
+  /sync` every so often is the last resort.
+- **What starts a round.** A hint for the connection's profile starts a
+  round over its lists. An item it holds changing starts a round over the
+  entities concerned: triggers on items, their documents, counts,
+  reactions, polls and activities send the item ids on `una_items`
+  (coalesced per statement; view counts don't), and each node re-renders
+  them only for its connections holding them, which checks again who may
+  see them. Rounds within 250 ms share one. Nothing is pushed that the
+  viewer's own `POST /sync` wouldn't answer.
 - **Studio.** The dashboard subscribes to `admin.dashboard`; a debounced job
   recomputes the counters when the events behind them happen and pushes
   them. Queues (moderation, invitation requests, failed jobs) and badges
-  work the same way. Reload buttons go.
+  work the same way. Reload buttons go. (Not built yet.)
 - **Between servers.** Postgres `NOTIFY` takes a global lock at commit and
   caps payloads at 8 KB, which is fine for small sites and for invalidation
   but not for fan-out at scale. With `[realtime] valkey_url` set (the
   compose file already runs Valkey), servers exchange messages over Valkey
   pub/sub, and `NOTIFY` stays for cache invalidation. What a client receives
   never depends on the transport: a lost message is caught up from the
-  cursor.
+  cursor. Every write to an item's counts sends a `NOTIFY` today; that's the
+  first thing to move.
 
 ## Order of work
 
@@ -208,8 +238,9 @@ Each slice ships on its own and is measured.
    in the change's transaction, built from card sources, a warming job;
    the viewer's state in one query; the viewer's context in memory. Feeds
    in two or three queries, benchmarked against the item cache.
-2. **The stream, server side.** Entity versions, `GET /sync` with
-   tombstones, idempotency keys on every create, and the socket protocol
+2. **The stream, server side** (done). Activity versions, `POST /sync`
+   with tombstones, notifications by snapshot cursor, new home entries,
+   `Idempotency-Key` on every signed-in write, and the socket protocol
    (`hello`, catch-up, pushes) next to today's hints.
 3. **Live NEO and Studio.** The clients apply pushed changes to what they
    show. Feeds, counts, notifications, profiles and Studio's dashboard and
@@ -223,7 +254,7 @@ Each slice ships on its own and is measured.
 ## Open questions
 
 - How many held entities a client sends on `hello` before it's cheaper to
-  resend lists whole (a few thousand is the starting guess).
+  resend lists whole. The cap is 2,000; measure it in slice 5.
 - Whether comments threads and discussion replies are entities in the
   first pass or stay fetched on open.
 - Whether the web store is SQLite over OPFS or IndexedDB first; OPFS needs

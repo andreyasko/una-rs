@@ -16,6 +16,8 @@ use utoipa::ToSchema;
 use crate::state::AppState;
 
 pub const PROBLEM_JSON: &str = "application/problem+json";
+/// The web session's cookie. Native clients send `Authorization: Bearer`.
+pub const SESSION_COOKIE: &str = "una_session";
 
 /// An error response body (RFC 9457).
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -62,6 +64,12 @@ impl ApiError {
 
     pub fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found")
+    }
+
+    /// Asks the client to wait this long before retrying (`Retry-After`).
+    pub fn retry_after(mut self, secs: u64) -> Self {
+        self.retry_after_secs = Some(secs);
+        self
     }
 
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {

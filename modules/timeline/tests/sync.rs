@@ -1,0 +1,440 @@
+//! The change stream: `POST /sync`, the WebSocket's `hello`, and
+//! `Idempotency-Key` on creates.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::{HeaderValue, Method, StatusCode};
+use futures::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_util::sync::CancellationToken;
+use una_kernel::Roles;
+use una_testkit::{Auth, Member, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+            Arc::new(una_media::MediaModule),
+            Arc::new(una_realtime::RealtimeModule),
+            Arc::new(una_notify::NotifyModule),
+            Arc::new(una_groups::GroupsModule),
+            Arc::new(una_posts::PostsModule),
+            Arc::new(una_discussions::DiscussionsModule),
+            Arc::new(una_timeline::TimelineModule),
+        ],
+    )
+    .await
+}
+
+async fn say(app: &TestApp, who: &Member, body: &str) -> Value {
+    let reply = app
+        .post(
+            "/api/v1/feed-posts",
+            &who.auth,
+            json!({ "body_html": format!("<p>{body}</p>") }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    reply.body
+}
+
+async fn follow(app: &TestApp, who: &Member, whom: &Member) {
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/follow", whom.profile_id),
+            &who.auth,
+            json!({}),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+}
+
+async fn react(app: &TestApp, who: &Member, activity: &Value) {
+    let item = activity["object"]["id"].as_str().unwrap();
+    let reply = app
+        .put(
+            &format!("/api/v1/content/{item}/reaction"),
+            &who.auth,
+            json!({ "kind": "like" }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+}
+
+async fn sync(app: &TestApp, who: &Member, body: Value) -> Value {
+    let reply = app.post("/api/v1/sync", &who.auth, body).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body
+}
+
+fn hold(activity: &Value) -> Value {
+    json!({ "type": "activity", "id": activity["id"], "version": activity["version"] })
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn held_activities_come_back_when_they_change(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let post = say(&app, &ana, "Hello").await;
+    let page = app.get("/api/v1/feeds/public", &bob.auth).await.body;
+    let shown = page["items"][0].clone();
+    assert_eq!(shown["id"], post["id"]);
+    assert!(shown["version"].as_str().is_some_and(|v| !v.is_empty()));
+
+    // Nothing changed: nothing comes back.
+    let quiet = sync(&app, &bob, json!({ "holds": [hold(&shown)] })).await;
+    assert_eq!(quiet["changes"], json!([]));
+
+    // Someone else's reaction changes the counts Bob sees.
+    react(&app, &cyd, &shown).await;
+    let counted = sync(&app, &bob, json!({ "holds": [hold(&shown)] })).await;
+    let change = &counted["changes"][0];
+    assert_eq!(change["type"], "activity");
+    assert_eq!(change["id"], shown["id"]);
+    assert_eq!(change["data"]["object"]["stats"]["reactions"], 1);
+    assert_ne!(change["version"], shown["version"]);
+    assert_eq!(change["version"], change["data"]["version"]);
+
+    // Bob's own reaction, made on another device, changes his copy.
+    let current = change["data"].clone();
+    react(&app, &bob, &current).await;
+    let mine = sync(&app, &bob, json!({ "holds": [hold(&current)] })).await;
+    assert_eq!(
+        mine["changes"][0]["data"]["object"]["viewer"]["reaction"],
+        "like"
+    );
+
+    // Blocking takes it away: a tombstone, without the activity.
+    let current = mine["changes"][0]["data"].clone();
+    app.post(
+        &format!("/api/v1/profiles/{}/block", bob.profile_id),
+        &ana.auth,
+        json!({}),
+    )
+    .await;
+    let blocked = sync(&app, &bob, json!({ "holds": [hold(&current)] })).await;
+    assert_eq!(
+        blocked["changes"],
+        json!([{ "type": "activity", "id": shown["id"], "gone": true }])
+    );
+
+    // Deleted for everyone, and unknown ids are gone too.
+    let item = post["object"]["id"].as_str().unwrap();
+    let deleted = app
+        .delete(&format!("/api/v1/feed-posts/{item}"), &ana.auth)
+        .await;
+    assert!(deleted.status.is_success(), "{}", deleted.body);
+    let gone = sync(
+        &app,
+        &cyd,
+        json!({ "holds": [hold(&shown), { "type": "activity", "id": "1", "version": "x" }] }),
+    )
+    .await;
+    assert_eq!(gone["changes"].as_array().unwrap().len(), 2);
+    assert!(
+        gone["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["gone"] == true)
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn new_home_entries_arrive_above_the_head(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    follow(&app, &bob, &ana).await;
+    let first = say(&app, &ana, "First").await;
+    app.kernel.run_pending().await.unwrap();
+
+    let start = sync(&app, &bob, json!({ "heads": { "home": first["id"] } })).await;
+    assert_eq!(start["lists"]["home"]["entries"], json!([]));
+    assert_eq!(start["lists"]["home"]["gap"], false);
+
+    let second = say(&app, &ana, "Second").await;
+    app.kernel.run_pending().await.unwrap();
+    let next = sync(
+        &app,
+        &bob,
+        json!({ "cursor": start["cursor"], "heads": { "home": first["id"] } }),
+    )
+    .await;
+    let entries = next["lists"]["home"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["id"], second["id"]);
+    assert_eq!(entries[0]["data"]["object"]["card"]["text"], "Second");
+
+    // Lists the client doesn't show aren't read.
+    let none = sync(&app, &bob, json!({ "cursor": next["cursor"] })).await;
+    assert!(none["lists"].as_object().unwrap().is_empty());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn notifications_follow_the_cursor(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = say(&app, &ana, "Notice me").await;
+
+    // The first sync only starts the cursor.
+    let start = sync(&app, &ana, json!({})).await;
+    assert_eq!(start["changes"], json!([]));
+    assert_eq!(start["badges"]["notifications"], 0);
+
+    react(&app, &bob, &post).await;
+    app.kernel.run_pending().await.unwrap();
+    let next = sync(&app, &ana, json!({ "cursor": start["cursor"] })).await;
+    let changes = next["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "{next}");
+    assert_eq!(changes[0]["type"], "notification");
+    assert_eq!(changes[0]["data"]["kind"], "social.reacted");
+    assert_eq!(changes[0]["data"]["read"], false);
+    assert_eq!(next["badges"]["notifications"], 1);
+
+    // Seen once, not again.
+    let again = sync(&app, &ana, json!({ "cursor": next["cursor"] })).await;
+    assert_eq!(again["changes"], json!([]));
+
+    // Marking it read is a change too.
+    app.post("/api/v1/notifications/read", &ana.auth, json!({}))
+        .await;
+    let read = sync(&app, &ana, json!({ "cursor": again["cursor"] })).await;
+    assert_eq!(read["changes"][0]["id"], changes[0]["id"]);
+    assert_eq!(read["changes"][0]["data"]["read"], true);
+    assert_eq!(read["badges"]["notifications"], 0);
+
+    // Another profile's cursor starts over and says so.
+    let other = sync(&app, &bob, json!({ "cursor": read["cursor"] })).await;
+    assert_eq!(other["reset"], true);
+    assert_eq!(other["changes"], json!([]));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn sync_is_for_members_and_bounded(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let guest = app.post("/api/v1/sync", &Auth::None, json!({})).await;
+    assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
+
+    let holds: Vec<Value> = (1..=2_001)
+        .map(|n| json!({ "type": "activity", "id": n.to_string(), "version": "x" }))
+        .collect();
+    let many = app
+        .post("/api/v1/sync", &ana.auth, json!({ "holds": holds }))
+        .await;
+    assert_eq!(many.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let bad = app
+        .post("/api/v1/sync", &ana.auth, json!({ "cursor": "nope" }))
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn checking_holds_costs_the_same_for_one_or_many(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    for n in 0..3 {
+        say(&app, &ana, &format!("Item {n}")).await;
+    }
+    let page = app.get("/api/v1/feeds/public", &bob.auth).await.body;
+    let all: Vec<Value> = page["items"].as_array().unwrap().iter().map(hold).collect();
+    assert_eq!(all.len(), 3);
+    // Stale versions, so every item is rendered.
+    let stale = |n: usize| -> Value {
+        let holds: Vec<Value> = all[..n]
+            .iter()
+            .map(|h| json!({ "type": "activity", "id": h["id"], "version": "old" }))
+            .collect();
+        json!({ "holds": holds })
+    };
+    sync(&app, &bob, stale(3)).await;
+    let (_, one) = app
+        .count_queries(|| async { sync(&app, &bob, stale(1)).await })
+        .await;
+    let (_, three) = app
+        .count_queries(|| async { sync(&app, &bob, stale(3)).await })
+        .await;
+    assert_eq!(one, three, "checking holds must not query per item");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_retried_create_is_answered_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let body = json!({ "body_html": "<p>Once</p>" });
+    let post = |body: Value, key: &'static str| {
+        let app = &app;
+        let auth = ana.auth.clone();
+        async move {
+            app.call_with(
+                Method::POST,
+                "/api/v1/feed-posts",
+                &auth,
+                Some(body),
+                &[("idempotency-key", key)],
+            )
+            .await
+        }
+    };
+    let (first, first_headers) = post(body.clone(), "k-1").await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    assert!(first_headers.get("idempotent-replayed").is_none());
+    let (again, headers) = post(body.clone(), "k-1").await;
+    assert_eq!(again.status, StatusCode::CREATED);
+    assert_eq!(again.body["id"], first.body["id"]);
+    assert_eq!(headers.get("idempotent-replayed").unwrap(), "true");
+
+    // One post, not two.
+    let own = app
+        .get(
+            &format!("/api/v1/profiles/{}/timeline", ana.profile_id),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(own.body["items"].as_array().unwrap().len(), 1);
+
+    // The same key for another request is a mistake.
+    let (reused, _) = post(json!({ "body_html": "<p>Other</p>" }), "k-1").await;
+    assert_eq!(reused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reused.body["code"], "idempotency_key_reused");
+
+    // A refused request isn't kept from being fixed and retried: 4xx
+    // answers are replayed, so a fresh key is how to retry.
+    let (bad, _) = post(json!({ "body_html": "" }), "k-2").await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (bad_again, headers) = post(json!({ "body_html": "" }), "k-2").await;
+    assert_eq!(bad_again.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(headers.get("idempotent-replayed").unwrap(), "true");
+
+    // Keys belong to the session: another member's same key runs.
+    let bob = app.member("bob").await;
+    let (theirs, _) = app
+        .call_with(
+            Method::POST,
+            "/api/v1/feed-posts",
+            &bob.auth,
+            Some(body),
+            &[("idempotency-key", "k-1")],
+        )
+        .await;
+    assert_eq!(theirs.status, StatusCode::CREATED);
+    assert_ne!(theirs.body["id"], first.body["id"]);
+
+    let (invalid, _) = post(json!({ "body_html": "<p>x</p>" }), "has space").await;
+    assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+    assert_eq!(invalid.body["code"], "invalid_idempotency_key");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_socket_catches_up_then_pushes(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    follow(&app, &bob, &ana).await;
+    let post = say(&app, &ana, "Live").await;
+    app.kernel.run_pending().await.unwrap();
+    let page = app.get("/api/v1/feeds/home", &bob.auth).await.body;
+    let shown = page["items"][0].clone();
+    let start = sync(&app, &bob, json!({})).await;
+
+    let shutdown = CancellationToken::new();
+    let mut tasks = app.kernel.spawn(Roles { worker: true }, shutdown.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = app.router.clone();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let Auth::Bearer(token) = &bob.auth else {
+        unreachable!()
+    };
+    let mut request = format!("ws://{address}/api/v1/realtime")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+
+    // Something changed while Bob was away.
+    react(&app, &cyd, &shown).await;
+    socket
+        .send(Message::text(
+            json!({
+                "type": "hello",
+                "cursor": start["cursor"],
+                "holds": [hold(&shown)],
+                "heads": { "home": post["id"] },
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    let mut next_sync = async || loop {
+        let message = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("a frame")
+            .unwrap()
+            .unwrap();
+        let Ok(text) = message.to_text() else {
+            continue;
+        };
+        let frame: Value = serde_json::from_str(text).unwrap();
+        if frame["type"] == "sync" {
+            return frame["data"].clone();
+        }
+    };
+    let caught_up = next_sync().await;
+    assert_eq!(caught_up["changes"][0]["id"], shown["id"]);
+    assert_eq!(
+        caught_up["changes"][0]["data"]["object"]["stats"]["reactions"],
+        1
+    );
+
+    // While connected, a change to what Bob holds is pushed.
+    let item = shown["object"]["id"].as_str().unwrap();
+    let comment = app
+        .post(
+            &format!("/api/v1/content/{item}/comments"),
+            &cyd.auth,
+            json!({ "body": "Nice" }),
+        )
+        .await;
+    assert!(comment.status.is_success(), "{}", comment.body);
+    let pushed = next_sync().await;
+    assert_eq!(pushed["changes"][0]["id"], shown["id"]);
+    assert_eq!(
+        pushed["changes"][0]["data"]["object"]["stats"]["comments"],
+        1
+    );
+
+    // And so are new entries in his home feed.
+    let newer = say(&app, &ana, "Newer").await;
+    let entries = loop {
+        let frame = next_sync().await;
+        let entries = frame["lists"]["home"]["entries"].clone();
+        if entries.as_array().is_some_and(|e| !e.is_empty()) {
+            break entries;
+        }
+    };
+    assert_eq!(entries[0]["id"], newer["id"]);
+
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+}

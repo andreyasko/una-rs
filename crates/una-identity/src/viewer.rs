@@ -19,7 +19,7 @@ use crate::model::{AccountStatus, ProfileStatus, SessionKind};
 use crate::service::NewSession;
 use crate::{Identity, IdentitySettings, crypto};
 
-pub(crate) const SESSION_COOKIE: &str = "una_session";
+pub(crate) const SESSION_COOKIE: &str = una_kernel::http::SESSION_COOKIE;
 pub(crate) const CSRF_COOKIE: &str = "una_csrf";
 pub(crate) const CSRF_HEADER: &str = "x-csrf-token";
 /// Sessions slide forward at most this often, to keep reads cheap.
@@ -193,6 +193,19 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
         locale: row.locale,
         email_verified: row.email_verified,
     }))
+}
+
+/// Whether a session is still signed in: not revoked, not expired. For
+/// connections that outlive the request that opened them.
+pub async fn session_live(state: &AppState, session: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id
+                          WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+                            AND a.status = 'active') AS "live!""#,
+        session.get(),
+    )
+    .fetch_one(state.db().rw())
+    .await?)
 }
 
 /// The roles a request acting as `profile` would have, for decisions made

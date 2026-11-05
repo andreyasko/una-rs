@@ -3806,6 +3806,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "image",
  "serde_json",
  "sqlx",
  "tokio",
@@ -3835,6 +3836,7 @@ dependencies = [
  "una-realtime",
  "una-search",
  "una-social",
+ "una-testkit",
  "una-timeline",
 ]
 

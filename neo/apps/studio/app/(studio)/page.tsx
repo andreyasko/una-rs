@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { AppIcon } from '@/components/app-icon';
 import { Glyph } from '@/components/glyph';
+import { Button } from '@/components/ui';
 import { matching, useLauncher, type Tile } from '@/lib/launcher';
 
 const LONG_PRESS_MS = 1000;
@@ -40,8 +41,8 @@ export default function Launcher() {
     };
 
     return (
-        <div className="pt-6">
-            <ul role="list" aria-label="Apps" className="mx-auto flex max-w-5xl flex-wrap justify-center">
+        <div className="pt-3 sm:pt-4 lg:pt-5">
+            <ul role="list" aria-label="Apps" className="flex flex-wrap justify-center">
                 {shown.map((tile, index) => (
                     <li
                         key={tile.id}
@@ -65,15 +66,18 @@ export default function Launcher() {
                     </li>
                 ))}
             </ul>
-            {!shown.length && <p className="py-16 text-center text-sm text-wall-muted">No apps start with “{query.trim()}”.</p>}
+            {!shown.length && <p className="py-16 text-center text-sm text-muted">No apps start with “{query.trim()}”.</p>}
             <p role="status" className="sr-only">
                 {announce || (query.trim() ? `${shown.length} ${shown.length === 1 ? 'app' : 'apps'}` : '')}
             </p>
             {editing && (
-                <div className="fixed inset-x-0 bottom-6 z-40 flex justify-center">
-                    <button type="button" onClick={() => setEditing(false)} className="glass rounded-full px-6 py-2.5 text-sm font-semibold">
-                        Done
-                    </button>
+                <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center">
+                    <div className="flex items-center gap-3 rounded-full bg-white/90 py-1 pr-1 pl-4 text-sm font-medium text-gray-800 smooth-shadow-lg ring-1 ring-black/5 dark:bg-[#1a1a1a]/90 dark:text-gray-200 dark:ring-white/20">
+                        Manage Apps
+                        <Button tone="primary" size="mini" className="rounded-full" onClick={() => setEditing(false)}>
+                            Done
+                        </Button>
+                    </div>
                 </div>
             )}
         </div>
@@ -97,7 +101,7 @@ function TileView({ tile, picked, wobble, onMove }: { tile: Tile; picked: boolea
     };
     const bookmarked = bookmarks.includes(tile.id);
     const isFeatured = featured.includes(tile.id);
-    const action = 'flex size-8 items-center justify-center rounded-full bg-panel text-ink shadow-md ring-1 ring-line hover:bg-bg';
+    const action = 'flex size-8 items-center justify-center rounded-2xl border border-black/10 bg-gray-200 text-gray-600 hover:text-gray-900 dark:border-white/10 dark:bg-gray-800 dark:text-gray-400 dark:hover:text-white';
 
     return (
         <div className={`relative flex w-[4.5rem] flex-col items-center ${wobble}`}>
@@ -114,40 +118,39 @@ function TileView({ tile, picked, wobble, onMove }: { tile: Tile; picked: boolea
                     if (editing || pressed.current) e.preventDefault();
                     pressed.current = false;
                 }}
-                className={`tile relative rounded-2xl outline-offset-4 transition-transform focus-visible:outline-2 focus-visible:outline-accent ${editing ? '' : 'hover:scale-105 active:opacity-80'} ${
-                    picked ? 'scale-105 ring-[3px] ring-ink/25 ring-offset-1' : ''
-                }`}
+                className={`tile relative rounded-2xl transition duration-300 focus-visible:scale-105 focus-visible:shadow-[0_0_0_3px_var(--bg-launcher),0_0_0_8px_var(--accent)] focus-visible:outline-none ${
+                    editing ? '' : 'hover:scale-105 hover:shadow-[0_0_0_0.5rem_rgb(0_0_0/0.05)] active:scale-100 active:opacity-80 dark:hover:shadow-[0_0_0_0.5rem_rgb(255_255_255/0.05)]'
+                } ${picked ? 'scale-105 shadow-[0_0_0_0.5rem_rgb(0_0_0/0.05)] dark:shadow-[0_0_0_0.5rem_rgb(255_255_255/0.05)]' : ''}`}
             >
-                <AppIcon
-                    name={tile.icon}
-                    className={`size-[4.5rem] rounded-2xl shadow-[0_2px_3px_#0003,0_8px_16px_-8px_#0008] ${tile.off ? 'opacity-40' : ''}`}
-                />
+                <span className={`tile-art smooth-shadow-md block size-[4.5rem] ${tile.off ? 'opacity-40' : ''}`}>
+                    <AppIcon name={tile.icon} className="size-[4.5rem] rounded-2xl" />
+                </span>
                 {tile.badge && !editing && (
-                    <span className="absolute -top-4 -right-4 flex size-8 items-center justify-center rounded-full border-2 border-black/10 bg-[#ff3b38] text-base font-semibold text-white tabular-nums">
+                    <span className="absolute -top-4 -right-4 flex size-9 items-center justify-center rounded-[1.25rem] border-2 border-black/10 bg-[#ff3b38] text-base leading-8 font-semibold text-white tabular-nums">
                         {tile.badge}
                     </span>
                 )}
             </Link>
-            <span className="mt-3 w-[4.5rem] truncate text-center text-xs text-wall-ink/80">{tile.title}</span>
+            <span className="mt-3 w-[4.5rem] truncate text-center text-xs text-black/70 dark:text-white/70">{tile.title}</span>
             {editing && (
                 <>
-                    <div className="absolute -top-3 -left-3 flex flex-col gap-1">
+                    <div className="absolute -top-4 -left-4 flex flex-col gap-1">
                         <button type="button" aria-label={bookmarked ? `Unpin ${tile.title} from your dock` : `Pin ${tile.title} to your dock`} aria-pressed={bookmarked} onClick={() => void toggleBookmark(tile.id)} className={action}>
-                            <Glyph svg={Bookmark} className={`size-4 ${bookmarked ? 'text-accent' : ''}`} />
+                            <Glyph svg={Bookmark} className={`size-5 ${bookmarked ? 'text-blue-600 dark:text-blue-400' : ''}`} />
                         </button>
                         {canArrange && (
                             <button type="button" aria-label={isFeatured ? `Stop featuring ${tile.title}` : `Feature ${tile.title} in everyone's dock`} aria-pressed={isFeatured} onClick={() => void toggleFeatured(tile.id)} className={action}>
-                                <Glyph svg={Pin} className={`size-4 ${isFeatured ? 'text-accent' : ''}`} />
+                                <Glyph svg={Pin} className={`size-5 ${isFeatured ? 'text-blue-600 dark:text-blue-400' : ''}`} />
                             </button>
                         )}
                     </div>
                     {canArrange && (
-                        <div className="absolute -top-3 -right-3 flex flex-col gap-1">
+                        <div className="absolute -top-4 -right-4 flex flex-col gap-1">
                             <button type="button" aria-label={`Move ${tile.title} left`} onClick={() => onMove(-1)} className={action}>
-                                <Glyph svg={ChevronLeft} className="size-4" />
+                                <Glyph svg={ChevronLeft} className="size-5" />
                             </button>
                             <button type="button" aria-label={`Move ${tile.title} right`} onClick={() => onMove(1)} className={action}>
-                                <Glyph svg={ChevronRight} className="size-4" />
+                                <Glyph svg={ChevronRight} className="size-5" />
                             </button>
                         </div>
                     )}

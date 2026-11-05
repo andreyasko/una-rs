@@ -15,9 +15,12 @@ function read(): Theme {
     }
 }
 
+const SYSTEM_DARK = '(prefers-color-scheme: dark)';
+
+/** Sets the scheme on the page; Auto takes the system's, now. */
 function apply(theme: Theme) {
-    if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', theme);
+    const dark = theme === 'dark' || (theme === 'auto' && window.matchMedia(SYSTEM_DARK).matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
 }
 
 /** The viewer's theme, kept in this browser; Auto follows the system. */
@@ -37,8 +40,16 @@ export function useTheme(): [Theme, (theme: Theme) => void] {
     return [theme, choose];
 }
 
-/** Applies the saved theme once, before the account menu is opened. */
+/** Applies the saved theme, and follows the system's while it's Auto. */
 export function ThemeOnLoad() {
-    useEffect(() => apply(read()), []);
+    useEffect(() => {
+        apply(read());
+        const system = window.matchMedia(SYSTEM_DARK);
+        const follow = () => {
+            if (read() === 'auto') apply('auto');
+        };
+        system.addEventListener('change', follow);
+        return () => system.removeEventListener('change', follow);
+    }, []);
     return null;
 }

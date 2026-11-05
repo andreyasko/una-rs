@@ -1,83 +1,268 @@
 @import 'tailwindcss';
 
+/*
+ * Studio's look is UNA Studio's (template/css/tailwind.css, Studio section;
+ * studio/template/css). Values are UNA's: its gray scale, flat page
+ * backgrounds, glass surfaces with layered "smooth" shadows, gradient
+ * button plates and filled inputs. Blue is only for focus and selection;
+ * primary buttons are a neutral dark plate, as in UNA.
+ */
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme {
+    --color-gray-50: #fafafc;
+    --color-gray-100: #f4f4f5;
+    --color-gray-200: #e4e4e7;
+    --color-gray-300: #d4d4d8;
+    --color-gray-400: #a1a1aa;
+    --color-gray-500: #71717a;
+    --color-gray-600: #52525b;
+    --color-gray-700: #3f3f46;
+    --color-gray-800: #27272a;
+    --color-gray-900: #18181b;
+    --color-gray-950: #0a0a0c;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
 :root {
-    --bg: #f7f7f8;
+    /* App pages (gray-200) and the launcher (gray-100). */
+    --bg: #e4e4e7;
+    --bg-launcher: #f4f4f5;
+    /* Solid surfaces: popups and menus. */
     --panel: #ffffff;
-    --ink: #17171c;
-    --muted: #63636f;
-    --line: #e3e3e8;
-    --accent: #3b5bdb;
+    --ink: #27272a;
+    --ink-strong: #18181b;
+    --muted: #52525b;
+    --line: rgb(0 0 0 / 0.1);
+    --accent: #3b82f6;
     --accent-ink: #ffffff;
-    --danger: #c92a2a;
-    --ok: #2b8a3e;
-    /* The launcher's wallpaper and the text on it. */
-    --wall: radial-gradient(ellipse at 0% 0%, #ffffff 0%, transparent 55%), radial-gradient(ellipse at 100% 100%, #cfe3e6 0%, transparent 55%), linear-gradient(145deg, #e9eef6, #dde5f0 55%, #d9e8ea);
-    --wall-ink: #17202e;
-    --wall-muted: #4a5668;
-    --wall-glass: #ffffff99;
+    --link: rgb(30 140 240);
+    --danger: #dc2626;
+    --ok: #22c55e;
+    /* Glass: the header, the side menu and blocks. */
+    --glass: rgb(255 255 255 / 0.6);
+    --glass-ring: rgb(255 255 255 / 0.5);
+    --sticky: #f5f5f7;
     color-scheme: light;
 }
 
 /* Dark: chosen in the account menu, or following the system on Auto. */
 :root[data-theme='dark'] {
-    --bg: #111114;
-    --panel: #19191e;
-    --ink: #ececf1;
-    --muted: #9a9aa8;
-    --line: #2b2b33;
-    --accent: #5c7cfa;
-    --accent-ink: #ffffff;
-    --danger: #ff6b6b;
-    --ok: #51cf66;
-    --wall: radial-gradient(ellipse at 0% 5%, #677ea0 0%, transparent 52%), radial-gradient(ellipse at 100% 95%, #326c79 0%, transparent 55%), linear-gradient(145deg, #354b6c, #182b4b 55%, #204652);
-    --wall-ink: #ffffff;
-    --wall-muted: #d6dfea;
-    --wall-glass: #ffffff16;
+    --bg: #000000;
+    --bg-launcher: #000000;
+    --panel: #1a1a1a;
+    --ink: #e4e4e7;
+    --ink-strong: #ffffff;
+    --muted: #a1a1aa;
+    --line: rgb(255 255 255 / 0.1);
+    --accent: #60a5fa;
+    --link: rgb(96 165 250);
+    --danger: #f87171;
+    --glass: rgb(255 255 255 / 0.1);
+    --glass-ring: rgb(255 255 255 / 0.025);
+    --sticky: #1a1a1a;
     color-scheme: dark;
-}
-
-@media (prefers-color-scheme: dark) {
-    :root:not([data-theme='light']) {
-        --bg: #111114;
-        --panel: #19191e;
-        --ink: #ececf1;
-        --muted: #9a9aa8;
-        --line: #2b2b33;
-        --accent: #5c7cfa;
-        --accent-ink: #ffffff;
-        --danger: #ff6b6b;
-        --ok: #51cf66;
-        --wall: radial-gradient(ellipse at 0% 5%, #677ea0 0%, transparent 52%), radial-gradient(ellipse at 100% 95%, #326c79 0%, transparent 55%), linear-gradient(145deg, #354b6c, #182b4b 55%, #204652);
-        --wall-ink: #ffffff;
-        --wall-muted: #d6dfea;
-        --wall-glass: #ffffff16;
-        color-scheme: dark;
-    }
 }
 
 @theme inline {
     --color-bg: var(--bg);
     --color-panel: var(--panel);
     --color-ink: var(--ink);
+    --color-ink-strong: var(--ink-strong);
     --color-muted: var(--muted);
     --color-line: var(--line);
     --color-accent: var(--accent);
     --color-accent-ink: var(--accent-ink);
+    --color-link: var(--link);
     --color-danger: var(--danger);
     --color-ok: var(--ok);
-    --color-wall-ink: var(--wall-ink);
-    --color-wall-muted: var(--wall-muted);
-    --color-wall-glass: var(--wall-glass);
+    --color-glass: var(--glass);
 }
 
 body {
     background: var(--bg);
     color: var(--ink);
-    font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: var(--font-sans);
 }
 
-.wallpaper {
-    background: var(--wall);
+/* UNA's smooth shadows (tailwind.smooth-shadow.js). */
+.smooth-shadow-xs {
+    box-shadow: 0 0 4px rgb(0 0 0 / 0.04);
+}
+.smooth-shadow-sm {
+    box-shadow: 0 18px 47px rgb(0 0 0 / 0.03), 0 7.5px 19px rgb(0 0 0 / 0.02), 0 4px 10.5px rgb(0 0 0 / 0.02),
+        0 2.3px 5.8px rgb(0 0 0 / 0.01), 0 1.2px 3.1px rgb(0 0 0 / 0.01), 0 0.5px 1.3px rgb(0 0 0 / 0.01);
+}
+.smooth-shadow-md {
+    box-shadow: 0 17.54px 23.39px rgb(0 0 0 / 0.04), 0 9.4px 12.5px rgb(0 0 0 / 0.03), 0 5.25px 7px rgb(0 0 0 / 0.02),
+        0 2.79px 3.72px -2px rgb(0 0 0 / 0.01), 0 1.16px 1.5px rgb(0 0 0 / 0.01);
+}
+.smooth-shadow-lg {
+    box-shadow: 0 25px 50px rgb(0 0 0 / 0.05), 0 12px 24px rgb(0 0 0 / 0.04), 0 6px 12px rgb(0 0 0 / 0.03),
+        0 3px 6px rgb(0 0 0 / 0.02), 0 1.5px 3px rgb(0 0 0 / 0.02);
+}
+
+/* Glass surfaces: the header bar, the side menu and blocks. */
+.glass {
+    background: var(--glass);
+    backdrop-filter: blur(16px);
+    box-shadow: inset 0 0 0 1px var(--glass-ring), 0 18px 47px rgb(0 0 0 / 0.03), 0 7.5px 19px rgb(0 0 0 / 0.02),
+        0 4px 10.5px rgb(0 0 0 / 0.02), 0 2.3px 5.8px rgb(0 0 0 / 0.01), 0 1.2px 3.1px rgb(0 0 0 / 0.01),
+        0 0.5px 1.3px rgb(0 0 0 / 0.01);
+}
+
+/*
+ * Plates: header buttons, sidebar tiles and default buttons. A gradient
+ * from white, a double hairline and a three-layer shadow; pressing shrinks
+ * them a little.
+ */
+.plate {
+    position: relative;
+    background-image: linear-gradient(to bottom, #ffffff, rgb(0 0 0 / 0.05));
+    color: rgb(0 0 0 / 0.8);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 2px 4px rgb(0 0 0 / 0.05), 0 4px 8px rgb(0 0 0 / 0.04);
+    transition: transform 300ms, box-shadow 300ms, background-image 300ms, color 300ms;
+}
+.plate::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.5), 0 0 0 1px rgb(0 0 0 / 0.1);
+}
+.plate:hover {
+    background-image: linear-gradient(to bottom, #ffffff, rgb(0 0 0 / 0.1));
+    color: #000;
+}
+.plate:active {
+    transform: scale(0.95);
+    transition-duration: 100ms;
+}
+[data-theme='dark'] .plate {
+    background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.05));
+    color: rgb(255 255 255 / 0.8);
+}
+[data-theme='dark'] .plate::after {
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05), 0 0 0 1px rgb(0 0 0 / 0.2);
+}
+[data-theme='dark'] .plate:hover {
+    background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.1));
+    color: #fff;
+}
+/* Primary: the neutral dark plate, inverted in dark. */
+.plate-primary {
+    background-image: linear-gradient(to bottom, #3f3f46, #27272a);
+    color: #f4f4f5;
+}
+.plate-primary::after {
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1);
+}
+.plate-primary:hover {
+    background-image: linear-gradient(to bottom, #52525b, #3f3f46);
+    color: #fff;
+}
+[data-theme='dark'] .plate-primary {
+    background-image: linear-gradient(to bottom, #f4f4f5, #e4e4e7);
+    color: #27272a;
+}
+[data-theme='dark'] .plate-primary:hover {
+    background-image: linear-gradient(to bottom, #ffffff, #f4f4f5);
+    color: #18181b;
+}
+.plate:disabled {
+    background-image: none;
+    background-color: rgb(0 0 0 / 0.05);
+    color: rgb(0 0 0 / 0.4);
+    box-shadow: none;
+    transform: none;
+}
+[data-theme='dark'] .plate:disabled {
+    background-color: rgb(255 255 255 / 0.05);
+    color: rgb(255 255 255 / 0.4);
+}
+
+/* Halos: hover and current rings around header and launcher items. */
+.halo {
+    transition: box-shadow 300ms, transform 300ms;
+}
+.halo:hover {
+    box-shadow: 0 0 0 0.5rem rgb(0 0 0 / 0.05);
+}
+.halo[aria-current='page'] {
+    box-shadow: 0 0 0 0.5rem rgb(0 0 0 / 0.1);
+}
+[data-theme='dark'] .halo:hover {
+    box-shadow: 0 0 0 0.5rem rgb(255 255 255 / 0.05);
+}
+[data-theme='dark'] .halo[aria-current='page'] {
+    box-shadow: 0 0 0 0.5rem rgb(255 255 255 / 0.1);
+}
+
+/* UNA's keyboard focus on chrome: 5px of blue after a 3px gap. */
+.chrome-focus:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--bg-launcher), 0 0 0 8px var(--accent);
+}
+
+/* Fields: a black/5 fill with an inset ring; an inset blue ring on focus. */
+.field {
+    background: rgb(0 0 0 / 0.05);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+    color: var(--ink-strong);
+    transition: box-shadow 150ms;
+}
+.field::placeholder {
+    color: #71717a;
+}
+.field:focus {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+[data-theme='dark'] .field {
+    background: rgb(24 24 27 / 0.5);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.15);
+}
+[data-theme='dark'] .field:focus {
+    background: #18181b;
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+[data-theme='dark'] .field::placeholder {
+    color: #a1a1aa;
+}
+select.field {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.625rem center;
+    background-size: 1rem;
+}
+
+/* Popups grow from their corner (UNA's dolPopup), or only fade. */
+@keyframes pop-in {
+    from {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+.pop-in {
+    animation: pop-in 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+    .pop-in {
+        animation-name: fade-in;
+    }
+}
+@keyframes fade-in {
+    from {
+        opacity: 0;
+    }
 }
 
 /* App icons are inline SVGs; their animations play on hover (see components/app-icon.tsx). */
@@ -94,11 +279,21 @@ body {
     }
 }
 
-/* The floating top bar and the side menu: translucent, over the page. */
-.glass {
-    background: var(--wall-glass);
-    backdrop-filter: blur(16px) saturate(1.4);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent), 0 8px 24px -16px #0006;
+/* Launcher tiles: the art over a layered shadow with an inset edge. */
+.tile-art {
+    position: relative;
+    border-radius: 1rem;
+}
+.tile-art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+}
+[data-theme='dark'] .tile-art::after {
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.15);
 }
 
 .glyph > svg {
@@ -107,17 +302,23 @@ body {
     height: 100%;
 }
 
-/* Edit mode: tiles wobble, each a little differently. */
+/* Edit mode: tiles wobble, each a little differently (UNA's launcher.css). */
 @keyframes wobble-a {
-    0%, 100% { transform: rotate(-1.2deg); }
-    50% { transform: rotate(1.2deg); }
+    0%, 100% { transform: rotate(-1deg); }
+    50% { transform: rotate(1.5deg); }
 }
 @keyframes wobble-b {
-    0%, 100% { transform: rotate(1deg); }
-    50% { transform: rotate(-1.4deg); }
+    0% { transform: rotate(1deg); }
+    50% { transform: rotate(-1.5deg); }
 }
-.wobble-a { animation: wobble-a 0.28s ease-in-out infinite; }
-.wobble-b { animation: wobble-b 0.32s ease-in-out infinite; }
+.wobble-a {
+    animation: wobble-a 0.17s ease-in-out infinite;
+    transform-origin: 50% 10%;
+}
+.wobble-b {
+    animation: wobble-b 0.19s ease-in-out infinite alternate;
+    transform-origin: 30% 5%;
+}
 @media (prefers-reduced-motion: reduce) {
     .wobble-a, .wobble-b { animation: none; }
 }

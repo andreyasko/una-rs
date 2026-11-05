@@ -6,7 +6,6 @@ import { TopBar } from '@/components/top-bar';
 import { Button, Loading } from '@/components/ui';
 import { LauncherProvider } from '@/lib/launcher';
 import { ADMIN, MODERATE, can, useSession } from '@/lib/session';
-import { ThemeOnLoad } from '@/lib/theme';
 
 export default function StudioLayout({ children }: { children: React.ReactNode }) {
     const { me, signOut } = useSession();
@@ -38,10 +37,10 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
     const launcher = pathname === '/';
     return (
         <LauncherProvider>
-            <ThemeOnLoad />
-            <div className={`min-h-screen ${launcher ? 'wallpaper' : 'bg-bg'}`}>
+            {/* UNA's frame: flat gray-100 (launcher) or gray-200 (apps), a 12px gutter, no max width. */}
+            <div className={`min-h-screen ${launcher ? 'bg-[var(--bg-launcher)]' : 'bg-bg'}`}>
                 <TopBar />
-                <main className="mx-auto max-w-7xl min-w-0 px-3 pt-[5.75rem] pb-12 sm:px-4">{children}</main>
+                <main className="min-w-0 px-3 pt-[5.75rem] pb-3">{children}</main>
             </div>
         </LauncherProvider>
     );

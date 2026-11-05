@@ -2,12 +2,13 @@
 
 ## 2026-11-05: prebuilt item documents
 
-Same machine, data and method as the item cache below (3,000 requests at
-concurrency 20 after a warm-up, signed in as one seeded person), both with
-`[cache] items_seconds = 60`. The item-cache build ran against `una_seed`
-and the documents build against a copy migrated for it, alternated, three
-runs each. The machine was busier than for the runs below, so the baseline
-came out lower than it did then; compare within this table.
+M1 Max on mains power, release builds on the host against the compose
+Postgres and the 50k-person dataset (`una_seed`), Apache Bench with 3,000
+requests at concurrency 20 after a 1,000-request warm-up, signed in as one
+seeded person with one session for every run. The item-cache build
+(`38cff362b`) and the documents build (`7be195359`), both with
+`[cache] items_seconds = 60`, alternated, three runs each. An earlier
+run on battery was discarded: both builds slowed together as it drained.
 
 Queries a page makes, from `pg_stat_statements` over 50 requests:
 
@@ -20,15 +21,17 @@ Queries a page makes, from `pg_stat_statements` over 50 requests:
 
 | Feed | Item cache | Documents |
 |---|---|---|
-| home | 598, 708 and 514 req/s, p99 57, 45 and 178 ms | 1,849, 906 and 1,871 req/s, p99 21, 155 and 17 ms |
-| for-you | 373, 473 and 337 req/s, p99 158, 63 and 186 ms | 991, 920 and 913 req/s, p99 40, 33 and 67 ms |
-| public | 651, 774 and 755 req/s, p99 77, 39 and 47 ms | 1,407, 810 and 1,077 req/s, p99 29, 144 and 78 ms |
-| hot | 755, 816 and 859 req/s, p99 42, 56 and 35 ms | 1,370, 1,367 and 1,315 req/s, p99 45, 37 and 42 ms |
+| home | 734, 728 and 697 req/s, p99 36, 36 and 90 ms | 1,877, 1,871 and 1,957 req/s, p99 19, 21 and 18 ms |
+| for-you | 476, 462 and 467 req/s, p99 57, 68 and 55 ms | 1,065, 990 and 1,083 req/s, p99 33, 35 and 34 ms |
+| public | 797, 775 and 750 req/s, p99 34, 35 and 78 ms | 1,340, 1,285 and 1,400 req/s, p99 37, 68 and 42 ms |
+| hot | 873, 843 and 829 req/s, p99 33, 38 and 40 ms | 1,739, 1,538 and 1,598 req/s, p99 24, 36 and 30 ms |
 
-Roughly twice the throughput, and more than that for home and For You.
-The single slow runs on each side came with p99 spikes from the busy
-machine. Every feed's response, signed in and as a guest, was identical
-between the two builds apart from URL signatures.
+Home is 2.6 times faster, For You 2.2, hot 1.9 and public 1.7. Every
+feed's p99 is under the plan's 50 ms target in all but one public run.
+Every feed's response, signed in and as a guest, was identical between
+the two builds apart from URL signatures. This dataset has no albums;
+their documents aren't kept yet, and a page with albums makes about five
+queries more (`bin/una/tests/guardrails.rs` budgets).
 
 ## 2026-11-05: the item cache
 

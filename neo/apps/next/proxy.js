@@ -218,6 +218,11 @@ export async function proxy(request) {
     const hostname = request.headers.get("host");
     const tenant = MULTITENANT ? await resolveTenant(hostname) : resolvePreviewBackend(hostname);
 
+    // Nothing goes to UNA on una-rs: not its agents' chat, not its .php endpoints.
+    if (NEO_BACKEND === 'una-rs' && (sysAiChatPath(pathname) || pathname.includes('.php'))) {
+        return new NextResponse(null, { status: 404 });
+    }
+
     // Pretty URL for UNA Agents chat (GET hydrate JSON + POST AG-UI SSE).
     // Not a .php path, so it would otherwise hit the Next catch-all page.
     const aiChatPath = sysAiChatPath(pathname);

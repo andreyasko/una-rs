@@ -16,6 +16,7 @@ import { cursorChanged, flush, forgetDirty, isStoredList, listChanged } from 'ap
 import { connectionBack, drain } from 'app/lib/una-rs/pending';
 import * as store from 'app/lib/una-rs/store';
 import { onConnectionBack } from 'app/lib/una-rs/online';
+import { forgetOfflinePages, keepPagesOffline } from 'app/lib/una-rs/offline-pages';
 
 export default function RsRealtime() {
     const qc = useQueryClient();
@@ -30,8 +31,12 @@ export default function RsRealtime() {
             void store.wipe();
         } else if (profile) {
             void store.openFor(profile).then(() => drain());
+            keepPagesOffline();
         }
     }, [profile]);
+
+    // Pages kept for offline go with the rest of the viewer's copy.
+    useEffect(() => store.onWipe(forgetOfflinePages), []);
 
     // Lists and the cursor are kept on the device; writes go out when the connection is back.
     useEffect(() => {

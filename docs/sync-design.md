@@ -192,10 +192,11 @@ current.
   first page. When una-rs can't be reached, the app shows the page as it
   was last resolved, with its lists as the device keeps them (the stream
   kept those current), the viewer, menus and catalog as last seen. On
-  native the "No internet connection" screen gives way to a notice. The
-  web renders pages on the server, so a page never visited in the
-  browser's session can't open offline; what's on screen stays, and
-  writes queue. A service worker would close that gap.
+  native the "No internet connection" screen gives way to a notice. On
+  the web a service worker (`apps/next/public/una-rs-offline.js`, in
+  production builds, and not where OneSignal's worker holds the site's
+  root) keeps the pages seen and the app's built assets: network first,
+  the kept copy when there's none. It's emptied with the store.
 - **Writing** (`lib/una-rs/pending.ts`). Reactions, saves, reposts,
   comments and posts are applied on screen first and sent with an
   `Idempotency-Key`, kept in `pending` before the first try, so a restart
@@ -207,8 +208,9 @@ current.
   marks the held activity stale, so the stream sends it as una-rs has it.
   Posts and comments waiting show under the box they were written in, with
   why if una-rs refused them, until dismissed. A write still waiting after
-  a week is dropped. Editing, following, joining and votes still need the
-  server.
+  a week is dropped. Following, joining and leaving groups, discussion
+  subscriptions, poll votes and edits (the forms' PATCH) wait the same way;
+  an edit made offline says so under its form and moves on once sent.
 - **Privacy on the device.** The store belongs to one profile: another
   profile opening it wipes it, as do signing out, a guest page and a 401
   on a queued write (the session ended). Nothing is kept for guests.
@@ -318,7 +320,5 @@ Each slice ships on its own and is measured.
   socket so far.
 - Whether comments threads and discussion replies are entities in the
   first pass or stay fetched on open.
-- Whether the web gets a service worker, so pages seen before open
-  offline too.
 - Whether queued posts show in the feed itself (as a draft card) rather
   than under the composer.

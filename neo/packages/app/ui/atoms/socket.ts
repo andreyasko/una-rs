@@ -1,8 +1,11 @@
 import Pusher from 'pusher-js/react-native';
 import { appSetting } from 'app/lib/util'
+import { NEO_BACKEND } from 'app/config'
 
 const conf = appSetting('config', 'sockets');
-const pusherInstance = new Pusher(conf.key, {
+// On una-rs the app's own socket carries everything (lib/una-rs/realtime.ts):
+// no connection to UNA's Pusher server.
+const pusherInstance = NEO_BACKEND === 'una-rs' ? null : new Pusher(conf.key, {
     wsHost: conf.host,
     wsPort: conf.port,
     forceTLS: false,
@@ -27,7 +30,7 @@ export function subscribe(channel_name: string, event_name: string, cb: (data: a
         const count = (bindingCounts.get(channel_name) || 1) - 1;
         if (count <= 0) {
             bindingCounts.delete(channel_name);
-            pusherInstance.unsubscribe(channel_name);
+            pusherInstance?.unsubscribe(channel_name);
         } else {
             bindingCounts.set(channel_name, count);
         }

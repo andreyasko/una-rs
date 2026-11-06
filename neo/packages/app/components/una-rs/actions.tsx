@@ -590,11 +590,11 @@ export function FollowBar({ profileId }: { profileId: string }) {
         const next = !following;
         setFollowing(next);
         setFollowers(followers + (next ? 1 : -1));
-        const path = { params: { path: { id: profileId } } };
-        const { error } = next
-            ? await rs().POST('/api/v1/profiles/{id}/follow', path)
-            : await rs().DELETE('/api/v1/profiles/{id}/follow', path);
-        if (error) {
+        // Offline, it waits on the device and goes out when the connection is back.
+        const result = await settled(
+            sendWrite({ method: next ? 'POST' : 'DELETE', path: `/api/v1/profiles/${profileId}/follow`, slot: 'follow:' + profileId, kind: 'follow' }),
+        );
+        if (result.status === 'refused') {
             setFollowing(!next);
             setFollowers(followers);
         }
@@ -630,21 +630,36 @@ export function JoinButton({ group, onChange }: { group: Schema<'Group'>; onChan
     const changed = () => Promise.all([refreshMyGroups(qc), refreshLists(qc, (e) => e.includes('/groups'))]);
     if (status === 'banned' || status === 'invited' || group.viewer?.role === 'owner') return null;
     if (!status && group.join_policy === 'invite') return null;
-    const path = { params: { path: { id: group.id } } };
+    const slot = 'membership:' + group.id;
+    // Offline, joining and leaving wait on the device: the button shows what
+    // will happen, and una-rs's answer replaces it once sent.
     const join = async () => {
         setError(false);
-        const { data, error: refused } = await rs().POST('/api/v1/groups/{id}/membership', { ...path, body: {} });
-        if (refused || !data) return setError(true);
-        onChange?.(status, data.status);
-        setStatus(data.status);
+        const before = status;
+        const guess = group.join_policy === 'approval' ? 'pending' : 'active';
+        setStatus(guess);
+        const result = await settled(
+            sendWrite<Schema<'JoinResult'>>({ method: 'POST', path: `/api/v1/groups/${group.id}/membership`, body: {}, slot, kind: 'membership' }),
+        );
+        if (result.status === 'refused') {
+            setStatus(before);
+            return setError(true);
+        }
+        const after = result.status === 'sent' && result.data ? result.data.status : guess;
+        onChange?.(before, after);
+        setStatus(after);
         await changed();
     };
     const leave = async () => {
         setError(false);
-        const { error: refused } = await rs().DELETE('/api/v1/groups/{id}/membership', path);
-        if (refused) return setError(true);
-        onChange?.(status, null);
+        const before = status;
         setStatus(null);
+        const result = await settled(sendWrite({ method: 'DELETE', path: `/api/v1/groups/${group.id}/membership`, slot, kind: 'membership' }));
+        if (result.status === 'refused') {
+            setStatus(before);
+            return setError(true);
+        }
+        onChange?.(before, null);
         await changed();
     };
     const label = status === 'active' ? t('Leave') : status === 'pending' ? t('Cancel request') : group.join_policy === 'approval' ? t('Ask to join') : t('Join');
@@ -664,11 +679,10 @@ export function SubscribeButton({ id, subscribed }: { id: string; subscribed: bo
     const toggle = async () => {
         const next = !on;
         setOn(next);
-        const path = { params: { path: { id } } };
-        const { error } = next
-            ? await rs().PUT('/api/v1/discussions/{id}/subscription', path)
-            : await rs().DELETE('/api/v1/discussions/{id}/subscription', path);
-        if (error) setOn(!next);
+        const result = await settled(
+            sendWrite({ method: next ? 'PUT' : 'DELETE', path: `/api/v1/discussions/${id}/subscription`, slot: 'subscription:' + id, kind: 'subscription' }),
+        );
+        if (result.status === 'refused') setOn(!next);
     };
     return (
         <NeoButton

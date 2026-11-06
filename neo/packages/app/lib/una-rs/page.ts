@@ -174,8 +174,8 @@ export function toUser(me: Schema<'Me'> | null) {
         confirm_pending: false,
         profile_required: false,
         informer: [] as any[],
-        // No member toolbar list: the header shows its tools.
-        toolbar: undefined,
+        // The header tools una-rs has: notifications, not UNA's messenger.
+        toolbar: ['notifications-preview'],
     };
 }
 
@@ -210,6 +210,18 @@ async function builtInPage(path: string, cookie: string | undefined, user: any) 
         return signedOut;
     }
     return null;
+}
+
+/**
+ * UNA's paths that NEO's own chrome links to (Sign up, Log in), as una-rs's
+ * pages for the same thing.
+ */
+const ALIASES: Record<string, string> = {
+    '/create-account': '/register',
+};
+
+function alias(path: string): string {
+    return ALIASES[path] ?? path;
 }
 
 /** A page as kept on the device, for when una-rs can't be reached. */
@@ -266,7 +278,7 @@ async function storedPage(normalized: string) {
 
 /** The UNA page envelope for `path`, built from una-rs. */
 export async function unaRsPage(path: string, cookie?: string): Promise<{ status: number; code?: number; data: PageData }> {
-    const normalized = '/' + path.replace(/^\/+/, '').replace(/^home$/, '');
+    const normalized = alias('/' + path.replace(/^\/+/, '').replace(/^home$/, ''));
     const query = new URLSearchParams({ path: normalized, platform: Platform.OS === 'web' ? 'web' : 'native' });
     const [resolved, me, unread] = await Promise.all([
         unaRsRequest<ResolvedPage>(`/api/v1/layout/resolve?${query}`, { cookie }),

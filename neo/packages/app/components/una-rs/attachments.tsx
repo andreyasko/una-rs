@@ -18,8 +18,9 @@ import RadioButton from 'app/ui/atoms/radiobutton';
 import Video from 'app/ui/atoms/video';
 import { appSetting } from 'app/lib/util';
 import { playCue } from 'app/lib/sound';
-import { imageUrl, rs, type Schema } from 'app/lib/una-rs/client';
+import { imageUrl, type Schema } from 'app/lib/una-rs/client';
 import { patchCached } from 'app/lib/una-rs/actions';
+import { send as sendWrite } from 'app/lib/una-rs/pending';
 import { mediaUrl, useCount } from './common';
 
 type Poll = Schema<'Poll'>;
@@ -34,26 +35,44 @@ export function RsPoll({ poll: initial }: { poll: Poll }) {
     const [poll, setPoll] = useState(initial);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [waiting, setWaiting] = useState(false);
     const voted = poll.viewer?.voted ?? null;
     const colors = (appSetting('theme', 'profile_colors') as string[]).map((c) => getColor(c));
 
-    const vote = async (option: string) => {
-        setBusy(true);
-        setError('');
-        const { data, error } = await rs().PUT('/api/v1/polls/{id}/vote', {
-            params: { path: { id: poll.id } },
-            body: { option_id: option },
-        });
-        setBusy(false);
-        if (error || !data) {
-            playCue('error');
-            setError(t('Your vote wasn\'t counted. Try again.'));
-            return;
-        }
-        playCue('toggle', { group: 'reactions' });
+    const counted = (data: Poll) => {
         setPoll(data);
         // Cards of the same item elsewhere show the vote too.
         patchCached(qc, poll.content_id, (item) => (item.poll ? { ...item, poll: data } : item.object ? { ...item, object: { ...item.object, poll: data } } : item));
+    };
+    const vote = async (option: string) => {
+        setBusy(true);
+        setError('');
+        const before = poll;
+        const sent = await sendWrite<Poll>({
+            method: 'PUT',
+            path: `/api/v1/polls/${poll.id}/vote`,
+            body: { option_id: option },
+            slot: 'poll:' + poll.id,
+            kind: 'vote',
+        });
+        setBusy(false);
+        const refused = () => {
+            playCue('error');
+            setPoll(before);
+            setWaiting(false);
+            setError(t('Your vote wasn\'t counted. Try again.'));
+        };
+        if (sent.status === 'refused') return refused();
+        playCue('toggle', { group: 'reactions' });
+        if (sent.status === 'sent') return counted(sent.data);
+        if (sent.status !== 'queued') return;
+        // Offline: the choice shows now and is counted when the connection is back.
+        setWaiting(true);
+        setPoll({ ...before, viewer: before.viewer ? { ...before.viewer, voted: option } : before.viewer });
+        const result = await sent.settled;
+        setWaiting(false);
+        if (result.status === 'sent') counted(result.data);
+        else if (result.status === 'refused') refused();
     };
 
     const showResults = poll.results_visible && (voted !== null || !poll.viewer?.can_vote);
@@ -96,6 +115,7 @@ export function RsPoll({ poll: initial }: { poll: Poll }) {
                 {!poll.viewer ? ` · ${t('Sign in to vote')}` : ''}
             </Text>
             {!!error && <Text accessibilityRole="alert" className="px-1 text-sm text-destructive-text">{error}</Text>}
+            {waiting && <Text className="px-1 text-xs text-muted-foreground">{t('Your vote will be counted when you are back online.')}</Text>}
         </View>
     );
 }

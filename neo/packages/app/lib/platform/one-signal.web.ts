@@ -1,4 +1,5 @@
 import { appSetting } from 'app/lib/util';
+import { NEO_BACKEND } from 'app/config';
 
 const DEFAULT_PROMPT_DELAY_MS = 2 * 60 * 1000;
 
@@ -24,6 +25,8 @@ function canUseOneSignal(currentUser: OneSignalUser): currentUser is NonNullable
     return Boolean(
         currentUser?.id &&
         ONESIGNAL_KEY &&
+        // una-rs sends no pushes through OneSignal: its profile ids would mean nothing there.
+        NEO_BACKEND !== 'una-rs' &&
         !isLocalhost &&
         !appSetting('config', 'onesignal_web_disable')
     );

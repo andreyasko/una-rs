@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { appSetting } from 'app/lib/util';
+import { NEO_BACKEND } from 'app/config';
 
 const DEFAULT_PROMPT_DELAY_MS = 2 * 60 * 1000;
 
@@ -35,7 +36,8 @@ export function scheduleOneSignalSubscription(currentUser: OneSignalUser, option
 
 export async function subscribeOneSignal(currentUser: OneSignalUser, askPermission = false) {
     const ONESIGNAL_KEY = appSetting('config', 'api_keys', 'onesignal');
-    if (!currentUser?.id || !ONESIGNAL_KEY) {
+    // una-rs sends no pushes through OneSignal: its profile ids would mean nothing there.
+    if (!currentUser?.id || !ONESIGNAL_KEY || NEO_BACKEND === 'una-rs') {
         return;
     }
 

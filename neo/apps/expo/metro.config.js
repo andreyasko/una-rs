@@ -22,6 +22,17 @@ const isUniwindInternal = (originModulePath) => {
 
 const uniwindResolveRequest = config.resolver?.resolveRequest;
 
+// Packages that need react-native's own module, not uniwind's stand-in for
+// it. uniwind re-exports a fixed list of names, and React Native 0.88's
+// `AssetRegistry` isn't on it, so expo-asset read `undefined` and every
+// bundled image failed at launch ("Cannot read property 'getAssetByID' of
+// undefined"). They render no `className` components.
+const needsPlainReactNative = (originModulePath) => {
+  if (!originModulePath) return false;
+  const normalized = String(originModulePath).replace(/\\/g, '/');
+  return normalized.includes('/node_modules/expo-asset/');
+};
+
 // Registry `_map.js` files use `next/dynamic` (web code splitting + SSR chunk
 // preload); on native it is a synchronous stand-in.
 const nextDynamicShimPath = require('path').resolve(
@@ -39,6 +50,9 @@ config.resolver = {
     // bypassing the uniwind resolver. Breaks the cycle.
     // react-native -> uniwind/components -> react-native -> ...
     if (isUniwindInternal(context.originModulePath)) {
+      return resolve(context, moduleName, platform);
+    }
+    if (moduleName === 'react-native' && needsPlainReactNative(context.originModulePath)) {
       return resolve(context, moduleName, platform);
     }
     if (typeof uniwindResolveRequest === 'function') {

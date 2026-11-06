@@ -19,6 +19,7 @@ import { redirectTo, useLocalSearchParams, useRouter } from 'app/lib/hooks/route
 import { playCue } from 'app/lib/sound';
 import { getPath, paths, type Schema, type TypedBlock } from 'app/lib/una-rs/client';
 import { unaRsRequest } from 'app/lib/una-rs/http';
+import { send as sendWrite } from 'app/lib/una-rs/pending';
 import { refreshLists } from 'app/lib/una-rs/actions';
 import { useCatalog } from 'app/lib/una-rs/use-catalog';
 import { choicesKey } from 'app/lib/una-rs/my-groups';
@@ -281,6 +282,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, onDone }: 
     const choices = useChoices(shown, initial);
     const [formError, setFormError] = useState('');
     const [busy, setBusy] = useState(false);
+    const [queued, setQueued] = useState(false);
     const errors = methods.formState.errors;
 
     const submit = methods.handleSubmit(async (data: Record<string, unknown>) => {
@@ -303,8 +305,31 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, onDone }: 
             body[field.name] = value;
         }
         setBusy(true);
-        const result = await unaRsRequest<any>(form.action, { method: form.method, body });
-        setBusy(false);
+        setQueued(false);
+        let result: Submitted;
+        if (editing) {
+            // Edits of one's own items wait on the device while offline and
+            // go out when the connection is back (lib/una-rs/pending.ts).
+            const sent = await sendWrite<any>({ method: 'PATCH', path: form.action, body, slot: 'edit:' + form.action, kind: 'edit' });
+            setBusy(false);
+            if (sent.status === 'queued') {
+                setQueued(true);
+                const later = await sent.settled;
+                setQueued(false);
+                if (later.status === 'sent') return void (await onDone({ status: 200, body: later.data }));
+                if (later.status !== 'refused') return;
+                result = { status: Number(later.error.status) || 422, body: later.error };
+            } else if (sent.status === 'sent') {
+                return void (await onDone({ status: 200, body: sent.data }));
+            } else if (sent.status === 'refused') {
+                result = { status: Number(sent.error.status) || 422, body: sent.error };
+            } else {
+                return;
+            }
+        } else {
+            result = await unaRsRequest<any>(form.action, { method: form.method, body });
+            setBusy(false);
+        }
         if (result.status >= 200 && result.status < 300) {
             await onDone(result);
             return;
@@ -360,6 +385,11 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, onDone }: 
                     })}
                     {formError ? (
                         <Text accessibilityRole="alert" className="text-sm text-destructive-text">{formError}</Text>
+                    ) : null}
+                    {queued ? (
+                        <Text role="status" className="text-sm text-muted-foreground">
+                            {t('Saved on this device. It will be sent when you are back online.')}
+                        </Text>
                     ) : null}
                     <NeoButton
                         style="borderedProminent"

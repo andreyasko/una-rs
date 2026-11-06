@@ -32,6 +32,8 @@ const MENUS: Record<string, string> = {
     sys_account_notifications: 'account',
     sys_profile_stats: 'account',
     sys_footer: 'footer',
+    // The header's Plus menu (`menu_items.objects.add`).
+    sys_add_content: 'add',
 };
 
 /** The menu a `get_menu` call asks for, as NEO's menu data. */

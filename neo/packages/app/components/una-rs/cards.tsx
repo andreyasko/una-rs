@@ -17,7 +17,7 @@ import { KIND_LABELS } from 'app/lib/una-rs/search';
 import { useRsList } from 'app/lib/una-rs/use-list';
 import { CommentComposer, ItemActions, ReactButton } from './actions';
 import { RsLinks, RsPoll, RsVideos } from './attachments';
-import { RsAuthor, RsBadge, RsGallery, RsHtml, mediaUrl, useCount } from './common';
+import { RsAuthor, RsBadge, RsGallery, RsHtml, eventWhen, mediaUrl, useCount } from './common';
 import { RsFiles } from './media-items';
 
 export function PostCard({ item: post, index = 0 }: { item: Schema<'Post'>; index?: number }) {
@@ -245,6 +245,57 @@ export function ProfileCard({ item: profile }: { item: Schema<'Profile'> }) {
                 </View>
             </Row>
             {!!profile.about && <UnitText skeleton={false} skeletonClassName="" text={profile.about} numberOfLines={2} className="text-sm text-secondary-foreground" />}
+        </UnitWrapper>
+    );
+}
+
+/** An event in a list, as UNA's event unit: its cover with the date on it, the title, when and where. */
+export function EventCard({ item: event, index = 0 }: { item: Schema<'Event'>; index?: number }) {
+    const { t, i18n } = useTranslation();
+    const count = useCount();
+    const when = eventWhen(event, i18n.language || 'en');
+    return (
+        <UnitWrapper data={{ id: event.id, url: paths.event(event.id) }} module="bx_events" padding="p-2 gap-3" className="">
+            <View className="aspect-video flex-none rounded-lg overflow-hidden mb-auto w-full bg-accent">
+                <UnitImage
+                    skeleton={false}
+                    skeletonClassName=""
+                    view="cover"
+                    image={event.cover ? { src: mediaUrl(event.cover) } : null}
+                    alt={event.title}
+                    className="u-cover absolute"
+                    optimizedWidthCap={640}
+                    priority={index === 0}
+                />
+                <View className="absolute left-2 top-2 items-center rounded-lg bg-card px-2.5 py-1 shadow-sm">
+                    <Text className="text-xs font-medium uppercase text-destructive-text">{when.month}</Text>
+                    <Text className="text-lg font-semibold leading-6 text-foreground">{when.day}</Text>
+                </View>
+            </View>
+            <View className="flex-auto flex-col px-2 gap-y-1.5">
+                <UnitTitle title={event.title} skeleton={false} />
+                <Text className="text-sm text-secondary-foreground" numberOfLines={1}>{when.full}</Text>
+                {!!event.location && <Text className="text-sm text-muted-foreground" numberOfLines={1}>{event.location}</Text>}
+                <Text className="text-xs text-muted-foreground">
+                    {event.capacity ? t('{{going}} of {{capacity}} going', { going: event.going_count, capacity: event.capacity }) : count(event.going_count, '{{count}} going', '{{count}} going')}
+                </Text>
+            </View>
+        </UnitWrapper>
+    );
+}
+
+/** Someone who answered an event: their profile and whether they're going. */
+export function AttendeeItem({ item }: { item: Schema<'EventAttendee'> }) {
+    const { t } = useTranslation();
+    return (
+        <UnitWrapper data={{ id: item.profile.id, url: paths.profile(item.profile.id) }} module="bx_persons" as="list" padding="p-3 gap-3" className="">
+            <Row className="items-center gap-3">
+                <Profile {...profileProps(item.profile)} displayType="unit_wo_info" displaySize="md" />
+                <View className="flex-1 min-w-0">
+                    <UnitTitle title={item.profile.display_name} skeleton={false} />
+                </View>
+                <RsBadge>{item.status === 'going' ? t('Going') : t('Maybe')}</RsBadge>
+            </Row>
         </UnitWrapper>
     );
 }

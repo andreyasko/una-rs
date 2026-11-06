@@ -1,0 +1,39 @@
+[package]
+name = "una-events"
+description = "Events: content with a time and a place, and who's going"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = { workspace = true }
+una-content = { workspace = true }
+una-core = { workspace = true }
+una-db = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+una-media = { workspace = true }
+una-social = { workspace = true }
+
+axum = { workspace = true }
+chrono = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+sqlx = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+una-graph = { workspace = true }
+una-groups = { workspace = true }
+una-notify = { workspace = true }
+una-realtime = { workspace = true }
+una-search = { workspace = true }
+una-timeline = { workspace = true }
+una-testkit = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

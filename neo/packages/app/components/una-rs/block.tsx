@@ -20,7 +20,7 @@ import { rs, type BlockData, type BlockKind, type Page, type TypedBlock } from '
 import type { PreviewBlock } from 'app/lib/una-rs/samples';
 import { CommentComposer, FeedComposer } from './actions';
 import { AgentChat } from './agent-chat';
-import { ActivityCard, CommentItem, DiscussionCard, GroupCard, HitCard, InviteItem, NotificationItem, PostCard, ProfileCard } from './cards';
+import { ActivityCard, AttendeeItem, CommentItem, DiscussionCard, EventCard, GroupCard, HitCard, InviteItem, NotificationItem, PostCard, ProfileCard } from './cards';
 import { FormBlock } from './form';
 import { RsListBlock } from './list-block';
 import { BlockTitle } from 'app/ui/molecules/page/page-block';
@@ -28,6 +28,7 @@ import { AlbumCard, AlbumView, FileItemCard, FileItemView } from './media-items'
 import {
     CategoriesView,
     DiscussionView,
+    EventView,
     GroupView,
     MenuView,
     ParticipantsView,
@@ -220,12 +221,15 @@ const LISTS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'files.list': list<'files.list'>(FileItemCard, 'w-full', 'No files yet.'),
     'albums.list': list<'albums.list'>(AlbumCard, 'bx_posts', 'No albums yet.'),
     'albums.items': list<'albums.items'>(FileItemCard, 'bx_photos', 'This album is empty.'),
+    'events.list': list<'events.list'>(EventCard, 'bx_events', 'No events yet.'),
+    'events.attendees': list<'events.attendees'>(AttendeeItem, 'w-full', 'Nobody has answered yet.'),
     'search.content': SearchContentBlock,
     'search.profiles': SearchProfilesBlock,
 };
 
 const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'posts.view': view<'posts.view'>(PostView),
+    'events.view': view<'events.view'>(EventView),
     'discussions.view': view<'discussions.view'>(DiscussionView),
     'identity.profile': view<'identity.profile'>(ProfileView),
     'groups.view': view<'groups.view'>(GroupView),

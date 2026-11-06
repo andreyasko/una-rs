@@ -14,6 +14,7 @@ export const KIND_LABELS: Record<string, string> = {
     video: 'Video',
     file: 'File',
     album: 'Album',
+    event: 'Event',
 };
 
 /** Suggestions of each kind under the box. */

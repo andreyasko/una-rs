@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO event_attendees (event_id, profile_id, status) VALUES ($1, $2, $3)\n         ON CONFLICT (event_id, profile_id) DO UPDATE SET status = EXCLUDED.status",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "event_rsvp",
+            "kind": {
+              "Enum": [
+                "going",
+                "maybe"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b160dcdb5f588abeb3361ce8d430f253179d66b446915b7f4655d72738c8c93"
+}

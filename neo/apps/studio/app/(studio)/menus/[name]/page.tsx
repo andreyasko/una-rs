@@ -13,7 +13,7 @@ type Target = Schema<'Target'>;
 type Action = Schema<'Action'>;
 type Item = Link & { key: number; children: (Link & { key: number })[] };
 
-const ACTIONS: Action[] = ['sign_in', 'sign_up', 'sign_out', 'switch_profile', 'compose'];
+const ACTIONS: Action[] = ['sign_in', 'sign_up', 'sign_out', 'switch_profile', 'compose', 'studio'];
 
 export default function MenuEditor() {
     const { name } = useParams<{ name: string }>();

@@ -428,6 +428,7 @@ function itemPath(formName: string, body: any): string {
     if (module === 'videos') return paths.video(id);
     if (module === 'files') return paths.file(id);
     if (module === 'albums') return paths.album(id);
+    if (module === 'events') return paths.event(id);
     if (module === 'posts') return paths.post(id);
     if (module === 'discussions') return paths.discussion(id);
     if (module === 'groups') return paths.group(id);
@@ -468,6 +469,7 @@ const SUBMIT_LABELS: Record<string, string> = {
     'posts.new': 'Publish',
     'discussions.new': 'Start discussion',
     'groups.new': 'Create group',
+    'events.new': 'Create event',
     'invites.invite': 'Invite',
     'invites.request': 'Send request',
 };

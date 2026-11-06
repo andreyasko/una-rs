@@ -21,6 +21,7 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_realtime::RealtimeModule),
             Arc::new(una_notify::NotifyModule),
             Arc::new(una_search::SearchModule),
+            Arc::new(una_events::EventsModule),
             Arc::new(una_groups::GroupsModule),
             Arc::new(una_posts::PostsModule),
             Arc::new(una_discussions::DiscussionsModule),
@@ -209,18 +210,46 @@ async fn menus_follow_roles_and_platforms(pool: PgPool) {
         .body;
     assert_eq!(
         labels(&member),
+        ["Notifications", "Invite friends", "Sign out"]
+    );
+    // What members can create is in the Plus menu, as UNA's `sys_add_content`.
+    let add = app.get("/api/v1/layout/menus/add", &ana.auth).await.body;
+    assert_eq!(
+        labels(&add),
         [
-            "Notifications",
-            "Write a post",
-            "Start a discussion",
-            "Create a group",
-            "Invite friends",
-            "Add photos",
-            "Add a video",
-            "Add files",
-            "Create an album",
-            "Sign out"
+            "Post",
+            "Group",
+            "Discussion",
+            "Update",
+            "Photo",
+            "Video",
+            "File",
+            "Album",
+            "Event"
         ]
+    );
+    assert_eq!(
+        add["items"][1]["target"],
+        json!({ "type": "route", "path": "/groups/new" })
+    );
+    let guest_add = app.get("/api/v1/layout/menus/add", &Auth::None).await.body;
+    assert!(labels(&guest_add).is_empty(), "guests create nothing");
+    // Admins also get Studio, as an action clients link to their Studio.
+    let staff = app.member("staff").await;
+    app.grant(&staff, "admin").await;
+    let menu = app
+        .get("/api/v1/layout/menus/account", &staff.auth)
+        .await
+        .body;
+    let studio = menu["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "Studio")
+        .unwrap_or_else(|| panic!("no Studio in {menu}"));
+    assert_eq!(
+        studio["target"],
+        json!({ "type": "action", "action": "studio" })
     );
     assert_eq!(
         app.get("/api/v1/layout/menus/nope", &Auth::None)
@@ -680,7 +709,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 48);
+    assert_eq!(pages.as_array().unwrap().len(), 52);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app

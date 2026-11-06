@@ -100,6 +100,7 @@ export const paths = {
     video: (id: string) => `/videos/${id}`,
     file: (id: string) => `/files/${id}`,
     album: (id: string) => `/albums/${id}`,
+    event: (id: string) => `/events/${id}`,
     /** The page of an item in a feed, by its kind. */
     item: (kind: string, id: string) => (ITEM_PAGES[kind] ? `${ITEM_PAGES[kind]}/${id}` : ''),
 };
@@ -113,6 +114,7 @@ const ITEM_PAGES: Record<string, string> = {
     video: '/videos',
     file: '/files',
     album: '/albums',
+    event: '/events',
 };
 
 type Profile = Schema<'Profile'>;

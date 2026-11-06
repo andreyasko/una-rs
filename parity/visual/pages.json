@@ -1,0 +1,102 @@
+[
+  {
+    "name": "home",
+    "una": "/",
+    "rs": "/"
+  },
+  {
+    "name": "explore",
+    "una": "/explore",
+    "rs": "/explore"
+  },
+  {
+    "name": "posts",
+    "una": "/posts-home",
+    "rs": "/posts"
+  },
+  {
+    "name": "discussions",
+    "una": "/discussions-home",
+    "rs": "/discussions"
+  },
+  {
+    "name": "groups",
+    "una": "/groups-home",
+    "rs": "/groups"
+  },
+  {
+    "name": "photos",
+    "una": "/photos-home",
+    "rs": "/photos"
+  },
+  {
+    "name": "albums",
+    "una": "/albums-home",
+    "rs": "/albums"
+  },
+  {
+    "name": "events",
+    "una": "/events-home",
+    "rs": "/events"
+  },
+  {
+    "name": "search",
+    "una": "/searchKeyword.php?keyword=post",
+    "rs": "/search?q=post"
+  },
+  {
+    "name": "login",
+    "una": "/login",
+    "rs": "/login",
+    "guestOnly": true
+  },
+  {
+    "name": "about",
+    "una": "/about",
+    "rs": "/about"
+  },
+  {
+    "name": "create-post",
+    "una": "/create-post",
+    "rs": "/posts/new",
+    "memberOnly": true
+  },
+  {
+    "name": "create-group",
+    "una": "/create-group-profile",
+    "rs": "/groups/new",
+    "memberOnly": true
+  },
+  {
+    "name": "create-album",
+    "una": "/create-album",
+    "rs": "/albums/new",
+    "memberOnly": true
+  },
+  {
+    "name": "create-event",
+    "una": "/create-event-profile",
+    "rs": "/events/new",
+    "memberOnly": true
+  },
+  {
+    "name": "plus-menu",
+    "una": "/",
+    "rs": "/",
+    "memberOnly": true,
+    "open": {
+      "una": "a[title='Add Content']",
+      "rs": "[aria-label='Create']"
+    }
+  },
+  {
+    "name": "account-menu",
+    "una": "/",
+    "rs": "/",
+    "memberOnly": true,
+    "open": {
+      "una": "a.bx-sidebar-account-trigger",
+      "rs": "[aria-label='Dashboard']"
+    }
+  }
+]

@@ -130,6 +130,8 @@ pub enum Action {
     SignOut,
     SwitchProfile,
     Compose,
+    /// Open Studio, the site's admin app, wherever the client knows it runs.
+    Studio,
 }
 
 /// Where a menu item leads.

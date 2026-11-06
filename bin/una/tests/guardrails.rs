@@ -120,6 +120,21 @@ const BUDGETS: &[Budget] = &[
         cold: 7,
     },
     Budget {
+        operation: "listEvents",
+        viewer: As::Guest,
+        path: |_| "/api/v1/events".into(),
+        warm: 2,
+        cold: 4,
+    },
+    Budget {
+        operation: "listEventAttendees",
+        viewer: As::Guest,
+        path: |w| format!("/api/v1/events/{}/attendees", w.event),
+        // The event's visibility, then the page; attendees' profiles are kept in memory.
+        warm: 2,
+        cold: 3,
+    },
+    Budget {
         operation: "forYouFeed",
         viewer: As::Ana,
         path: |_| "/api/v1/feeds/for-you".into(),
@@ -307,6 +322,7 @@ struct World {
     comment: String,
     group: String,
     album: String,
+    event: String,
     agent: String,
 }
 
@@ -562,6 +578,36 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .await;
     }
 
+    // Events, and who's going to the first.
+    let mut events = Vec::new();
+    for n in 1..=3 {
+        let body = json!({
+            "title": format!("Meetup {n}"),
+            "starts_at": format!("2099-01-0{n}T18:00:00Z"),
+            "timezone": "Europe/Berlin",
+            "location": format!("Room {n}"),
+        });
+        events.push(id(&ok(
+            app,
+            app.post("/api/v1/events", &ana.auth, body).await,
+            "event",
+        )
+        .await));
+    }
+    for (x, status) in [(&bob, "going"), (&cyd, "maybe"), (&dan, "going")] {
+        ok(
+            app,
+            app.put(
+                &format!("/api/v1/events/{}/rsvp", events[0]),
+                &x.auth,
+                json!({ "status": status }),
+            )
+            .await,
+            "rsvp",
+        )
+        .await;
+    }
+
     // Reactions, comments, replies, favorites and reports.
     for x in [&bob, &cyd] {
         for p in &posts {
@@ -758,6 +804,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         comment,
         group: groups[0].clone(),
         album,
+        event: events[0].clone(),
         agent,
     }
 }

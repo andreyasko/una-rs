@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.capacity, e.going_count, coalesce(e.ends_at, e.starts_at) AS \"ends!\",\n                  a.status AS \"current?: RsvpStatus\"\n           FROM events e LEFT JOIN event_attendees a ON a.event_id = e.id AND a.profile_id = $2\n           WHERE e.id = $1\n           FOR UPDATE OF e",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "capacity",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "capacity"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "going_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "going_count"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ends!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "current?: RsvpStatus",
+        "type_info": {
+          "Custom": {
+            "name": "event_rsvp",
+            "kind": {
+              "Enum": [
+                "going",
+                "maybe"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "event_attendees",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "ab19169321840750cbb885ac6037000718a87ecef62a007605b9d786b9d46845"
+}

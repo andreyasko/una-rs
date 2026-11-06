@@ -3948,6 +3948,7 @@ dependencies = [
  "una-core",
  "una-db",
  "una-discussions",
+ "una-events",
  "una-files",
  "una-graph",
  "una-groups",
@@ -4174,6 +4175,35 @@ dependencies = [
  "una-search",
  "una-social",
  "una-testkit",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "una-events"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-graph",
+ "una-groups",
+ "una-identity",
+ "una-kernel",
+ "una-media",
+ "una-notify",
+ "una-realtime",
+ "una-search",
+ "una-social",
+ "una-testkit",
+ "una-timeline",
  "utoipa",
  "utoipa-axum",
 ]
@@ -4427,6 +4457,7 @@ dependencies = [
  "una-core",
  "una-db",
  "una-discussions",
+ "una-events",
  "una-files",
  "una-graph",
  "una-groups",

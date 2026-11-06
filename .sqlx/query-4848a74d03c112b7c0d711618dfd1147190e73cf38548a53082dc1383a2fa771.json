@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE events SET title = $2, summary = $3, body_html = $4, body_text = $5, cover_media_id = $6,\n                           starts_at = $7, ends_at = $8, all_day = $9, timezone = $10, location = $11,\n                           online_url = $12, capacity = $13\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Timestamptz",
+        "Timestamptz",
+        "Bool",
+        "Text",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4848a74d03c112b7c0d711618dfd1147190e73cf38548a53082dc1383a2fa771"
+}

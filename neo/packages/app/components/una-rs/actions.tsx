@@ -695,3 +695,64 @@ export function SubscribeButton({ id, subscribed }: { id: string; subscribed: bo
         />
     );
 }
+
+/**
+ * Going and Maybe on an event, and taking the answer back, as UNA's event
+ * join button. Offline, the answer waits on the device; una-rs's reply (or
+ * a refusal: the event is full or over) replaces the guess.
+ */
+export function RsvpButtons({ event, onChange }: { event: Schema<'Event'>; onChange?: (event: Schema<'Event'>) => void }) {
+    const { t } = useTranslation();
+    const { currentUser } = useCurrentUser();
+    const qc = useQueryClient();
+    const [rsvp, setRsvp] = useSynced<string | null>(event.viewer?.rsvp ?? null);
+    const [problem, setProblem] = useState<string | null>(null);
+    if (!currentUser || !event.viewer) return null;
+    const over = new Date(event.ends_at ?? event.starts_at).getTime() < Date.now();
+    if (over && !rsvp) return null;
+    const answer = async (status: 'going' | 'maybe' | null) => {
+        setProblem(null);
+        const before = rsvp;
+        setRsvp(status);
+        const write = status
+            ? sendWrite({ method: 'PUT', path: `/api/v1/events/${event.id}/rsvp`, body: { status }, slot: 'rsvp:' + event.id, kind: 'rsvp' })
+            : sendWrite({ method: 'DELETE', path: `/api/v1/events/${event.id}/rsvp`, slot: 'rsvp:' + event.id, kind: 'rsvp' });
+        const result = await settled(write);
+        if (result.status === 'refused') {
+            setRsvp(before);
+            return setProblem(result.error?.code ?? 'failed');
+        }
+        // The event as it is now: answering changes who's going.
+        if (result.status === 'sent') {
+            const fresh = (result.data as Schema<'Event'> | undefined)?.id
+                ? (result.data as Schema<'Event'>)
+                : await getPath<Schema<'Event'>>(`/api/v1/events/${event.id}`).catch(() => null);
+            if (fresh) onChange?.(fresh);
+        }
+        await refreshLists(qc, (endpoint) => endpoint.includes('/events'));
+    };
+    const choice = (status: 'going' | 'maybe', label: string) => (
+        <NeoButton
+            style={rsvp === status ? 'borderedProminent' : 'bordered'}
+            controlSize="small"
+            label={label}
+            disabled={over}
+            accessibilityState={{ selected: rsvp === status }}
+            onPress={() => void answer(rsvp === status ? null : status)}
+        />
+    );
+    return (
+        <View className="gap-2">
+            <Row className="items-center gap-2 flex-wrap">
+                {choice('going', t('Going'))}
+                {choice('maybe', t('Maybe'))}
+                {!!rsvp && !over && <NeoButton style="borderless" controlSize="small" label={t('Not going')} onPress={() => void answer(null)} />}
+            </Row>
+            {problem && (
+                <Text role="alert" className="text-xs text-destructive-text">
+                    {problem === 'event_full' ? t('The event is full.') : problem === 'event_ended' ? t('The event is over.') : t("That didn't go through. Try again.")}
+                </Text>
+            )}
+        </View>
+    );
+}

@@ -4653,6 +4653,447 @@
         }
       }
     },
+    "/api/v1/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Published events the viewer may see.",
+        "operationId": "listEvents",
+        "parameters": [
+          {
+            "name": "when",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "upcoming",
+                "past"
+              ]
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "description": "Only events in this group.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Event"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Creates an event. It's published at once unless it's a draft or the\nsite reviews new events first.",
+        "operationId": "createEvent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "An event the viewer may see, with its description.",
+        "operationId": "getEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Deletes an event: its author, a moderator of the group it's in, or\nstaff with `events.delete_any`.",
+        "operationId": "deleteEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Edits an event: its author, or staff with `events.edit_any`.",
+        "operationId": "updateEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_published`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/attendees": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Who answered an event, in the order they answered.",
+        "operationId": "listEventAttendees",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only those with this answer.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EventRsvpStatus"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_EventAttendee"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/rsvp": {
+      "put": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Says the acting profile is going to an event, or may go. Answering\nagain changes the answer.",
+        "operationId": "rsvpEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventRsvp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`event_full`, `event_ended` or `event_not_published`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Withdraws the acting profile's answer, if it gave one.",
+        "operationId": "withdrawEventRsvp",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/feed-posts": {
       "post": {
         "tags": [
@@ -9949,7 +10390,8 @@
           "sign_up",
           "sign_out",
           "switch_profile",
-          "compose"
+          "compose",
+          "studio"
         ]
       },
       "ActiveProfileRequest": {
@@ -11717,6 +12159,400 @@
         "properties": {
           "body": {
             "type": "string"
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "audience",
+          "state",
+          "moderation",
+          "media",
+          "starts_at",
+          "all_day",
+          "timezone",
+          "going_count",
+          "comments_enabled",
+          "featured",
+          "stats",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sanitized HTML, possibly empty. Only on single-event responses."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The group it was posted in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ContentState"
+          },
+          "moderation": {
+            "$ref": "#/components/schemas/Moderation"
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            }
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "all_day": {
+            "type": "boolean",
+            "description": "The times' dates matter, not their hours."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The IANA zone to show the times in, such as `Europe/Berlin`."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "online_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many may be going; absent for no limit."
+          },
+          "going_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "comments_enabled": {
+            "type": "boolean"
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/EventStats"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventViewer",
+                "description": "Absent for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EventAttendee": {
+        "type": "object",
+        "description": "Someone who answered an event.",
+        "required": [
+          "profile",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EventRsvpStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When they first answered."
+          }
+        }
+      },
+      "EventChanges": {
+        "type": "object",
+        "description": "Fields to change; omitted ones stay, and `null` clears the optional ones.",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "all_day": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "online_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "comments_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "EventRsvp": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/EventRsvpStatus"
+          }
+        }
+      },
+      "EventRsvpStatus": {
+        "type": "string",
+        "enum": [
+          "going",
+          "maybe"
+        ]
+      },
+      "EventStats": {
+        "type": "object",
+        "required": [
+          "comments",
+          "reactions",
+          "views"
+        ],
+        "properties": {
+          "comments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reactions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "EventStatus": {
+        "type": "string",
+        "description": "Whether an event is visible beyond its author.",
+        "enum": [
+          "draft",
+          "published"
+        ]
+      },
+      "EventViewer": {
+        "type": "object",
+        "description": "What the viewer did with an event and may do.",
+        "required": [
+          "favorited",
+          "can_react",
+          "can_comment",
+          "can_edit",
+          "can_delete"
+        ],
+        "properties": {
+          "rsvp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventRsvpStatus",
+                "description": "Their answer, if they gave one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reaction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their reaction, if any."
+          },
+          "favorited": {
+            "type": "boolean"
+          },
+          "can_react": {
+            "type": "boolean"
+          },
+          "can_comment": {
+            "type": "boolean",
+            "description": "The event takes comments and the viewer may comment."
+          },
+          "can_edit": {
+            "type": "boolean"
+          },
+          "can_delete": {
+            "type": "boolean"
           }
         }
       },
@@ -13667,6 +14503,113 @@
           }
         }
       },
+      "NewEvent": {
+        "type": "object",
+        "required": [
+          "title",
+          "starts_at",
+          "timezone"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plain text. Taken from the description when absent."
+          },
+          "body_html": {
+            "type": "string",
+            "description": "Rich text; sanitized to an allowlist of formatting tags. May be empty."
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "At or after `starts_at`."
+          },
+          "all_day": {
+            "type": "boolean"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "An IANA zone name, such as `Europe/Berlin`."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it happens, as free text."
+          },
+          "online_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An `https://` link for joining online."
+          },
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many may say they're going, 1 to 1000000; absent for no limit."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
+            "default": "public"
+          },
+          "context_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "A group to post into; the author must be allowed to post there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "An uploaded image; attached along with `media_ids`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Uploads to attach, in display order."
+          },
+          "comments_enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/EventStatus",
+            "default": "published"
+          }
+        }
+      },
       "NewFeedPost": {
         "type": "object",
         "properties": {
@@ -15192,6 +16135,231 @@
                 "updated_at": {
                   "type": "string",
                   "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
+          }
+        }
+      },
+      "Page_Event": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "summary",
+                "audience",
+                "state",
+                "moderation",
+                "media",
+                "starts_at",
+                "all_day",
+                "timezone",
+                "going_count",
+                "comments_enabled",
+                "featured",
+                "stats",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "body_html": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Sanitized HTML, possibly empty. Only on single-event responses."
+                },
+                "author": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "context_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id",
+                      "description": "The group it was posted in."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "audience": {
+                  "$ref": "#/components/schemas/Audience"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/ContentState"
+                },
+                "moderation": {
+                  "$ref": "#/components/schemas/Moderation"
+                },
+                "cover": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Media"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "media": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Media"
+                  }
+                },
+                "starts_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ends_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "all_day": {
+                  "type": "boolean",
+                  "description": "The times' dates matter, not their hours."
+                },
+                "timezone": {
+                  "type": "string",
+                  "description": "The IANA zone to show the times in, such as `Europe/Berlin`."
+                },
+                "location": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "online_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "capacity": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "How many may be going; absent for no limit."
+                },
+                "going_count": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "comments_enabled": {
+                  "type": "boolean"
+                },
+                "featured": {
+                  "type": "boolean"
+                },
+                "stats": {
+                  "$ref": "#/components/schemas/EventStats"
+                },
+                "viewer": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EventViewer",
+                      "description": "Absent for guests."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "published_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
+          }
+        }
+      },
+      "Page_EventAttendee": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Someone who answered an event.",
+              "required": [
+                "profile",
+                "status",
+                "created_at"
+              ],
+              "properties": {
+                "profile": {
+                  "$ref": "#/components/schemas/Profile"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/EventRsvpStatus"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When they first answered."
                 }
               }
             }
@@ -18880,6 +20048,18 @@
     },
     "albums.items": {
       "endpoint": "/api/v1/albums/{id}/items",
+      "paged": true
+    },
+    "events.list": {
+      "endpoint": "/api/v1/events",
+      "paged": true
+    },
+    "events.view": {
+      "endpoint": "/api/v1/events/{id}",
+      "paged": false
+    },
+    "events.attendees": {
+      "endpoint": "/api/v1/events/{id}/attendees",
       "paged": true
     },
     "agents.chat": {

@@ -9,9 +9,9 @@ import Link from 'app/ui/atoms/link';
 import Profile from 'app/ui/molecules/profile/profile';
 import { imageUrl, paths, profileProps, type BlockData } from 'app/lib/una-rs/client';
 import { useCurrentUser } from 'app/context/user';
-import { EditLink, FollowBar, ItemActions, JoinButton, SubscribeButton } from './actions';
+import { EditLink, FollowBar, ItemActions, JoinButton, RsvpButtons, SubscribeButton } from './actions';
 import { RsLinks, RsPoll, RsVideos } from './attachments';
-import { RsAuthor, RsBadge, RsGallery, RsHtml, mediaUrl, useCount } from './common';
+import { RsAuthor, RsBadge, RsGallery, RsHtml, eventWhen, mediaUrl, useCount } from './common';
 
 export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
     const { t } = useTranslation();
@@ -38,6 +38,56 @@ export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
             <RsVideos media={post.media} />
             <RsLinks links={post.links} />
             <ItemActions id={post.id} viewer={post.viewer} stats={post.stats} edit={paths.edit(paths.post(post.id))} />
+        </View>
+    );
+}
+
+/** An event's page: when and where, who's going, and Going / Maybe. */
+export function EventView({ data }: { data: BlockData['events.view'] }) {
+    const { t, i18n } = useTranslation();
+    const [event, setEvent] = useState(data);
+    const count = useCount();
+    const when = eventWhen(event, i18n.language || 'en');
+    const going = event.capacity
+        ? t('{{going}} of {{capacity}} going', { going: event.going_count, capacity: event.capacity })
+        : count(event.going_count, '{{count}} going', '{{count}} going');
+    return (
+        <View className="gap-5">
+            {event.cover && (
+                <View className="aspect-video w-full overflow-hidden rounded-2xl bg-muted">
+                    <Image src={mediaUrl(event.cover, 'large')} alt="" view="cover" className="u-cover absolute" priority sizes="(max-width: 768px) 100vw, 768px" />
+                </View>
+            )}
+            <H1>{event.title}</H1>
+            <View className="gap-2">
+                <Row className="items-center gap-2">
+                    <Icon icon="Calendar" size={16} className="text-muted-foreground" />
+                    <Text className="text-base text-foreground">{when.full}</Text>
+                </Row>
+                {!!event.location && (
+                    <Row className="items-center gap-2">
+                        <Icon icon="MapPin" size={16} className="text-muted-foreground" />
+                        <Text className="text-base text-foreground">{event.location}</Text>
+                    </Row>
+                )}
+                {!!event.online_url && (
+                    <Row className="items-center gap-2">
+                        <Icon icon="Video" size={16} className="text-muted-foreground" />
+                        <Link href={event.online_url}>
+                            <Text className="text-base text-accent-foreground">{t('Join online')}</Text>
+                        </Link>
+                    </Row>
+                )}
+                <Row className="items-center gap-2">
+                    <Icon icon="Users" size={16} className="text-muted-foreground" />
+                    <Text className="text-base text-foreground">{going}</Text>
+                </Row>
+            </View>
+            <RsvpButtons event={event} onChange={setEvent} />
+            <RsAuthor profile={event.author} at={event.published_at ?? event.created_at} size="sm" />
+            {!!event.body_html && <RsHtml html={event.body_html} />}
+            <RsGallery media={event.media.filter((m) => m.id !== event.cover?.id)} />
+            <ItemActions id={event.id} viewer={event.viewer} stats={event.stats} edit={paths.edit(paths.event(event.id))} />
         </View>
     );
 }

@@ -1,0 +1,12 @@
+{
+  "name": "una-rs-visual-parity",
+  "private": true,
+  "type": "module",
+  "description": "Side-by-side screenshots of stock UNA and una-rs's NEO, page by page.",
+  "scripts": {
+    "compare": "node compare.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.57.0"
+  }
+}

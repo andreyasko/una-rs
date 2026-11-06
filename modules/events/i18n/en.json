@@ -1,0 +1,12 @@
+{
+  "block.event_attendees": "Going",
+  "menu.add.event": "Event",
+  "menu.events": "Events",
+  "page.edit_event": "Edit event",
+  "page.event": "Event",
+  "page.events": "Events",
+  "page.new_event": "New event",
+  "problem.event_ended": "This event is over.",
+  "problem.event_full": "This event is full.",
+  "problem.event_not_published": "This event isn't published yet."
+}

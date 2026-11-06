@@ -102,3 +102,34 @@ export function RsBadge({ children }: { children: React.ReactNode }) {
 export function RsHtml({ html }: { html: string }) {
     return <Html data={html} preprocess={false} />;
 }
+
+/** When an event is, in its own time zone, as the viewer's language writes dates. */
+export function eventWhen(
+    event: { starts_at: string; ends_at?: string | null; all_day: boolean; timezone: string },
+    locale: string,
+): { day: string; month: string; full: string } {
+    const zone = (() => {
+        try {
+            new Intl.DateTimeFormat(locale, { timeZone: event.timezone });
+            return event.timezone;
+        } catch {
+            return undefined;
+        }
+    })();
+    const starts = new Date(event.starts_at);
+    const ends = event.ends_at ? new Date(event.ends_at) : null;
+    const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: zone, ...options });
+    const date = part({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const time = part({ hour: 'numeric', minute: '2-digit' });
+    const sameDay = !!ends && date.format(starts) === date.format(ends);
+    let full: string;
+    if (event.all_day) full = ends && !sameDay ? `${date.format(starts)} – ${date.format(ends)}` : date.format(starts);
+    else if (!ends) full = `${date.format(starts)}, ${time.format(starts)}`;
+    else if (sameDay) full = `${date.format(starts)}, ${time.format(starts)} – ${time.format(ends)}`;
+    else full = `${date.format(starts)}, ${time.format(starts)} – ${date.format(ends)}, ${time.format(ends)}`;
+    return {
+        day: part({ day: 'numeric' }).format(starts),
+        month: part({ month: 'short' }).format(starts),
+        full: zone ? `${full} (${zone.replace(/_/g, ' ')})` : full,
+    };
+}

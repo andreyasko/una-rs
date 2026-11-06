@@ -17,6 +17,7 @@ una-timeline = { workspace = true }
 una-invites = { workspace = true }
 una-files = { workspace = true }
 una-albums = { workspace = true }
+una-events = { workspace = true }
 una-agents = { workspace = true }
 una-layout = { workspace = true }
 una-importer = { workspace = true }

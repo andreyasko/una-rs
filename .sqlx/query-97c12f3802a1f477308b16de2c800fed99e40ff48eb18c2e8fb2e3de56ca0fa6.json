@@ -13,7 +13,8 @@
               "Enum": [
                 "email_verify",
                 "password_reset",
-                "mfa_challenge"
+                "mfa_challenge",
+                "oauth_code"
               ]
             }
           }

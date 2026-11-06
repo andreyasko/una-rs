@@ -1467,6 +1467,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Published events the viewer may see. */
+        get: operations["listEvents"];
+        put?: never;
+        /**
+         * Creates an event. It's published at once unless it's a draft or the
+         *     site reviews new events first.
+         */
+        post: operations["createEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An event the viewer may see, with its description. */
+        get: operations["getEvent"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes an event: its author, a moderator of the group it's in, or
+         *     staff with `events.delete_any`.
+         */
+        delete: operations["deleteEvent"];
+        options?: never;
+        head?: never;
+        /** Edits an event: its author, or staff with `events.edit_any`. */
+        patch: operations["updateEvent"];
+        trace?: never;
+    };
+    "/api/v1/events/{id}/attendees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who answered an event, in the order they answered. */
+        get: operations["listEventAttendees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{id}/rsvp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Says the acting profile is going to an event, or may go. Answering
+         *     again changes the answer.
+         */
+        put: operations["rsvpEvent"];
+        post?: never;
+        /** Withdraws the acting profile's answer, if it gave one. */
+        delete: operations["withdrawEventRsvp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feed-posts": {
         parameters: {
             query?: never;
@@ -3271,7 +3352,7 @@ export interface components {
          * @description Something a client does when a menu item is chosen.
          * @enum {string}
          */
-        Action: "sign_in" | "sign_up" | "sign_out" | "switch_profile" | "compose";
+        Action: "sign_in" | "sign_up" | "sign_out" | "switch_profile" | "compose" | "studio";
         ActiveProfileRequest: {
             profile_id: components["schemas"]["Id"];
         };
@@ -3774,6 +3855,108 @@ export interface components {
         };
         EditComment: {
             body: string;
+        };
+        Event: {
+            id: components["schemas"]["Id"];
+            title: string;
+            summary: string;
+            /** @description Sanitized HTML, possibly empty. Only on single-event responses. */
+            body_html?: string | null;
+            author?: components["schemas"]["Profile"] | null;
+            context_id?: components["schemas"]["Id"] | null;
+            audience: components["schemas"]["Audience"];
+            state: components["schemas"]["ContentState"];
+            moderation: components["schemas"]["Moderation"];
+            cover?: components["schemas"]["Media"] | null;
+            media: components["schemas"]["Media"][];
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at?: string | null;
+            /** @description The times' dates matter, not their hours. */
+            all_day: boolean;
+            /** @description The IANA zone to show the times in, such as `Europe/Berlin`. */
+            timezone: string;
+            location?: string | null;
+            online_url?: string | null;
+            /**
+             * Format: int32
+             * @description How many may be going; absent for no limit.
+             */
+            capacity?: number | null;
+            /** Format: int32 */
+            going_count: number;
+            comments_enabled: boolean;
+            featured: boolean;
+            stats: components["schemas"]["EventStats"];
+            viewer?: components["schemas"]["EventViewer"] | null;
+            /** Format: date-time */
+            published_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Someone who answered an event. */
+        EventAttendee: {
+            profile: components["schemas"]["Profile"];
+            status: components["schemas"]["EventRsvpStatus"];
+            /**
+             * Format: date-time
+             * @description When they first answered.
+             */
+            created_at: string;
+        };
+        /** @description Fields to change; omitted ones stay, and `null` clears the optional ones. */
+        EventChanges: {
+            title?: string | null;
+            summary?: string | null;
+            body_html?: string | null;
+            /** Format: date-time */
+            starts_at?: string | null;
+            /** Format: date-time */
+            ends_at?: string | null;
+            all_day?: boolean | null;
+            timezone?: string | null;
+            location?: string | null;
+            online_url?: string | null;
+            /** Format: int32 */
+            capacity?: number | null;
+            audience?: components["schemas"]["Audience"] | null;
+            cover_media_id?: components["schemas"]["Id"] | null;
+            media_ids?: components["schemas"]["Id"][] | null;
+            comments_enabled?: boolean | null;
+            status?: components["schemas"]["EventStatus"] | null;
+        };
+        EventRsvp: {
+            status: components["schemas"]["EventRsvpStatus"];
+        };
+        /** @enum {string} */
+        EventRsvpStatus: "going" | "maybe";
+        EventStats: {
+            /** Format: int32 */
+            comments: number;
+            /** Format: int32 */
+            reactions: number;
+            /** Format: int64 */
+            views: number;
+        };
+        /**
+         * @description Whether an event is visible beyond its author.
+         * @enum {string}
+         */
+        EventStatus: "draft" | "published";
+        /** @description What the viewer did with an event and may do. */
+        EventViewer: {
+            rsvp?: components["schemas"]["EventRsvpStatus"] | null;
+            /** @description Their reaction, if any. */
+            reaction?: string | null;
+            favorited: boolean;
+            can_react: boolean;
+            /** @description The event takes comments and the viewer may comment. */
+            can_comment: boolean;
+            can_edit: boolean;
+            can_delete: boolean;
         };
         FavoriteItem: {
             content_id: components["schemas"]["Id"];
@@ -4334,6 +4517,46 @@ export interface components {
             resolvable?: boolean;
             poll?: components["schemas"]["NewPoll"] | null;
         };
+        NewEvent: {
+            title: string;
+            /** @description Plain text. Taken from the description when absent. */
+            summary?: string | null;
+            /** @description Rich text; sanitized to an allowlist of formatting tags. May be empty. */
+            body_html?: string;
+            /** Format: date-time */
+            starts_at: string;
+            /**
+             * Format: date-time
+             * @description At or after `starts_at`.
+             */
+            ends_at?: string | null;
+            all_day?: boolean;
+            /** @description An IANA zone name, such as `Europe/Berlin`. */
+            timezone: string;
+            /** @description Where it happens, as free text. */
+            location?: string | null;
+            /** @description An `https://` link for joining online. */
+            online_url?: string | null;
+            /**
+             * Format: int32
+             * @description How many may say they're going, 1 to 1000000; absent for no limit.
+             */
+            capacity?: number | null;
+            /**
+             * @description With `context_id`, the group's visibility may narrow this to its
+             *     members.
+             * @default public
+             */
+            audience?: components["schemas"]["Audience"];
+            context_id?: components["schemas"]["Id"] | null;
+            cover_media_id?: components["schemas"]["Id"] | null;
+            /** @description Uploads to attach, in display order. */
+            media_ids?: components["schemas"]["Id"][];
+            /** @default true */
+            comments_enabled?: boolean;
+            /** @default published */
+            status?: components["schemas"]["EventStatus"];
+        };
         NewFeedPost: {
             /** @description Rich text; sanitized to an allowlist of formatting tags. */
             body_html?: string;
@@ -4774,6 +4997,66 @@ export interface components {
                 created_at: string;
                 /** Format: date-time */
                 updated_at: string;
+            }[];
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
+        Page_Event: {
+            items: {
+                id: components["schemas"]["Id"];
+                title: string;
+                summary: string;
+                /** @description Sanitized HTML, possibly empty. Only on single-event responses. */
+                body_html?: string | null;
+                author?: components["schemas"]["Profile"] | null;
+                context_id?: components["schemas"]["Id"] | null;
+                audience: components["schemas"]["Audience"];
+                state: components["schemas"]["ContentState"];
+                moderation: components["schemas"]["Moderation"];
+                cover?: components["schemas"]["Media"] | null;
+                media: components["schemas"]["Media"][];
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at?: string | null;
+                /** @description The times' dates matter, not their hours. */
+                all_day: boolean;
+                /** @description The IANA zone to show the times in, such as `Europe/Berlin`. */
+                timezone: string;
+                location?: string | null;
+                online_url?: string | null;
+                /**
+                 * Format: int32
+                 * @description How many may be going; absent for no limit.
+                 */
+                capacity?: number | null;
+                /** Format: int32 */
+                going_count: number;
+                comments_enabled: boolean;
+                featured: boolean;
+                stats: components["schemas"]["EventStats"];
+                viewer?: components["schemas"]["EventViewer"] | null;
+                /** Format: date-time */
+                published_at?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                updated_at: string;
+            }[];
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
+        Page_EventAttendee: {
+            items: {
+                profile: components["schemas"]["Profile"];
+                status: components["schemas"]["EventRsvpStatus"];
+                /**
+                 * Format: date-time
+                 * @description When they first answered.
+                 */
+                created_at: string;
             }[];
             /** @description Send it as `cursor` for the next page; `null` on the last one. */
             next_cursor: string | null;
@@ -9328,6 +9611,314 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listEvents: {
+        parameters: {
+            query?: {
+                when?: "upcoming" | "past";
+                author?: components["schemas"]["Id"];
+                /** @description Only events in this group. */
+                context?: components["schemas"]["Id"];
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Event"];
+                };
+            };
+        };
+    };
+    createEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewEvent"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventChanges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `already_published`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listEventAttendees: {
+        parameters: {
+            query?: {
+                /** @description Only those with this answer. */
+                status?: components["schemas"]["EventRsvpStatus"];
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_EventAttendee"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rsvpEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventRsvp"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+            /** @description `profile_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `event_full`, `event_ended` or `event_not_published`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    withdrawEventRsvp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `profile_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };

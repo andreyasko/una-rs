@@ -52,6 +52,8 @@ function lucide(icon?: string | null): string {
 function linkOf(target: any): string {
     if (target?.type === 'route') return target.path;
     if (target?.type === 'url') return target.href;
+    // Studio runs at an address of its own (`NEXT_PUBLIC_STUDIO_URL`).
+    if (target?.type === 'action' && target.action === 'studio') return process.env.NEXT_PUBLIC_STUDIO_URL || '';
     return '';
 }
 
@@ -67,20 +69,23 @@ function itemName(item: { label: string; label_key?: string | null }): string {
 export function menuContent(items: Schema<'MenuItem'>[], messages: Messages = {}) {
     const label = (item: any) => (item.label_key && messages[item.label_key]) || item.label;
     return {
-        items: items.map((item: any) => ({
-            id: item.id,
-            name: itemName(item),
-            title: label(item),
-            link: linkOf(item.target),
-            icon: lucide(item.icon),
-            subitems: (item.children ?? []).map((child: any) => ({
-                id: child.id,
-                name: itemName(child),
-                title: label(child),
-                link: linkOf(child.target),
-                icon: lucide(child.icon),
+        items: items
+            // Studio with nowhere to go: left out.
+            .filter((item: any) => !(item.target?.type === 'action' && item.target.action === 'studio' && !linkOf(item.target)))
+            .map((item: any) => ({
+                id: item.id,
+                name: itemName(item),
+                title: label(item),
+                link: linkOf(item.target),
+                icon: lucide(item.icon),
+                subitems: (item.children ?? []).map((child: any) => ({
+                    id: child.id,
+                    name: itemName(child),
+                    title: label(child),
+                    link: linkOf(child.target),
+                    icon: lucide(child.icon),
+                })),
             })),
-        })),
     };
 }
 

@@ -161,12 +161,53 @@ pub struct Part {
     pub watch: Vec<(Held, Vec<Id>)>,
 }
 
+/// One viewer's held entities in a batch ([`SyncSource::held_many`]).
+pub struct HeldAsk<'a> {
+    pub viewer: &'a Viewer,
+    /// The acting profile.
+    pub profile: Id,
+    /// Held entities of this source's types.
+    pub held: Vec<&'a Held>,
+}
+
 pub trait SyncSource: Send + Sync + 'static {
     /// Names this source's part of cursors. Never rename it.
     fn name(&self) -> &'static str;
     /// The held entity types it answers for.
     fn types(&self) -> &'static [&'static str];
     fn sync<'a>(&'a self, ctx: SyncCtx<'a>) -> BoxFuture<'a, Result<Part>>;
+
+    /// What changed in the entities many viewers hold, for rounds started
+    /// by items changing: one [`Part`] per ask, in order, with changes and
+    /// watches only. Each server batches the connections due at once, so a
+    /// source that answers the batch in a few queries (rather than a few
+    /// per viewer) makes fan-out cost the same however many hold an item.
+    /// The default asks [`SyncSource::sync`] once per viewer.
+    fn held_many<'a>(
+        &'a self,
+        state: &'a AppState,
+        asks: &'a [HeldAsk<'a>],
+    ) -> BoxFuture<'a, Result<Vec<Part>>> {
+        Box::pin(async move {
+            let heads = BTreeMap::new();
+            let mut parts = Vec::with_capacity(asks.len());
+            for ask in asks {
+                parts.push(
+                    self.sync(SyncCtx {
+                        state,
+                        viewer: ask.viewer,
+                        profile: ask.profile,
+                        held: ask.held.clone(),
+                        lists: false,
+                        cursor: None,
+                        heads: &heads,
+                    })
+                    .await?,
+                );
+            }
+            Ok(parts)
+        })
+    }
 }
 
 /// The installed sources.
@@ -280,6 +321,51 @@ pub(crate) async fn round(
     }
     response.cursor = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&next).unwrap_or_default());
     Ok((response, watch))
+}
+
+/// What changed in what each viewer holds, a batch at a time: each source
+/// answers for every viewer at once. Per viewer, in order: the changes and
+/// what to watch.
+pub(crate) type Answer = (Vec<Change>, Vec<(Held, Vec<Id>)>);
+
+pub(crate) async fn held_many(
+    state: &AppState,
+    asks: &[(Viewer, Vec<Held>)],
+) -> Result<Vec<Answer>> {
+    let sources = state.ext::<SyncSources>().all();
+    let mut out: Vec<Answer> = asks.iter().map(|_| Default::default()).collect();
+    for source in sources {
+        let types = source.types();
+        let mut which = Vec::new();
+        let mut sub = Vec::new();
+        for (i, (viewer, holds)) in asks.iter().enumerate() {
+            let held: Vec<&Held> = holds
+                .iter()
+                .filter(|h| types.contains(&h.kind.as_str()))
+                .collect();
+            let Some(profile) = viewer.profile_id else {
+                continue;
+            };
+            if held.is_empty() {
+                continue;
+            }
+            which.push(i);
+            sub.push(HeldAsk {
+                viewer,
+                profile,
+                held,
+            });
+        }
+        if sub.is_empty() {
+            continue;
+        }
+        let parts = source.held_many(state, &sub).await?;
+        for (i, part) in which.into_iter().zip(parts) {
+            out[i].0.extend(part.changes);
+            out[i].1.extend(part.watch);
+        }
+    }
+    Ok(out)
 }
 
 /// What changed for the acting profile since `cursor`: held entities that

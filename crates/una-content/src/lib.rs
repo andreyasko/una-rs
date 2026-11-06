@@ -305,71 +305,166 @@ pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
 /// # Panics
 /// If `alias` isn't a plain lowercase identifier.
 pub fn push_visible(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: &ViewerCtx) {
+    push_visible_as(query, alias, ViewerValues::Bound(viewer));
+}
+
+/// Where the viewer's values in [`push_visible_as`] come from.
+#[derive(Clone, Copy)]
+pub enum ViewerValues<'a> {
+    /// Bound from one viewer, as [`push_visible`] does.
+    Bound(&'a ViewerCtx),
+    /// Columns of a row aliased so, with one viewer a row: the columns of
+    /// [`VIEWER_COLUMNS`], filled by [`viewer_row`]. One query then answers
+    /// for many viewers (`jsonb_to_recordset`).
+    Columns(&'a str),
+}
+
+/// The record columns [`ViewerValues::Columns`] reads, for
+/// `jsonb_to_recordset(...) AS v(<these>, ...)`.
+pub const VIEWER_COLUMNS: &str = "staff boolean, signed_in boolean, acting bigint, owned bigint[], contexts bigint[], roles text[]";
+
+/// One viewer as a row for [`VIEWER_COLUMNS`]; add your own keys to it.
+pub fn viewer_row(viewer: &ViewerCtx) -> serde_json::Map<String, serde_json::Value> {
+    let ids = |ids: &[Id]| ids.iter().map(|id| id.get()).collect::<Vec<_>>();
+    let mut row = serde_json::Map::new();
+    row.insert("staff".into(), viewer.staff.into());
+    row.insert("signed_in".into(), viewer.signed_in.into());
+    row.insert("acting".into(), viewer.acting.map(Id::get).into());
+    row.insert("owned".into(), ids(&viewer.owned).into());
+    row.insert("contexts".into(), ids(&viewer.contexts).into());
+    row.insert("roles".into(), viewer.roles.clone().into());
+    row
+}
+
+fn safe_alias(alias: &str) -> &str {
     assert!(
         !alias.is_empty() && alias.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
         "unsafe SQL alias `{alias}`"
     );
-    let acting = viewer.acting.map(Id::get);
-    let owned: Vec<i64> = viewer.owned.iter().map(|id| id.get()).collect();
-    let contexts: Vec<i64> = viewer.contexts.iter().map(|id| id.get()).collect();
-    let roles = viewer.roles.clone();
-    let c = alias;
+    alias
+}
+
+impl ViewerValues<'_> {
+    /// The acting profile, as a `bigint` (null for guests).
+    pub fn push_acting(self, query: &mut QueryBuilder<Postgres>) {
+        match self {
+            Self::Bound(v) => {
+                query.push_bind(v.acting.map(Id::get)).push("::bigint");
+            }
+            Self::Columns(v) => {
+                query.push(format!("{}.acting", safe_alias(v)));
+            }
+        }
+    }
+
+    fn push_staff(self, query: &mut QueryBuilder<Postgres>) {
+        match self {
+            Self::Bound(v) => {
+                query.push(if v.staff { "TRUE" } else { "FALSE" });
+            }
+            Self::Columns(v) => {
+                query.push(format!("{}.staff", safe_alias(v)));
+            }
+        }
+    }
+
+    fn push_signed_in(self, query: &mut QueryBuilder<Postgres>) {
+        match self {
+            Self::Bound(v) => {
+                query.push_bind(v.signed_in);
+            }
+            Self::Columns(v) => {
+                query.push(format!("{}.signed_in", safe_alias(v)));
+            }
+        }
+    }
+
+    fn push_ids(
+        self,
+        query: &mut QueryBuilder<Postgres>,
+        column: &str,
+        ids: impl Fn(&ViewerCtx) -> &[Id],
+    ) {
+        match self {
+            Self::Bound(v) => {
+                query
+                    .push_bind(ids(v).iter().map(|id| id.get()).collect::<Vec<i64>>())
+                    .push("::bigint[]");
+            }
+            Self::Columns(v) => {
+                query.push(format!("{}.{column}", safe_alias(v)));
+            }
+        }
+    }
+
+    fn push_roles(self, query: &mut QueryBuilder<Postgres>) {
+        match self {
+            Self::Bound(v) => {
+                query.push_bind(v.roles.clone()).push("::text[]");
+            }
+            Self::Columns(v) => {
+                query.push(format!("{}.roles", safe_alias(v)));
+            }
+        }
+    }
+}
+
+/// [`push_visible`] with the viewer's values from `viewer`: bound, or the
+/// columns of a viewers row, so one statement checks many viewers.
+///
+/// # Panics
+/// If an alias isn't a plain lowercase identifier.
+pub fn push_visible_as(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: ViewerValues<'_>) {
+    let c = safe_alias(alias);
 
     query.push(format!("({c}.state <> 'deleted' AND ("));
-    query.push(if viewer.staff { "TRUE" } else { "FALSE" });
-    query
-        .push(format!(" OR {c}.author_id = ANY("))
-        .push_bind(owned)
-        .push(")");
+    viewer.push_staff(query);
+    query.push(format!(" OR {c}.author_id = ANY("));
+    viewer.push_ids(query, "owned", |v| &v.owned);
+    query.push(")");
     query.push(format!(
         " OR ({c}.state = 'published' AND {c}.moderation = 'approved'"
     ));
-    query
-        .push(" AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ")
-        .push(format!("{c}.author_id AND b.blocked_id = "))
-        .push_bind(acting)
-        .push(") OR (b.blocker_id = ")
-        .push_bind(acting)
-        .push(format!(" AND b.blocked_id = {c}.author_id))"));
-    query
-        .push(format!(
-            " AND ({c}.allowed_roles IS NULL OR {c}.allowed_roles && "
-        ))
-        .push_bind(roles)
-        .push("::text[])");
+    query.push(" AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ");
+    query.push(format!("{c}.author_id AND b.blocked_id = "));
+    viewer.push_acting(query);
+    query.push(") OR (b.blocker_id = ");
+    viewer.push_acting(query);
+    query.push(format!(" AND b.blocked_id = {c}.author_id))"));
+    query.push(format!(
+        " AND ({c}.allowed_roles IS NULL OR {c}.allowed_roles && "
+    ));
+    viewer.push_roles(query);
+    query.push(")");
     query.push(format!(" AND ({c}.audience = 'public'"));
-    query
-        .push(format!(" OR ({c}.audience = 'members' AND "))
-        .push_bind(viewer.signed_in)
-        .push(")");
-    query
-        .push(format!(" OR ({c}.audience = 'followers' AND ("))
-        .push("EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ")
-        .push_bind(acting)
-        .push(format!(" AND f.followee_id = {c}.author_id) OR "));
-    push_friendship(query, c, acting);
+    query.push(format!(" OR ({c}.audience = 'members' AND "));
+    viewer.push_signed_in(query);
+    query.push(")");
+    query.push(format!(" OR ({c}.audience = 'followers' AND ("));
+    query.push("EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ");
+    viewer.push_acting(query);
+    query.push(format!(" AND f.followee_id = {c}.author_id) OR "));
+    push_friendship(query, c, viewer);
     query.push("))");
     query.push(format!(" OR ({c}.audience = 'friends' AND "));
-    push_friendship(query, c, acting);
+    push_friendship(query, c, viewer);
     query.push(")");
-    query
-        .push(format!(
-            " OR ({c}.audience = 'context' AND {c}.context_id = ANY("
-        ))
-        .push_bind(contexts)
-        .push("))");
+    query.push(format!(
+        " OR ({c}.audience = 'context' AND {c}.context_id = ANY("
+    ));
+    viewer.push_ids(query, "contexts", |v| &v.contexts);
+    query.push("))");
     query.push("))))");
 }
 
-fn push_friendship(query: &mut QueryBuilder<Postgres>, c: &str, acting: Option<i64>) {
-    query
-        .push("EXISTS (SELECT 1 FROM friendships fr WHERE ")
-        .push_bind(acting)
-        .push("::bigint IS NOT NULL AND fr.a_id = LEAST(")
-        .push_bind(acting)
-        .push(format!("::bigint, {c}.author_id) AND fr.b_id = GREATEST("))
-        .push_bind(acting)
-        .push(format!("::bigint, {c}.author_id))"));
+fn push_friendship(query: &mut QueryBuilder<Postgres>, c: &str, viewer: ViewerValues<'_>) {
+    query.push("EXISTS (SELECT 1 FROM friendships fr WHERE ");
+    viewer.push_acting(query);
+    query.push(" IS NOT NULL AND fr.a_id = LEAST(");
+    viewer.push_acting(query);
+    query.push(format!(", {c}.author_id) AND fr.b_id = GREATEST("));
+    viewer.push_acting(query);
+    query.push(format!(", {c}.author_id))"));
 }
 
 const META_COLUMNS: &str = "c.id, c.kind, c.author_id, c.anonymous, c.context_id, c.audience, c.state, \

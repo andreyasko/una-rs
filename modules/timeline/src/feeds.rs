@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, QueryBuilder};
-use una_content::{ViewerCtx, push_visible};
+use una_content::{ViewerCtx, ViewerValues, push_visible_as};
 use una_core::{Cursor, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
@@ -87,20 +87,29 @@ struct Ranked {
 /// muted profiles. Anonymous items ignore mutes, which would reveal who
 /// wrote them.
 pub(crate) fn push_filter(sql: &mut QueryBuilder<Postgres>, ctx: &ViewerCtx, mutes: bool) {
-    push_visible(sql, "c", ctx);
-    let me = ctx.acting.map(Id::get);
-    sql.push(" AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ")
-        .push_bind(me)
-        .push(" AND b.blocked_id = a.actor_id) OR (b.blocker_id = a.actor_id AND b.blocked_id = ")
-        .push_bind(me)
-        .push("))");
+    push_filter_as(sql, ViewerValues::Bound(ctx), mutes);
+}
+
+/// [`push_filter`] with the viewer's values bound or read from a viewers
+/// row, so one statement answers for many viewers.
+pub(crate) fn push_filter_as(
+    sql: &mut QueryBuilder<Postgres>,
+    viewer: ViewerValues<'_>,
+    mutes: bool,
+) {
+    push_visible_as(sql, "c", viewer);
+    sql.push(" AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ");
+    viewer.push_acting(sql);
+    sql.push(" AND b.blocked_id = a.actor_id) OR (b.blocker_id = a.actor_id AND b.blocked_id = ");
+    viewer.push_acting(sql);
+    sql.push("))");
     if mutes {
-        sql.push(" AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = ")
-            .push_bind(me)
-            .push(
-                " AND ((m.muted_id = a.actor_id AND NOT a.actor_hidden) \
-                 OR (m.muted_id = c.author_id AND NOT c.anonymous)))",
-            );
+        sql.push(" AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = ");
+        viewer.push_acting(sql);
+        sql.push(
+            " AND ((m.muted_id = a.actor_id AND NOT a.actor_hidden) \
+             OR (m.muted_id = c.author_id AND NOT c.anonymous)))",
+        );
     }
 }
 

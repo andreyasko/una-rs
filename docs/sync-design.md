@@ -268,6 +268,18 @@ server side.
   keeps writes fast and makes batching grow with load. Sockets read 8 KiB
   at a time and write frames as they're made (the library's 128 KiB
   buffers cost a quarter megabyte a connection).
+- **One batch per change.** Rounds over held items only (the ones a
+  change to an item starts) go to a batcher on each server, which waits
+  3 ms for the connections that saw the same change and answers up to 64
+  of them at once (`SyncSource::held_many`). The timeline answers a batch
+  in three queries, however many viewers: who may see what from one
+  statement over a row per viewer (`jsonb_to_recordset`, with the same
+  visibility rule as feeds written once, `push_visible_as`, checked
+  against the batch's activities read first), the
+  activities' rows once, and every viewer's reactions, saves, reposts and
+  votes in one query; each viewer's copy is then put together in memory.
+  Rounds with lists (hints, `hello`, `sync`) still run one connection at a
+  time.
 
 ## Order of work
 

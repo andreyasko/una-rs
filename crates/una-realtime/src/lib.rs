@@ -45,8 +45,8 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 pub use sync::{
-    Change, Held, LIST_LIMIT, ListUpdate, Part, SyncCtx, SyncRequest, SyncResponse, SyncSource,
-    SyncSources, version_of,
+    Change, Held, HeldAsk, LIST_LIMIT, ListUpdate, Part, SyncCtx, SyncRequest, SyncResponse,
+    SyncSource, SyncSources, version_of,
 };
 pub use topics::{Authorize, Topics};
 pub use valkey::{RealtimeConfig, ValkeyStats, configure};
@@ -89,6 +89,7 @@ impl Module for RealtimeModule {
         r.extension(|_state: AppState| async { Ok(Topics::default()) });
         r.extension(|_state: AppState| async { Ok(ValkeyStats::default()) });
         r.background("realtime.listener", listen);
+        r.background("realtime.rounds", batch_rounds);
         r.routes(
             OpenApiRouter::new()
                 .routes(routes!(connect))
@@ -219,7 +220,17 @@ pub struct Hub {
     /// Rounds running at once on this node. They share the database pool
     /// with requests: past this many, rounds wait (and cover more when they
     /// run) rather than make writes wait.
-    rounds: tokio::sync::Semaphore,
+    rounds: Arc<tokio::sync::Semaphore>,
+    /// Where connections send item rounds to be answered in batches, while
+    /// the batcher runs ([`batch_rounds`]).
+    batcher: Mutex<Option<mpsc::UnboundedSender<Job>>>,
+}
+
+/// An item round for the batcher: what one connection holds that changed.
+struct Job {
+    viewer: Viewer,
+    holds: Vec<Held>,
+    reply: tokio::sync::oneshot::Sender<std::result::Result<sync::Answer, String>>,
 }
 
 impl Default for Hub {
@@ -233,7 +244,8 @@ impl Hub {
         Self {
             next: AtomicU64::new(0),
             connections: Mutex::new(Connections::default()),
-            rounds: tokio::sync::Semaphore::new(rounds.max(1)),
+            rounds: Arc::new(tokio::sync::Semaphore::new(rounds.max(1))),
+            batcher: Mutex::new(None),
         }
     }
 
@@ -355,6 +367,17 @@ impl Hub {
         }
     }
 
+    fn batcher(&self) -> Option<mpsc::UnboundedSender<Job>> {
+        self.batcher
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn set_batcher(&self, sender: Option<mpsc::UnboundedSender<Job>>) {
+        *self.batcher.lock().unwrap_or_else(|e| e.into_inner()) = sender;
+    }
+
     /// Open connections on this node.
     pub fn connections(&self) -> usize {
         self.lock().senders.len()
@@ -387,6 +410,64 @@ async fn listen(state: AppState, shutdown: CancellationToken) {
     if let Some(valkey) = valkey {
         let _ = valkey.await;
     }
+}
+
+/// How long the batcher waits after a round arrives for others to join it.
+/// Connections that saw the same change are due at nearly the same time.
+const BATCH_WINDOW: Duration = Duration::from_millis(3);
+/// Connections answered in one batch at most.
+const MAX_BATCH: usize = 64;
+
+/// Answers item rounds a batch at a time ([`SyncSource::held_many`]), each
+/// batch taking one of the node's turns: a change to an item many
+/// connections hold costs a few queries, not a few per connection.
+async fn batch_rounds(state: AppState, shutdown: CancellationToken) {
+    let hub = state.ext::<Hub>();
+    let (sender, mut jobs) = mpsc::unbounded_channel::<Job>();
+    hub.set_batcher(Some(sender));
+    loop {
+        let first = tokio::select! {
+            job = jobs.recv() => match job {
+                Some(job) => job,
+                None => break,
+            },
+            () = shutdown.cancelled() => break,
+        };
+        tokio::time::sleep(BATCH_WINDOW).await;
+        // Waiting for a turn lets the batch grow.
+        let Ok(turn) = hub.rounds.clone().acquire_owned().await else {
+            break;
+        };
+        let mut batch = vec![first];
+        while batch.len() < MAX_BATCH {
+            match jobs.try_recv() {
+                Ok(job) => batch.push(job),
+                Err(_) => break,
+            }
+        }
+        let state = state.clone();
+        tokio::spawn(async move {
+            let _turn = turn;
+            let (asks, replies): (Vec<_>, Vec<_>) = batch
+                .into_iter()
+                .map(|job| ((job.viewer, job.holds), job.reply))
+                .unzip();
+            match sync::held_many(&state, &asks).await {
+                Ok(answers) => {
+                    for (reply, answer) in replies.into_iter().zip(answers) {
+                        let _ = reply.send(Ok(answer));
+                    }
+                }
+                Err(e) => {
+                    let code = una_kernel::http::ApiError::from(e).code().to_owned();
+                    for reply in replies {
+                        let _ = reply.send(Err(code.clone()));
+                    }
+                }
+            }
+        });
+    }
+    hub.set_batcher(None);
 }
 
 async fn relay(state: &AppState, shutdown: &CancellationToken) -> sqlx::Result<()> {
@@ -656,14 +737,20 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
                 Some(Ok(_)) => None,
             },
             () = sleep_until(wake), if wake.is_some() => {
-                // Waiting for a turn gathers whatever else changed meanwhile.
-                let _turn = hub.rounds.acquire().await;
+                // Rounds over held items only go to the batcher, which takes
+                // turns for its batches; others take a turn here. Waiting
+                // for one gathers whatever else changed meanwhile.
+                let batcher = (!due.lists && !due.all_holds).then(|| hub.batcher()).flatten();
+                let _turn = match batcher {
+                    Some(_) => None,
+                    None => hub.rounds.acquire().await.ok(),
+                };
                 due.items.extend(changed.take());
                 let round = std::mem::take(&mut due);
                 match &mut stream {
                     Some(s) => {
                         rewatch = true;
-                        match run_round(&state, &viewer, s, round).await {
+                        match run_round(&state, &viewer, s, round, batcher).await {
                             Ok((text, more)) => {
                                 if more {
                                     due.lists = true;
@@ -744,6 +831,7 @@ async fn run_round(
     viewer: &Viewer,
     stream: &mut Stream,
     due: Due,
+    batcher: Option<mpsc::UnboundedSender<Job>>,
 ) -> std::result::Result<(Option<String>, bool), String> {
     let holds: Vec<Held> = if due.all_holds {
         stream.holds.values().cloned().collect()
@@ -768,11 +856,34 @@ async fn run_round(
             BTreeMap::new()
         },
     };
-    let (response, watch) = sync::round(state, viewer, &request, due.lists)
-        .await
-        .map_err(|e| una_kernel::http::ApiError::from(e).code().to_owned())?;
-
-    stream.cursor = Some(response.cursor.clone());
+    let (response, watch) = match batcher {
+        Some(batcher) => {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            batcher
+                .send(Job {
+                    viewer: viewer.clone(),
+                    holds: request.holds.clone(),
+                    reply,
+                })
+                .map_err(|_| "unavailable".to_owned())?;
+            let (changes, watch) = answer.await.map_err(|_| "unavailable".to_owned())??;
+            // Nothing but held items: the cursor, lists and badges stay.
+            let response = SyncResponse {
+                cursor: stream.cursor.clone().unwrap_or_default(),
+                changes,
+                badges: stream.badges.clone(),
+                ..SyncResponse::default()
+            };
+            (response, watch)
+        }
+        None => {
+            let (response, watch) = sync::round(state, viewer, &request, due.lists)
+                .await
+                .map_err(|e| una_kernel::http::ApiError::from(e).code().to_owned())?;
+            stream.cursor = Some(response.cursor.clone());
+            (response, watch)
+        }
+    };
     let checked: HashSet<(String, Id)> = request
         .holds
         .iter()

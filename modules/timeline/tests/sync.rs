@@ -677,3 +677,220 @@ async fn valkey_carries_pushes_between_servers(pool: PgPool) {
         1
     );
 }
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Serves `app` on a local port for sockets.
+async fn serve(app: &TestApp) -> std::net::SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = app.router.clone();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    address
+}
+
+/// A socket for `who` that has said hello holding `holds`, and the answer.
+async fn hello(address: std::net::SocketAddr, who: &Member, holds: Value) -> (Socket, Value) {
+    let Auth::Bearer(token) = &who.auth else {
+        unreachable!()
+    };
+    let mut request = format!("ws://{address}/api/v1/realtime")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    socket
+        .send(Message::text(
+            json!({ "type": "hello", "holds": holds }).to_string(),
+        ))
+        .await
+        .unwrap();
+    let first = next_sync_frame(&mut socket).await;
+    (socket, first)
+}
+
+async fn next_sync_frame(socket: &mut Socket) -> Value {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("a frame")
+            .unwrap()
+            .unwrap();
+        let Ok(text) = message.to_text() else {
+            continue;
+        };
+        let frame: Value = serde_json::from_str(text).unwrap();
+        if frame["type"] == "sync" {
+            return frame["data"].clone();
+        }
+    }
+}
+
+/// Holds at the versions a socket has after `frame`, for the activities in `ids`.
+fn holds_after(frame: &Value, ids: &[&Value]) -> Value {
+    let changes = frame["changes"].as_array().unwrap();
+    Value::Array(
+        ids.iter()
+            .filter_map(|id| {
+                let change = changes.iter().find(|c| &&c["id"] == id)?;
+                (change["gone"] != true).then(|| {
+                    json!({ "type": "activity", "id": change["id"], "version": change["version"] })
+                })
+            })
+            .collect(),
+    )
+}
+
+fn sorted(changes: &Value) -> Vec<Value> {
+    let mut changes = changes.as_array().cloned().unwrap_or_default();
+    changes.sort_by_key(|c| c["id"].as_str().unwrap_or_default().to_owned());
+    changes
+}
+
+/// Rounds started by items changing are answered for a server's sockets
+/// in batches; each socket gets what its own `POST /sync` would answer:
+/// its own reaction, only what it may see, tombstones for what it lost.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn batched_rounds_answer_each_viewer_as_sync_does(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dan, eve) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dan").await,
+        app.member("eve").await,
+    );
+    app.grant(&eve, "moderator").await;
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Club", "visibility": "closed" }),
+        )
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    app.post(
+        &format!("/api/v1/groups/{group}/membership"),
+        &bob.auth,
+        json!({}),
+    )
+    .await;
+    let public = say(&app, &ana, "Everyone").await;
+    let club = app
+        .post(
+            "/api/v1/feed-posts",
+            &ana.auth,
+            json!({ "body_html": "<p>Members</p>", "context_id": group }),
+        )
+        .await
+        .body;
+    assert_eq!(club["object"]["audience"], "context");
+    react(&app, &bob, &public).await;
+
+    let address = serve(&app).await;
+    let ids = [&public["id"], &club["id"]];
+    let stale = json!([
+        { "type": "activity", "id": public["id"], "version": "x" },
+        { "type": "activity", "id": club["id"], "version": "x" },
+    ]);
+    let mut sockets = Vec::new();
+    for who in [&ana, &bob, &cyd, &dan, &eve] {
+        let (socket, first) = hello(address, who, stale.clone()).await;
+        sockets.push((who, socket, holds_after(&first, &ids)));
+    }
+    // Cyd blocks Ana while connected: what Cyd holds of hers goes.
+    app.post(
+        &format!("/api/v1/profiles/{}/block", ana.profile_id),
+        &cyd.auth,
+        json!({}),
+    )
+    .await;
+
+    // Bob comments on both: every socket holding either has a round.
+    for item in [&public, &club] {
+        let id = item["object"]["id"].as_str().unwrap();
+        let reply = app
+            .post(
+                &format!("/api/v1/content/{id}/comments"),
+                &bob.auth,
+                json!({ "body": "Hi" }),
+            )
+            .await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    }
+    for (who, socket, holds) in &mut sockets {
+        let expected = sync(&app, who, json!({ "holds": holds.clone() })).await;
+        // Changes may arrive over one round or two.
+        let mut got: Vec<Value> = Vec::new();
+        while got.len() < expected["changes"].as_array().unwrap().len() {
+            let frame = next_sync_frame(socket).await;
+            for change in frame["changes"].as_array().unwrap() {
+                got.retain(|c| c["id"] != change["id"]);
+                got.push(change.clone());
+            }
+        }
+        assert_eq!(
+            sorted(&Value::Array(got)),
+            sorted(&expected["changes"]),
+            "profile {}",
+            who.profile_id
+        );
+    }
+    // What each saw: Ana and Eve both, Bob both with his reaction, Dan the
+    // public one, Cyd neither (blocked).
+    let seen = |n: usize| sockets[n].2.as_array().unwrap().len();
+    assert_eq!(
+        (seen(0), seen(1), seen(2), seen(3), seen(4)),
+        (2, 2, 1, 1, 2)
+    );
+}
+
+/// A change to an item many sockets hold costs the same queries for all
+/// of them: one batch, not one round per socket.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_change_many_sockets_hold_is_answered_in_one_batch(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let post = say(&app, &ana, "Popular").await;
+    let address = serve(&app).await;
+    let holds = json!([{ "type": "activity", "id": post["id"], "version": "x" }]);
+    let mut sockets = Vec::new();
+    for n in 0..6 {
+        let who = app.member(&format!("fan{n}")).await;
+        let (socket, _) = hello(address, &who, holds.clone()).await;
+        sockets.push(socket);
+    }
+    let fan = app.member("fan").await;
+    let (_, statements) = app
+        .statements(|| async {
+            react(&app, &fan, &post).await;
+            for socket in &mut sockets {
+                let frame = next_sync_frame(socket).await;
+                assert_eq!(
+                    frame["changes"][0]["data"]["object"]["stats"]["reactions"],
+                    1
+                );
+            }
+        })
+        .await;
+    let calls = |needle: &str| -> i64 {
+        statements
+            .iter()
+            .filter(|(q, _)| q.contains(needle))
+            .map(|(_, n)| n)
+            .sum()
+    };
+    let batches = calls("jsonb_to_recordset");
+    assert!(
+        (1..=2).contains(&batches),
+        "{batches} batches for 6 sockets"
+    );
+    assert_eq!(calls("FROM reactions r WHERE r.profile_id = ANY"), batches);
+}

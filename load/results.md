@@ -1,5 +1,35 @@
 # Load results
 
+## 2026-11-06: one batch per change
+
+The same Linux run as below (`load/linux`, Valkey, two servers, 20
+activities held by every socket, 200 reactions at 20 a second), after
+item rounds were batched: each server answers the sockets due at once
+together, in three queries a batch (`docs/sync-design.md`, section 4).
+
+| Sockets | Reactions | Write p50 | Delivery p50 / p90 / p99 | Changes delivered | Memory per server |
+|---|---|---|---|---|---|
+| 1,000 | 19.9/s | 5 ms | 202 / 313 / 365 ms | 200,000 (all) | 129 MiB |
+| 5,000 | 15.3/s | 51 ms | 277 / 425 / 546 ms | 1,000,000 (all), 77,000/s | 220 MiB |
+| 10,000 | 9.3/s | 88 ms | 1,435 / 2,082 / 2,371 ms | 1,878,000, 87,000/s | 470 MiB |
+
+Before (per-socket rounds): p99 383 ms, 1.8 s and 3.6 s, and at 5,000 and
+10,000 sockets rounds coalesced most changes (571,000 and 613,000
+delivered) because they couldn't keep up. Every socket ended with every
+final count in every run, before and after.
+
+The first try joined the viewers' rows straight to `activities` and
+`content`; the planner hashed all 200,000 `content` rows for every batch
+(296 ms a batch), and delivery got slower than per-socket rounds. Reading
+the batch's few activities into a materialized CTE first takes a batch of
+250 viewers holding 20 items to 19 ms. Batches of 256 sockets held more
+memory in flight than batches of 64 (252 against 129 MiB at 1,000 sockets)
+and delivered no faster, so batches are 64.
+
+At 10,000 sockets the VM's 10 CPUs are the limit: the two servers use about
+two cores each, beside Postgres, Valkey and the load tool, and the writer's
+reactions slow (p50 88 ms) as they share Postgres with the rounds.
+
 ## 2026-11-06: the change stream, fan-out and Valkey
 
 `load/fanout` (`load/README.md`) against the 50k-person dataset

@@ -20,6 +20,8 @@ import MenuFooter from 'app/components/nav/menu-footer'
 import { useIsDesktop } from 'app/context/measure';
 import { useMenuData } from 'app/context/menu-data';
 import { appStatic } from 'app/lib/app-static';
+import { NEO_BACKEND } from 'app/config'
+import { accountProfiles, switchProfile } from 'app/lib/una-rs/profiles'
 
 export default function MenuAccount({ buttonProps, children }) {
     const redirectdRef = useRef()
@@ -41,9 +43,11 @@ export default function MenuAccount({ buttonProps, children }) {
             return profileFetchRef.current
         }
 
-        const promise = fetcher(
-            '/api.php?r=system/account_profile_switcher/TemplServiceProfiles'
-        )
+        // una-rs: the account's other profiles from `/me`, in the shape UNA's switcher sends.
+        const request = NEO_BACKEND === 'una-rs'
+            ? accountProfiles(false).then((data) => ({ data: [{ data }] }))
+            : fetcher('/api.php?r=system/account_profile_switcher/TemplServiceProfiles')
+        const promise = request
             .then((sResponse) => {
                 if (sResponse?.data?.[0]?.data) {
                     setData(sResponse.data[0].data)
@@ -137,11 +141,16 @@ export default function MenuAccount({ buttonProps, children }) {
 
     const handleSwitch = async (id) => {
         if (id != currentUser.id) {
-            const result = await fetcher(
-                '/api.php?r=system/switch_profile/TemplServiceAccount&params[]=' +
-                id
-            )
-            setCurrentUser(result.data)
+            const user = NEO_BACKEND === 'una-rs'
+                ? await switchProfile(String(id))
+                : (await fetcher(
+                    '/api.php?r=system/switch_profile/TemplServiceAccount&params[]=' +
+                    id
+                ))?.data
+            if (!user) return
+            setCurrentUser(user)
+            // The other profiles: the one left is one of them now.
+            setData(false)
             redirectdRef.current.redirect('/')
         } else {
             redirectdRef.current.redirect(currentUser.url)

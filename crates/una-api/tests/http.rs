@@ -140,6 +140,55 @@ async fn system_info_lists_modules(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn gets_answer_not_modified_to_a_known_etag(pool: PgPool) {
+    let app = app(&pool).await;
+    let first = send(&app, get("/api/v1/system/info")).await;
+    assert_eq!(first.status(), StatusCode::OK);
+    let tag = first.headers()[header::ETAG].to_str().unwrap().to_owned();
+    assert!(tag.starts_with("W/\""), "{tag}");
+    assert_eq!(first.headers()[header::CACHE_CONTROL], "private, no-cache");
+    let body = json(first).await;
+
+    let ask = |tag: &str| {
+        Request::get("/api/v1/system/info")
+            .header(header::IF_NONE_MATCH, tag)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let same = send(&app, ask(&tag)).await;
+    assert_eq!(same.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(same.headers()[header::ETAG], tag.as_str());
+    assert!(
+        same.into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .is_empty()
+    );
+    let listed = send(
+        &app,
+        ask(&format!("\"other\", {}", tag.trim_start_matches("W/"))),
+    )
+    .await;
+    assert_eq!(
+        listed.status(),
+        StatusCode::NOT_MODIFIED,
+        "compared weakly, in a list"
+    );
+
+    let other = send(&app, ask("W/\"stale\"")).await;
+    assert_eq!(other.status(), StatusCode::OK);
+    assert_eq!(json(other).await, body);
+
+    // Errors and writes carry none.
+    let missing = send(&app, get("/api/v1/nope")).await;
+    assert!(!missing.headers().contains_key(header::ETAG));
+    let echoed = send(&app, post_json("/api/v1/probe/echo", r#"{"text":"hi"}"#)).await;
+    assert!(!echoed.headers().contains_key(header::ETAG));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn message_catalogs_fall_back_to_english(pool: PgPool) {
     let app = app(&pool).await;
     let response = send(&app, get("/api/v1/i18n/en-GB")).await;

@@ -64,10 +64,12 @@ impl PageRequest {
     }
 }
 
-/// A page of results. `next_cursor` is absent on the last page.
+/// A page of results.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Page<T> {
     pub items: Vec<T>,
+    /// Send it as `cursor` for the next page; `null` on the last one.
+    #[schema(required = true)]
     pub next_cursor: Option<String>,
 }
 

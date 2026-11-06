@@ -3,7 +3,10 @@ mod account;
 pub use account::{CONFIRM_WINDOW_SECS, recently_confirmed};
 pub use profiles::{ProfileImage, profile_to_edit, set_profile_image};
 mod auth;
+mod oauth;
 mod profiles;
+
+pub use oauth::{OAuthClient, OAuthSettings};
 
 use axum::http::header::{SET_COOKIE, USER_AGENT};
 use axum::http::{HeaderMap, StatusCode};
@@ -100,6 +103,20 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
             ]
         },
     ));
+    r.form(FormSpec::new::<profiles::CreateProfileRequest>(
+        "identity.new_profile",
+        "Add a profile to the account: a person or an organization.",
+        FormMethod::Post,
+        "/profiles",
+        Some(crate::permissions::PROFILES_CREATE),
+        const {
+            &[
+                FieldHint::new("kind", Widget::Select),
+                FieldHint::new("display_name", Widget::Text),
+                FieldHint::new("handle", Widget::Text),
+            ]
+        },
+    ));
     r.form(
         FormSpec::new::<profiles::UpdateProfileRequest>(
             "identity.profile",
@@ -129,6 +146,9 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(auth::register))
         .routes(routes!(auth::login))
+        .routes(routes!(oauth::get_client))
+        .routes(routes!(oauth::authorize))
+        .routes(routes!(oauth::token))
         .routes(routes!(auth::verify_two_factor))
         .routes(routes!(auth::logout))
         .routes(routes!(auth::verify_email))

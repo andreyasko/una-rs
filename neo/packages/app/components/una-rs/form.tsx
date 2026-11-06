@@ -445,6 +445,11 @@ function useQueryValues(): Record<string, string> {
     return Object.fromEntries(Object.entries(params).filter((e): e is [string, string] => typeof e[1] === 'string'));
 }
 
+/** A path on this site to go to, or `/`: never another site (`//host`, `https:`). */
+function localPath(value: string | undefined): string {
+    return value && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') ? value : '/';
+}
+
 /** What the page says once these forms went through. */
 const DONE: Record<string, string> = {
     'identity.verify_email': 'Your email address is confirmed.',
@@ -514,18 +519,19 @@ export function FormBlock({ block, signUp = true, compact = false }: { block: Pi
         return <Text className="text-sm text-muted-foreground">{t('You can\'t use this form.')}</Text>;
     }
 
-    /** A session from sign-in or sign-up: the app now acts as that viewer. */
+    /** A session from sign-in or sign-up: the app now acts as that viewer, back where `?next=` says. */
     const signedIn = async (session: Schema<'SessionInfo'> | undefined) => {
         playCue('success', { emphasis: 'subtle' });
+        const next = localPath(query.next);
         if (Platform.OS === 'web') {
             // A full navigation: every cached page and list was the guest's.
-            redirectTo(router, '/');
+            redirectTo(router, next);
             return;
         }
         await saveSession(session?.token ?? null);
         const me = await unaRsRequest<Schema<'Me'>>('/api/v1/me');
         setCurrentUser(me.status === 200 ? (toUser(me.body) ?? false) : false);
-        router.replace('/');
+        router.replace(next);
     };
 
     const onDone = async ({ body }: Submitted) => {

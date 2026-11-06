@@ -1,14 +1,19 @@
 //! Search: full-text over content the viewer may see, and profile lookup
 //! by name or handle. Documents are written by `una_social::index_text`.
+//! A search page takes the words from its URL (`/search?q=…`) into the
+//! `search.content` and `search.profiles` blocks.
+
+use std::collections::HashMap;
 
 use axum::extract::State;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
-use una_content::{ViewerCtx, push_visible};
+use una_content::{Card, Cards, ViewerCtx, push_visible};
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{ImagePath, MaybeViewer, Profile, ProfileKind, ProfileStatus};
 use una_kernel::http::{ApiResult, Json, Query};
-use una_kernel::{AppState, Manifest, Module, Registrar};
+use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -28,6 +33,18 @@ impl Module for SearchModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.block(BlockSpec::new::<ContentBlock>(
+            "search.content",
+            "Content matching the words, newest first.",
+            "/search/content",
+            true,
+        ));
+        r.block(BlockSpec::new::<ProfilesBlock>(
+            "search.profiles",
+            "People and organizations whose name or handle match the words.",
+            "/search/profiles",
+            false,
+        ));
         r.routes(
             OpenApiRouter::new()
                 .routes(routes!(search_content))
@@ -36,10 +53,14 @@ impl Module for SearchModule {
     }
 }
 
-fn query_text(q: &str) -> Result<String, Error> {
-    let q = q.trim();
-    if (2..=200).contains(&q.chars().count()) {
-        Ok(q.to_owned())
+/// The words to find, or `None` when there are none: no words find
+/// nothing, so a search page without them shows empty lists.
+fn query_text(q: Option<&str>) -> Result<Option<String>, Error> {
+    let q = q.unwrap_or_default().trim();
+    if q.is_empty() {
+        Ok(None)
+    } else if (2..=200).contains(&q.chars().count()) {
+        Ok(Some(q.to_owned()))
     } else {
         Err(Error::invalid(
             "q",
@@ -49,42 +70,73 @@ fn query_text(q: &str) -> Result<String, Error> {
     }
 }
 
+/// Parameters of the content search block. A page passes its URL's `q`.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContentBlock {
+    pub q: Option<String>,
+    pub kind: Option<String>,
+    pub limit: Option<u32>,
+}
+
+/// Parameters of the profile search block. A page passes its URL's `q`.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProfilesBlock {
+    pub q: Option<String>,
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ContentQuery {
-    /// Words to find. Supports quotes, `or` and `-word`.
-    pub q: String,
+    /// Words to find. Supports quotes, `or` and `-word`. Without words
+    /// nothing is found.
+    pub q: Option<String>,
     /// Only this kind, for example `post` or `discussion`.
     pub kind: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
 
+/// A found item, as a feed shows it.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Hit {
-    pub content_id: Id,
+    pub id: Id,
+    /// `post`, `discussion`, `feed_post`, …
     pub kind: String,
+    /// Absent for anonymous items, except to their author and staff.
+    pub author: Option<Profile>,
+    pub card: Card,
+    pub published_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(Id);
 
-/// Content matching the words that the viewer may see, newest first.
+/// Content matching the words that the viewer may see, newest first, with
+/// each item's card and author.
 #[utoipa::path(get, path = "/search/content", tag = "search", operation_id = "searchContent", params(ContentQuery), responses((status = 200, body = Page<Hit>)))]
 async fn search_content(
     State(state): State<AppState>,
     viewer: MaybeViewer,
     Query(query): Query<ContentQuery>,
 ) -> ApiResult<Json<Page<Hit>>> {
-    let q = query_text(&query.q)?;
+    let q = query_text(query.q.as_deref())?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
     };
     let after: Option<Cursor> = request.after()?;
+    let Some(q) = q else {
+        return Ok(Json(Page {
+            items: Vec::new(),
+            next_cursor: None,
+        }));
+    };
     let ctx = ViewerCtx::load(&state, &viewer).await?;
     let mut sql = QueryBuilder::new(
-        "SELECT c.id, c.kind FROM content_search s JOIN content c ON c.id = s.content_id
+        "SELECT c.id, c.kind, c.author_id, c.anonymous, c.published_at
+         FROM content_search s JOIN content c ON c.id = s.content_id
          WHERE s.document @@ websearch_to_tsquery('simple', ",
     );
     sql.push_bind(q).push(") AND c.kind <> 'comment' AND ");
@@ -97,30 +149,62 @@ async fn search_content(
     }
     sql.push(" ORDER BY c.id DESC LIMIT ")
         .push_bind(request.fetch_limit());
-    let rows: Vec<(i64, String)> = sql
+    let rows: Vec<HitRow> = sql
         .build_query_as()
         .fetch_all(state.db().ro())
         .await
         .map_err(Error::from)?;
-    let hits = rows
-        .into_iter()
-        .map(|(id, kind)| Hit {
-            content_id: Id::from_raw(id),
-            kind,
-        })
-        .collect();
+    let hits = hits(&state, &ctx, rows).await?;
     Ok(Json(Page::from_overfetch(
         hits,
         request.limit(),
-        |h: &Hit| Cursor(h.content_id),
+        |h: &Hit| Cursor(h.id),
     )))
+}
+
+#[derive(sqlx::FromRow)]
+struct HitRow {
+    id: Id,
+    kind: String,
+    author_id: Id,
+    anonymous: bool,
+    published_at: Option<DateTime<Utc>>,
+}
+
+/// Hits for `rows`, in order: cards one query per kind and authors one
+/// query, both kept in memory.
+async fn hits(state: &AppState, ctx: &ViewerCtx, rows: Vec<HitRow>) -> una_core::Result<Vec<Hit>> {
+    let items: Vec<(Id, String)> = rows.iter().map(|r| (r.id, r.kind.clone())).collect();
+    let mut authors: Vec<Id> = rows.iter().map(|r| r.author_id).collect();
+    authors.sort_unstable();
+    authors.dedup();
+    let sources = state.ext::<Cards>();
+    let (mut cards, profiles) = futures::try_join!(
+        sources.load(state, &items),
+        una_identity::load_profiles_by_ids(state, &authors),
+    )?;
+    let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let shown = !r.anonymous || ctx.owns(r.author_id) || ctx.staff;
+            Hit {
+                id: r.id,
+                author: shown.then(|| profiles.get(&r.author_id).cloned()).flatten(),
+                card: cards.remove(&r.id).unwrap_or_default(),
+                published_at: r.published_at,
+                kind: r.kind,
+            }
+        })
+        .collect())
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ProfileQuery {
-    /// Part of a display name or the start of a handle.
-    pub q: String,
+    /// Part of a display name or the start of a handle. Without it nothing
+    /// is found.
+    pub q: Option<String>,
 }
 
 /// Up to 20 active people and organizations whose name or handle best
@@ -131,7 +215,9 @@ async fn search_profiles(
     viewer: MaybeViewer,
     Query(query): Query<ProfileQuery>,
 ) -> ApiResult<Json<Vec<Profile>>> {
-    let q = query_text(&query.q)?;
+    let Some(q) = query_text(query.q.as_deref())? else {
+        return Ok(Json(Vec::new()));
+    };
     let pattern = q
         .replace('\\', "\\\\")
         .replace('%', "\\%")

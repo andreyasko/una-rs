@@ -49,7 +49,7 @@ fn ids(body: &serde_json::Value) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|i| i["content_id"].as_str().unwrap().to_owned())
+        .map(|i| i["id"].as_str().unwrap().to_owned())
         .collect()
 }
 
@@ -89,6 +89,63 @@ async fn finds_only_visible_content(pool: PgPool) {
             .status,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+    // No words find nothing.
+    for path in ["/api/v1/search/content", "/api/v1/search/content?q=%20"] {
+        let none = app.get(path, &Auth::None).await;
+        assert_eq!(none.status, StatusCode::OK, "{}", none.body);
+        assert!(ids(&none.body).is_empty());
+    }
+    let none = app.get("/api/v1/search/profiles", &Auth::None).await;
+    assert_eq!(none.body, json!([]));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn hits_hide_anonymous_authors(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = app.state().new_id();
+    let mut tx = app.state().db().rw().begin().await.unwrap();
+    let new = NewContent {
+        kind: "note",
+        author_id: ana.profile_id,
+        anonymous: true,
+        context_id: None,
+        audience: Audience::Public,
+        state: ContentState::Published,
+        moderation: Moderation::Approved,
+        publish_at: None,
+        comments_enabled: true,
+    };
+    una_content::insert(&mut tx, id, &new).await.unwrap();
+    una_social::index_text(
+        &mut tx,
+        app.state(),
+        id,
+        ana.profile_id,
+        "A secret about tokio",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    note(&app, &ana, Audience::Public, "Signed tokio note").await;
+
+    let author = |auth: &Auth| {
+        let auth = auth.clone();
+        let app = &app;
+        async move {
+            let body = app.get("/api/v1/search/content?q=secret", &auth).await.body;
+            assert_eq!(ids(&body), [id.to_string()]);
+            body["items"][0]["author"].clone()
+        }
+    };
+    assert!(author(&Auth::None).await.is_null());
+    assert!(author(&bob.auth).await.is_null());
+    assert_eq!(author(&ana.auth).await["handle"], "ana");
+    let signed = app
+        .get("/api/v1/search/content?q=signed", &Auth::None)
+        .await
+        .body;
+    assert_eq!(signed["items"][0]["author"]["handle"], "ana");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

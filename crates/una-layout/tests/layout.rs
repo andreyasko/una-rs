@@ -20,6 +20,7 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_media::MediaModule),
             Arc::new(una_realtime::RealtimeModule),
             Arc::new(una_notify::NotifyModule),
+            Arc::new(una_search::SearchModule),
             Arc::new(una_groups::GroupsModule),
             Arc::new(una_posts::PostsModule),
             Arc::new(una_discussions::DiscussionsModule),
@@ -679,7 +680,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 46);
+    assert_eq!(pages.as_array().unwrap().len(), 48);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -831,6 +832,86 @@ async fn blocks_take_path_values_they_name(pool: PgPool) {
         .post("/api/v1/admin/layout/pages", &boss.auth, blocks("{handle}"))
         .await;
     assert_eq!(wrong.code(), Some("invalid_input"), "{}", wrong.body);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_search_page_takes_its_words_from_the_url(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.post(
+        "/api/v1/posts",
+        &ana.auth,
+        json!({ "title": "Rust tip", "body_html": "<p>Borrowing, explained</p>" }),
+    )
+    .await;
+    let items = |b: &Value| b["data"]["items"].as_array().unwrap().clone();
+
+    let page = resolve(&app, &Auth::None, "/search%3Fq%3Drust").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(page.body["params"], json!({}), "only the path's own values");
+    let found = block(&page.body, "search.content");
+    assert!(
+        found["endpoint"].as_str().unwrap().contains("q=rust"),
+        "{found}"
+    );
+    let hits = items(found);
+    assert_eq!(hits.len(), 1, "{found}");
+    assert_eq!(hits[0]["kind"], "post");
+    assert_eq!(hits[0]["card"]["title"], "Rust tip");
+    assert_eq!(hits[0]["author"]["id"], json!(ana.profile_id.to_string()));
+    let people = block(&page.body, "search.profiles");
+    assert_eq!(people["data"], json!([]), "{people}");
+
+    // A value that doesn't fit a block is left out; the others still apply.
+    let page = resolve(&app, &ana.auth, "/search%3Fkind%3D%26q%3Dana%26limit%3Dabc").await;
+    let people = block(&page.body, "search.profiles");
+    assert_eq!(people["data"][0]["handle"], "ana", "{people}");
+    assert!(block(&page.body, "search.content")["error"].is_null());
+
+    // Without words the lists are empty, not broken.
+    let page = resolve(&app, &Auth::None, "/search").await;
+    for kind in ["search.content", "search.profiles"] {
+        let b = block(&page.body, kind);
+        assert!(b["error"].is_null(), "{b}");
+    }
+    assert!(items(block(&page.body, "search.content")).is_empty());
+
+    // Unplain names and long values go nowhere.
+    let long = "x".repeat(201);
+    let page = resolve(
+        &app,
+        &Auth::None,
+        &format!("/search%3FQ%3Drust%26q%3D{long}"),
+    )
+    .await;
+    assert!(items(block(&page.body, "search.content")).is_empty());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn members_add_profiles_from_their_own_page(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    assert_eq!(
+        resolve(&app, &Auth::None, "/profiles/new").await.status,
+        StatusCode::NOT_FOUND
+    );
+    let page = resolve(&app, &ana.auth, "/profiles/new").await;
+    assert_eq!(page.body["uri"], "/profiles/new", "not a profile's page");
+    let form = block(&page.body, "layout.form");
+    assert_eq!(form["data"]["name"], "identity.new_profile", "{form}");
+    assert_eq!(form["data"]["allowed"], true, "{form}");
+
+    // What the form sends makes a profile of the account.
+    let made = app
+        .post(
+            "/api/v1/profiles",
+            &ana.auth,
+            json!({ "kind": "organization", "display_name": "Ana's Bakery" }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let me = app.get("/api/v1/me", &ana.auth).await.body;
+    assert_eq!(me["profiles"].as_array().unwrap().len(), 2);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

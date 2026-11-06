@@ -47,9 +47,36 @@ invites, moderation, admin, agents, layout, sign-in; v2: conversations,
 - **Spec layout**: una-rs keeps `/api/v1` in every path for now; moving it
   to `servers`, as v2 does, would let one generated client serve both.
 
-Done on una-rs: `Idempotency-Key`, the change stream, errors, lists, ids,
-images, media, `version` and `viewer`. To do: `next_cursor: null`, `ETag`,
-`GET /sync`, OAuth 2 PKCE.
+Done on una-rs: `Idempotency-Key`, the change stream, errors, lists
+(`next_cursor` always present, `null` on the last page), ids, images,
+media, `version` and `viewer`, and:
+
+- **`ETag`**: JSON answers to GETs up to 1 MiB carry a weak `ETag` (a
+  digest of the body) with `Cache-Control: private, no-cache` and `Vary:
+  authorization, cookie`; a matching `If-None-Match` (weak comparison,
+  lists and `*`) gets `304` without a body.
+- **`GET /sync?cursor=`** (`pollSync`): the same `SyncResponse` as `POST
+  /sync` with no holds or heads, so badges and notifications. Cursors work
+  for either.
+- **OAuth 2 with PKCE** for public clients: admins list clients in the
+  `oauth` settings (`id`, `name`, `redirect_uris`: `https://…`, a loopback
+  `http://127.0.0.1/…` or `http://[::1]/…` registered without a port and
+  matched with any, or a reverse-domain scheme such as
+  `com.unacms.desktop:/oauth`). The client opens the site's
+  `/oauth/authorize?response_type=code&client_id=&redirect_uri=&code_challenge=&code_challenge_method=S256&state=`
+  page; the signed-in viewer allows or denies (`POST /oauth/authorize`,
+  which answers `redirect_to`). `POST /oauth/token`
+  (`application/x-www-form-urlencoded` or JSON: `grant_type=authorization_code`,
+  `code`, `redirect_uri`, `client_id`, `code_verifier`) answers
+  `{access_token, token_type: "Bearer", expires_in, session_id}`: a native
+  session acting as the profile the viewer acted as. Codes last ten
+  minutes and are spent by any attempt. Errors are problem documents with
+  RFC 6749's `error` beside `code`. No refresh tokens: sessions last
+  `session_days` from their last use. A client whose requests carry an
+  `Origin` (a webview's `fetch`) needs that origin among the trusted ones,
+  like any browser client.
+
+To do: nothing from the agreement.
 
 ## Notification kinds
 

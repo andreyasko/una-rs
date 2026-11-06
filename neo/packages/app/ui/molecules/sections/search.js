@@ -22,6 +22,8 @@ import { appStatic } from 'app/lib/app-static'
 import KbAvoidingView from 'app/ui/atoms/kb-avoiding-view'
 import { BottomSheetScrollView } from 'app/ui/atoms/bottomsheet-scroll-view'
 import { useIsDesktop } from 'app/context/measure';
+import { NEO_BACKEND } from 'app/config'
+import { KIND_LABELS, searchPagePath, searchSuggestions } from 'app/lib/una-rs/search'
 
 export default function ElementSearch(oProps) {
     const { t } = useTranslation()
@@ -148,6 +150,11 @@ export function ElementSearchData(oProps) {
     const sUrlRedirect =
         '/search-keyword?keyword={keyword}' +
         (!!sSection ? '&section=' + sSection : '')
+    // una-rs has one search page, which takes the words as `q`.
+    const searchUrl = (keyword) =>
+        NEO_BACKEND === 'una-rs'
+            ? searchPagePath(keyword)
+            : sUrlRedirect.replace('{keyword}', keyword)
     const [inputValue, setInputValue] = useState('')
     const [popupContent, setPopupContent] = useState('')
     const { t } = useTranslation()
@@ -171,9 +178,7 @@ export function ElementSearchData(oProps) {
 
     const handleRedirect = () => {
         setBottomSheetData(false)
-        redirectdRef.current.redirect(
-            sUrlRedirect.replace('{keyword}', inputValue)
-        )
+        redirectdRef.current.redirect(searchUrl(inputValue))
     }
 
     const handleClose = (url) => {
@@ -210,6 +215,26 @@ export function ElementSearchData(oProps) {
         }
 
         try {
+            if (NEO_BACKEND === 'una-rs') {
+                const kinds = Object.fromEntries(
+                    Object.entries(KIND_LABELS).map(([kind, label]) => [kind, t(label)]),
+                )
+                const results = await searchSuggestions(
+                    value,
+                    { people: t('People'), kinds },
+                    controller.signal,
+                )
+                if (controller.signal.aborted) return
+                setPopupContent(results.length ? (
+                    <View className="w-full mt-1">
+                        {results.map((item, index) => (
+                            <SearchResults key={index} data={item} onPress={handleClose} />
+                        ))}
+                    </View>
+                ) : appStatic('components_content_empty'))
+                inputRef.current?.focus()
+                return
+            }
             const response = await fetcher(
                 '/api.php?r=system/get_data_search_api/TemplServicesSearch&params=' + JSON.stringify(params),
                 false,

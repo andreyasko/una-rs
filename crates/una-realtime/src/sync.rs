@@ -32,8 +32,8 @@ use sha2::{Digest, Sha256};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Problem};
-use utoipa::ToSchema;
+use una_kernel::http::{ApiResult, Json, Problem, Query};
+use utoipa::{IntoParams, ToSchema};
 
 /// Held entities one request may send.
 pub const MAX_HOLDS: usize = 2_000;
@@ -384,6 +384,38 @@ pub(crate) async fn sync(
     viewer: Viewer,
     Json(request): Json<SyncRequest>,
 ) -> ApiResult<Json<SyncResponse>> {
+    let (response, _) = round(&state, &viewer, &request, true).await?;
+    Ok(Json(response))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PollQuery {
+    /// The cursor from the previous answer; absent the first time.
+    pub cursor: Option<String>,
+}
+
+/// What changed for the acting profile since `cursor`, for a client that
+/// polls and keeps nothing: badge counts and new notifications, no held
+/// entities or lists. Clients that keep things use `POST /sync`.
+#[utoipa::path(
+    get, path = "/sync", tag = "realtime", operation_id = "pollSync", params(PollQuery),
+    responses(
+        (status = 200, body = SyncResponse),
+        (status = 401, body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn poll(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(query): Query<PollQuery>,
+) -> ApiResult<Json<SyncResponse>> {
+    let request = SyncRequest {
+        cursor: query.cursor,
+        holds: Vec::new(),
+        heads: BTreeMap::new(),
+    };
     let (response, _) = round(&state, &viewer, &request, true).await?;
     Ok(Json(response))
 }

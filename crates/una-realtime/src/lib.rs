@@ -93,7 +93,7 @@ impl Module for RealtimeModule {
         r.routes(
             OpenApiRouter::new()
                 .routes(routes!(connect))
-                .routes(routes!(sync::sync)),
+                .routes(routes!(sync::sync, sync::poll)),
         );
     }
 }

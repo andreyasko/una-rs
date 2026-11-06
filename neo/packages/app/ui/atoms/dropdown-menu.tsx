@@ -159,7 +159,8 @@ function DropdownMenuPopup({
 }: DropdownMenuPopupProps) {
     const DropdownMenuItem = getDropdownMenuItem();
     const redirectdRef = useRef<RedirectHandle | null>(null);
-    const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+    // Never undefined: the popup below would then keep its own state and not say when it opens.
+    const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen ?? false);
     const isControlled = openProp !== undefined;
     const isOpen = isControlled ? openProp : uncontrolledOpen;
     const openModalByUrl = useOpenModalByUrl();

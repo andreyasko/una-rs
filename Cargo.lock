@@ -4090,6 +4090,7 @@ dependencies = [
  "metrics",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "sqlx",
  "tokio",
  "tower",
@@ -4287,6 +4288,7 @@ dependencies = [
  "chacha20poly1305",
  "chrono",
  "data-encoding",
+ "form_urlencoded",
  "futures",
  "getrandom 0.4.3",
  "hmac",
@@ -4435,6 +4437,7 @@ dependencies = [
  "una-notify",
  "una-posts",
  "una-realtime",
+ "una-search",
  "una-social",
  "una-testkit",
  "una-timeline",
@@ -4573,6 +4576,8 @@ name = "una-search"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "chrono",
+ "futures",
  "serde",
  "serde_json",
  "sqlx",

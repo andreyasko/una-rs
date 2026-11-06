@@ -31,6 +31,10 @@ use crate::{Kind, LayoutSettings, MenuParams, kind};
 const CONCURRENT_BLOCKS: usize = 8;
 /// Largest block response read in-process.
 const MAX_BLOCK_BYTES: usize = 2 * 1024 * 1024;
+/// Values a path's query string may pass to blocks, and their sizes.
+const MAX_QUERY_VALUES: usize = 8;
+const MAX_QUERY_NAME: usize = 32;
+const MAX_QUERY_VALUE: usize = 200;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -42,7 +46,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ResolveQuery {
-    /// A path on the site, such as `/posts/123`.
+    /// A path on the site, such as `/posts/123`, maybe with a query string
+    /// (`/search?q=rust`) whose values go to the blocks that take them.
     pub path: String,
     #[serde(default)]
     pub platform: Platform,
@@ -98,6 +103,34 @@ pub struct ResolvedPage {
     pub splash: Option<crate::Splash>,
 }
 
+/// A requested path without its query string, and the values the query
+/// passes to blocks: up to [`MAX_QUERY_VALUES`] with plain lowercase names
+/// and short values, the first of each name. Others are ignored.
+fn split_query(path: &str) -> (&str, BTreeMap<String, String>) {
+    let Some((path, query)) = path.split_once('?') else {
+        return (path, BTreeMap::new());
+    };
+    let plain = |name: &str| {
+        name.len() <= MAX_QUERY_NAME
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    };
+    let mut values = BTreeMap::new();
+    for (name, value) in form_urlencoded::parse(query.as_bytes()) {
+        if values.len() == MAX_QUERY_VALUES {
+            break;
+        }
+        if plain(&name) && value.chars().count() <= MAX_QUERY_VALUE {
+            values
+                .entry(name.into_owned())
+                .or_insert_with(|| value.into_owned());
+        }
+    }
+    (path, values)
+}
+
 /// The segments of a requested path, or `None` if it can't name a page.
 fn segments(path: &str) -> Option<Vec<&str>> {
     let path = path.strip_prefix('/')?;
@@ -127,13 +160,15 @@ async fn resolve(
     viewer: MaybeViewer,
     Query(query): Query<ResolveQuery>,
 ) -> ApiResult<axum::response::Response> {
-    let parts = segments(&query.path).ok_or(Error::not_found("page"))?;
+    let (path, asked) = split_query(&query.path);
+    let parts = segments(path).ok_or(Error::not_found("page"))?;
     let cache = state.ext::<LayoutCache>();
     // Guests all get the same page: answer them from memory for a while.
+    // Not for query strings, which would let anyone fill the memory.
     let ttl = Duration::from_secs(u64::from(
         state.settings().get::<LayoutSettings>().guest_cache_seconds,
     ));
-    let guest_key = (viewer.0.is_none() && !ttl.is_zero())
+    let guest_key = (viewer.0.is_none() && !ttl.is_zero() && path.len() == query.path.len())
         .then(|| format!("{:?}|{}", query.platform, query.path));
     if let Some(body) = guest_key
         .as_deref()
@@ -178,7 +213,7 @@ async fn resolve(
     // Futures are lazy: at most `CONCURRENT_BLOCKS` of them run at once.
     let pending: Vec<_> = shown
         .iter()
-        .map(|b| fill(&state, &api, &viewer, b, &params, query.platform))
+        .map(|b| fill(&state, &api, &viewer, b, &params, &asked, query.platform))
         .collect();
     let filled: Vec<Result<Option<ResolvedBlock>>> = futures::stream::iter(pending)
         .buffered(CONCURRENT_BLOCKS)
@@ -219,13 +254,16 @@ async fn resolve(
 }
 
 /// A block with its data, or `None` when its type is gone or its module
-/// is disabled.
+/// is disabled. Values of the path's query string (`asked`) come after the
+/// path's own, and each is left out when it doesn't fit the block.
+#[allow(clippy::too_many_arguments)]
 async fn fill(
     state: &AppState,
     api: &ApiRouter,
     viewer: &MaybeViewer,
     row: &BlockRow,
     captured: &BTreeMap<String, String>,
+    asked: &BTreeMap<String, String>,
     platform: Platform,
 ) -> Result<Option<ResolvedBlock>> {
     let mut block = ResolvedBlock {
@@ -269,8 +307,17 @@ async fn fill(
                 Value::Object(map) => map.clone(),
                 _ => serde_json::Map::new(),
             };
+            let mut params = with_captures(spec, params, captured).params;
+            // Each value of the query string the block takes, if it fits.
+            for (name, value) in asked {
+                let one = BTreeMap::from([(name.clone(), value.clone())]);
+                let tried = with_captures(spec, params.clone(), &one).params;
+                if tried != params && spec.normalize(Value::Object(tried.clone())).is_ok() {
+                    params = tried;
+                }
+            }
             let url = spec
-                .normalize(Value::Object(with_captures(spec, params, captured).params))
+                .normalize(Value::Object(params))
                 .ok()
                 .and_then(|normalized| match normalized {
                     Value::Object(map) => endpoint_url(spec.endpoint, &map).ok(),
@@ -309,8 +356,9 @@ pub(crate) struct Filled {
 
 /// A parameter written as `"{name}"` takes the path segment `name`, so a
 /// profile page can list that profile's photos (`{"author": "{id}"}`); and
-/// a block that declares a parameter named like a segment gets the segment
-/// unless it sets the parameter itself. Blocks get no segments they don't
+/// a block that declares a parameter named like a segment, or like a value
+/// of the query string (`q` on `/search?q=rust`), gets it unless it sets
+/// the parameter itself. Blocks get no segments they don't
 /// declare, so blocks that refuse unknown parameters can sit on any page.
 pub(crate) fn with_captures(
     spec: &BlockSpec,
@@ -546,7 +594,14 @@ async fn preview(
     let page = &request.page;
     let pattern = Pattern::parse(&page.uri)
         .map_err(|_| Error::invalid("uri", "invalid_uri", "Not a page path."))?;
-    let params = match request.path.as_deref() {
+    let (path, asked) = match request.path.as_deref() {
+        Some(path) => {
+            let (path, asked) = split_query(path);
+            (Some(path), asked)
+        }
+        None => (None, BTreeMap::new()),
+    };
+    let params = match path {
         Some(path) => segments(path)
             .and_then(|parts| pattern.matches(&parts))
             .ok_or_else(|| {
@@ -591,7 +646,7 @@ async fn preview(
         .collect();
     let pending: Vec<_> = rows
         .iter()
-        .map(|b| fill(&state, &api, &viewer, b, &params, request.platform))
+        .map(|b| fill(&state, &api, &viewer, b, &params, &asked, request.platform))
         .collect();
     let filled: Vec<Result<Option<ResolvedBlock>>> = futures::stream::iter(pending)
         .buffered(CONCURRENT_BLOCKS)

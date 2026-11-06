@@ -33,7 +33,8 @@ use una_kernel::{
 };
 
 pub use api::{
-    CONFIRM_WINDOW_SECS, ProfileImage, profile_to_edit, recently_confirmed, set_profile_image,
+    CONFIRM_WINDOW_SECS, OAuthClient, OAuthSettings, ProfileImage, profile_to_edit,
+    recently_confirmed, set_profile_image,
 };
 pub use crypto::hash_password;
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
@@ -68,6 +69,7 @@ impl Module for IdentityModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<IdentitySettings>();
+        r.settings::<OAuthSettings>();
         r.extension(|state: AppState| async move { Identity::new(&state).await });
         r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
         r.on_change_detail(

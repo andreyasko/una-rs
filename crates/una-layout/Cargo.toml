@@ -40,6 +40,7 @@ una-media = { workspace = true }
 una-notify = { workspace = true }
 una-posts = { workspace = true }
 una-realtime = { workspace = true }
+una-search = { workspace = true }
 una-social = { workspace = true }
 una-testkit = { workspace = true }
 una-timeline = { workspace = true }

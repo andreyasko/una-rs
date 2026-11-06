@@ -1,17 +1,18 @@
 //! The middleware stack, outermost first: panic recovery, request ids,
-//! header redaction, tracing, security headers, CORS, compression, timeout
-//! and the default body limit, which upload routes raise for themselves.
+//! header redaction, tracing, security headers, CORS, compression, timeout,
+//! the default body limit, which upload routes raise for themselves, and
+//! `ETag`s on GETs.
 
 use std::any::Any;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, HttpBody};
 use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::http::header::{
-    AUTHORIZATION, CONTENT_TYPE, COOKIE, ETAG, ORIGIN, REFERRER_POLICY, RETRY_AFTER, SET_COOKIE,
-    X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, COOKIE, ETAG, IF_NONE_MATCH, ORIGIN,
+    REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, VARY, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
@@ -36,6 +37,8 @@ use una_kernel::http::ApiError;
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
 const CSRF_TOKEN: HeaderName = HeaderName::from_static("x-csrf-token");
+/// Largest answer given an `ETag`; bigger ones, and streams, go as they are.
+const MAX_TAGGED_BYTES: u64 = 1024 * 1024;
 
 pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppState> {
     let stack = ServiceBuilder::new()
@@ -77,6 +80,7 @@ pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppSt
 
     let origins = Arc::new(http.clone());
     router
+        .layer(middleware::from_fn(conditional))
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             let origins = origins.clone();
             async move { check_origin(&origins, request, next).await }
@@ -96,6 +100,73 @@ async fn check_origin(http: &HttpConfig, request: Request, next: Next) -> Respon
         return ApiError::new(StatusCode::FORBIDDEN, "origin_not_allowed").into_response();
     }
     next.run(request).await
+}
+
+/// JSON answers to GETs carry a weak `ETag`, a digest of the body, and a
+/// client that already has that body (`If-None-Match`) gets `304 Not
+/// Modified` without it. They're `private, no-cache`, and vary with who's
+/// asking: a client keeps its own copy and asks again each time. This
+/// saves sending the body, not building it.
+async fn conditional(request: Request, next: Next) -> Response {
+    if request.method() != Method::GET {
+        return next.run(request).await;
+    }
+    let wanted = request.headers().get(IF_NONE_MATCH).cloned();
+    let response = next.run(request).await;
+    let json = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|t| t.starts_with("application/json"));
+    let small = response
+        .body()
+        .size_hint()
+        .upper()
+        .is_some_and(|n| n <= MAX_TAGGED_BYTES);
+    if response.status() != StatusCode::OK
+        || !json
+        || !small
+        || response.headers().contains_key(ETAG)
+    {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal").into_response();
+    };
+    let tag = etag(&bytes);
+    let headers = &mut parts.headers;
+    headers.insert(ETAG, tag.clone());
+    if !headers.contains_key(CACHE_CONTROL) {
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    }
+    headers.append(VARY, HeaderValue::from_static("authorization, cookie"));
+    if wanted.is_some_and(|w| matches_tag(&w, &tag)) {
+        parts.status = StatusCode::NOT_MODIFIED;
+        parts.headers.remove(CONTENT_TYPE);
+        parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+        return Response::from_parts(parts, Body::empty());
+    }
+    Response::from_parts(parts, Body::from(bytes))
+}
+
+/// `W/"…"`: weak, because compression changes the bytes sent.
+fn etag(body: &[u8]) -> HeaderValue {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(body);
+    let hex: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
+    HeaderValue::from_str(&format!("W/\"{hex}\""))
+        .unwrap_or_else(|_| HeaderValue::from_static("W/\"\""))
+}
+
+/// Whether `If-None-Match` names `tag`, compared weakly, or is `*`.
+fn matches_tag(wanted: &HeaderValue, tag: &HeaderValue) -> bool {
+    let bare = |t: &str| t.trim().trim_start_matches("W/").to_owned();
+    let (Ok(wanted), Ok(tag)) = (wanted.to_str(), tag.to_str()) else {
+        return false;
+    };
+    let tag = bare(tag);
+    wanted.split(',').any(|w| w.trim() == "*" || bare(w) == tag)
 }
 
 /// Request count and latency per matched route.

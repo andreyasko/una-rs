@@ -277,8 +277,9 @@ const BUDGETS: &[Budget] = &[
         operation: "searchContent",
         viewer: As::Guest,
         path: |_| "/api/v1/search/content?q=rust".into(),
+        // Hits carry cards (one query per kind) and authors, both kept in memory.
         warm: 1,
-        cold: 1,
+        cold: 3,
     },
     Budget {
         operation: "listTagged",

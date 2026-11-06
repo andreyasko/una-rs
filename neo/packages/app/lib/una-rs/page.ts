@@ -191,6 +191,7 @@ export function toUser(me: Schema<'Me'> | null) {
     if (!me) return undefined;
     const profile: any = me.profiles?.find((p: any) => p.id === me.active_profile_id) ?? me.profiles?.[0];
     if (!profile) return undefined;
+    const acting = (me.profiles ?? []).filter((p: any) => p.kind !== 'group');
     return {
         id: profile.id,
         account_id: (me.account as any)?.id,
@@ -205,8 +206,14 @@ export function toUser(me: Schema<'Me'> | null) {
         confirm_pending: false,
         profile_required: false,
         informer: [] as any[],
-        // The header tools una-rs has: notifications, not UNA's messenger.
-        toolbar: ['notifications-preview'],
+        // The header tools una-rs has: search and notifications, not UNA's messenger.
+        toolbar: ['search', 'notifications-preview'],
+        // For the profile switcher: how many profiles the account acts as, and the
+        // "add profile" items (UNA's `sys_add_profile`) when it may add one. una-rs
+        // checks the limit when one is added, so none is given here.
+        profiles_count: acting.length,
+        profiles_limit: 0,
+        menu: { items: (me.permissions ?? []).includes('identity.profiles.create') ? [{ name: 'profiles/new', title: 'Profile' }] : [] },
     };
 }
 
@@ -231,6 +238,12 @@ async function builtInPage(path: string, cookie: string | undefined, user: any) 
             user,
         } as PageData,
     });
+    // An app asking to sign in (OAuth 2): its Allow / Deny page.
+    const [route, query] = path.split('?');
+    if (route === 'oauth/authorize') {
+        const ask = Object.fromEntries(new URLSearchParams(query ?? ''));
+        return page('oauth/authorize', 'una-rs:oauth', { id: 1, type: 'una_rs_oauth', data: { ask, path: '/' + path } });
+    }
     if (path === 'logout') {
         // Ends the session at una-rs; NEO's logout element then clears the client.
         await unaRsRequest('/api/v1/auth/logout', { method: 'POST', body: {}, cookie });
@@ -252,6 +265,12 @@ const ALIASES: Record<string, string> = {
 };
 
 function alias(path: string): string {
+    // UNA's search results page, which NEO's search box opens, is una-rs's `/search`.
+    const keyword = path.match(/^\/search-keyword(?:\?(.*))?$/);
+    if (keyword) {
+        const q = new URLSearchParams(keyword[1] ?? '').get('keyword') ?? '';
+        return q ? `/search?${new URLSearchParams({ q })}` : '/search';
+    }
     return ALIASES[path] ?? path;
 }
 

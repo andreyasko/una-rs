@@ -179,7 +179,9 @@ const getData = cache(async (path: string, searchParamsKey: string): Promise<Una
 
     // Pilot: the page comes from una-rs (app/lib/una-rs), uncached.
     if (USES_UNA_RS) {
-        const page = await unaRsPage(path, cookieString);
+        // The query goes along: blocks take its values (`/search?q=`).
+        const search = pagePath([], search_params, true).slice(1);
+        const page = await unaRsPage(path + search, cookieString);
         return { data: page.data as UnaPage, code: page.code };
     }
     const tenant = await requestTenant();

@@ -9,6 +9,11 @@ import { fetcher } from 'app/lib/fetcher';
 import { useFetch } from 'app/lib/hooks/use-fetch';
 import { BlockWrapper as BlockWrapperJs } from 'app/components/block-wrapper'
 import RadioButton from 'app/ui/atoms/radiobutton'
+import { NEO_BACKEND } from 'app/config'
+import { accountProfiles, switchProfile } from 'app/lib/una-rs/profiles'
+import { useQuery } from '@tanstack/react-query'
+
+const ON_UNA_RS = NEO_BACKEND === 'una-rs';
 
 // JS component: every prop is optional (as in components/block.tsx).
 const BlockWrapper = BlockWrapperJs as ComponentType<Record<string, any>>;
@@ -55,8 +60,9 @@ export default function ProfileSwitcher({ className, children, hideTitle, listOn
 
     const handleSwitch = async (id: SwitcherProfile['id']) => {
         try {
-            const result = await fetcher('/api.php?r=system/switch_profile/TemplServiceAccount&params[]=' + id);
-            const user = result?.data;
+            const user = ON_UNA_RS
+                ? await switchProfile(String(id))
+                : (await fetcher('/api.php?r=system/switch_profile/TemplServiceAccount&params[]=' + id))?.data;
             // UNA answers a refused switch with error text: keep the current profile and the list open.
             if (!user || typeof user !== 'object' || user.id != id) {
                 console.warn('Profile switch refused:', user);
@@ -72,10 +78,17 @@ export default function ProfileSwitcher({ className, children, hideTitle, listOn
     // Loaded when the modal opens; staleTime 0 re-checks on every open (cached list shows meanwhile).
     // The last param is show_all: without it UNA leaves out the active profile.
     const { data: sResponse } = useFetch<SwitcherResponse>(
-        show ? '/api.php?r=system/account_profile_switcher/TemplServiceProfiles&params=' + encodeURIComponent('[0,null,"",1]') : null,
+        show && !ON_UNA_RS ? '/api.php?r=system/account_profile_switcher/TemplServiceProfiles&params=' + encodeURIComponent('[0,null,"",1]') : null,
         { staleTime: 0 }
     );
-    const data = sResponse?.data?.[0]?.data;
+    // una-rs: every profile of the account, from `/me`.
+    const { data: rsData } = useQuery({
+        queryKey: ['una-rs', 'profile-switcher'],
+        queryFn: () => accountProfiles(true),
+        enabled: show && ON_UNA_RS,
+        staleTime: 0,
+    });
+    const data: SwitcherData | undefined = ON_UNA_RS ? rsData : sResponse?.data?.[0]?.data;
     const profileList = data?.profiles;
     const menuItems: AddProfileItem[] | undefined = currentUser ? currentUser.menu?.items : undefined;
     const addItems = menuItems ?? [];

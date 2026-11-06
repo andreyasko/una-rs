@@ -2,14 +2,16 @@
  * The `una_rs_block` element: one block of a una-rs page, drawn by the
  * component for its kind. Data is typed per kind by the generated client.
  */
-import { useEffect, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { isWeb } from 'app/lib/util';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { BlockWrapper as JsBlockWrapper } from 'app/components/block-wrapper';
 import { useCurrentUser } from 'app/context/user';
+import { Input, NeoButton } from 'app/design/controls';
 import { Text } from 'app/design/typography';
-import { View } from 'app/design/view';
+import { Row, View } from 'app/design/view';
+import { useRouter } from 'app/lib/hooks/router';
 import Link from 'app/ui/atoms/link';
 import { refreshLists } from 'app/lib/una-rs/actions';
 import { useMyGroups } from 'app/lib/una-rs/my-groups';
@@ -18,9 +20,10 @@ import { rs, type BlockData, type BlockKind, type Page, type TypedBlock } from '
 import type { PreviewBlock } from 'app/lib/una-rs/samples';
 import { CommentComposer, FeedComposer } from './actions';
 import { AgentChat } from './agent-chat';
-import { ActivityCard, CommentItem, DiscussionCard, GroupCard, InviteItem, NotificationItem, PostCard } from './cards';
+import { ActivityCard, CommentItem, DiscussionCard, GroupCard, HitCard, InviteItem, NotificationItem, PostCard, ProfileCard } from './cards';
 import { FormBlock } from './form';
 import { RsListBlock } from './list-block';
+import { BlockTitle } from 'app/ui/molecules/page/page-block';
 import { AlbumCard, AlbumView, FileItemCard, FileItemView } from './media-items';
 import {
     CategoriesView,
@@ -121,6 +124,72 @@ function feed<K extends 'timeline.home' | 'timeline.for_you' | 'timeline.profile
     };
 }
 
+/** The words a search block was given: its endpoint's `q`. */
+function searchWords(endpoint: string | null | undefined): string {
+    const query = endpoint?.split('?')[1];
+    return query ? (new URLSearchParams(query).get('q') ?? '') : '';
+}
+
+/** Where a search for `words` is: the search page with them in its URL. */
+function searchPath(words: string): string {
+    const q = words.trim();
+    return q ? `/search?${new URLSearchParams({ q })}` : '/search';
+}
+
+const HITS_LIST = list<'search.content'>(HitCard, 'w-full', 'Nothing found.');
+
+/** Found content, under a box to search again, as UNA's search page. */
+function SearchContentBlock({ block }: { block: TypedBlock<'search.content'> }) {
+    const { t } = useTranslation();
+    const router = useRouter();
+    const words = searchWords(block.endpoint);
+    const [value, setValue] = useState(words);
+    useEffect(() => setValue(words), [words]);
+    const Hits = HITS_LIST;
+    const go = () => router.push(searchPath(value));
+    return (
+        <View className="gap-3">
+            <Row className="items-center gap-2">
+                <Input
+                    className="w-full flex-1 min-w-0"
+                    rounded="full"
+                    role="searchbox"
+                    aria-label={t('Search')}
+                    placeholder={t('Search') + '...'}
+                    value={value}
+                    onChangeText={setValue}
+                    onSubmitEditing={go}
+                />
+                <NeoButton style="bordered" controlSize="small" label={t('Search')} onPress={go} />
+            </Row>
+            {words ? <Hits block={block} /> : <Text className="py-6 text-center text-sm text-muted-foreground">{t('Type what you’re looking for.')}</Text>}
+        </View>
+    );
+}
+
+/** People whose name or handle match; nothing when none do. */
+function SearchProfilesBlock({ block }: { block: TypedBlock<'search.profiles'> }) {
+    const { t } = useTranslation();
+    const people = block.data ?? [];
+    if (!people.length) return null;
+    return (
+        <View className="gap-2">
+            {!!block.title && (
+                <BlockTitle isBg={false} isPad={false} rounded={false}>
+                    {t(block.title)}
+                </BlockTitle>
+            )}
+            <View className="flex-row flex-wrap -mx-1">
+                {people.map((profile) => (
+                    <View key={profile.id} className="w-full sm:w-1/2 lg:w-1/3 p-1">
+                        <ProfileCard item={profile} />
+                    </View>
+                ))}
+            </View>
+        </View>
+    );
+}
+
 /** A block that shows one thing, on the block's surface. */
 function view<K extends BlockKind>(View: ComponentType<{ data: NonNullable<BlockData[K]> }>) {
     return function ViewKind({ block }: { block: TypedBlock<K> }) {
@@ -151,6 +220,8 @@ const LISTS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'files.list': list<'files.list'>(FileItemCard, 'w-full', 'No files yet.'),
     'albums.list': list<'albums.list'>(AlbumCard, 'bx_posts', 'No albums yet.'),
     'albums.items': list<'albums.items'>(FileItemCard, 'bx_photos', 'This album is empty.'),
+    'search.content': SearchContentBlock,
+    'search.profiles': SearchProfilesBlock,
 };
 
 const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {

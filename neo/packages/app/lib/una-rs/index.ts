@@ -28,6 +28,8 @@ const MENUS: Record<string, string> = {
     sys_site: 'main',
     sys_tabbar: 'main',
     sys_account_popup: 'account',
+    // NEO's account menu (`menu_items.objects.account`), under the avatar.
+    sys_account_notifications: 'account',
     sys_profile_stats: 'account',
     sys_footer: 'footer',
 };
@@ -41,10 +43,17 @@ async function fetchMenu(url: string) {
     } catch {
         object = '';
     }
+    // UNA's member toolbar tells NEO which header tools guests get: una-rs has search.
+    if (object === 'sys_toolbar_member') return { status: 200, data: { items: [{ name: 'search' }] } };
     const name = MENUS[object];
     if (!name) return { status: 200, data: { items: [] } };
     const [items, messages] = await Promise.all([menuItems(name), catalog(i18n.language || 'en')]);
-    return { status: 200, data: menuContent(items, messages) };
+    const content = menuContent(items, messages);
+    // UNA's account menu starts with the profile switcher, which NEO draws from this item.
+    if (object === 'sys_account_notifications') {
+        content.items.unshift({ id: 'switch-profile', name: 'switch-profile', title: '', link: '{switch_profile}', icon: '', subitems: [] } as (typeof content.items)[number]);
+    }
+    return { status: 200, data: content };
 }
 
 /** Several of NEO's menus are one una-rs menu: ask for it once a minute at most. */

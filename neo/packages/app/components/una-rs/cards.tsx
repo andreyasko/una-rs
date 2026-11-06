@@ -13,6 +13,7 @@ import ElementTime from 'app/ui/atoms/time';
 import Profile from 'app/ui/molecules/profile/profile';
 import { removeCached, refreshLists } from 'app/lib/una-rs/actions';
 import { paths, profileProps, rs, unix, type Schema } from 'app/lib/una-rs/client';
+import { KIND_LABELS } from 'app/lib/una-rs/search';
 import { useRsList } from 'app/lib/una-rs/use-list';
 import { CommentComposer, ItemActions, ReactButton } from './actions';
 import { RsLinks, RsPoll, RsVideos } from './attachments';
@@ -244,6 +245,28 @@ export function ProfileCard({ item: profile }: { item: Schema<'Profile'> }) {
                 </View>
             </Row>
             {!!profile.about && <UnitText skeleton={false} skeletonClassName="" text={profile.about} numberOfLines={2} className="text-sm text-secondary-foreground" />}
+        </UnitWrapper>
+    );
+}
+
+/** A found item: its kind, title and text, and who posted it. */
+export function HitCard({ item: hit }: { item: Schema<'Hit'> }) {
+    const { t } = useTranslation();
+    const href = paths.item(hit.kind, hit.id);
+    const label = KIND_LABELS[hit.kind];
+    const body = (
+        <View className="gap-1">
+            {!!label && <Text className="text-xs text-muted-foreground">{t(label)}</Text>}
+            {!!hit.card.title && <UnitTitle title={hit.card.title} skeleton={false} />}
+            {!!hit.card.text && <UnitText skeleton={false} skeletonClassName="" text={hit.card.text} numberOfLines={3} className="text-sm text-secondary-foreground" />}
+        </View>
+    );
+    return (
+        <UnitWrapper data={{ id: hit.id, url: '' }} module="bx_timeline" as="list" padding="p-4 gap-3" className="mb-0.5 sm:mb-3">
+            <View className="flex-1 min-w-0 gap-3">
+                <RsAuthor profile={hit.author ?? null} at={hit.published_at ?? undefined} size="sm" />
+                {href ? <Link href={href}>{body}</Link> : body}
+            </View>
         </UnitWrapper>
     );
 }

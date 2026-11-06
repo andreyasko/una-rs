@@ -829,3 +829,142 @@ async fn sessions_can_be_listed_and_revoked(pool: PgPool) {
         "the current session stays signed in"
     );
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn public_clients_sign_in_with_pkce(pool: PgPool) {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    use una_identity::{OAuthClient, OAuthSettings};
+
+    let app = app(&pool).await;
+    let client = |uris: &[&str]| OAuthSettings {
+        clients: vec![OAuthClient {
+            id: "una.desktop".into(),
+            name: "UNA Desktop".into(),
+            redirect_uris: uris.iter().map(|u| (*u).to_owned()).collect(),
+        }],
+    };
+    let settings = app.state().settings();
+    assert!(
+        settings
+            .update(app.state().db(), client(&["http://example.com/cb"]))
+            .await
+            .is_err(),
+        "plain http is only for loopback"
+    );
+    settings
+        .update(app.state().db(), client(&["http://127.0.0.1/callback"]))
+        .await
+        .unwrap();
+    let ana = app.register("ana@example.com", "ana").await;
+
+    let (status, body) = app
+        .get("/api/v1/oauth/clients/una.desktop", &Auth::None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["name"], "UNA Desktop");
+
+    let verifier = "a-verifier-long-enough-to-be-a-real-pkce-verifier-0123";
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(Sha256::digest(verifier.as_bytes()));
+    let authorize = |redirect: &str, deny: bool| {
+        json!({
+            "client_id": "una.desktop",
+            "redirect_uri": redirect,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": "xyz",
+            "deny": deny,
+        })
+    };
+    let redirect = "http://127.0.0.1:53682/callback";
+
+    // Unregistered places are refused, never sent to; guests can't approve.
+    let (status, body) = app
+        .post(
+            "/api/v1/oauth/authorize",
+            &ana,
+            authorize("http://127.0.0.1:53682/other", false),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, _) = app
+        .post(
+            "/api/v1/oauth/authorize",
+            &Auth::None,
+            authorize(redirect, false),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Saying no tells the client so.
+    let (_, body) = app
+        .post("/api/v1/oauth/authorize", &ana, authorize(redirect, true))
+        .await;
+    assert_eq!(
+        body["redirect_to"],
+        format!("{redirect}?error=access_denied&state=xyz")
+    );
+
+    let code = || {
+        let body = authorize(redirect, false);
+        let (app, ana) = (&app, &ana);
+        async move {
+            let (status, body) = app.post("/api/v1/oauth/authorize", ana, body).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let to = body["redirect_to"].as_str().unwrap().to_owned();
+            assert!(to.starts_with(&format!("{redirect}?code=")), "{to}");
+            assert!(to.ends_with("&state=xyz"), "{to}");
+            to.split("code=")
+                .nth(1)
+                .unwrap()
+                .split('&')
+                .next()
+                .unwrap()
+                .to_owned()
+        }
+    };
+    let exchange = |code: String, verifier: &'static str| {
+        let form = format!(
+            "grant_type=authorization_code&code={code}&redirect_uri={}&client_id=una.desktop&code_verifier={verifier}",
+            form_urlencoded::byte_serialize(redirect.as_bytes()).collect::<String>(),
+        );
+        let request = Request::post("/api/v1/oauth/token")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(form))
+            .unwrap();
+        let app = &app;
+        async move {
+            let (status, body, _) = app.send(request).await;
+            (status, body)
+        }
+    };
+
+    // A wrong verifier spends the code.
+    let first = code().await;
+    let (status, body) = exchange(
+        first.clone(),
+        "the-wrong-verifier-but-the-right-length-0123456789",
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "invalid_grant");
+    assert_eq!(body["code"], "invalid_grant");
+    let (status, _) = exchange(first, verifier).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "spent");
+
+    // The right one gets a session, once.
+    let second = code().await;
+    let (status, body) = exchange(second.clone(), verifier).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["token_type"], "Bearer");
+    let token = Auth::Bearer(body["access_token"].as_str().unwrap().to_owned());
+    let (status, me) = app.get("/api/v1/me", &token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["account"]["email"], "ana@example.com");
+    let (status, body) = exchange(second, verifier).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_grant"))
+    );
+}

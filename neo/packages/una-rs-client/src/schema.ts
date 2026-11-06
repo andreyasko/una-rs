@@ -2537,6 +2537,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lets a client sign in as the viewer's account, acting as the profile
+         *     the viewer acts as now, or tells it the viewer said no. A client or
+         *     redirect URI that isn't registered is refused here, never redirected to.
+         */
+        post: operations["authorizeOAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/clients/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A client people may be asked to let in, by its `client_id`. */
+        get: operations["getOAuthClient"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trades an authorization code and its PKCE verifier for a bearer
+         *     session, once. A code tried with the wrong verifier, client or redirect
+         *     URI is spent.
+         */
+        post: operations["oauthToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/photos": {
         parameters: {
             query?: never;
@@ -3040,7 +3099,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Content matching the words that the viewer may see, newest first. */
+        /**
+         * Content matching the words that the viewer may see, newest first, with
+         *     each item's card and author.
+         */
         get: operations["searchContent"];
         put?: never;
         post?: never;
@@ -3077,7 +3139,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * What changed for the acting profile since `cursor`, for a client that
+         *     polls and keeps nothing: badge counts and new notifications, no held
+         *     entities or lists. Clients that keep things use `POST /sync`.
+         */
+        get: operations["pollSync"];
         put?: never;
         /**
          * What changed for the acting profile since `cursor`: held entities that
@@ -3386,6 +3453,25 @@ export interface components {
             ip?: string | null;
             /** Format: date-time */
             created_at: string;
+        };
+        AuthorizeRequest: {
+            client_id: string;
+            redirect_uri: string;
+            /** @description `S256` of the client's code verifier, base64url without padding. */
+            code_challenge: string;
+            /** @description Only `S256`. */
+            code_challenge_method: string;
+            /** @description Sent back unchanged. */
+            state?: string | null;
+            /** @description The viewer said no: the client is told `access_denied`. */
+            deny?: boolean;
+        };
+        AuthorizeResult: {
+            /**
+             * @description Where to send the browser: the client's redirect URI with a `code`
+             *     (or an `error`) and the `state`.
+             */
+            redirect_to: string;
         };
         BlockDefinition: components["schemas"]["BlockInput"] & {
             id: components["schemas"]["Id"];
@@ -3852,9 +3938,15 @@ export interface components {
             /** @description The `version` it came with. */
             version: string;
         };
+        /** @description A found item, as a feed shows it. */
         Hit: {
-            content_id: components["schemas"]["Id"];
+            id: components["schemas"]["Id"];
+            /** @description `post`, `discussion`, `feed_post`, … */
             kind: string;
+            author?: components["schemas"]["Profile"] | null;
+            card: components["schemas"]["Card"];
+            /** Format: date-time */
+            published_at?: string | null;
         };
         /**
          * @description Time-ordered identifier, encoded in JSON as a decimal string.
@@ -4431,6 +4523,32 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description What the consent page shows of a client. */
+        OAuthClientInfo: {
+            id: string;
+            name: string;
+        };
+        /** @description A token request, form-encoded as RFC 6749 says, or JSON. */
+        OAuthTokenRequest: {
+            /** @description `authorization_code`. */
+            grant_type: string;
+            code: string;
+            redirect_uri: string;
+            client_id: string;
+            code_verifier: string;
+        };
+        OAuthTokenResponse: {
+            /** @description A session token: send it as `Authorization: Bearer`. */
+            access_token: string;
+            /** @description `Bearer`. */
+            token_type: string;
+            /**
+             * Format: int64
+             * @description Seconds until it expires unused.
+             */
+            expires_in: number;
+            session_id: components["schemas"]["Id"];
+        };
         OpenReport: {
             id: components["schemas"]["Id"];
             target_id: components["schemas"]["Id"];
@@ -4492,7 +4610,7 @@ export interface components {
             title_key?: string | null;
             visible_to?: string[] | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Activity: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4512,9 +4630,10 @@ export interface components {
                  */
                 version: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_AdminAccount: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4530,9 +4649,10 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Album: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4561,9 +4681,10 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_AuditEntry: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4575,9 +4696,10 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Comment: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4596,26 +4718,29 @@ export interface components {
                 edited_at?: string | null;
                 viewer?: components["schemas"]["ItemViewer"] | null;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Connected: {
             items: {
                 profile: components["schemas"]["Profile"];
                 /** Format: date-time */
                 since: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_ContextItem: {
             items: {
                 content_id: components["schemas"]["Id"];
                 kind: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Discussion: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4650,9 +4775,10 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_FavoriteItem: {
             items: {
                 content_id: components["schemas"]["Id"];
@@ -4660,9 +4786,10 @@ export interface components {
                 /** Format: date-time */
                 favorited_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_FileItem: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4696,9 +4823,10 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Group: {
             items: {
                 /** @description Also the group's profile id. */
@@ -4715,17 +4843,24 @@ export interface components {
                 created_at: string;
                 viewer?: components["schemas"]["ViewerMembership"] | null;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Hit: {
             items: {
-                content_id: components["schemas"]["Id"];
+                id: components["schemas"]["Id"];
+                /** @description `post`, `discussion`, `feed_post`, … */
                 kind: string;
+                author?: components["schemas"]["Profile"] | null;
+                card: components["schemas"]["Card"];
+                /** Format: date-time */
+                published_at?: string | null;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_InvitationRequest: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4737,9 +4872,10 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Invite: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4753,9 +4889,10 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Member: {
             items: {
                 profile: components["schemas"]["Profile"];
@@ -4764,9 +4901,10 @@ export interface components {
                 /** Format: date-time */
                 since: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Notification: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4786,9 +4924,10 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_OpenReport: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4805,9 +4944,10 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_PendingItem: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4819,9 +4959,10 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_Post: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4858,9 +4999,10 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_ReactedBy: {
             items: {
                 profile: components["schemas"]["Profile"];
@@ -4868,9 +5010,10 @@ export interface components {
                 /** Format: date-time */
                 at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_RunInfo: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4891,17 +5034,19 @@ export interface components {
                 /** Format: date-time */
                 finished_at?: string | null;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_TaggedItem: {
             items: {
                 content_id: components["schemas"]["Id"];
                 kind: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description A page of results. `next_cursor` is absent on the last page. */
+        /** @description A page of results. */
         Page_ThreadInfo: {
             items: {
                 id: components["schemas"]["Id"];
@@ -4911,7 +5056,8 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
             }[];
-            next_cursor?: string | null;
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
         };
         Participant: {
             profile: components["schemas"]["Profile"];
@@ -10489,7 +10635,10 @@ export interface operations {
     resolvePage: {
         parameters: {
             query: {
-                /** @description A path on the site, such as `/posts/123`. */
+                /**
+                 * @description A path on the site, such as `/posts/123`, maybe with a query string
+                 *     (`/search?q=rust`) whose values go to the blocks that take them.
+                 */
                 path: string;
                 platform?: components["schemas"]["Platform"];
             };
@@ -11240,6 +11389,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnreadCount"];
+                };
+            };
+        };
+    };
+    authorizeOAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthorizeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizeResult"];
+                };
+            };
+            /** @description `invalid_client`, `invalid_redirect_uri` or an invalid challenge. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getOAuthClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClientInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    oauthToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["OAuthTokenRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthTokenResponse"];
+                };
+            };
+            /** @description RFC 6749's `invalid_request`, `invalid_grant` or `unsupported_grant_type`, in `error` and `code`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_client`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -12438,9 +12697,12 @@ export interface operations {
     };
     searchContent: {
         parameters: {
-            query: {
-                /** @description Words to find. Supports quotes, `or` and `-word`. */
-                q: string;
+            query?: {
+                /**
+                 * @description Words to find. Supports quotes, `or` and `-word`. Without words
+                 *     nothing is found.
+                 */
+                q?: string;
                 /** @description Only this kind, for example `post` or `discussion`. */
                 kind?: string;
                 cursor?: string;
@@ -12464,9 +12726,12 @@ export interface operations {
     };
     searchProfiles: {
         parameters: {
-            query: {
-                /** @description Part of a display name or the start of a handle. */
-                q: string;
+            query?: {
+                /**
+                 * @description Part of a display name or the start of a handle. Without it nothing
+                 *     is found.
+                 */
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -12480,6 +12745,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Profile"][];
+                };
+            };
+        };
+    };
+    pollSync: {
+        parameters: {
+            query?: {
+                /** @description The cursor from the previous answer; absent the first time. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

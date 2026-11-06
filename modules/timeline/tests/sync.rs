@@ -223,6 +223,41 @@ async fn notifications_follow_the_cursor(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn polling_brings_badges_and_notifications(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = say(&app, &ana, "Poll me").await;
+    let poll = |cursor: Option<&str>| {
+        let path = match cursor {
+            Some(c) => format!("/api/v1/sync?cursor={c}"),
+            None => "/api/v1/sync".to_owned(),
+        };
+        let auth = ana.auth.clone();
+        let app = &app;
+        async move {
+            let reply = app.get(&path, &auth).await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+            reply.body
+        }
+    };
+    let start = poll(None).await;
+    assert_eq!(start["badges"]["notifications"], 0);
+    react(&app, &bob, &post).await;
+    app.kernel.run_pending().await.unwrap();
+    let next = poll(start["cursor"].as_str()).await;
+    assert_eq!(next["changes"][0]["type"], "notification", "{next}");
+    assert_eq!(next["badges"]["notifications"], 1);
+    assert_eq!(next["lists"], json!({}), "no lists without heads");
+    // The same cursor works for either kind of sync.
+    let posted = sync(&app, &ana, json!({ "cursor": next["cursor"] })).await;
+    assert_eq!(posted["changes"], json!([]));
+    assert_eq!(
+        app.get("/api/v1/sync", &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn sync_is_for_members_and_bounded(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;

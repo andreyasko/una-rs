@@ -6577,7 +6577,7 @@
           {
             "name": "path",
             "in": "query",
-            "description": "A path on the site, such as `/posts/123`.",
+            "description": "A path on the site, such as `/posts/123`, maybe with a query string\n(`/search?q=rust`) whose values go to the blocks that take them.",
             "required": true,
             "schema": {
               "type": "string"
@@ -7561,6 +7561,144 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UnreadCount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/authorize": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Lets a client sign in as the viewer's account, acting as the profile\nthe viewer acts as now, or tells it the viewer said no. A client or\nredirect URI that isn't registered is refused here, never redirected to.",
+        "operationId": "authorizeOAuth",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_client`, `invalid_redirect_uri` or an invalid challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/clients/{id}": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "A client people may be asked to let in, by its `client_id`.",
+        "operationId": "getOAuthClient",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthClientInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/token": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Trades an authorization code and its PKCE verifier for a bearer\nsession, once. A code tried with the wrong verifier, client or redirect\nURI is spent.",
+        "operationId": "oauthToken",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "RFC 6749's `invalid_request`, `invalid_grant` or `unsupported_grant_type`, in `error` and `code`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_client`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -9237,14 +9375,14 @@
         "tags": [
           "search"
         ],
-        "summary": "Content matching the words that the viewer may see, newest first.",
+        "summary": "Content matching the words that the viewer may see, newest first, with\neach item's card and author.",
         "operationId": "searchContent",
         "parameters": [
           {
             "name": "q",
             "in": "query",
-            "description": "Words to find. Supports quotes, `or` and `-word`.",
-            "required": true,
+            "description": "Words to find. Supports quotes, `or` and `-word`. Without words\nnothing is found.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -9301,8 +9439,8 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Part of a display name or the start of a handle.",
-            "required": true,
+            "description": "Part of a display name or the start of a handle. Without it nothing\nis found.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -9325,6 +9463,53 @@
       }
     },
     "/api/v1/sync": {
+      "get": {
+        "tags": [
+          "realtime"
+        ],
+        "summary": "What changed for the acting profile since `cursor`, for a client that\npolls and keeps nothing: badge counts and new notifications, no held\nentities or lists. Clients that keep things use `POST /sync`.",
+        "operationId": "pollSync",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "The cursor from the previous answer; absent the first time.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "realtime"
@@ -10437,6 +10622,54 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "AuthorizeRequest": {
+        "type": "object",
+        "required": [
+          "client_id",
+          "redirect_uri",
+          "code_challenge",
+          "code_challenge_method"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "redirect_uri": {
+            "type": "string"
+          },
+          "code_challenge": {
+            "type": "string",
+            "description": "`S256` of the client's code verifier, base64url without padding."
+          },
+          "code_challenge_method": {
+            "type": "string",
+            "description": "Only `S256`."
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sent back unchanged."
+          },
+          "deny": {
+            "type": "boolean",
+            "description": "The viewer said no: the client is told `access_denied`."
+          }
+        }
+      },
+      "AuthorizeResult": {
+        "type": "object",
+        "required": [
+          "redirect_to"
+        ],
+        "properties": {
+          "redirect_to": {
+            "type": "string",
+            "description": "Where to send the browser: the client's redirect URI with a `code`\n(or an `error`) and the `state`."
           }
         }
       },
@@ -12075,16 +12308,40 @@
       },
       "Hit": {
         "type": "object",
+        "description": "A found item, as a feed shows it.",
         "required": [
-          "content_id",
-          "kind"
+          "id",
+          "kind",
+          "card"
         ],
         "properties": {
-          "content_id": {
+          "id": {
             "$ref": "#/components/schemas/Id"
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "description": "`post`, `discussion`, `feed_post`, …"
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "Absent for anonymous items, except to their author and staff."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "card": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -13974,6 +14231,78 @@
           }
         }
       },
+      "OAuthClientInfo": {
+        "type": "object",
+        "description": "What the consent page shows of a client.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "OAuthTokenRequest": {
+        "type": "object",
+        "description": "A token request, form-encoded as RFC 6749 says, or JSON.",
+        "required": [
+          "grant_type",
+          "code",
+          "redirect_uri",
+          "client_id",
+          "code_verifier"
+        ],
+        "properties": {
+          "grant_type": {
+            "type": "string",
+            "description": "`authorization_code`."
+          },
+          "code": {
+            "type": "string"
+          },
+          "redirect_uri": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "code_verifier": {
+            "type": "string"
+          }
+        }
+      },
+      "OAuthTokenResponse": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "session_id"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "description": "A session token: send it as `Authorization: Bearer`."
+          },
+          "token_type": {
+            "type": "string",
+            "description": "`Bearer`."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until it expires unused."
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
       "OpenReport": {
         "type": "object",
         "required": [
@@ -14177,9 +14506,10 @@
       },
       "Page_Activity": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -14263,15 +14593,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_AdminAccount": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -14331,15 +14663,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Album": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -14464,15 +14798,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_AuditEntry": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -14524,15 +14860,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Comment": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -14618,15 +14956,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Connected": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -14653,15 +14993,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_ContextItem": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -14686,15 +15028,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Discussion": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -14856,15 +15200,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_FavoriteItem": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -14894,15 +15240,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_FileItem": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15055,15 +15403,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Group": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15132,31 +15482,57 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Hit": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
             "type": "array",
             "items": {
               "type": "object",
+              "description": "A found item, as a feed shows it.",
               "required": [
-                "content_id",
-                "kind"
+                "id",
+                "kind",
+                "card"
               ],
               "properties": {
-                "content_id": {
+                "id": {
                   "$ref": "#/components/schemas/Id"
                 },
                 "kind": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "`post`, `discussion`, `feed_post`, …"
+                },
+                "author": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Profile",
+                      "description": "Absent for anonymous items, except to their author and staff."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "card": {
+                  "$ref": "#/components/schemas/Card"
+                },
+                "published_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
                 }
               }
             }
@@ -15165,15 +15541,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_InvitationRequest": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15226,15 +15604,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Invite": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15281,15 +15661,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Member": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15323,15 +15705,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Notification": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15401,15 +15785,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_OpenReport": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15461,15 +15847,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_PendingItem": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15518,15 +15906,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_Post": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15702,15 +16092,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_ReactedBy": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15740,15 +16132,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_RunInfo": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15818,15 +16212,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_TaggedItem": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15851,15 +16247,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
       "Page_ThreadInfo": {
         "type": "object",
-        "description": "A page of results. `next_cursor` is absent on the last page.",
+        "description": "A page of results.",
         "required": [
-          "items"
+          "items",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -15894,7 +16292,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
           }
         }
       },
@@ -18374,6 +18773,14 @@
     "notify.list": {
       "endpoint": "/api/v1/notifications",
       "paged": true
+    },
+    "search.content": {
+      "endpoint": "/api/v1/search/content",
+      "paged": true
+    },
+    "search.profiles": {
+      "endpoint": "/api/v1/search/profiles",
+      "paged": false
     },
     "layout.form": {
       "endpoint": "/api/v1/forms/{name}",

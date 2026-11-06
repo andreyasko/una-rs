@@ -35,6 +35,7 @@ pub(crate) struct BlockRow {
     pub(crate) title_key: Option<String>,
     pub(crate) visible_to: Option<Vec<String>>,
     pub(crate) platforms: Option<Vec<String>>,
+    pub(crate) design: crate::model::BlockDesign,
 }
 
 /// Guest pages kept at most; past it the oldest half goes.
@@ -56,7 +57,7 @@ impl LayoutCache {
         .fetch_all(db.rw())
         .await?;
         let rows = sqlx::query!(
-            r#"SELECT page_id AS "page_id: Id", id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms
+            r#"SELECT page_id AS "page_id: Id", id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms, design
                FROM page_blocks WHERE enabled ORDER BY page_id, cell, position"#
         )
         .fetch_all(db.rw())
@@ -72,6 +73,7 @@ impl LayoutCache {
                 title_key: r.title_key,
                 visible_to: r.visible_to,
                 platforms: r.platforms,
+                design: crate::model::BlockDesign::from_stored(r.design),
             });
         }
         self.pages.store(Arc::new(pages));

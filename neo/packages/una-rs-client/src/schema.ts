@@ -3390,6 +3390,26 @@ export interface components {
         BlockDefinition: components["schemas"]["BlockInput"] & {
             id: components["schemas"]["Id"];
         };
+        /**
+         * @description How a block is drawn, per screen (Studio's Pages builder: "Hidden on",
+         *     "Title, background and padding hidden on"). Clients that don't draw a
+         *     part ignore its setting.
+         */
+        BlockDesign: {
+            /** @default null */
+            frame?: components["schemas"]["Frame"] | null;
+            /**
+             * @description Screens the whole block is hidden on.
+             * @default []
+             */
+            hidden_on?: components["schemas"]["Screen"][];
+            /** @default [] */
+            title_hidden_on?: components["schemas"]["Screen"][];
+            /** @default [] */
+            bg_hidden_on?: components["schemas"]["Screen"][];
+            /** @default [] */
+            padding_hidden_on?: components["schemas"]["Screen"][];
+        };
         BlockError: {
             /** Format: int32 */
             status: number;
@@ -3406,6 +3426,8 @@ export interface components {
             visible_to?: string[] | null;
             /** @description Absent for every platform. */
             platforms?: components["schemas"]["Platform"][] | null;
+            /** @description How it's drawn per screen; absent for the default frame. */
+            design?: components["schemas"]["BlockDesign"];
             enabled?: boolean;
         };
         BlockType: {
@@ -3778,6 +3800,13 @@ export interface components {
             name: string;
             module: string;
             description: string;
+        };
+        /** @description The parts of a block's frame, as UNA's design boxes have them. */
+        Frame: {
+            title: boolean;
+            /** @description The block's surface (a card). */
+            bg: boolean;
+            padding: boolean;
         };
         FriendResult: {
             status: components["schemas"]["FriendStatus"];
@@ -5175,6 +5204,8 @@ export interface components {
             /** @description The endpoint's response body: the block's first page. */
             data?: unknown;
             error?: components["schemas"]["BlockError"] | null;
+            /** @description How it's drawn per screen (Studio's Pages builder). */
+            design: components["schemas"]["BlockDesign"];
         };
         ResolvedPage: {
             id: components["schemas"]["Id"];
@@ -5278,6 +5309,13 @@ export interface components {
              */
             input?: string;
         };
+        /**
+         * @description A screen a block, or a part of its frame, can be hidden on: the web's
+         *     three widths (phone below `sm`, tablet, desktop from `lg`), and the
+         *     mobile app on any screen. UNA's names.
+         * @enum {string}
+         */
+        Screen: "phone" | "tablet" | "desktop" | "mobile-app";
         ServerInfo: {
             version: string;
             /**

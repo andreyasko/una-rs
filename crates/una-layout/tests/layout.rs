@@ -1109,3 +1109,64 @@ async fn admins_preview_pages_before_saving_them(pool: PgPool) {
         .await;
     assert_eq!(denied.status, StatusCode::FORBIDDEN);
 }
+
+/// A block's design per screen, as UNA's Pages builder sets it, is kept and
+/// sent with the page; screens are UNA's names, each once.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn blocks_keep_their_design_per_screen(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let page = |design: Value| {
+        json!({
+            "uri": "/designed",
+            "layout": "single",
+            "title": "Designed",
+            "blocks": [
+                { "cell": "main", "kind": "layout.text", "title": "Welcome",
+                  "params": { "body_html": "<p>Hi</p>" }, "design": design },
+                { "cell": "main", "kind": "layout.text", "params": { "body_html": "<p>Plain</p>" } },
+            ],
+        })
+    };
+    let refused = app
+        .post(
+            "/api/v1/admin/layout/pages",
+            &boss.auth,
+            page(json!({ "hidden_on": ["watch"] })),
+        )
+        .await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.body
+    );
+
+    let design = json!({
+        "frame": { "title": true, "bg": false, "padding": true },
+        "hidden_on": ["mobile-app"],
+        "title_hidden_on": ["phone", "phone"],
+        "bg_hidden_on": ["desktop", "tablet"],
+    });
+    let created = app
+        .post("/api/v1/admin/layout/pages", &boss.auth, page(design))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let saved = &created.body["blocks"][0]["design"];
+    assert_eq!(saved["title_hidden_on"], json!(["phone"]));
+    assert_eq!(saved["bg_hidden_on"], json!(["tablet", "desktop"]));
+    assert!(created.body["blocks"][1].get("design").is_none());
+
+    let resolved = resolve(&app, &Auth::None, "/designed").await.body;
+    let blocks = resolved["cells"][0]["blocks"].as_array().unwrap();
+    assert_eq!(
+        blocks[0]["design"],
+        json!({
+            "frame": { "title": true, "bg": false, "padding": true },
+            "hidden_on": ["mobile-app"],
+            "title_hidden_on": ["phone"],
+            "bg_hidden_on": ["tablet", "desktop"],
+        })
+    );
+    assert_eq!(blocks[1]["design"], json!({}));
+}

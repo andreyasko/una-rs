@@ -90,22 +90,53 @@ function isList(block: ResolvedBlock): boolean {
 }
 
 /**
+ * UNA's design box for a frame's parts (title, background, padding): the ids
+ * NEO's block wrapper draws (`components/block-wrapper.js`).
+ */
+const DESIGN_BOX: Record<string, number> = {
+    '111': 11,
+    '011': 13,
+    '101': 14,
+    '110': 1,
+    '100': 4,
+    '010': 3,
+    '001': 10,
+    '000': 0,
+};
+
+function designBox(block: ResolvedBlock, list: boolean): number {
+    const frame = block.design?.frame;
+    // Chosen by kind: lists draw their own cards; views get a surface, titled when they have a title.
+    if (!frame) return list ? 0 : block.title ? 11 : 13;
+    return DESIGN_BOX[`${+frame.title}${+frame.bg}${+frame.padding}`] ?? 11;
+}
+
+/** Screens as NEO's block wrapper reads them (UNA's names), or `false` for none. */
+function screens(list: string[] | undefined): string[] | false {
+    return list?.length ? list : false;
+}
+
+/**
  * One block as a page element: a single `una_rs_block` item carrying the
  * resolved block, drawn by the component for its kind (`components/una-rs`).
+ * Its design per screen (Studio's Pages builder) goes as UNA sends it.
  */
 function toElement(block: ResolvedBlock): PageElement | null {
     if (block.error) return null;
     const list = isList(block);
+    const design = block.design ?? {};
     return {
         id: 'rs' + block.id,
         source: 'una-rs:' + block.kind,
         module: 'una_rs',
         title: block.title,
-        // Lists skip the block surface; views get one, titled when the block has a title.
-        designbox_id: list ? 0 : block.title ? 11 : 13,
+        designbox_id: designBox(block, list),
         config_api: '',
         menu: '',
-        hidden_on: '',
+        hidden_on: screens(design.hidden_on),
+        title_hidden_on: screens(design.title_hidden_on),
+        bg_hidden_on: screens(design.bg_hidden_on),
+        padding_hidden_on: screens(design.padding_hidden_on),
         content_empty: '',
         content: [{ id: 1, type: 'una_rs_block', data: block }],
     };
@@ -330,6 +361,13 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
     const cells = CELLS[page.layout] ?? {};
     const isHome = normalized === '/';
     const title = pageTitle(page, messages);
+    // A page that is only a form (sign-in, an editor) titles its form's block, as UNA's
+    // form pages do, rather than the page above it.
+    const formPage = onlyForms(page);
+    if (formPage) {
+        const first = page.cells.flatMap((cell) => cell.blocks)[0];
+        if (first && !first.title) first.title = title;
+    }
     const elements: Record<string, any> = {};
     // A guest on the home page gets the splash instead (settings in Studio's Designer).
     if (page.splash) {
@@ -366,12 +404,12 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
             module: pageModule(page),
             type: 1,
             // A page that is only a form (sign-in, an editor) takes a narrower column.
-            layout: page.splash ? 'layout_1_column' : onlyForms(page) ? 'layout_1_column_half' : (LAYOUTS[page.layout] ?? 'layout_bar_right'),
+            layout: page.splash ? 'layout_1_column' : formPage ? 'layout_1_column_half' : (LAYOUTS[page.layout] ?? 'layout_bar_right'),
             layout_parsed: true,
             cover_block: '',
             // The cover shows the page's title on phones (and above the blocks on
             // desktop); pages of one item have their own heading, Home its logo.
-            cover: !isHome && !showsItem(page) && title ? 1 : 0,
+            cover: !isHome && !showsItem(page) && !formPage && title ? 1 : 0,
             menu_top: '',
             menu: '',
             menu_bottom: '',

@@ -48,6 +48,79 @@ impl Platform {
     }
 }
 
+/// A screen a block, or a part of its frame, can be hidden on: the web's
+/// three widths (phone below `sm`, tablet, desktop from `lg`), and the
+/// mobile app on any screen. UNA's names.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
+pub enum Screen {
+    #[serde(rename = "phone")]
+    Phone,
+    #[serde(rename = "tablet")]
+    Tablet,
+    #[serde(rename = "desktop")]
+    Desktop,
+    #[serde(rename = "mobile-app")]
+    MobileApp,
+}
+
+/// The parts of a block's frame, as UNA's design boxes have them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Frame {
+    pub title: bool,
+    /// The block's surface (a card).
+    pub bg: bool,
+    pub padding: bool,
+}
+
+/// How a block is drawn, per screen (Studio's Pages builder: "Hidden on",
+/// "Title, background and padding hidden on"). Clients that don't draw a
+/// part ignore its setting.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct BlockDesign {
+    /// The parts of its frame. Absent: chosen by its kind (lists draw their
+    /// own cards; other blocks a card, titled when they have a title).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Frame>,
+    /// Screens the whole block is hidden on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden_on: Vec<Screen>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub title_hidden_on: Vec<Screen>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bg_hidden_on: Vec<Screen>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub padding_hidden_on: Vec<Screen>,
+}
+
+impl BlockDesign {
+    /// Each screen once, in order.
+    pub(crate) fn normalized(mut self) -> Self {
+        for list in [
+            &mut self.hidden_on,
+            &mut self.title_hidden_on,
+            &mut self.bg_hidden_on,
+            &mut self.padding_hidden_on,
+        ] {
+            list.sort();
+            list.dedup();
+        }
+        self
+    }
+
+    /// Read from storage; a value that doesn't fit is the default.
+    pub(crate) fn from_stored(value: serde_json::Value) -> Self {
+        serde_json::from_value(value).unwrap_or_default()
+    }
+
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Something a client does when a menu item is chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]

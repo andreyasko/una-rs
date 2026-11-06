@@ -18,7 +18,9 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::model::{Layout, Pattern, Platform, Target, check_key, check_roles, check_title};
+use crate::model::{
+    BlockDesign, Layout, Pattern, Platform, Target, check_key, check_roles, check_title,
+};
 use crate::{Kind, MENU, MenuParams, TEXT, TextParams, kind};
 
 const MAX_BLOCKS: usize = 40;
@@ -105,6 +107,9 @@ pub struct BlockInput {
     pub visible_to: Option<Vec<String>>,
     /// Absent for every platform.
     pub platforms: Option<Vec<Platform>>,
+    /// How it's drawn per screen; absent for the default frame.
+    #[serde(default, skip_serializing_if = "BlockDesign::is_default")]
+    pub design: BlockDesign,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
@@ -343,9 +348,11 @@ async fn write_blocks(
             .platforms
             .as_ref()
             .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect());
+        let design =
+            serde_json::to_value(block.design.clone().normalized()).map_err(anyhow::Error::from)?;
         sqlx::query!(
-            "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, title, title_key, visible_to, platforms, enabled)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, title, title_key, visible_to, platforms, design, enabled)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             state.new_id().get(),
             page.get(),
             block.cell,
@@ -356,6 +363,7 @@ async fn write_blocks(
             block.title_key,
             block.visible_to.as_deref() as Option<&[String]>,
             platforms.as_deref() as Option<&[String]>,
+            design,
             block.enabled,
         )
         .execute(&mut *conn)
@@ -374,7 +382,7 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     .await?
     .ok_or(Error::not_found("page"))?;
     let blocks = sqlx::query!(
-        r#"SELECT id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms, enabled
+        r#"SELECT id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms, design, enabled
            FROM page_blocks WHERE page_id = $1 ORDER BY cell, position"#,
         id.get()
     )
@@ -404,6 +412,7 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
                             .filter_map(|p| serde_json::from_value(Value::String(p.clone())).ok())
                             .collect()
                     }),
+                    design: BlockDesign::from_stored(b.design),
                     enabled: b.enabled,
                 },
             })

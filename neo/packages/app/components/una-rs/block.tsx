@@ -182,8 +182,13 @@ export default function UnaRsBlock({ data: block, blockWrapperProps }: ElementPr
         if (!preview) return null;
         inner = <PreviewProblem block={block} />;
     } else if (block.kind in LISTS) {
-        // Lists draw their own title and cards; views sit on the block's surface.
-        inner = <Item block={block} />;
+        // Lists draw their own title and cards; views sit on the block's surface. The wrapper
+        // without a frame still hides a list on the screens Studio says.
+        inner = (
+            <BlockWrapper {...blockWrapperProps} block={{ ...blockWrapperProps?.block, designbox_id: null }}>
+                <Item block={block} />
+            </BlockWrapper>
+        );
     } else {
         inner = (
             <BlockWrapper {...blockWrapperProps}>

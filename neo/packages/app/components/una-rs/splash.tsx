@@ -13,6 +13,7 @@ import Link from 'app/ui/atoms/link';
 import Illustration from 'app/ui/molecules/content/illustration';
 import { PageHeaderOptions } from 'app/ui/molecules/header/options';
 import { appSetting } from 'app/lib/util';
+import { BlockWrapper } from 'app/components/block-wrapper';
 import type { Schema } from 'app/lib/una-rs/client';
 import { RsSignInForm } from './form';
 
@@ -47,9 +48,20 @@ export default function RsSplash({ data }: { data: Splash }) {
                     )}
                 </View>
                 {(data.sign_in || data.sign_up) && (
-                    <View className="w-full max-w-sm gap-6">
-                        {/* The splash's own sign-up line replaces the form's link. */}
-                        {data.sign_in && <RsSignInForm signUp={false} />}
+                    <View className="w-full max-w-md gap-6">
+                        {/* The sign-in form in a block, titled, as UNA's splash shows its login form block. */}
+                        {data.sign_in && (
+                            <BlockWrapper block={{ id: 'rs-splash-sign-in', designbox_id: 11, title: t('Log in') }}>
+                                <RsSignInForm signUp={false} compact />
+                            </BlockWrapper>
+                        )}
+                        {data.sign_in && (
+                            <Row className="justify-center">
+                                <Link variant="accent" size="md" href="/forgot-password">
+                                    {t('Forgot password?')}
+                                </Link>
+                            </Row>
+                        )}
                         {data.sign_up && (
                             <Row className="mx-auto gap-1 justify-center items-center text-center">
                                 <Text className="text-secondary-foreground text-base" accessibilityRole="text">

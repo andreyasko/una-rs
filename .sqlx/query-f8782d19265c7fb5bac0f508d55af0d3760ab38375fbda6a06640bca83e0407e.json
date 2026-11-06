@@ -1,21 +1,10 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT page_id AS \"page_id: Id\", id AS \"id: Id\", cell, kind, params, title, title_key, visible_to, platforms\n               FROM page_blocks WHERE enabled ORDER BY page_id, cell, position",
+  "query": "SELECT id AS \"id: Id\", cell, kind, params, title, title_key, visible_to, platforms, design, enabled\n           FROM page_blocks WHERE page_id = $1 ORDER BY cell, position",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "page_id: Id",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "page_blocks",
-            "name": "page_id"
-          }
-        }
-      },
-      {
-        "ordinal": 1,
         "name": "id: Id",
         "type_info": "Int8",
         "origin": {
@@ -26,7 +15,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 1,
         "name": "cell",
         "type_info": "Text",
         "origin": {
@@ -37,7 +26,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 2,
         "name": "kind",
         "type_info": "Text",
         "origin": {
@@ -48,7 +37,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "params",
         "type_info": "Jsonb",
         "origin": {
@@ -59,7 +48,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 4,
         "name": "title",
         "type_info": "Text",
         "origin": {
@@ -70,7 +59,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 5,
         "name": "title_key",
         "type_info": "Text",
         "origin": {
@@ -81,7 +70,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 6,
         "name": "visible_to",
         "type_info": "TextArray",
         "origin": {
@@ -92,7 +81,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 7,
         "name": "platforms",
         "type_info": "TextArray",
         "origin": {
@@ -101,10 +90,34 @@
             "name": "platforms"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "design",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "design"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "enabled"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Int8"
+      ]
     },
     "nullable": [
       false,
@@ -112,11 +125,12 @@
       false,
       false,
       false,
+      true,
+      true,
+      true,
       false,
-      true,
-      true,
-      true
+      false
     ]
   },
-  "hash": "b8cf44eb4bbe359ef58bb4c206adc81a0ff8036c76a9ac3cc72fe1c4384ad5d1"
+  "hash": "f8782d19265c7fb5bac0f508d55af0d3760ab38375fbda6a06640bca83e0407e"
 }

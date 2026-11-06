@@ -10458,6 +10458,54 @@
           }
         ]
       },
+      "BlockDesign": {
+        "type": "object",
+        "description": "How a block is drawn, per screen (Studio's Pages builder: \"Hidden on\",\n\"Title, background and padding hidden on\"). Clients that don't draw a\npart ignore its setting.",
+        "properties": {
+          "frame": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Frame",
+                "description": "The parts of its frame. Absent: chosen by its kind (lists draw their\nown cards; other blocks a card, titled when they have a title)."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "description": "Screens the whole block is hidden on.",
+            "default": []
+          },
+          "title_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "default": []
+          },
+          "bg_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "default": []
+          },
+          "padding_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "default": []
+          }
+        },
+        "additionalProperties": false
+      },
       "BlockError": {
         "type": "object",
         "required": [
@@ -10522,6 +10570,10 @@
               "$ref": "#/components/schemas/Platform"
             },
             "description": "Absent for every platform."
+          },
+          "design": {
+            "$ref": "#/components/schemas/BlockDesign",
+            "description": "How it's drawn per screen; absent for the default frame."
           },
           "enabled": {
             "type": "boolean"
@@ -11804,6 +11856,28 @@
             "type": "string"
           }
         }
+      },
+      "Frame": {
+        "type": "object",
+        "description": "The parts of a block's frame, as UNA's design boxes have them.",
+        "required": [
+          "title",
+          "bg",
+          "padding"
+        ],
+        "properties": {
+          "title": {
+            "type": "boolean"
+          },
+          "bg": {
+            "type": "boolean",
+            "description": "The block's surface (a card)."
+          },
+          "padding": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "FriendResult": {
         "type": "object",
@@ -16869,7 +16943,8 @@
           "id",
           "kind",
           "title",
-          "paged"
+          "paged",
+          "design"
         ],
         "properties": {
           "id": {
@@ -16910,6 +16985,10 @@
                 "type": "null"
               }
             ]
+          },
+          "design": {
+            "$ref": "#/components/schemas/BlockDesign",
+            "description": "How it's drawn per screen (Studio's Pages builder)."
           }
         }
       },
@@ -17229,6 +17308,16 @@
             "default": ""
           }
         }
+      },
+      "Screen": {
+        "type": "string",
+        "description": "A screen a block, or a part of its frame, can be hidden on: the web's\nthree widths (phone below `sm`, tablet, desktop from `lg`), and the\nmobile app on any screen. UNA's names.",
+        "enum": [
+          "phone",
+          "tablet",
+          "desktop",
+          "mobile-app"
+        ]
       },
       "ServerInfo": {
         "type": "object",

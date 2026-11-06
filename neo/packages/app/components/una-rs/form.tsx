@@ -259,12 +259,14 @@ const ACCOUNT_FORMS = ['identity.login', 'identity.two_factor', 'identity.regist
  * One form: its fields, its submit button and the errors una-rs gave.
  * `hidden` fills fields that aren't shown (the sign-in client, a challenge).
  */
-export function RsForm({ form, hidden = {}, preset = {}, submitLabel, onDone }: {
+export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth = false, onDone }: {
     form: FormDoc;
     hidden?: Record<string, unknown>;
     /** Starting values of a new item's fields (the group from `?context_id=`). */
     preset?: Record<string, unknown>;
     submitLabel?: string;
+    /** The submit button across the form's width, as on the splash. */
+    fullWidth?: boolean;
     onDone: (result: Submitted) => void | Promise<void>;
 }) {
     const { t } = useTranslation();
@@ -394,6 +396,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, onDone }: 
                     <NeoButton
                         style="borderedProminent"
                         controlSize="large"
+                        width={fullWidth ? 'fill' : undefined}
                         label={submitLabel ?? t('Save')}
                         loading={busy}
                         disabled={busy}
@@ -454,7 +457,7 @@ const SUBMIT_LABELS: Record<string, string> = {
     'identity.verify_email': 'Confirm email',
     'identity.forgot_password': 'Send link',
     'identity.reset_password': 'Set password',
-    'identity.login': 'Sign in',
+    'identity.login': 'Log in',
     'identity.two_factor': 'Continue',
     'identity.register': 'Create account',
     'posts.new': 'Publish',
@@ -465,15 +468,19 @@ const SUBMIT_LABELS: Record<string, string> = {
 };
 
 /** The sign-in form outside a page, for NEO's sign-in dialog and the splash. */
-export function RsSignInForm({ signUp = true }: { signUp?: boolean } = {}) {
+/**
+ * The sign-in form on its own. `compact` (the splash): the submit button
+ * across the form and no links under it; the splash draws its own.
+ */
+export function RsSignInForm({ signUp = true, compact = false }: { signUp?: boolean; compact?: boolean } = {}) {
     const { data } = useQuery(['una-rs', 'form', 'identity.login'], () =>
         unaRsRequest<FormDoc>('/api/v1/forms/identity.login').then((r) => r.body),
     );
-    return data ? <FormBlock block={{ data }} signUp={signUp} /> : null;
+    return data ? <FormBlock block={{ data }} signUp={signUp} compact={compact} /> : null;
 }
 
 /** The `layout.form` block: a form on its own page (sign-in, sign-up, editors). */
-export function FormBlock({ block, signUp = true }: { block: Pick<TypedBlock<'layout.form'>, 'data'>; signUp?: boolean }) {
+export function FormBlock({ block, signUp = true, compact = false }: { block: Pick<TypedBlock<'layout.form'>, 'data'>; signUp?: boolean; compact?: boolean }) {
     const { t } = useTranslation();
     const router = useRouter();
     const { currentUser, setCurrentUser } = useCurrentUser();
@@ -578,9 +585,10 @@ export function FormBlock({ block, signUp = true }: { block: Pick<TypedBlock<'la
                 hidden={hidden}
                 preset={preset}
                 submitLabel={t(SUBMIT_LABELS[form.name] ?? 'Save')}
+                fullWidth={compact}
                 onDone={onDone}
             />
-            {form.name === 'identity.login' ? (
+            {compact ? null : form.name === 'identity.login' ? (
                 <View className="items-start">
                     <NeoButtonLink style="link" label={t('Forgot your password?')} href="/forgot-password" />
                     {signUp && <NeoButtonLink style="link" label={t('Create an account')} href="/register" />}

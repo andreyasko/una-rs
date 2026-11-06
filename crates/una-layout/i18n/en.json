@@ -17,7 +17,7 @@
   "menu.notifications": "Notifications",
   "menu.posts": "Posts",
   "menu.privacy": "Privacy",
-  "menu.sign_in": "Sign in",
+  "menu.sign_in": "Log in",
   "menu.sign_out": "Sign out",
   "menu.sign_up": "Sign up",
   "menu.terms": "Terms",
@@ -41,7 +41,7 @@
   "page.privacy": "Privacy Policy",
   "page.profile": "Profile",
   "page.reset_password": "Set a new password",
-  "page.sign_in": "Sign in",
+  "page.sign_in": "Log in",
   "page.sign_up": "Sign up",
   "page.terms": "Terms of Service",
   "page.verify_email": "Confirm your email"

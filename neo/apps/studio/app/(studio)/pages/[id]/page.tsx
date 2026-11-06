@@ -6,6 +6,7 @@ import { LoadError } from '@/components/load-error';
 import { SchemaForm, type JsonSchema } from '@/components/schema-form';
 import { AddBlockDialog } from '@/components/add-block-dialog';
 import { PagePreview } from '@/components/page-preview';
+import { DesignEditor } from '@/components/design-editor';
 import { Button, Card, Field, Input, Loading, Notice, PageHeader, Select, Switch, TextLink, parseList } from '@/components/ui';
 import { api, fieldErrors, summarize, type Schema } from '@/lib/api';
 import { useConfirmed } from '@/lib/confirm';
@@ -396,6 +397,7 @@ function BlockCard({ block, type, cells, errors, path, selected, onSelect, onDra
                             </label>
                         ))}
                     </fieldset>
+                    <DesignEditor design={block.design ?? undefined} onChange={(design) => onChange({ design })} />
                     {type && (
                         <SchemaForm
                             schema={type.params as JsonSchema}

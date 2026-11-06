@@ -22,7 +22,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::cache::{BlockRow, LayoutCache};
-use crate::model::{Layout, Pattern, Platform, Target, allows, endpoint_url, on_platform};
+use crate::model::{
+    BlockDesign, Layout, Pattern, Platform, Target, allows, endpoint_url, on_platform,
+};
 use crate::{Kind, LayoutSettings, MenuParams, kind};
 
 /// Blocks of one page fetched at the same time.
@@ -68,6 +70,8 @@ pub struct ResolvedBlock {
     /// Set instead of `data` when the endpoint failed; the rest of the page
     /// is unaffected.
     pub error: Option<BlockError>,
+    /// How it's drawn per screen (Studio's Pages builder).
+    pub design: BlockDesign,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -233,6 +237,7 @@ async fn fill(
         paged: false,
         data: None,
         error: None,
+        design: row.design.clone(),
     };
     let failed = |status: StatusCode, code: &str| BlockError {
         status: status.as_u16(),
@@ -577,6 +582,7 @@ async fn preview(
                 .platforms
                 .as_ref()
                 .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect()),
+            design: b.design.clone().normalized(),
         })
         .filter(|b| {
             allows(b.visible_to.as_deref(), &roles)

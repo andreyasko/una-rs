@@ -78,6 +78,19 @@ media, `version` and `viewer`, and:
 
 To do: nothing from the agreement.
 
+## Proposed: badges on profiles
+
+una-rs has no badges yet. When either side adds them, the embedded
+`Profile` gets an optional `badges` array, left out when there are none:
+
+```json
+"badges": [{ "id": "12", "name": "Moderator", "icon": "shield-check", "color": "#2563eb" }]
+```
+
+`icon` is a Lucide icon name (NEO draws Lucide icons), or `null`; `color`
+a CSS hex colour, or `null`; `name` the badge's text in the viewer's
+language. Order is the order to show them in.
+
 ## Notification kinds
 
 `Notification.kind` names what happened, with `actors` (who, newest first)
@@ -86,18 +99,18 @@ sends `other` for actions with no kind here.
 
 | Kind | What happened | Object |
 |---|---|---|
-| `graph.followed` | Someone followed the recipient | the follower |
-| `graph.friend_requested` | Someone asked to be friends | the requester |
-| `graph.befriended` | A friend request was accepted | the new friend |
+| `graph.followed` | Someone followed the recipient | none: the follower is the actor |
+| `graph.friend_requested` | Someone asked to be friends | none: the requester is the actor |
+| `graph.befriended` | A friend request was accepted | none: the new friend is the actor |
 | `social.reacted` | Someone reacted to the recipient's item (`data.kind`: the reaction) | the item |
 | `social.mentioned` | The recipient was mentioned | the item mentioning them |
-| `social.comment` | Someone commented on the recipient's item | the item |
-| `social.reply` | Someone replied to the recipient's comment | the comment |
-| `discussions.reply` | A reply in a discussion the recipient follows | the discussion |
-| `groups.join_requested` | Someone asked to join a group the recipient manages | the group |
-| `groups.approved` | The recipient's request to join was approved | the group |
-| `groups.invited` | The recipient was invited to a group | the group |
-| `invites.joined` | Someone the recipient invited joined the site | the new member |
+| `social.comment` | Someone commented on the recipient's item | the item; `data.comment_id` |
+| `social.reply` | Someone replied to the recipient's comment | the item; `data.comment_id` |
+| `discussions.reply` | A reply in a discussion the recipient follows | the discussion; `data.comment_id` |
+| `groups.join_requested` | Someone asked to join a group the recipient manages | none; `data.group_id` |
+| `groups.approved` | The recipient's request to join was approved | none; `data.group_id` |
+| `groups.invited` | The recipient was invited to a group | none; `data.group_id` |
+| `invites.joined` | Someone the recipient invited joined the site | none: the new member is the actor |
 | `timeline.reposted` | Someone reposted the recipient's item | the item |
 
 The kinds are set where each module delivers its notifications

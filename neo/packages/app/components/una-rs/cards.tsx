@@ -105,7 +105,8 @@ export function ActivityCard({ item: activity, index = 0, full = false }: { item
         </View>
     );
     return (
-        <UnitWrapper data={{ id: activity.id, url: '' }} module="bx_timeline" as="list" padding="p-4 gap-3" className="">
+        // As UNA's feed: 2px apart on phones, where the page shows through as a separator, 12px from tablets up.
+        <UnitWrapper data={{ id: activity.id, url: '' }} module="bx_timeline" as="list" padding="p-4 gap-3" className="mb-0.5 sm:mb-3">
             <View className="flex-1 min-w-0 gap-3">
                 {activity.verb === 'reposted' && activity.actor && (
                     <Text className="text-xs text-muted-foreground">{t('Reposted by {{name}}', { name: activity.actor.display_name })}</Text>

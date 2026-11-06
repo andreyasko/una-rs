@@ -19,10 +19,13 @@ and settings, sanitized rich text, the REST API, caches), and say so here.
 | `lang` blocks translated per language through generated language keys | `layout.text` carries `translations` by locale; clients pick the viewer's | Done; better: no key per block |
 | `{site_title}` in texts | Replaced at resolve, escaped | Done |
 | Contact page and form (`bx_contact`) | Missing: a small module with settings, a rate-limited `POST`, a mail job | Planned |
-| Guest splash (`splash.php`, per-platform switches, free HTML) | Typed splash settings, `layout: "splash"` for guests on `/`, NEO's splash | Planned; better: no admin-written HTML, CSS or script |
+| Guest splash (`splash.php`, per-platform switches, free HTML) | Typed splash settings (web and native), shown to guests on `/`; the sign-in form in a titled block with the links under it, as UNA's splash draws its login block | Done, but one switch for both apps where UNA has iOS and Android; better: no admin-written HTML, CSS or script |
 | Page settings: SEO meta, cover, page type, submenu, sticky columns, cache, injections | Missing: typed `meta` and `cover`; no injections | Planned |
 | 21 layouts | 4 | Later, if sites need them |
-| Block settings: design box, icon, description, hidden on devices, class, help, empty text, tabs, cache | Missing: a typed `display` object | Planned |
+| Block settings: design box, title, background and padding hidden on phone, tablet, desktop and the mobile app | `design` on each block: the frame's parts and the screens it and each part are hidden on, in Studio's block settings; NEO draws it with UNA's block wrapper | Done |
+| Block settings: icon, description, class, help, empty text, tabs, cache | Missing | Planned |
+| Feed cards 2px apart on phones (the page shows through as a separator), 12px from tablets up | Same | Done |
+| Rich text editor for posts, comments and descriptions (`react-native-enriched-html` on native, the same editor field on web), with mentions, link embeds and inline pictures | Composers and form fields are plain text boxes; NEO already ships the editor and its form fields (`components/form-fields/editor-*`), which call UNA for mentions, embeds and uploads | Planned: use NEO's editor field in una-rs forms and composers, with una-rs's profile search for mentions, link previews for embeds and uploads for pictures, and `*_html` sanitized on the server as now |
 | Block types `raw`, `custom`, `service`, `creative` | Typed blocks only | Not reproduced, on purpose |
 
 ## Studio

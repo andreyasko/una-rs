@@ -169,6 +169,24 @@ function onlyForms(page: ResolvedPage): boolean {
     return blocks.length > 0 && blocks.every((b) => b.kind === 'layout.form');
 }
 
+/** Forms of sign-in, which UNA shows in a thin column with no page title above. */
+const SIGN_IN_FORMS = ['identity.login', 'identity.two_factor'];
+/** Forms about the account, which UNA shows in a thin column under the page title. */
+const ACCOUNT_FORMS = ['identity.register', 'identity.forgot_password', 'identity.reset_password', 'identity.verify_email', 'invites.request'];
+
+/**
+ * What kind of form page this is, as UNA lays its form pages out: creating
+ * and editing things full width under the page's title, the account's forms
+ * in a thin column under it, sign-in in a thin column alone.
+ */
+function formKind(page: ResolvedPage): 'content' | 'account' | 'sign_in' | null {
+    if (!onlyForms(page)) return null;
+    const name = (page.cells.flatMap((cell) => cell.blocks)[0]?.data as { name?: string } | null)?.name ?? '';
+    if (SIGN_IN_FORMS.includes(name)) return 'sign_in';
+    if (ACCOUNT_FORMS.includes(name)) return 'account';
+    return 'content';
+}
+
 /** Whether the page shows one item (a post, a profile …), which draws its own heading. */
 function showsItem(page: ResolvedPage): boolean {
     return page.cells.some((cell) => cell.blocks.some((b) => ITEM_VIEWS.includes(b.kind)));
@@ -387,7 +405,7 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
     const title = pageTitle(page, messages);
     // A page that is only a form (sign-in, an editor) titles its form's block, as UNA's
     // form pages do, rather than the page above it.
-    const formPage = onlyForms(page);
+    const formPage = formKind(page);
     if (formPage) {
         const first = page.cells.flatMap((cell) => cell.blocks)[0];
         if (first && !first.title) first.title = title;
@@ -428,12 +446,18 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
             module: pageModule(page),
             type: 1,
             // A page that is only a form (sign-in, an editor) takes a narrower column.
-            layout: page.splash ? 'layout_1_column' : formPage ? 'layout_1_column_half' : (LAYOUTS[page.layout] ?? 'layout_bar_right'),
+            layout: page.splash
+                ? 'layout_1_column'
+                : formPage === 'content'
+                  ? 'layout_1_column'
+                  : formPage
+                    ? 'layout_1_column_thin'
+                    : (LAYOUTS[page.layout] ?? 'layout_bar_right'),
             layout_parsed: true,
             cover_block: '',
             // The cover shows the page's title on phones (and above the blocks on
             // desktop); pages of one item have their own heading, Home its logo.
-            cover: !isHome && !showsItem(page) && !formPage && title ? 1 : 0,
+            cover: !isHome && !showsItem(page) && formPage !== 'sign_in' && title ? 1 : 0,
             menu_top: '',
             menu: '',
             menu_bottom: '',

@@ -1,4 +1,6 @@
 {
+  "form.discussions.resolvable": "Resolvable",
+  "form.discussions.title": "Topic",
   "problem.category_not_empty": "Move this category's discussions somewhere else first.",
   "problem.discussion_locked": "This discussion is locked.",
   "problem.has_subcategories": "Delete or move its subcategories first.",

@@ -120,6 +120,15 @@ const SHOWN: ReadonlySet<FieldDesc['widget']> = new Set([
     'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'select', 'context', 'media', 'poll',
 ]);
 
+/** The viewer's time zone as the tz database names it (`Europe/Berlin`), or nothing. */
+function localZone(): string | undefined {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 /** "body_html" → "Body", "category_id" → "Category". */
 function humanize(name: string): string {
     const words = name.replace(/_(html|id|ids)$/, '').replace(/_/g, ' ');
@@ -161,11 +170,23 @@ function toBodyValue(field: FieldDesc, value: unknown): unknown {
 }
 
 /**
+ * A form's words from una-rs's catalog, as UNA's forms word their fields:
+ * `form.<form>.<rest>` (`form.groups.new.display_name`), then
+ * `form.<module>.<rest>`, which a module's create and edit forms share,
+ * then `form.<rest>`, the words every form uses (`form.audience`).
+ * `rest` is a field (its label), `<field>.help` (the line under it) or
+ * `<field>.<value>` (a choice).
+ */
+function formWord(messages: Record<string, string>, formName: string, rest: string): string | undefined {
+    return messages[`form.${formName}.${rest}`] ?? messages[`form.${formName.split('.')[0]}.${rest}`] ?? messages[`form.${rest}`];
+}
+
+/**
  * Choices of a select: the enum in the schema, or the items its `options`
  * endpoint lists. A group picker lists the groups the viewer may post in,
  * and the one already chosen.
  */
-function useChoices(fields: FieldDesc[], values: Record<string, unknown>) {
+function useChoices(fields: FieldDesc[], values: Record<string, unknown>, messages: Record<string, string>, formName: string) {
     const { t } = useTranslation();
     const listed = fields.filter((f) => (f.widget === 'select' || f.widget === 'context') && f.options);
     const results = useQueries({
@@ -179,7 +200,7 @@ function useChoices(fields: FieldDesc[], values: Record<string, unknown>) {
         const optional = field.nullable || (!field.required && field.prop.default === undefined);
         const none: Record<string, string> = optional ? { '': t(field.widget === 'context' ? 'Not in a group' : 'None') } : {};
         if (field.prop.enum) {
-            return { ...none, ...Object.fromEntries(field.prop.enum.map((v) => [v, t(humanize(v))])) };
+            return { ...none, ...Object.fromEntries(field.prop.enum.map((v) => [v, formWord(messages, formName, `${field.name}.${v}`) ?? t(humanize(v))])) };
         }
         const body = results[listed.indexOf(field)]?.data;
         let items: any[] = Array.isArray(body) ? body : (body?.items ?? []);
@@ -259,7 +280,7 @@ const ACCOUNT_FORMS = ['identity.login', 'identity.two_factor', 'identity.regist
  * One form: its fields, its submit button and the errors una-rs gave.
  * `hidden` fills fields that aren't shown (the sign-in client, a challenge).
  */
-export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth = false, onDone }: {
+export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth = false, labelsInside = false, beforeSubmit, onDone }: {
     form: FormDoc;
     hidden?: Record<string, unknown>;
     /** Starting values of a new item's fields (the group from `?context_id=`). */
@@ -267,13 +288,25 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     submitLabel?: string;
     /** The submit button across the form's width, as on the splash. */
     fullWidth?: boolean;
+    /** Labels inside the fields, as the splash's compact sign-in has them. */
+    labelsInside?: boolean;
+    /** What goes between the fields and the button ("Forgot password?" on sign-in). */
+    beforeSubmit?: ReactNode;
     onDone: (result: Submitted) => void | Promise<void>;
 }) {
     const { t } = useTranslation();
     const fields = useMemo(() => describe(form), [form]);
     const shown = fields.filter((f) => SHOWN.has(f.widget));
     const initial = useMemo(
-        () => Object.fromEntries(shown.map((f) => [f.name, toFieldValue(f, form.values ? form.values[f.name] : (preset[f.name] ?? f.prop.default))])),
+        () =>
+            Object.fromEntries(
+                shown.map((f) => {
+                    const given = form.values ? form.values[f.name] : (preset[f.name] ?? f.prop.default);
+                    // A new event starts in the viewer's own time zone.
+                    const value = f.name === 'timezone' && !given && !form.values ? localZone() : given;
+                    return [f.name, toFieldValue(f, value)];
+                }),
+            ),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- the form's values, once
         [form],
     );
@@ -281,7 +314,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     const messages = useCatalog();
     /** Text for a problem code: una-rs's catalog, then these forms' own English. */
     const say = (code: string, fallback: string) => messages[`problem.${code}`] ?? t(MESSAGES[code] ?? fallback);
-    const choices = useChoices(shown, initial);
+    const choices = useChoices(shown, initial, messages, form.name);
     const [formError, setFormError] = useState('');
     const [busy, setBusy] = useState(false);
     const [queued, setQueued] = useState(false);
@@ -365,9 +398,10 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
                         const base = {
                             name: field.name,
                             format: 'default',
-                            // Account forms float their labels in the field, like UNA's sign-in.
-                            use_caption_as_placeholder: ACCOUNT_FORMS.includes(form.name),
-                            caption: field.widget === 'context' ? t('Group') : t(humanize(field.name)),
+                            // The splash's compact sign-in floats its labels in the fields.
+                            use_caption_as_placeholder: labelsInside && ACCOUNT_FORMS.includes(form.name),
+                            caption: formWord(messages, form.name, field.name) ?? (field.widget === 'context' ? t('Group') : t(humanize(field.name))),
+                            info: formWord(messages, form.name, `${field.name}.help`),
                             required: field.required,
                             value: initial[field.name],
                             error: errors[field.name]?.message,
@@ -393,6 +427,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
                             {t('Saved on this device. It will be sent when you are back online.')}
                         </Text>
                     ) : null}
+                    {beforeSubmit}
                     <NeoButton
                         style="borderedProminent"
                         controlSize="large"
@@ -593,13 +628,39 @@ export function FormBlock({ block, signUp = true, compact = false }: { block: Pi
                 hidden={hidden}
                 preset={preset}
                 submitLabel={t(SUBMIT_LABELS[form.name] ?? 'Save')}
-                fullWidth={compact}
+                // Sign-in and sign-up span their thin column, as UNA's do.
+                fullWidth={compact || ACCOUNT_FORMS.includes(form.name)}
+                labelsInside={compact}
+                beforeSubmit={
+                    !compact && form.name === 'identity.login' ? (
+                        <Row className="justify-end">
+                            <NeoButtonLink style="link" label={t('Forgot password?')} href="/forgot-password" />
+                        </Row>
+                    ) : null
+                }
                 onDone={onDone}
             />
             {compact ? null : form.name === 'identity.login' ? (
-                <View className="items-start">
-                    <NeoButtonLink style="link" label={t('Forgot your password?')} href="/forgot-password" />
-                    {signUp && <NeoButtonLink style="link" label={t('Create an account')} href="/register" />}
+                // As UNA's sign-in: an account to create below a rule, then what signing in means.
+                <View className="gap-4">
+                    {signUp && (
+                        <View className="gap-4 border-t border-border/60 pt-4">
+                            <NeoButtonLink style="bordered" controlSize="large" width="fill" label={t('Create account')} href="/register" />
+                        </View>
+                    )}
+                    <View className="border-t border-border/60 pt-4">
+                        <Text className="text-xs text-muted-foreground">
+                            {t('By logging in, you agree to the')}{' '}
+                            <ElementLink href="/terms" mode="text" className="text-xs text-accent-foreground underline">
+                                {t('Terms of Service')}
+                            </ElementLink>{' '}
+                            {t('and')}{' '}
+                            <ElementLink href="/privacy" mode="text" className="text-xs text-accent-foreground underline">
+                                {t('Privacy Policy')}
+                            </ElementLink>
+                            .
+                        </Text>
+                    </View>
                 </View>
             ) : form.name === 'identity.register' ? (
                 <View className="items-start">

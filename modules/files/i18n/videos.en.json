@@ -1,9 +1,11 @@
 {
-  "menu.videos": "Videos",
+  "block.videos": "Videos",
+  "form.videos.embed_url": "Video Embed Link",
+  "form.videos.media_id": "Video",
   "menu.new_video": "Add a video",
-  "page.videos": "Videos",
-  "page.video": "Video",
-  "page.new_video": "Add a video",
+  "menu.videos": "Videos",
   "page.edit_video": "Edit video",
-  "block.videos": "Videos"
+  "page.new_video": "New Video",
+  "page.video": "Video",
+  "page.videos": "Videos"
 }

@@ -1,8 +1,10 @@
 {
+  "form.files.media_ids": "Files",
+  "form.files.text_html": "Description",
   "menu.files": "Files",
   "menu.new_file": "Add files",
-  "page.files": "Files",
+  "page.edit_file": "Edit file",
   "page.file": "File",
-  "page.new_file": "Add files",
-  "page.edit_file": "Edit file"
+  "page.files": "Files",
+  "page.new_file": "Upload Files"
 }

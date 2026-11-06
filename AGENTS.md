@@ -19,6 +19,7 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
   - Mutations use POST, PUT, PATCH or DELETE, never GET.
   - Lists take `PageRequest` and return `Page<T>`: a keyset cursor, never an offset.
 - **Who's asking.** Take `una_identity::Viewer` (signed in) or `MaybeViewer` (guests too) as a handler argument. Check permissions with `state.ext::<una_acl::Acl>().check(&viewer.roles, PERMISSION)`, or `consume` when the permission has a quota. Declare permissions with `Registrar::permission`.
+- **Forms are worded in the catalog.** A form's labels, help lines and choices are catalog entries, not prose in the API: `form.<module>.<field>` (or `form.<form>.<field>` for one form), `form.<module>.<field>.help`, `form.<module>.<field>.<value>`. Words every form shares are `form.<field>` in the layout module's catalog. Use UNA's words for the same field.
 - **IDs** are `una_core::Id`: time-ordered, generated with `state.new_id()`, sent as JSON strings.
 - **No HTML in JSON** except sanitized rich text in fields named `*_html`.
 

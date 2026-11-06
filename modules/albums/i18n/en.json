@@ -1,9 +1,12 @@
 {
+  "form.albums.media_ids": "Pictures",
+  "form.albums.text_html": "Album Description",
+  "form.albums.title": "Caption",
   "menu.albums": "Albums",
   "menu.new_album": "Create an album",
-  "page.albums": "Albums",
+  "page.add_to_album": "Add to album",
   "page.album": "Album",
-  "page.new_album": "New album",
+  "page.albums": "Albums",
   "page.edit_album": "Edit album",
-  "page.add_to_album": "Add to album"
+  "page.new_album": "New Album"
 }

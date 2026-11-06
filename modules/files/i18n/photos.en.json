@@ -1,9 +1,11 @@
 {
-  "menu.photos": "Photos",
+  "block.photos": "Photos",
+  "form.photos.media_ids": "Photos",
+  "form.photos.text_html": "Description",
   "menu.new_photos": "Add photos",
-  "page.photos": "Photos",
-  "page.photo": "Photo",
-  "page.new_photos": "Add photos",
+  "menu.photos": "Photos",
   "page.edit_photo": "Edit photo",
-  "block.photos": "Photos"
+  "page.new_photos": "Upload Photos",
+  "page.photo": "Photo",
+  "page.photos": "Photos"
 }

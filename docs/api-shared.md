@@ -78,18 +78,28 @@ media, `version` and `viewer`, and:
 
 To do: nothing from the agreement.
 
-## Proposed: badges on profiles
+## Badges on profiles
 
-una-rs has no badges yet. When either side adds them, the embedded
-`Profile` gets an optional `badges` array, left out when there are none:
+The embedded and full `Profile` have an optional `badges` array of
+`ProfileBadge`, left out when a profile has none, in the order to show
+them in. v2 has them; una-rs has none yet and will use the same shape.
 
 ```json
-"badges": [{ "id": "12", "name": "Moderator", "icon": "shield-check", "color": "#2563eb" }]
+"badges": [{ "id": "12", "name": "Moderator", "icon": "shield", "color": "#2563eb" }]
 ```
 
-`icon` is a Lucide icon name (NEO draws Lucide icons), or `null`; `color`
-a CSS hex colour, or `null`; `name` the badge's text in the viewer's
-language. Order is the order to show them in.
+- `name`: the badge's text in the viewer's language.
+- `icon`: a Lucide icon name, or `null`.
+- `color`: a CSS hex colour, or `null`. v2 converts UNA's Tailwind
+  colour names and sends `#9333ea` for a badge without one.
+- `image` (optional): an uploaded picture used as the badge's icon, an
+  image reference like the others (resolved against the API's origin).
+  When present, clients draw it instead of `icon`.
+- `icon_only` (optional, default `false`): draw the icon or image alone,
+  without `name`, which then labels it for screen readers.
+
+UNA's `get_badges` hook, which replaces a profile's badges on the site, is
+server-side and changes nothing here.
 
 ## Notification kinds
 

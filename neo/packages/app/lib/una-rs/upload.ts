@@ -3,10 +3,10 @@
  * belongs to the viewer until something claims it (a post's media, a profile's
  * avatar) and expires if nothing does.
  */
-import { Platform } from 'react-native';
 import type { Schema } from 'una-rs-client';
 import { base, csrfToken } from './http';
 import { authHeaders } from './session';
+import { uploadPart } from './upload-part';
 
 export type Upload = { media: Schema<'Media'> } | { code: string };
 
@@ -23,12 +23,11 @@ export type PickedFile = {
 export async function uploadAsset(asset: PickedFile): Promise<Upload> {
     const name = asset.fileName || asset.name || 'upload';
     const form = new FormData();
-    if (Platform.OS === 'web') {
-        const blob = asset.file ?? (await (await fetch(asset.uri)).blob());
-        form.append('file', blob, name);
-    } else {
-        // React Native's FormData reads the file from its URI.
-        form.append('file', { uri: asset.uri, name, type: asset.mimeType || 'application/octet-stream' } as unknown as Blob);
+    try {
+        form.append('file', await uploadPart(asset, name), name);
+    } catch (err) {
+        console.warn('[una-rs] reading the picked file failed:', err);
+        return { code: 'upload_failed' };
     }
     const headers: Record<string, string> = { accept: 'application/json', ...(await authHeaders()) };
     const csrf = csrfToken();
@@ -38,7 +37,8 @@ export async function uploadAsset(asset: PickedFile): Promise<Upload> {
         const body = await response.json().catch(() => null);
         if (response.status === 201 && body) return { media: body as Schema<'Media'> };
         return { code: body?.code ?? (response.status === 413 ? 'too_large' : 'upload_failed') };
-    } catch {
+    } catch (err) {
+        console.warn('[una-rs] upload failed:', err);
         return { code: 'upload_failed' };
     }
 }

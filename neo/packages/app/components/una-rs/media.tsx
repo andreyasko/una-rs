@@ -50,7 +50,8 @@ export function usePickAndUpload(multiple: boolean, accept: Accept = 'image') {
         const picked: { assets: PickedFile[]; unsupported: number } | null =
             accept === 'any'
                 ? await pickDocuments(multiple)
-                : await pickLibraryMedia(accept === 'image' ? ['images'] : accept === 'video' ? ['videos'] : ['images', 'videos'], multiple);
+                : // una-rs reads JPEG, PNG, GIF and WebP, not HEIC: iOS sends JPEG copies.
+                  await pickLibraryMedia(accept === 'image' ? ['images'] : accept === 'video' ? ['videos'] : ['images', 'videos'], multiple, true);
         if (!picked) return;
         if (picked.unsupported) setError(t(UPLOAD_MESSAGES.unsupported_type!));
         setBusy(true);

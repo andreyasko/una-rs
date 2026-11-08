@@ -29,7 +29,12 @@ export function showPickerError(err: unknown) {
     Alert.alert(i18n.t('Upload error'), message ?? i18n.t('Could not open media picker.'));
 }
 
-export function getImagePickerOptions(mediaTypes: PickerMediaType[] | undefined, bMultiple: boolean): ImagePicker.ImagePickerOptions {
+/**
+ * `compatible` asks iOS for JPEG and H.264 copies instead of the originals
+ * (HEIC photos), for servers that don't read HEIC (una-rs). Videos always come
+ * as compatible copies.
+ */
+export function getImagePickerOptions(mediaTypes: PickerMediaType[] | undefined, bMultiple: boolean, compatible = false): ImagePicker.ImagePickerOptions {
     const types = mediaTypes?.length ? mediaTypes : ['images' as const];
     const includesVideo = types.includes('videos');
     const options: ImagePicker.ImagePickerOptions = {
@@ -39,7 +44,7 @@ export function getImagePickerOptions(mediaTypes: PickerMediaType[] | undefined,
     };
 
     if (Platform.OS === 'ios') {
-        options.preferredAssetRepresentationMode = includesVideo
+        options.preferredAssetRepresentationMode = includesVideo || compatible
             ? ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible
             : ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current;
         if (includesVideo) {
@@ -63,7 +68,7 @@ export type PickedMedia = {
  * opens while the click still counts as a user gesture, so nothing may be
  * awaited before it.
  */
-export async function pickLibraryMedia(mediaTypes: PickerMediaType[], bMultiple = true): Promise<PickedMedia | null> {
+export async function pickLibraryMedia(mediaTypes: PickerMediaType[], bMultiple = true, compatible = false): Promise<PickedMedia | null> {
     let result: ImagePicker.ImagePickerResult;
     try {
         if (Platform.OS !== 'web') {
@@ -74,7 +79,7 @@ export async function pickLibraryMedia(mediaTypes: PickerMediaType[], bMultiple 
                 return null;
             }
         }
-        result = await ImagePicker.launchImageLibraryAsync(getImagePickerOptions(mediaTypes, bMultiple));
+        result = await ImagePicker.launchImageLibraryAsync(getImagePickerOptions(mediaTypes, bMultiple, compatible));
     } catch (err) {
         // Web rejects the whole pick when any file isn't an image or video;
         // report that like the dropped picks below. Anything else is a failure.

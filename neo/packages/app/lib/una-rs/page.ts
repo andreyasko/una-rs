@@ -229,8 +229,8 @@ export function toUser(me: Schema<'Me'> | null) {
         confirm_pending: false,
         profile_required: false,
         informer: [] as any[],
-        // The header tools una-rs has: search and notifications, not UNA's messenger.
-        toolbar: ['search', 'notifications-preview'],
+        // The header tools una-rs has: search, notifications and the messenger.
+        toolbar: ['search', 'notifications-preview', 'notifications-messenger'],
         // For the profile switcher: how many profiles the account acts as, and the
         // "add profile" items (UNA's `sys_add_profile`) when it may add one. una-rs
         // checks the limit when one is added, so none is given here.
@@ -262,7 +262,9 @@ async function builtInPage(path: string, cookie: string | undefined, user: any) 
         } as PageData,
     });
     // An app asking to sign in (OAuth 2): its Allow / Deny page.
-    const [route, query] = path.split('?');
+    const [route = '', query] = path.split('?');
+    // The messenger: NEO's own, on una-rs's conversations (`messenger.ts`).
+    if (user && (route === 'messenger' || route.startsWith('messenger/'))) return messengerPage(route, user);
     if (route === 'oauth/authorize') {
         const ask = Object.fromEntries(new URLSearchParams(query ?? ''));
         return page('oauth/authorize', 'una-rs:oauth', { id: 1, type: 'una_rs_oauth', data: { ask, path: '/' + path } });
@@ -277,6 +279,43 @@ async function builtInPage(path: string, cookie: string | undefined, user: any) 
         return signedOut;
     }
     return null;
+}
+
+/**
+ * The messenger page as UNA describes it: the `chat` layout with the messenger
+ * block (`bx_messenger:get_main_messenger_page`), its Inbox, one-to-one,
+ * starred and saved lists, and a send form NEO's una-rs composer stands in for.
+ */
+function messengerPage(route: string, user: any) {
+    const item = {
+        id: 1,
+        type: 'messenger',
+        data: {
+            menu: {
+                items: [
+                    { name: 'inbox', title: 'Inbox' },
+                    { name: 'direct', title: 'Direct' },
+                    { name: 'favorites', title: 'Starred' },
+                ],
+            },
+            config: { permissions: { create_talk: 1 } },
+            form: { data: { inputs: { message: { name: 'message', value: '' } } } },
+        },
+    };
+    return {
+        status: 200,
+        data: {
+            title: 'Messages',
+            uri: 'messenger',
+            url: route,
+            module: 'bx_messenger',
+            layout: 'chat',
+            layout_parsed: true,
+            config: { layout: 'chat' },
+            elements: { cell_center: [{ id: 'rs-messenger', source: 'bx_messenger:get_main_messenger_page', title: '', designbox_id: 0, content: [item] }] },
+            user,
+        } as PageData,
+    };
 }
 
 /**

@@ -1,5 +1,7 @@
 import type Pusher from 'pusher-js';
 import { appSetting } from 'app/lib/util'
+import { NEO_BACKEND } from 'app/config'
+import { subscribe as subscribeRs } from 'app/lib/una-rs/bus'
 
 // pusher-js loads with the first subscription instead of with every page, and not at all
 // on a site without sockets.
@@ -37,6 +39,8 @@ function getPusher(): Promise<Pusher | null> {
 
 /** Bind `cb` to `event_name` on `channel_name`; returns the unsubscribe function. */
 export function subscribe(channel_name: string, event_name: string, cb: (data: any) => void): () => void {
+    // una-rs has no Pusher server: its own socket feeds these channels (`lib/una-rs/bus.ts`).
+    if (NEO_BACKEND === 'una-rs') return subscribeRs(channel_name, event_name, cb);
     let cancelled = false;
     let unbind: (() => void) | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;

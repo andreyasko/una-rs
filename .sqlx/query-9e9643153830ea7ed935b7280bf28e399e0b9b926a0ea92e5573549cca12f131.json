@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members SET\n               last_message_at = $3, hidden_at = NULL,\n               last_other_message_id = CASE WHEN profile_id = $4 THEN last_other_message_id ELSE $2 END,\n               last_read_message_id = CASE WHEN profile_id = $4 THEN $2 ELSE last_read_message_id END\n           WHERE conversation_id = $1 AND left_at IS NULL\n           RETURNING profile_id AS \"profile_id: Id\", muted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "muted",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "muted"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9e9643153830ea7ed935b7280bf28e399e0b9b926a0ea92e5573549cca12f131"
+}

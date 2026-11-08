@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN (SELECT count(*) FROM pg_snapshot_xip(s.snap)) > 32\n                               THEN pg_snapshot_xmin(s.snap)::text || ':' || pg_snapshot_xmin(s.snap)::text || ':'\n                               ELSE s.snap::text END AS \"snap!\",\n                          m.conversation_id AS \"id?: Id\", m.xact::text::bigint AS \"xact?\"\n                   FROM (SELECT pg_current_snapshot() AS snap) s\n                   LEFT JOIN LATERAL (\n                       SELECT conversation_id, xact FROM conversation_members\n                       WHERE profile_id = $1 AND xact >= pg_snapshot_xmin($2::text::pg_snapshot)\n                         AND NOT pg_visible_in_snapshot(xact, $2::text::pg_snapshot)\n                         AND ($3::bigint IS NULL OR (xact, conversation_id) > ($3::bigint::text::xid8, $4::bigint))\n                       ORDER BY xact, conversation_id LIMIT $5\n                   ) m ON true",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snap!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id?: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "conversation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "xact?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "3fac540fad3e9bc7ed585cd7778b1fa310401e20b0cbb79acd27801d37bbfd66"
+}

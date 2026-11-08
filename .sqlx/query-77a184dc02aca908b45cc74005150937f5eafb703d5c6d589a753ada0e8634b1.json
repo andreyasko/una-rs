@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members SET role = 'owner'\n             WHERE (conversation_id, profile_id) = (\n                 SELECT conversation_id, profile_id FROM conversation_members\n                 WHERE conversation_id = $1 AND left_at IS NULL\n                 ORDER BY joined_at, profile_id LIMIT 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "77a184dc02aca908b45cc74005150937f5eafb703d5c6d589a753ada0e8634b1"
+}

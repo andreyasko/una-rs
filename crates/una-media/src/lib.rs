@@ -516,6 +516,65 @@ pub async fn replace_attachments(
     Ok(())
 }
 
+/// Keeps the account's own unattached uploads for something other than
+/// content, such as a message: they stop expiring and can't be used again.
+/// Fails without changes if any id isn't such an upload. The caller
+/// records what they belong to and serves them with [`stored_by_ids`].
+pub async fn claim(conn: &mut PgConnection, account_id: Id, media_ids: &[Id]) -> Result<()> {
+    if media_ids.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
+    let claimed = sqlx::query!(
+        "UPDATE media SET expires_at = NULL
+         WHERE id = ANY($2) AND account_id = $1 AND content_id IS NULL AND expires_at IS NOT NULL
+           AND state <> 'failed'",
+        account_id.get(),
+        &ids,
+    )
+    .execute(conn)
+    .await?;
+    if claimed.rows_affected() as usize != media_ids.len() {
+        return Err(Error::invalid(
+            "media_ids",
+            "unknown_media",
+            "One of the uploads doesn't exist or is already used.",
+        ));
+    }
+    Ok(())
+}
+
+/// Lets go of uploads taken with [`claim`]: they expire like any
+/// unattached upload.
+pub async fn release(conn: &mut PgConnection, media_ids: &[Id]) -> Result<()> {
+    if media_ids.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
+    sqlx::query!(
+        "UPDATE media SET expires_at = now() + interval '1 hour'
+         WHERE id = ANY($1) AND content_id IS NULL AND expires_at IS NULL",
+        &ids,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Uploads by id, unsigned, read from the primary. The caller has already
+/// checked that the viewer may see them.
+pub async fn stored_by_ids(state: &AppState, media_ids: &[Id]) -> Result<HashMap<Id, StoredMedia>> {
+    if media_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
+    Ok(api::load_rows_by_ids(state, &ids)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, StoredMedia(row)))
+        .collect())
+}
+
 /// What an upload of `bytes` would be: its kind and sniffed type, or
 /// `None` when uploads don't accept it.
 pub fn sniff(bytes: &[u8]) -> Option<(MediaKind, &'static str)> {

@@ -1,0 +1,238 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.profile_id AS \"profile_id!: Id\", c.id AS \"id!: Id\", c.kind AS \"kind!: ConversationKind\",\n                  c.title, c.created_at AS \"created_at!\", c.updated_at AS \"updated_at!\",\n                  m.role AS \"role!: ConversationRole\", m.muted AS \"muted!\", m.starred AS \"starred!\",\n                  m.last_read_message_id AS \"last_read_message_id: Id\", m.hidden_at IS NOT NULL AS \"hidden!\",\n                  m.last_message_at AS \"sort_at!\",\n                  lm.id AS \"lm_id?: Id\", lm.author_id AS \"lm_author_id?: Id\", lm.body_text AS \"lm_text?\",\n                  lm.created_at AS \"lm_created_at?\", lm.deleted_at IS NOT NULL AS \"lm_deleted?\",\n                  u.n AS \"unread!\"\n           FROM unnest($1::bigint[], $2::bigint[]) AS p (profile_id, conversation_id)\n           JOIN conversation_members m\n             ON m.conversation_id = p.conversation_id AND m.profile_id = p.profile_id AND m.left_at IS NULL\n           JOIN conversations c ON c.id = m.conversation_id\n           LEFT JOIN messages lm ON lm.id = c.last_message_id\n           CROSS JOIN LATERAL (\n               SELECT count(*) AS n FROM (\n                   SELECT 1 FROM messages x\n                   WHERE m.last_other_message_id > coalesce(m.last_read_message_id, 0)\n                     AND x.conversation_id = m.conversation_id AND x.id > coalesce(m.last_read_message_id, 0)\n                     AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL\n                   ORDER BY x.id LIMIT 99\n               ) y\n           ) u",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "profile_id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!: ConversationKind",
+        "type_info": {
+          "Custom": {
+            "name": "conversation_kind",
+            "kind": {
+              "Enum": [
+                "direct",
+                "group"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "role!: ConversationRole",
+        "type_info": {
+          "Custom": {
+            "name": "conversation_role",
+            "kind": {
+              "Enum": [
+                "owner",
+                "member"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "muted!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "muted"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "starred!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "starred"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "last_read_message_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "last_read_message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "sort_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "last_message_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "lm_id?: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "lm_author_id?: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "lm_text?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body_text"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "lm_created_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "lm_deleted?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "unread!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "f3bdae57084a1370d0b1d65d2f02945c12bf59fd11dc058952eef5e8632150d8"
+}

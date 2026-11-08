@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members SET xact = pg_current_xact_id()\n           WHERE conversation_id = $1 AND left_at IS NULL\n           RETURNING profile_id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "28070ef5b2a7f8d7a13c2475fb0ecc2b2a079940cdc1b9cbb5dfe7aa99c30a7c"
+}

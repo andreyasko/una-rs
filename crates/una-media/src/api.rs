@@ -154,6 +154,18 @@ pub(crate) async fn load_rows_for_content(state: &AppState, ids: &[i64]) -> Resu
     .await?)
 }
 
+pub(crate) async fn load_rows_by_ids(state: &AppState, ids: &[i64]) -> Result<Vec<MediaRow>> {
+    Ok(sqlx::query_as!(
+        MediaRow,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: MediaKind", mime, size, width, height, duration_ms,
+                  original_name, storage_key, state AS "state: MediaState", variants, content_id
+           FROM media WHERE id = ANY($1)"#,
+        ids,
+    )
+    .fetch_all(state.db().rw())
+    .await?)
+}
+
 fn sanitize_name(name: &str) -> String {
     name.rsplit(['/', '\\'])
         .next()

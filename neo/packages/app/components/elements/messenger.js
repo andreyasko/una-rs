@@ -64,9 +64,10 @@ export default function MessengerEl(props) {
     }, [menu.index, fetchConvos]);
 
     const onSave = useCallback((data) => {
+        // A one-to-one talk that already existed comes back as itself: move it to the top.
         setConvos(prevConvos => ({
             ...prevConvos,
-            data: [data.convo, ...prevConvos.data]
+            data: [data.convo, ...prevConvos.data.filter(convo => convo.id !== data.convo.id)]
         }));
         setInitedConvoId(data.convo.id)
     }, []);

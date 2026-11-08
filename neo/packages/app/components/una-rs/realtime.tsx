@@ -8,7 +8,7 @@
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCurrentUser } from 'app/context/user';
+import { useCurrentUser, useCurrentUserStore } from 'app/context/user';
 import { refreshLists } from 'app/lib/una-rs/actions';
 import { applySync, cachesChanged, hello, isListQuery, resetLive, syncNow, type SyncFrame } from 'app/lib/una-rs/live';
 import { subscribeRealtime } from 'app/lib/una-rs/realtime';
@@ -16,7 +16,19 @@ import { cursorChanged, flush, forgetDirty, isStoredList, listChanged } from 'ap
 import { connectionBack, drain } from 'app/lib/una-rs/pending';
 import * as store from 'app/lib/una-rs/store';
 import { onConnectionBack } from 'app/lib/una-rs/online';
+import { messengerRealtime, messengerViewer, onUnreadConversations, refreshUnread } from 'app/lib/una-rs/messenger';
 import { forgetOfflinePages, keepPagesOffline } from 'app/lib/una-rs/offline-pages';
+
+/**
+ * The header's messenger count. `counters` replaces the notification count too
+ * (`context/user.ts`), so the current one goes along.
+ */
+function setMessagesBadge(count: number) {
+    const { currentUser, setCurrentUser } = useCurrentUserStore.getState();
+    if (!currentUser) return;
+    const counters = { ...currentUser.counters, bx_notifications: currentUser.notifications ?? 0, bx_messenger_new_messages: count };
+    setCurrentUser({ counters });
+}
 
 export default function RsRealtime() {
     const qc = useQueryClient();
@@ -58,6 +70,16 @@ export default function RsRealtime() {
         };
     }, [signedIn, qc]);
 
+    // The messenger (`lib/una-rs/messenger.ts`): whose it is, and the header's count of
+    // conversations with unread messages.
+    useEffect(() => {
+        messengerViewer(signedIn && profile ? profile : null);
+        if (!signedIn) return;
+        onUnreadConversations(setMessagesBadge);
+        void refreshUnread();
+        return () => onUnreadConversations(null);
+    }, [signedIn, profile, setCurrentUser]);
+
     useEffect(() => {
         if (!signedIn) return;
         const setUnread = (unread: number) => setCurrentUser({ notifications: unread, notificationsTs: Date.now() });
@@ -68,10 +90,13 @@ export default function RsRealtime() {
             } else if (type === 'sync' && data) {
                 applySync(qc, data as SyncFrame, (badges) => {
                     if (typeof badges.notifications === 'number') setUnread(badges.notifications);
+                    if (typeof badges.messages === 'number') setMessagesBadge(badges.messages);
                 });
                 cursorChanged(qc);
             } else if ((type === 'notification' || type === 'notifications_read') && typeof data?.unread === 'number') {
                 setUnread(data.unread);
+            } else if (type.startsWith('messages.')) {
+                void messengerRealtime(type, data);
             } else if (type === 'feed.new') {
                 void refreshLists(qc, (endpoint) => /\/feeds\/for-you/.test(endpoint));
             }

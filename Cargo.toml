@@ -35,6 +35,7 @@ una-files = { path = "modules/files" }
 una-albums = { path = "modules/albums" }
 una-events = { path = "modules/events" }
 una-agents = { path = "modules/agents" }
+una-messages = { path = "modules/messages" }
 una-layout = { path = "crates/una-layout" }
 una-importer = { path = "crates/una-importer" }
 una-identity = { path = "crates/una-identity" }

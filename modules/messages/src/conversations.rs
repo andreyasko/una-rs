@@ -1,0 +1,965 @@
+//! Conversations: starting, listing, renaming, hiding, leaving, members,
+//! read markers and typing.
+
+use std::collections::HashSet;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::PgConnection;
+use una_acl::Acl;
+use una_core::{Error, Id, Page, PageRequest, Result};
+use una_identity::Viewer;
+use una_kernel::AppState;
+use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::messages;
+use crate::view::{self, Conversation, ConversationKind, ConversationRole, Row};
+use crate::{MessagesSettings, kinds, permissions};
+
+const MAX_TITLE: usize = 100;
+/// Typing is announced at most this often per member.
+const TYPING_EVERY_SECS: f64 = 2.0;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list_conversations, start_conversation))
+        .routes(routes!(
+            get_conversation,
+            update_conversation,
+            hide_conversation
+        ))
+        .routes(routes!(add_members))
+        .routes(routes!(remove_member))
+        .routes(routes!(read_conversation))
+        .routes(routes!(typing))
+        .routes(routes!(unread_conversations))
+}
+
+/// The viewer's place in a conversation they're a current member of.
+pub(crate) struct Membership {
+    pub(crate) kind: ConversationKind,
+    pub(crate) role: ConversationRole,
+}
+
+impl Membership {
+    pub(crate) fn owns_group(&self) -> bool {
+        self.kind == ConversationKind::Group && self.role == ConversationRole::Owner
+    }
+}
+
+/// The profile's membership, or 404. With `lock`, the conversation is
+/// locked until the transaction ends, so membership changes are serial.
+pub(crate) async fn membership(
+    conn: &mut PgConnection,
+    conversation: Id,
+    profile: Id,
+    lock: bool,
+) -> Result<Membership> {
+    let row = if lock {
+        sqlx::query!(
+            r#"SELECT c.kind AS "kind: ConversationKind", m.role AS "role: ConversationRole"
+               FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
+               WHERE c.id = $1 AND m.profile_id = $2 AND m.left_at IS NULL
+               FOR UPDATE OF c"#,
+            conversation.get(),
+            profile.get(),
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .map(|r| (r.kind, r.role))
+    } else {
+        sqlx::query!(
+            r#"SELECT c.kind AS "kind: ConversationKind", m.role AS "role: ConversationRole"
+               FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
+               WHERE c.id = $1 AND m.profile_id = $2 AND m.left_at IS NULL"#,
+            conversation.get(),
+            profile.get(),
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .map(|r| (r.kind, r.role))
+    };
+    let (kind, role) = row.ok_or(Error::not_found("conversation"))?;
+    Ok(Membership { kind, role })
+}
+
+/// The current members.
+pub(crate) async fn members(conn: &mut PgConnection, conversation: Id) -> Result<Vec<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT profile_id AS "id: Id" FROM conversation_members
+           WHERE conversation_id = $1 AND left_at IS NULL"#,
+        conversation.get(),
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Marks the conversation changed for every current member (their
+/// change stream, and connections holding it), returning them.
+pub(crate) async fn touch(conn: &mut PgConnection, conversation: Id) -> Result<Vec<Id>> {
+    sqlx::query!(
+        "UPDATE conversations SET updated_at = now() WHERE id = $1",
+        conversation.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(sqlx::query_scalar!(
+        r#"UPDATE conversation_members SET xact = pg_current_xact_id()
+           WHERE conversation_id = $1 AND left_at IS NULL
+           RETURNING profile_id AS "id: Id""#,
+        conversation.get(),
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Tells `profiles` the conversation changed.
+async fn announce(conn: &mut PgConnection, profiles: &[Id], conversation: Id) -> Result<()> {
+    una_realtime::publish_many(
+        conn,
+        profiles,
+        kinds::CONVERSATION,
+        json!({ "conversation_id": conversation }),
+    )
+    .await
+}
+
+/// Whether `profile` and any of `others` block each other.
+pub(crate) async fn blocked_any(
+    conn: &mut PgConnection,
+    profile: Id,
+    others: &[Id],
+) -> Result<bool> {
+    let ids: Vec<i64> = others.iter().map(|id| id.get()).collect();
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM blocks
+                          WHERE (blocker_id = $1 AND blocked_id = ANY($2))
+                             OR (blocked_id = $1 AND blocker_id = ANY($2))) AS "blocked!""#,
+        profile.get(),
+        &ids,
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+/// 404 unless every one of `ids` is an active person or organization.
+async fn require_active(conn: &mut PgConnection, ids: &[Id]) -> Result<()> {
+    let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let found = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE p.id = ANY($1) AND p.status = 'active' AND p.kind <> 'group' AND a.status = 'active'"#,
+        &raw,
+    )
+    .fetch_one(conn)
+    .await?;
+    if found as usize == ids.len() {
+        Ok(())
+    } else {
+        Err(Error::not_found("profile"))
+    }
+}
+
+/// `ids` without repeats, in order.
+fn distinct(ids: &[Id]) -> Vec<Id> {
+    let mut seen = HashSet::new();
+    ids.iter().copied().filter(|id| seen.insert(*id)).collect()
+}
+
+fn too_many(settings: &MessagesSettings, field: &'static str) -> Error {
+    Error::invalid(
+        field,
+        "too_many",
+        format!(
+            "A conversation has at most {} members.",
+            settings.max_members
+        ),
+    )
+}
+
+/// Trimmed, `None` when blank, at most 100 characters.
+fn title(text: Option<&str>) -> Result<Option<String>> {
+    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if text.chars().count() > MAX_TITLE {
+        return Err(Error::invalid(
+            "title",
+            "too_long",
+            "Use at most 100 characters.",
+        ));
+    }
+    Ok(Some(text.to_owned()))
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ConversationFilter {
+    #[default]
+    All,
+    /// With messages the viewer hasn't read.
+    Unread,
+    Starred,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ConversationListQuery {
+    #[serde(default)]
+    #[param(inline)]
+    pub filter: ConversationFilter,
+    pub cursor: Option<String>,
+    /// 1 to 100; 20 when absent.
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Cursor(DateTime<Utc>, Id);
+
+/// The viewer's conversations, the one with the newest message first.
+/// Hidden conversations and groups the viewer left aren't listed.
+#[utoipa::path(
+    get, path = "/conversations", tag = "messages", operation_id = "listConversations",
+    params(ConversationListQuery),
+    responses((status = 200, body = Page<Conversation>)),
+)]
+async fn list_conversations(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(query): Query<ConversationListQuery>,
+) -> ApiResult<Json<Page<Conversation>>> {
+    let me = viewer.require_profile()?;
+    let request = PageRequest {
+        cursor: query.cursor,
+        limit: query.limit,
+    };
+    let after: Option<Cursor> = request.after()?;
+    let rows = sqlx::query_as!(
+        Row,
+        r#"SELECT m.profile_id AS "profile_id!: Id", c.id AS "id!: Id", c.kind AS "kind!: ConversationKind",
+                  c.title, c.created_at AS "created_at!", c.updated_at AS "updated_at!",
+                  m.role AS "role!: ConversationRole", m.muted AS "muted!", m.starred AS "starred!",
+                  m.last_read_message_id AS "last_read_message_id: Id", m.hidden_at IS NOT NULL AS "hidden!",
+                  m.last_message_at AS "sort_at!",
+                  lm.id AS "lm_id?: Id", lm.author_id AS "lm_author_id?: Id", lm.body_text AS "lm_text?",
+                  lm.created_at AS "lm_created_at?", lm.deleted_at IS NOT NULL AS "lm_deleted?",
+                  u.n AS "unread!"
+           FROM conversation_members m
+           JOIN conversations c ON c.id = m.conversation_id
+           LEFT JOIN messages lm ON lm.id = c.last_message_id
+           CROSS JOIN LATERAL (
+               SELECT count(*) AS n FROM (
+                   SELECT 1 FROM messages x
+                   WHERE m.last_other_message_id > coalesce(m.last_read_message_id, 0)
+                     AND x.conversation_id = m.conversation_id AND x.id > coalesce(m.last_read_message_id, 0)
+                     AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL
+                   ORDER BY x.id LIMIT 99
+               ) y
+           ) u
+           WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
+             AND (NOT $2 OR m.starred) AND (NOT $3 OR u.n > 0)
+             AND ($4::timestamptz IS NULL OR (m.last_message_at, m.conversation_id) < ($4, $5))
+           ORDER BY m.last_message_at DESC, m.conversation_id DESC LIMIT $6"#,
+        me.get(),
+        query.filter == ConversationFilter::Starred,
+        query.filter == ConversationFilter::Unread,
+        after.as_ref().map(|c| c.0),
+        after.as_ref().map_or(i64::MAX, |c| c.1.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.sort_at, r.id));
+    let items = view::render(&state, page.items).await?;
+    Ok(Json(Page {
+        items,
+        next_cursor: page.next_cursor,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewConversation {
+    /// Everyone else in it: one profile for a direct conversation, two or
+    /// more for a group.
+    pub member_ids: Vec<Id>,
+    /// A group's name, up to 100 characters. Direct conversations have none.
+    pub title: Option<String>,
+    /// A first message, as for `sendMessage`.
+    pub text: Option<String>,
+    /// Uploads for the first message.
+    #[serde(default)]
+    pub media_ids: Vec<Id>,
+}
+
+/// Starts a conversation, or returns the direct one the viewer already has
+/// with that profile (200), shown again if they'd hidden it. A group makes
+/// the viewer its owner. `text` or `media_ids` become the first message.
+#[utoipa::path(
+    post, path = "/conversations", tag = "messages", operation_id = "startConversation",
+    request_body = NewConversation,
+    responses(
+        (status = 200, description = "The direct conversation that already existed.", body = Conversation),
+        (status = 201, body = Conversation),
+        (status = 403, description = "`blocked`, or `permission_denied`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "A member isn't an active profile.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn start_conversation(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(input): Json<NewConversation>,
+) -> ApiResult<(StatusCode, Json<Conversation>)> {
+    let me = viewer.require_profile()?;
+    let acl = state.ext::<Acl>();
+    acl.check(&viewer.roles, permissions::START)?;
+    let settings = state.settings().get::<MessagesSettings>();
+    if input.member_ids.len() > settings.max_members as usize {
+        return Err(too_many(&settings, "member_ids").into());
+    }
+    let others = distinct(&input.member_ids);
+    if others.is_empty() {
+        return Err(Error::invalid("member_ids", "required", "Name someone to talk to.").into());
+    }
+    if others.contains(&me) {
+        return Err(Error::invalid(
+            "member_ids",
+            "self",
+            "You're in it already; name the others.",
+        )
+        .into());
+    }
+    if others.len() + 1 > settings.max_members as usize {
+        return Err(too_many(&settings, "member_ids").into());
+    }
+    let kind = if others.len() == 1 {
+        ConversationKind::Direct
+    } else {
+        ConversationKind::Group
+    };
+    let group_title = match kind {
+        ConversationKind::Group => title(input.title.as_deref())?,
+        ConversationKind::Direct => None,
+    };
+    let first = messages::prepare(&settings, input.text.as_deref(), &input.media_ids)?;
+
+    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    require_active(&mut conn, &others).await?;
+    if blocked_any(&mut conn, me, &others).await? {
+        return Err(Error::forbidden("blocked").into());
+    }
+    let pair = (me.min(others[0]), me.max(others[0]));
+    let existing = match kind {
+        ConversationKind::Direct => direct_between(&mut conn, pair).await?,
+        ConversationKind::Group => None,
+    };
+    drop(conn);
+    if existing.is_none() {
+        acl.consume(
+            state.db(),
+            viewer.account_id,
+            &viewer.roles,
+            permissions::START,
+        )
+        .await?;
+    }
+    if first.is_some() {
+        acl.consume(
+            state.db(),
+            viewer.account_id,
+            &viewer.roles,
+            permissions::SEND,
+        )
+        .await?;
+    }
+
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let (id, created) = match kind {
+        ConversationKind::Direct => {
+            let created = match existing {
+                Some(_) => None,
+                None => create_direct(&mut tx, &state, me, pair).await?,
+            };
+            match created.or(existing) {
+                Some(id) if created.is_some() => (id, true),
+                Some(id) => (id, false),
+                // Created by a request racing this one.
+                None => (
+                    direct_between(&mut tx, pair)
+                        .await?
+                        .ok_or(Error::not_found("conversation"))?,
+                    false,
+                ),
+            }
+        }
+        ConversationKind::Group => {
+            let id = state.new_id();
+            sqlx::query!(
+                "INSERT INTO conversations (id, kind, title, created_by) VALUES ($1, 'group', $2, $3)",
+                id.get(),
+                group_title,
+                me.get(),
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+            let ids: Vec<i64> = others.iter().map(|o| o.get()).collect();
+            sqlx::query!(
+                "INSERT INTO conversation_members (conversation_id, profile_id, role)
+                 SELECT $1::bigint, $2::bigint, 'owner'::conversation_role
+                 UNION ALL SELECT $1, p, 'member' FROM unnest($3::bigint[]) p",
+                id.get(),
+                me.get(),
+                &ids,
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+            (id, true)
+        }
+    };
+    if created {
+        let everyone = members(&mut tx, id).await?;
+        announce(&mut tx, &everyone, id).await?;
+    } else {
+        let shown = sqlx::query!(
+            "UPDATE conversation_members SET hidden_at = NULL
+             WHERE conversation_id = $1 AND profile_id = $2 AND hidden_at IS NOT NULL",
+            id.get(),
+            me.get(),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+        if shown.rows_affected() > 0 {
+            announce(&mut tx, &[me], id).await?;
+        }
+    }
+    if let Some(first) = first {
+        messages::insert(&mut tx, &state, &viewer, id, first, None).await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    let conversation = view::one(&state, me, id).await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(conversation)))
+}
+
+async fn direct_between(conn: &mut PgConnection, pair: (Id, Id)) -> Result<Option<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM conversations
+           WHERE kind = 'direct' AND direct_low = $1 AND direct_high = $2"#,
+        pair.0.get(),
+        pair.1.get(),
+    )
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The direct conversation of `pair`, unless one appeared meanwhile.
+async fn create_direct(
+    conn: &mut PgConnection,
+    state: &AppState,
+    me: Id,
+    pair: (Id, Id),
+) -> Result<Option<Id>> {
+    let id = state.new_id();
+    let created = sqlx::query_scalar!(
+        r#"INSERT INTO conversations (id, kind, created_by, direct_low, direct_high)
+           VALUES ($1, 'direct', $2, $3, $4)
+           ON CONFLICT (direct_low, direct_high) WHERE kind = 'direct' DO NOTHING
+           RETURNING id AS "id: Id""#,
+        id.get(),
+        me.get(),
+        pair.0.get(),
+        pair.1.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if created.is_some() {
+        sqlx::query!(
+            "INSERT INTO conversation_members (conversation_id, profile_id) VALUES ($1, $2), ($1, $3)",
+            id.get(),
+            pair.0.get(),
+            pair.1.get(),
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(created)
+}
+
+/// A conversation the viewer is in, hidden or not.
+#[utoipa::path(
+    get, path = "/conversations/{id}", tag = "messages", operation_id = "getConversation",
+    params(("id" = Id, Path)),
+    responses((status = 200, body = Conversation), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn get_conversation(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Conversation>> {
+    let me = viewer.require_profile()?;
+    Ok(Json(view::one(&state, me, id).await?))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConversationChanges {
+    /// The group's name; `null` or blank removes it. Its owner only.
+    #[serde(default, with = "nullable")]
+    #[schema(value_type = Option<String>)]
+    pub title: Option<Option<String>>,
+    /// The viewer's own: no notifications, still counted as unread.
+    pub muted: Option<bool>,
+    /// The viewer's own.
+    pub starred: Option<bool>,
+}
+
+mod nullable {
+    use serde::{Deserialize, Deserializer};
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+        d: D,
+    ) -> Result<Option<Option<T>>, D::Error> {
+        Option::<T>::deserialize(d).map(Some)
+    }
+}
+
+/// Renames a group (its owner), or mutes or stars the conversation for the
+/// viewer.
+#[utoipa::path(
+    patch, path = "/conversations/{id}", tag = "messages", operation_id = "updateConversation",
+    params(("id" = Id, Path)), request_body = ConversationChanges,
+    responses(
+        (status = 200, body = Conversation),
+        (status = 403, description = "`not_conversation_owner`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`not_a_group`: direct conversations have no title.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn update_conversation(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(changes): Json<ConversationChanges>,
+) -> ApiResult<Json<Conversation>> {
+    let me = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let member = membership(&mut tx, id, me, true).await?;
+    if let Some(new_title) = &changes.title {
+        if member.kind != ConversationKind::Group {
+            return Err(Error::conflict("not_a_group").into());
+        }
+        if member.role != ConversationRole::Owner {
+            return Err(Error::forbidden("not_conversation_owner").into());
+        }
+        let new_title = title(new_title.as_deref())?;
+        let renamed = sqlx::query!(
+            "UPDATE conversations SET title = $2 WHERE id = $1 AND title IS DISTINCT FROM $2",
+            id.get(),
+            new_title,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+        if renamed.rows_affected() > 0 {
+            let everyone = touch(&mut tx, id).await?;
+            announce(&mut tx, &everyone, id).await?;
+        }
+    }
+    if changes.muted.is_some() || changes.starred.is_some() {
+        let changed = sqlx::query!(
+            "UPDATE conversation_members SET muted = coalesce($3, muted), starred = coalesce($4, starred)
+             WHERE conversation_id = $1 AND profile_id = $2
+               AND (muted IS DISTINCT FROM coalesce($3, muted) OR starred IS DISTINCT FROM coalesce($4, starred))",
+            id.get(),
+            me.get(),
+            changes.muted,
+            changes.starred,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+        if changed.rows_affected() > 0 {
+            announce(&mut tx, &[me], id).await?;
+        }
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(view::one(&state, me, id).await?))
+}
+
+/// "Deletes" a conversation for the viewer: a direct one is hidden until
+/// the next message; a group is left. Repeating it changes nothing.
+#[utoipa::path(
+    delete, path = "/conversations/{id}", tag = "messages", operation_id = "hideConversation",
+    params(("id" = Id, Path)),
+    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn hide_conversation(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let me = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let row = sqlx::query!(
+        r#"SELECT c.kind AS "kind: ConversationKind", m.left_at IS NOT NULL AS "left!"
+           FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
+           WHERE c.id = $1 AND m.profile_id = $2
+           FOR UPDATE OF c"#,
+        id.get(),
+        me.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Error::from)?
+    .ok_or(Error::not_found("conversation"))?;
+    if row.left {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    match row.kind {
+        ConversationKind::Direct => {
+            let hidden = sqlx::query!(
+                "UPDATE conversation_members SET hidden_at = now()
+                 WHERE conversation_id = $1 AND profile_id = $2 AND hidden_at IS NULL",
+                id.get(),
+                me.get(),
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(Error::from)?;
+            if hidden.rows_affected() > 0 {
+                announce(&mut tx, &[me], id).await?;
+            }
+        }
+        ConversationKind::Group => leave(&mut tx, id, me).await?,
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes `profile` out of the group, whose row the caller has locked. An
+/// owner who leaves hands the group to the longest-standing member.
+async fn leave(conn: &mut PgConnection, conversation: Id, profile: Id) -> Result<()> {
+    let role = sqlx::query_scalar!(
+        r#"SELECT role AS "role: ConversationRole" FROM conversation_members
+           WHERE conversation_id = $1 AND profile_id = $2 AND left_at IS NULL"#,
+        conversation.get(),
+        profile.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(role) = role else {
+        return Ok(());
+    };
+    sqlx::query!(
+        "UPDATE conversation_members SET left_at = now(), role = 'member'
+         WHERE conversation_id = $1 AND profile_id = $2",
+        conversation.get(),
+        profile.get(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    if role == ConversationRole::Owner {
+        sqlx::query!(
+            "UPDATE conversation_members SET role = 'owner'
+             WHERE (conversation_id, profile_id) = (
+                 SELECT conversation_id, profile_id FROM conversation_members
+                 WHERE conversation_id = $1 AND left_at IS NULL
+                 ORDER BY joined_at, profile_id LIMIT 1)",
+            conversation.get(),
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    let mut told = touch(conn, conversation).await?;
+    told.push(profile);
+    announce(conn, &told, conversation).await
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConversationMembersAdd {
+    pub profile_ids: Vec<Id>,
+}
+
+/// Adds members to a group: its owner only. They see its history from
+/// here on as read.
+#[utoipa::path(
+    post, path = "/conversations/{id}/members", tag = "messages", operation_id = "addConversationMembers",
+    params(("id" = Id, Path)), request_body = ConversationMembersAdd,
+    responses(
+        (status = 200, body = Conversation),
+        (status = 403, description = "`not_conversation_owner`, or `blocked`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`not_a_group`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "No one named, or `too_many` members.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn add_members(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(input): Json<ConversationMembersAdd>,
+) -> ApiResult<Json<Conversation>> {
+    let me = viewer.require_profile()?;
+    let settings = state.settings().get::<MessagesSettings>();
+    if input.profile_ids.len() > settings.max_members as usize {
+        return Err(too_many(&settings, "profile_ids").into());
+    }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let member = membership(&mut tx, id, me, true).await?;
+    if member.kind != ConversationKind::Group {
+        return Err(Error::conflict("not_a_group").into());
+    }
+    if member.role != ConversationRole::Owner {
+        return Err(Error::forbidden("not_conversation_owner").into());
+    }
+    let current = members(&mut tx, id).await?;
+    let new: Vec<Id> = distinct(&input.profile_ids)
+        .into_iter()
+        .filter(|p| !current.contains(p))
+        .collect();
+    if input.profile_ids.is_empty() {
+        return Err(Error::invalid("profile_ids", "required", "Name someone to add.").into());
+    }
+    if current.len() + new.len() > settings.max_members as usize {
+        return Err(too_many(&settings, "profile_ids").into());
+    }
+    if !new.is_empty() {
+        require_active(&mut tx, &new).await?;
+        if blocked_any(&mut tx, me, &new).await? {
+            return Err(Error::forbidden("blocked").into());
+        }
+        let ids: Vec<i64> = new.iter().map(|p| p.get()).collect();
+        sqlx::query!(
+            "INSERT INTO conversation_members
+                 (conversation_id, profile_id, last_read_message_id, last_other_message_id, last_message_at)
+             SELECT c.id, p, c.last_message_id, c.last_message_id, c.last_message_at
+             FROM conversations c, unnest($2::bigint[]) p WHERE c.id = $1
+             ON CONFLICT (conversation_id, profile_id) DO UPDATE SET
+                 left_at = NULL, hidden_at = NULL, role = 'member', joined_at = now(),
+                 last_read_message_id = EXCLUDED.last_read_message_id,
+                 last_other_message_id = EXCLUDED.last_other_message_id,
+                 last_message_at = EXCLUDED.last_message_at",
+            id.get(),
+            &ids,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+        let everyone = touch(&mut tx, id).await?;
+        announce(&mut tx, &everyone, id).await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(view::one(&state, me, id).await?))
+}
+
+/// Takes a member out of a group: the owner removes anyone, and anyone
+/// removes themself (leaving).
+#[utoipa::path(
+    delete, path = "/conversations/{id}/members/{profile_id}", tag = "messages", operation_id = "removeConversationMember",
+    params(("id" = Id, Path), ("profile_id" = Id, Path)),
+    responses(
+        (status = 204),
+        (status = 403, description = "`not_conversation_owner`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`not_a_group`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn remove_member(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path((id, profile)): Path<(Id, Id)>,
+) -> ApiResult<StatusCode> {
+    let me = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let member = membership(&mut tx, id, me, true).await?;
+    if member.kind != ConversationKind::Group {
+        return Err(Error::conflict("not_a_group").into());
+    }
+    if profile != me && member.role != ConversationRole::Owner {
+        return Err(Error::forbidden("not_conversation_owner").into());
+    }
+    let known = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND profile_id = $2) AS "known!""#,
+        id.get(),
+        profile.get(),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if !known {
+        return Err(Error::not_found("member").into());
+    }
+    leave(&mut tx, id, profile).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConversationRead {
+    /// The newest message read. Markers only move forward.
+    pub message_id: Id,
+}
+
+/// Moves the viewer's read marker forward to `message_id`.
+#[utoipa::path(
+    post, path = "/conversations/{id}/read", tag = "messages", operation_id = "readConversation",
+    params(("id" = Id, Path)), request_body = ConversationRead,
+    responses(
+        (status = 204),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The message isn't in this conversation.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn read_conversation(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(input): Json<ConversationRead>,
+) -> ApiResult<StatusCode> {
+    let me = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    membership(&mut tx, id, me, false).await?;
+    let here = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2) AS "here!""#,
+        input.message_id.get(),
+        id.get(),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if !here {
+        return Err(Error::invalid(
+            "message_id",
+            "unknown_message",
+            "That message isn't in this conversation.",
+        )
+        .into());
+    }
+    let moved = sqlx::query!(
+        "UPDATE conversation_members SET last_read_message_id = $3
+         WHERE conversation_id = $1 AND profile_id = $2 AND left_at IS NULL
+           AND (last_read_message_id IS NULL OR last_read_message_id < $3)",
+        id.get(),
+        me.get(),
+        input.message_id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if moved.rows_affected() > 0 {
+        let everyone = members(&mut tx, id).await?;
+        una_realtime::publish_many(
+            &mut tx,
+            &everyone,
+            kinds::READ,
+            json!({ "conversation_id": id, "profile_id": me, "message_id": input.message_id }),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tells the other members the viewer is typing. Sent at most every two
+/// seconds per member; more often is accepted and not passed on.
+#[utoipa::path(
+    post, path = "/conversations/{id}/typing", tag = "messages", operation_id = "typingInConversation",
+    params(("id" = Id, Path)),
+    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn typing(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let me = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    membership(&mut tx, id, me, false).await?;
+    let now = state.clock().now();
+    let due = sqlx::query_scalar!(
+        r#"INSERT INTO conversation_typing (conversation_id, profile_id, at) VALUES ($1, $2, $3)
+           ON CONFLICT (conversation_id, profile_id) DO UPDATE SET at = EXCLUDED.at
+           WHERE conversation_typing.at <= EXCLUDED.at - make_interval(secs => $4)
+              OR conversation_typing.at > EXCLUDED.at
+           RETURNING true AS "due!""#,
+        id.get(),
+        me.get(),
+        now,
+        TYPING_EVERY_SECS,
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Error::from)?
+    .is_some();
+    if due {
+        let others: Vec<Id> = members(&mut tx, id)
+            .await?
+            .into_iter()
+            .filter(|p| *p != me)
+            .collect();
+        una_realtime::publish_many(
+            &mut tx,
+            &others,
+            kinds::TYPING,
+            json!({ "conversation_id": id, "profile_id": me }),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConversationUnreadCount {
+    /// Conversations with messages the viewer hasn't read; hidden ones
+    /// aren't counted.
+    pub unread: i64,
+}
+
+/// How many of the viewer's conversations have unread messages.
+#[utoipa::path(
+    get, path = "/me/messages/unread-count", tag = "messages", operation_id = "unreadConversations",
+    responses((status = 200, body = ConversationUnreadCount)),
+)]
+async fn unread_conversations(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<ConversationUnreadCount>> {
+    let me = viewer.require_profile()?;
+    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    Ok(Json(ConversationUnreadCount {
+        unread: unread_count(&mut conn, me).await?,
+    }))
+}
+
+/// Conversations of `profile` with messages others wrote after its marker.
+pub(crate) async fn unread_count(conn: &mut PgConnection, profile: Id) -> Result<i64> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM conversation_members m
+           WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
+             AND m.last_other_message_id > coalesce(m.last_read_message_id, 0)
+             AND EXISTS (SELECT 1 FROM messages x
+                         WHERE x.conversation_id = m.conversation_id AND x.id > coalesce(m.last_read_message_id, 0)
+                           AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL)"#,
+        profile.get(),
+    )
+    .fetch_one(conn)
+    .await?)
+}

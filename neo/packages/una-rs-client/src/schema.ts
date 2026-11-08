@@ -1285,6 +1285,157 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The viewer's conversations, the one with the newest message first.
+         *     Hidden conversations and groups the viewer left aren't listed.
+         */
+        get: operations["listConversations"];
+        put?: never;
+        /**
+         * Starts a conversation, or returns the direct one the viewer already has
+         *     with that profile (200), shown again if they'd hidden it. A group makes
+         *     the viewer its owner. `text` or `media_ids` become the first message.
+         */
+        post: operations["startConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A conversation the viewer is in, hidden or not. */
+        get: operations["getConversation"];
+        put?: never;
+        post?: never;
+        /**
+         * "Deletes" a conversation for the viewer: a direct one is hidden until
+         *     the next message; a group is left. Repeating it changes nothing.
+         */
+        delete: operations["hideConversation"];
+        options?: never;
+        head?: never;
+        /**
+         * Renames a group (its owner), or mutes or stars the conversation for the
+         *     viewer.
+         */
+        patch: operations["updateConversation"];
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adds members to a group: its owner only. They see its history from
+         *     here on as read.
+         */
+        post: operations["addConversationMembers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/members/{profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Takes a member out of a group: the owner removes anyone, and anyone
+         *     removes themself (leaving).
+         */
+        delete: operations["removeConversationMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A conversation's messages, newest first: for its members, or staff
+         *     with `messages.moderate`.
+         */
+        get: operations["listMessages"];
+        put?: never;
+        /**
+         * Sends a message. It's read for its author, and brings the conversation
+         *     back for members who had hidden it.
+         */
+        post: operations["sendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Moves the viewer's read marker forward to `message_id`. */
+        post: operations["readConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/typing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tells the other members the viewer is typing. Sent at most every two
+         *     seconds per member; more often is accepted and not passed on.
+         */
+        post: operations["typingInConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discussions": {
         parameters: {
             query?: never;
@@ -2383,6 +2534,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/messages/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many of the viewer's conversations have unread messages. */
+        get: operations["unreadConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/password": {
         parameters: {
             query?: never;
@@ -2491,6 +2659,27 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/messages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a message, leaving a tombstone: its author, or the group's
+         *     owner. Its uploads are let go.
+         */
+        delete: operations["deleteMessage"];
+        options?: never;
+        head?: never;
+        /** Changes a message's text: its author only. */
+        patch: operations["editMessage"];
         trace?: never;
     };
     "/api/v1/moderation/content/{id}": {
@@ -3743,6 +3932,77 @@ export interface components {
             content_id: components["schemas"]["Id"];
             kind: string;
         };
+        /** @description A conversation as one of its members sees it. */
+        Conversation: {
+            id: components["schemas"]["Id"];
+            kind: components["schemas"]["ConversationKind"];
+            /** @description Groups only; `null` until the owner names it. */
+            title?: string | null;
+            /** @description Up to 10 current members, the viewer last. */
+            members: components["schemas"]["Profile"][];
+            /** Format: int64 */
+            member_count: number;
+            last_message?: components["schemas"]["ConversationLastMessage"] | null;
+            /**
+             * Format: int64
+             * @description Messages others wrote after the viewer's read marker, at most 99.
+             */
+            unread: number;
+            viewer: components["schemas"]["ConversationViewer"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * @description A digest of the conversation as the viewer sees it; send it back in
+             *     sync holds as type `conversation`.
+             */
+            version: string;
+        };
+        ConversationChanges: {
+            /** @description The group's name; `null` or blank removes it. Its owner only. */
+            title?: string | null;
+            /** @description The viewer's own: no notifications, still counted as unread. */
+            muted?: boolean | null;
+            /** @description The viewer's own. */
+            starred?: boolean | null;
+        };
+        /** @enum {string} */
+        ConversationKind: "direct" | "group";
+        /** @description The newest message, in short. */
+        ConversationLastMessage: {
+            id: components["schemas"]["Id"];
+            author_id?: components["schemas"]["Id"] | null;
+            /** @description A plain excerpt of up to 140 characters; empty when deleted. */
+            text: string;
+            /** Format: date-time */
+            created_at: string;
+            deleted: boolean;
+        };
+        ConversationMembersAdd: {
+            profile_ids: components["schemas"]["Id"][];
+        };
+        ConversationRead: {
+            /** @description The newest message read. Markers only move forward. */
+            message_id: components["schemas"]["Id"];
+        };
+        /** @enum {string} */
+        ConversationRole: "owner" | "member";
+        ConversationUnreadCount: {
+            /**
+             * Format: int64
+             * @description Conversations with messages the viewer hasn't read; hidden ones
+             *     aren't counted.
+             */
+            unread: number;
+        };
+        /** @description The viewer's own side of a conversation. */
+        ConversationViewer: {
+            role: components["schemas"]["ConversationRole"];
+            muted: boolean;
+            starred: boolean;
+            last_read_message_id?: components["schemas"]["Id"] | null;
+        };
         CreateProfileRequest: {
             kind: components["schemas"]["NewProfileKind"];
             display_name: string;
@@ -4408,6 +4668,24 @@ export interface components {
             icon?: string | null;
             target: components["schemas"]["Target"];
         };
+        Message: {
+            id: components["schemas"]["Id"];
+            conversation_id: components["schemas"]["Id"];
+            author?: components["schemas"]["Profile"] | null;
+            /** @description Sanitized rich text; empty when deleted. */
+            body_html: string;
+            /** @description The words of `body_html`, lines separated by `\n`. */
+            text: string;
+            reply_to?: components["schemas"]["MessageReply"] | null;
+            /** @description Empty when deleted. */
+            media: components["schemas"]["Media"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            edited_at?: string | null;
+            deleted: boolean;
+            viewer: components["schemas"]["MessageViewer"];
+        };
         MessageCatalog: {
             /** @description The locale requested, normalized to lower case. */
             locale: string;
@@ -4415,6 +4693,22 @@ export interface components {
             messages: {
                 [key: string]: string;
             };
+        };
+        MessageEdit: {
+            /** @description As for `sendMessage`. */
+            text: string;
+        };
+        /** @description The message a message replies to, in short. */
+        MessageReply: {
+            id: components["schemas"]["Id"];
+            author_id?: components["schemas"]["Id"] | null;
+            /** @description A plain excerpt of up to 140 characters; empty when deleted. */
+            text: string;
+        };
+        /** @description What the viewer may do with a message. */
+        MessageViewer: {
+            can_edit: boolean;
+            can_delete: boolean;
         };
         Mine: {
             reaction?: string | null;
@@ -4500,6 +4794,19 @@ export interface components {
         NewComment: {
             body: string;
             parent_id?: components["schemas"]["Id"] | null;
+        };
+        NewConversation: {
+            /**
+             * @description Everyone else in it: one profile for a direct conversation, two or
+             *     more for a group.
+             */
+            member_ids: components["schemas"]["Id"][];
+            /** @description A group's name, up to 100 characters. Direct conversations have none. */
+            title?: string | null;
+            /** @description A first message, as for `sendMessage`. */
+            text?: string | null;
+            /** @description Uploads for the first message. */
+            media_ids?: components["schemas"]["Id"][];
         };
         NewDiscussion: {
             title: string;
@@ -4604,6 +4911,16 @@ export interface components {
         NewInvite: {
             /** @description Email the invitation here; without one, share the link yourself. */
             email?: string | null;
+        };
+        NewMessage: {
+            /**
+             * @description Plain text, or rich text sanitized to a small allowlist of
+             *     formatting tags. Needed unless there are uploads.
+             */
+            text?: string | null;
+            /** @description The viewer's own uploads not used anywhere yet, up to 10, in order. */
+            media_ids?: components["schemas"]["Id"][];
+            reply_to_id?: components["schemas"]["Id"] | null;
         };
         /** @description Photos to add, one for each upload. */
         NewPhotos: {
@@ -4964,6 +5281,37 @@ export interface components {
             next_cursor: string | null;
         };
         /** @description A page of results. */
+        Page_Conversation: {
+            items: {
+                id: components["schemas"]["Id"];
+                kind: components["schemas"]["ConversationKind"];
+                /** @description Groups only; `null` until the owner names it. */
+                title?: string | null;
+                /** @description Up to 10 current members, the viewer last. */
+                members: components["schemas"]["Profile"][];
+                /** Format: int64 */
+                member_count: number;
+                last_message?: components["schemas"]["ConversationLastMessage"] | null;
+                /**
+                 * Format: int64
+                 * @description Messages others wrote after the viewer's read marker, at most 99.
+                 */
+                unread: number;
+                viewer: components["schemas"]["ConversationViewer"];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                updated_at: string;
+                /**
+                 * @description A digest of the conversation as the viewer sees it; send it back in
+                 *     sync holds as type `conversation`.
+                 */
+                version: string;
+            }[];
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
         Page_Discussion: {
             items: {
                 id: components["schemas"]["Id"];
@@ -5183,6 +5531,29 @@ export interface components {
                 status: components["schemas"]["MemberStatus"];
                 /** Format: date-time */
                 since: string;
+            }[];
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
+        Page_Message: {
+            items: {
+                id: components["schemas"]["Id"];
+                conversation_id: components["schemas"]["Id"];
+                author?: components["schemas"]["Profile"] | null;
+                /** @description Sanitized rich text; empty when deleted. */
+                body_html: string;
+                /** @description The words of `body_html`, lines separated by `\n`. */
+                text: string;
+                reply_to?: components["schemas"]["MessageReply"] | null;
+                /** @description Empty when deleted. */
+                media: components["schemas"]["Media"][];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                edited_at?: string | null;
+                deleted: boolean;
+                viewer: components["schemas"]["MessageViewer"];
             }[];
             /** @description Send it as `cursor` for the next page; `null` on the last one. */
             next_cursor: string | null;
@@ -9125,6 +9496,469 @@ export interface operations {
             };
         };
     };
+    listConversations: {
+        parameters: {
+            query?: {
+                filter?: "all" | "unread" | "starred";
+                cursor?: string;
+                /** @description 1 to 100; 20 when absent. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Conversation"];
+                };
+            };
+        };
+    };
+    startConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConversation"];
+            };
+        };
+        responses: {
+            /** @description The direct conversation that already existed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description `blocked`, or `permission_denied`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A member isn't an active profile. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    hideConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationChanges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description `not_conversation_owner`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_a_group`: direct conversations have no title. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addConversationMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationMembersAdd"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description `not_conversation_owner`, or `blocked`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_a_group`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No one named, or `too_many` members. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeConversationMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+                profile_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_conversation_owner`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_a_group`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMessages: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Message"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMessage"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description `blocked`, or `permission_denied`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `empty`, `too_long`, `too_many` uploads, `unknown_media` or `unknown_message`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationRead"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The message isn't in this conversation. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    typingInConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listDiscussions: {
         parameters: {
             query?: {
@@ -11608,6 +12442,25 @@ export interface operations {
             };
         };
     };
+    unreadConversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationUnreadCount"];
+                };
+            };
+        };
+    };
     changePassword: {
         parameters: {
             query?: never;
@@ -11792,6 +12645,92 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_author`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    editMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description `not_author`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

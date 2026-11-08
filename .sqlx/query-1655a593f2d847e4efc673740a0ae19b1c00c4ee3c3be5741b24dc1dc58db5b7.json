@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO conversation_typing (conversation_id, profile_id, at) VALUES ($1, $2, $3)\n           ON CONFLICT (conversation_id, profile_id) DO UPDATE SET at = EXCLUDED.at\n           WHERE conversation_typing.at <= EXCLUDED.at - make_interval(secs => $4)\n              OR conversation_typing.at > EXCLUDED.at\n           RETURNING true AS \"due!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "due!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1655a593f2d847e4efc673740a0ae19b1c00c4ee3c3be5741b24dc1dc58db5b7"
+}

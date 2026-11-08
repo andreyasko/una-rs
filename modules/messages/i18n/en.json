@@ -1,0 +1,5 @@
+{
+  "problem.not_a_group": "Only group conversations have names and members to change.",
+  "problem.not_author": "Only its author can change this message.",
+  "problem.not_conversation_owner": "Only the conversation's owner can do that."
+}

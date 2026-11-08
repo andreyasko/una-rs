@@ -1,0 +1,496 @@
+//! Messages: listing, sending, editing and deleting.
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::PgConnection;
+use una_acl::Acl;
+use una_content::html::sanitize;
+use una_core::{Error, Id, Page, PageRequest, Result};
+use una_identity::Viewer;
+use una_kernel::AppState;
+use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::conversations::{Membership, blocked_any, members, membership, touch};
+use crate::events::MessageSent;
+use crate::view::{self, ConversationKind, Message, MessageRow};
+use crate::{MessagesSettings, kinds, permissions};
+
+/// Uploads one message may carry.
+const MAX_MEDIA: usize = 10;
+
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list_messages, send_message))
+        .routes(routes!(edit_message, delete_message))
+}
+
+/// A message's content, checked.
+pub(crate) struct Prepared {
+    html: String,
+    text: String,
+    media: Vec<Id>,
+}
+
+/// Plain text (no `<`) becomes paragraphs; anything else is rich text.
+fn to_html(text: &str) -> String {
+    if text.contains('<') {
+        return text.to_owned();
+    }
+    let escaped = text.replace('&', "&amp;").replace('>', "&gt;");
+    escaped
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| format!("<p>{}</p>", p.replace("\r\n", "\n").replace('\n', "<br>")))
+        .collect()
+}
+
+/// The text, sanitized: its HTML and words, both empty when blank.
+fn body(settings: &MessagesSettings, text: Option<&str>) -> Result<(String, String)> {
+    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok((String::new(), String::new()));
+    };
+    let max = settings.max_length as usize;
+    let too_long = || Error::invalid("text", "too_long", format!("Use at most {max} characters."));
+    // Markup aside, the words count; the whole stays bounded.
+    if text.len() > max.saturating_mul(8) {
+        return Err(too_long());
+    }
+    let rich = sanitize(&to_html(text));
+    if rich.text.chars().count() > max {
+        return Err(too_long());
+    }
+    if rich.text.trim().is_empty() {
+        return Ok((String::new(), String::new()));
+    }
+    Ok((rich.html, rich.text))
+}
+
+/// The text and uploads, checked; `None` when there's neither.
+pub(crate) fn prepare(
+    settings: &MessagesSettings,
+    text: Option<&str>,
+    media_ids: &[Id],
+) -> Result<Option<Prepared>> {
+    let (html, text) = body(settings, text)?;
+    if media_ids.len() > MAX_MEDIA {
+        return Err(Error::invalid(
+            "media_ids",
+            "too_many",
+            format!("Attach at most {MAX_MEDIA}."),
+        ));
+    }
+    let mut media = Vec::new();
+    for id in media_ids {
+        if !media.contains(id) {
+            media.push(*id);
+        }
+    }
+    if text.is_empty() && media.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Prepared { html, text, media }))
+}
+
+/// Writes a message by the viewer into a conversation they're in: the
+/// conversation and every member's row move to it, it's read for the
+/// author and shown again for whoever had hidden it, and every member is
+/// told.
+pub(crate) async fn insert(
+    conn: &mut PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    conversation: Id,
+    message: Prepared,
+    reply_to: Option<Id>,
+) -> Result<Id> {
+    let me = viewer.require_profile()?;
+    if let Some(reply) = reply_to {
+        let here = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2) AS "here!""#,
+            reply.get(),
+            conversation.get(),
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if !here {
+            return Err(Error::invalid(
+                "reply_to_id",
+                "unknown_message",
+                "That message isn't in this conversation.",
+            ));
+        }
+    }
+    let id = state.new_id();
+    let created_at = sqlx::query_scalar!(
+        "INSERT INTO messages (id, conversation_id, author_id, body_html, body_text, reply_to_id)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at",
+        id.get(),
+        conversation.get(),
+        me.get(),
+        message.html,
+        message.text,
+        reply_to.map(Id::get),
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if !message.media.is_empty() {
+        una_media::claim(&mut *conn, viewer.account_id, &message.media).await?;
+        let media: Vec<i64> = message.media.iter().map(|m| m.get()).collect();
+        sqlx::query!(
+            "INSERT INTO message_media (message_id, media_id, position)
+             SELECT $1, m, (n - 1)::smallint FROM unnest($2::bigint[]) WITH ORDINALITY AS u (m, n)",
+            id.get(),
+            &media,
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    sqlx::query!(
+        "UPDATE conversations SET last_message_id = $2, last_message_at = $3, updated_at = now() WHERE id = $1",
+        conversation.get(),
+        id.get(),
+        created_at,
+    )
+    .execute(&mut *conn)
+    .await?;
+    let told = sqlx::query!(
+        r#"UPDATE conversation_members SET
+               last_message_at = $3, hidden_at = NULL,
+               last_other_message_id = CASE WHEN profile_id = $4 THEN last_other_message_id ELSE $2 END,
+               last_read_message_id = CASE WHEN profile_id = $4 THEN $2 ELSE last_read_message_id END
+           WHERE conversation_id = $1 AND left_at IS NULL
+           RETURNING profile_id AS "profile_id: Id", muted"#,
+        conversation.get(),
+        id.get(),
+        created_at,
+        me.get(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let everyone: Vec<Id> = told.iter().map(|t| t.profile_id).collect();
+    una_realtime::publish_many(
+        &mut *conn,
+        &everyone,
+        kinds::CREATED,
+        json!({ "conversation_id": conversation, "message_id": id, "author_id": me }),
+    )
+    .await?;
+    let event = MessageSent {
+        message_id: id,
+        conversation_id: conversation,
+        author_id: me,
+        recipients: told
+            .iter()
+            .filter(|t| t.profile_id != me && !t.muted)
+            .map(|t| t.profile_id)
+            .collect(),
+    };
+    una_kernel::publish(&mut *conn, state.ids(), &event).await?;
+    Ok(id)
+}
+
+/// 403 `blocked` when the conversation is direct and its two block each
+/// other.
+async fn check_blocks(
+    conn: &mut PgConnection,
+    member: &Membership,
+    conversation: Id,
+    me: Id,
+) -> Result<()> {
+    if member.kind != ConversationKind::Direct {
+        return Ok(());
+    }
+    let others: Vec<Id> = members(&mut *conn, conversation)
+        .await?
+        .into_iter()
+        .filter(|p| *p != me)
+        .collect();
+    if blocked_any(conn, me, &others).await? {
+        return Err(Error::forbidden("blocked"));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Cursor(Id);
+
+/// A conversation's messages, newest first: for its members, or staff
+/// with `messages.moderate`.
+#[utoipa::path(
+    get, path = "/conversations/{id}/messages", tag = "messages", operation_id = "listMessages",
+    params(("id" = Id, Path), PageRequest),
+    responses((status = 200, body = Page<Message>), (status = 404, body = Problem, content_type = "application/problem+json")),
+)]
+async fn list_messages(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<Message>>> {
+    let me = viewer.require_profile()?;
+    let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
+    let owner = match membership(&mut conn, id, me, false).await {
+        Ok(member) => member.owns_group(),
+        Err(Error::NotFound { .. })
+            if state
+                .ext::<Acl>()
+                .allows(&viewer.roles, permissions::MODERATE) =>
+        {
+            let exists = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1) AS "exists!""#,
+                id.get()
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(Error::from)?;
+            if !exists {
+                return Err(Error::not_found("conversation").into());
+            }
+            false
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let after: Option<Cursor> = request.after()?;
+    let rows = sqlx::query_as!(
+        MessageRow,
+        r#"SELECT m.id AS "id: Id", m.conversation_id AS "conversation_id: Id", m.author_id AS "author_id: Id",
+                  m.body_html, m.body_text, m.created_at, m.edited_at, m.deleted_at IS NOT NULL AS "deleted!",
+                  r.id AS "reply_id?: Id", r.author_id AS "reply_author_id?: Id", r.body_text AS "reply_text?",
+                  r.deleted_at IS NOT NULL AS "reply_deleted?",
+                  ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)
+                      AS "media_ids!"
+           FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
+           WHERE m.conversation_id = $1 AND ($2::bigint IS NULL OR m.id < $2)
+           ORDER BY m.id DESC LIMIT $3"#,
+        id.get(),
+        after.as_ref().map(|c| c.0.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(Error::from)?;
+    drop(conn);
+    let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.id));
+    let items = view::render_messages(&state, me, owner, page.items).await?;
+    Ok(Json(Page {
+        items,
+        next_cursor: page.next_cursor,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewMessage {
+    /// Plain text, or rich text sanitized to a small allowlist of
+    /// formatting tags. Needed unless there are uploads.
+    pub text: Option<String>,
+    /// The viewer's own uploads not used anywhere yet, up to 10, in order.
+    #[serde(default)]
+    pub media_ids: Vec<Id>,
+    /// A message in the same conversation.
+    pub reply_to_id: Option<Id>,
+}
+
+/// Sends a message. It's read for its author, and brings the conversation
+/// back for members who had hidden it.
+#[utoipa::path(
+    post, path = "/conversations/{id}/messages", tag = "messages", operation_id = "sendMessage",
+    params(("id" = Id, Path)), request_body = NewMessage,
+    responses(
+        (status = 201, body = Message),
+        (status = 403, description = "`blocked`, or `permission_denied`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`empty`, `too_long`, `too_many` uploads, `unknown_media` or `unknown_message`.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn send_message(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(input): Json<NewMessage>,
+) -> ApiResult<(StatusCode, Json<Message>)> {
+    let me = viewer.require_profile()?;
+    let acl = state.ext::<Acl>();
+    acl.check(&viewer.roles, permissions::SEND)?;
+    let settings = state.settings().get::<MessagesSettings>();
+    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    let member = membership(&mut conn, id, me, false).await?;
+    check_blocks(&mut conn, &member, id, me).await?;
+    drop(conn);
+    let message = prepare(&settings, input.text.as_deref(), &input.media_ids)?
+        .ok_or_else(|| Error::invalid("text", "empty", "Write something or attach a file."))?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::SEND,
+    )
+    .await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    // Locked, so a member leaving meanwhile isn't written to.
+    let member = membership(&mut tx, id, me, true).await?;
+    let message_id = insert(&mut tx, &state, &viewer, id, message, input.reply_to_id).await?;
+    tx.commit().await.map_err(Error::from)?;
+    let message = view::load_message(&state, me, member.owns_group(), message_id).await?;
+    Ok((StatusCode::CREATED, Json(message)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MessageEdit {
+    /// As for `sendMessage`.
+    pub text: String,
+}
+
+/// The message, its conversation and the viewer's membership; 404 unless
+/// the viewer is a current member.
+async fn find(
+    conn: &mut PgConnection,
+    id: Id,
+    me: Id,
+) -> Result<(Option<Id>, bool, Id, Membership)> {
+    let row = sqlx::query!(
+        r#"SELECT author_id AS "author_id: Id", deleted_at IS NOT NULL AS "deleted!", conversation_id AS "conversation_id: Id"
+           FROM messages WHERE id = $1"#,
+        id.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(Error::not_found("message"))?;
+    let member = membership(conn, row.conversation_id, me, true)
+        .await
+        .map_err(|e| match e {
+            Error::NotFound { .. } => Error::not_found("message"),
+            e => e,
+        })?;
+    Ok((row.author_id, row.deleted, row.conversation_id, member))
+}
+
+/// Whether the message is its conversation's newest.
+async fn is_last(conn: &mut PgConnection, conversation: Id, message: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1 AND last_message_id = $2) AS "last!""#,
+        conversation.get(),
+        message.get(),
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Changes a message's text: its author only.
+#[utoipa::path(
+    patch, path = "/messages/{id}", tag = "messages", operation_id = "editMessage",
+    params(("id" = Id, Path)), request_body = MessageEdit,
+    responses(
+        (status = 200, body = Message),
+        (status = 403, description = "`not_author`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn edit_message(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+    Json(input): Json<MessageEdit>,
+) -> ApiResult<Json<Message>> {
+    let me = viewer.require_profile()?;
+    let settings = state.settings().get::<MessagesSettings>();
+    let (html, text) = body(&settings, Some(&input.text))?;
+    if text.is_empty() {
+        return Err(Error::invalid("text", "empty", "Write something.").into());
+    }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let (author, deleted, conversation, member) = find(&mut tx, id, me).await?;
+    if deleted {
+        return Err(Error::not_found("message").into());
+    }
+    if author != Some(me) {
+        return Err(Error::forbidden("not_author").into());
+    }
+    sqlx::query!(
+        "UPDATE messages SET body_html = $2, body_text = $3, edited_at = now() WHERE id = $1",
+        id.get(),
+        html,
+        text,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    let everyone = if is_last(&mut tx, conversation, id).await? {
+        touch(&mut tx, conversation).await?
+    } else {
+        members(&mut tx, conversation).await?
+    };
+    una_realtime::publish_many(
+        &mut tx,
+        &everyone,
+        kinds::UPDATED,
+        json!({ "conversation_id": conversation, "message_id": id }),
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(
+        view::load_message(&state, me, member.owns_group(), id).await?,
+    ))
+}
+
+/// Deletes a message, leaving a tombstone: its author, or the group's
+/// owner. Its uploads are let go.
+#[utoipa::path(
+    delete, path = "/messages/{id}", tag = "messages", operation_id = "deleteMessage",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 204),
+        (status = 403, description = "`not_author`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn delete_message(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    let me = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let (author, deleted, conversation, member) = find(&mut tx, id, me).await?;
+    if deleted {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if author != Some(me) && !member.owns_group() {
+        return Err(Error::forbidden("not_author").into());
+    }
+    sqlx::query!(
+        "UPDATE messages SET body_html = '', body_text = '', deleted_at = now() WHERE id = $1",
+        id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    let media = sqlx::query_scalar!(
+        r#"DELETE FROM message_media WHERE message_id = $1 RETURNING media_id AS "id: Id""#,
+        id.get(),
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    una_media::release(&mut tx, &media).await?;
+    // Unread counts and the last message may both have changed.
+    let everyone = touch(&mut tx, conversation).await?;
+    una_realtime::publish_many(
+        &mut tx,
+        &everyone,
+        kinds::DELETED,
+        json!({ "conversation_id": conversation, "message_id": id }),
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}

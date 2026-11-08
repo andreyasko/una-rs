@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.kind AS \"kind: ConversationKind\", m.left_at IS NOT NULL AS \"left!\"\n           FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id\n           WHERE c.id = $1 AND m.profile_id = $2\n           FOR UPDATE OF c",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind: ConversationKind",
+        "type_info": {
+          "Custom": {
+            "name": "conversation_kind",
+            "kind": {
+              "Enum": [
+                "direct",
+                "group"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "left!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "fa65bcc3f581be48bef3d0f770725b89955fabc4aad80cfe653584907a734c89"
+}

@@ -1,6 +1,7 @@
 import Pusher from 'pusher-js/react-native';
 import { appSetting } from 'app/lib/util'
 import { NEO_BACKEND } from 'app/config'
+import { subscribe as subscribeRs } from 'app/lib/una-rs/bus'
 
 let pusherInstance: Pusher | null = null;
 const bindingCounts = new Map<string, number>();
@@ -27,6 +28,8 @@ function getPusher(): Pusher | null {
 
 /** Bind `cb` to `event_name` on `channel_name`; returns the unsubscribe function. */
 export function subscribe(channel_name: string, event_name: string, cb: (data: any) => void): () => void {
+    // una-rs has no Pusher server: its own socket feeds these channels (`lib/una-rs/bus.ts`).
+    if (NEO_BACKEND === 'una-rs') return subscribeRs(channel_name, event_name, cb);
     const pusher = getPusher();
     if (!pusher) return () => { };
 

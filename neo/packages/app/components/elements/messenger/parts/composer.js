@@ -8,6 +8,8 @@ import { ContentMore } from 'app/ui/molecules/content/content-more';
 import { useTranslation } from 'react-i18next';
 import { hasLiquidGlass, IOS_TAB_BAR_MARGIN, LAYOUT_BREAKPOINTS } from 'app/lib/util';
 import { KbGutterView } from 'app/ui/atoms/kb-avoiding-view';
+import { NEO_BACKEND } from 'app/config';
+import RsMessengerComposer from 'app/components/una-rs/messenger-composer';
 
 /** Message composer: optional reply-to strip + the UNA send form. */
 const Composer = memo(function Composer({ form, replyItem, onFormSubmit, handleCancelReply }) {
@@ -55,7 +57,12 @@ const Composer = memo(function Composer({ form, replyItem, onFormSubmit, handleC
                         </Row>
                     </View>
                 ) : null}
-                <Form {...form} name="bx_messenger" resetOnSubmit={true} classContainerName=" flex-row flex-wrap w-full items-start justify-between" onFormSubmit={onFormSubmit} />
+                {NEO_BACKEND === 'una-rs' ? (
+                    // una-rs: its own composer, posting the same fields (`lib/una-rs/messenger.ts`).
+                    <RsMessengerComposer onFormSubmit={onFormSubmit} />
+                ) : (
+                    <Form {...form} name="bx_messenger" resetOnSubmit={true} classContainerName=" flex-row flex-wrap w-full items-start justify-between" onFormSubmit={onFormSubmit} />
+                )}
             </View>
         </KbGutterView>
     );

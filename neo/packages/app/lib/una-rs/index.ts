@@ -6,8 +6,9 @@
  * by the component for its kind from typed data (`components/una-rs`); lists
  * page through una-rs cursors (`use-list.ts`). The data layer is `client.ts`.
  *
- * This module answers the few UNA calls NEO's chrome still makes: the page
- * and the site menus. Other api.php calls come back empty. Forms, sign-in,
+ * This module answers the few UNA calls NEO's chrome still makes: the page,
+ * the site menus and the messenger's (`messenger.ts`). Other api.php calls
+ * come back empty. Forms, sign-in,
  * uploads and realtime talk to una-rs directly (`components/una-rs`).
  */
 import { NEO_BACKEND } from 'app/config';
@@ -18,6 +19,7 @@ import i18n from 'i18next';
 import { catalog } from './i18n';
 import { menuContent, noteViewer, storedViewer, toUser, unaRsPage, unreachable } from './page';
 import * as store from './store';
+import { CONVO_MENU, convoMenu, messengerFetch } from './messenger';
 
 export { unaRsPage } from './page';
 
@@ -39,12 +41,17 @@ const MENUS: Record<string, string> = {
 /** The menu a `get_menu` call asks for, as NEO's menu data. */
 async function fetchMenu(url: string) {
     let object = '';
+    let params: any;
     try {
         const raw = new URLSearchParams(url.slice(url.indexOf('?') + 1)).getAll('params[]')[0] ?? '{}';
-        object = JSON.parse(raw).object ?? '';
+        const parsed = JSON.parse(raw);
+        object = parsed.object ?? '';
+        params = parsed.params;
     } catch {
         object = '';
     }
+    // The messenger's per-conversation actions.
+    if (object === CONVO_MENU) return { status: 200, data: await convoMenu(params) };
     // UNA's member toolbar tells NEO which header tools guests get: una-rs has search.
     if (object === 'sys_toolbar_member') return { status: 200, data: { items: [{ name: 'search' }] } };
     const name = MENUS[object];
@@ -126,6 +133,9 @@ export async function unaRsFetch(request: unknown): Promise<any | undefined> {
         const result = await unaRsPage(decodeURIComponent(page));
         return { status: result.status, data: result.data };
     }
+    // The messenger (`lib/una-rs/messenger.ts`).
+    const messenger = await messengerFetch(url, Array.isArray(request) ? request[2] : undefined);
+    if (messenger) return messenger;
     // Everything else is api.php, which this mode has none of.
     return {};
 }

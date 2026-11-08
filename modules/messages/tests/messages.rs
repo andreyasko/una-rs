@@ -1,0 +1,1168 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::Cursor;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use futures::StreamExt;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use sqlx::postgres::PgListener;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_util::sync::CancellationToken;
+use una_core::Id;
+use una_kernel::Roles;
+use una_messages::MessagesSettings;
+use una_testkit::{Auth, Member, Reply, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+            Arc::new(una_media::MediaModule),
+            Arc::new(una_realtime::RealtimeModule),
+            Arc::new(una_messages::MessagesModule),
+        ],
+    )
+    .await
+}
+
+async fn start(app: &TestApp, who: &Member, with: &[&Member], extra: Value) -> Reply {
+    let mut body = json!({ "member_ids": with.iter().map(|m| m.profile_id).collect::<Vec<_>>() });
+    if let (Some(body), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
+        body.extend(extra.clone());
+    }
+    app.post("/api/v1/conversations", &who.auth, body).await
+}
+
+/// A new conversation's id.
+async fn conversation(app: &TestApp, who: &Member, with: &[&Member]) -> String {
+    let reply = start(app, who, with, json!({})).await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+async fn send(app: &TestApp, who: &Member, conversation: &str, body: Value) -> Reply {
+    app.post(
+        &format!("/api/v1/conversations/{conversation}/messages"),
+        &who.auth,
+        body,
+    )
+    .await
+}
+
+/// Sends `text` and returns the message's id.
+async fn say(app: &TestApp, who: &Member, conversation: &str, text: &str) -> String {
+    let reply = send(app, who, conversation, json!({ "text": text })).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+async fn list(app: &TestApp, who: &Member, query: &str) -> Vec<Value> {
+    let reply = app
+        .get(&format!("/api/v1/conversations{query}"), &who.auth)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["items"].as_array().unwrap().clone()
+}
+
+fn ids(items: &[Value]) -> Vec<&str> {
+    items.iter().map(|c| c["id"].as_str().unwrap()).collect()
+}
+
+async fn messages(app: &TestApp, who: &Member, conversation: &str) -> Reply {
+    app.get(
+        &format!("/api/v1/conversations/{conversation}/messages"),
+        &who.auth,
+    )
+    .await
+}
+
+async fn get(app: &TestApp, who: &Member, conversation: &str) -> Reply {
+    app.get(&format!("/api/v1/conversations/{conversation}"), &who.auth)
+        .await
+}
+
+async fn unread_count(app: &TestApp, who: &Member) -> i64 {
+    let reply = app.get("/api/v1/me/messages/unread-count", &who.auth).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["unread"].as_i64().unwrap()
+}
+
+async fn block(app: &TestApp, who: &Member, whom: &Member) {
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", whom.profile_id),
+            &who.auth,
+            json!({}),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+}
+
+fn jpeg(shade: u8) -> Vec<u8> {
+    let image = image::RgbImage::from_pixel(8, 6, image::Rgb([shade, 90, 40]));
+    let mut bytes = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
+        .unwrap();
+    bytes
+}
+
+async fn upload(app: &TestApp, who: &Member, shade: u8) -> String {
+    let reply = app.upload(&who.auth, "photo.jpg", &jpeg(shade)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+/// Realtime messages as they're sent, read straight from Postgres.
+struct Hints(PgListener);
+
+impl Hints {
+    async fn new(pool: &PgPool) -> Self {
+        let mut listener = PgListener::connect_with(pool).await.unwrap();
+        listener.listen("una_realtime").await.unwrap();
+        Self(listener)
+    }
+
+    /// Everything sent since the last call.
+    async fn take(&mut self) -> Vec<Value> {
+        let mut out = Vec::new();
+        while let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(300), self.0.recv()).await
+        {
+            out.push(serde_json::from_str(n.payload()).unwrap());
+        }
+        out
+    }
+}
+
+/// The data of each hint of `kind` addressed to `who`.
+fn to(hints: &[Value], who: &Member, kind: &str) -> Vec<Value> {
+    let id = who.profile_id.to_string();
+    hints
+        .iter()
+        .filter(|h| h["type"] == kind)
+        .filter(|h| {
+            h["profile"].as_str() == Some(&id)
+                || h["profiles"]
+                    .as_array()
+                    .is_some_and(|p| p.iter().any(|p| p.as_str() == Some(&id)))
+        })
+        .map(|h| h["data"].clone())
+        .collect()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn direct_conversations_are_one_per_pair(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+
+    let first = start(&app, &ana, &[&bob], json!({ "title": "ignored" })).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    let id = first.body["id"].as_str().unwrap().to_owned();
+    assert_eq!(first.body["kind"], "direct");
+    assert_eq!(first.body["title"], Value::Null);
+    assert_eq!(first.body["member_count"], 2);
+    // The viewer comes last.
+    let members: Vec<&str> = first.body["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        members,
+        [bob.profile_id.to_string(), ana.profile_id.to_string()]
+    );
+    assert_eq!(first.body["viewer"]["role"], "member");
+    assert_eq!(first.body["last_message"], Value::Null);
+    assert!(
+        first.body["version"]
+            .as_str()
+            .is_some_and(|v| !v.is_empty())
+    );
+
+    // Either of the two gets the same one back.
+    let again = start(&app, &bob, &[&ana], json!({ "text": "Hi again" })).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body["id"], id.as_str());
+    assert_eq!(again.body["last_message"]["text"], "Hi again");
+
+    // Hidden, then started again: it's back, with its messages.
+    let hidden = app
+        .delete(&format!("/api/v1/conversations/{id}"), &ana.auth)
+        .await;
+    assert_eq!(hidden.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        app.delete(&format!("/api/v1/conversations/{id}"), &ana.auth)
+            .await
+            .status,
+        StatusCode::NO_CONTENT,
+        "hiding again changes nothing"
+    );
+    assert!(list(&app, &ana, "").await.is_empty());
+    assert_eq!(ids(&list(&app, &bob, "").await), [id.as_str()]);
+    let back = start(&app, &ana, &[&bob], json!({})).await;
+    assert_eq!(back.status, StatusCode::OK);
+    assert_eq!(back.body["id"], id.as_str());
+    assert_eq!(ids(&list(&app, &ana, "").await), [id.as_str()]);
+    assert_eq!(
+        messages(&app, &ana, &id).await.body["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn starting_checks_who_is_in_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dan) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dan").await,
+    );
+    let empty = app
+        .post(
+            "/api/v1/conversations",
+            &ana.auth,
+            json!({ "member_ids": [] }),
+        )
+        .await;
+    assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let me = start(&app, &ana, &[&ana], json!({})).await;
+    assert_eq!(me.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(me.body["errors"][0]["code"], "self");
+    let nobody = app
+        .post(
+            "/api/v1/conversations",
+            &ana.auth,
+            json!({ "member_ids": [Id::from_raw(42)] }),
+        )
+        .await;
+    assert_eq!(nobody.status, StatusCode::NOT_FOUND);
+    sqlx::query("UPDATE profiles SET status = 'suspended' WHERE id = $1")
+        .bind(dan.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(
+        start(&app, &ana, &[&dan], json!({})).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Groups: the viewer owns it, and the member limit applies.
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            MessagesSettings {
+                max_members: 3,
+                ..MessagesSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+    app.sync().await;
+    let eve = app.member("eve").await;
+    let too_many = start(&app, &ana, &[&bob, &cyd, &eve], json!({})).await;
+    assert_eq!(too_many.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(too_many.body["errors"][0]["code"], "too_many");
+
+    let group = start(&app, &ana, &[&bob, &cyd], json!({ "title": "  Trip  " })).await;
+    assert_eq!(group.status, StatusCode::CREATED, "{}", group.body);
+    assert_eq!(group.body["kind"], "group");
+    assert_eq!(group.body["title"], "Trip");
+    assert_eq!(group.body["viewer"]["role"], "owner");
+    assert_eq!(group.body["member_count"], 3);
+    assert_eq!(
+        group.body["members"][2]["id"],
+        ana.profile_id.to_string().as_str()
+    );
+    let id = group.body["id"].as_str().unwrap();
+    let path = format!("/api/v1/conversations/{id}/members");
+
+    let full = app
+        .post(&path, &ana.auth, json!({ "profile_ids": [eve.profile_id] }))
+        .await;
+    assert_eq!(full.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let not_owner = app
+        .post(&path, &bob.auth, json!({ "profile_ids": [eve.profile_id] }))
+        .await;
+    assert_eq!(not_owner.status, StatusCode::FORBIDDEN);
+    assert_eq!(not_owner.code(), Some("not_conversation_owner"));
+    let rename = app
+        .patch(
+            &format!("/api/v1/conversations/{id}"),
+            &bob.auth,
+            json!({ "title": "Mine" }),
+        )
+        .await;
+    assert_eq!(rename.status, StatusCode::FORBIDDEN);
+    // Muting and starring are anyone's own.
+    let starred = app
+        .patch(
+            &format!("/api/v1/conversations/{id}"),
+            &bob.auth,
+            json!({ "starred": true, "muted": true }),
+        )
+        .await;
+    assert_eq!(starred.status, StatusCode::OK, "{}", starred.body);
+    assert_eq!(starred.body["viewer"]["starred"], true);
+    assert_eq!(starred.body["viewer"]["muted"], true);
+    assert_eq!(ids(&list(&app, &bob, "?filter=starred").await), [id]);
+    assert!(list(&app, &ana, "?filter=starred").await.is_empty());
+
+    // Room once someone leaves.
+    let removed = app
+        .delete(&format!("{path}/{}", cyd.profile_id), &ana.auth)
+        .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT);
+    let added = app
+        .post(&path, &ana.auth, json!({ "profile_ids": [eve.profile_id] }))
+        .await;
+    assert_eq!(added.status, StatusCode::OK, "{}", added.body);
+    assert_eq!(added.body["member_count"], 3);
+    let renamed = app
+        .patch(
+            &format!("/api/v1/conversations/{id}"),
+            &ana.auth,
+            json!({ "title": null }),
+        )
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK);
+    assert_eq!(renamed.body["title"], Value::Null);
+    // Direct conversations have no title or members to change.
+    let direct = conversation(&app, &ana, &[&bob]).await;
+    let titled = app
+        .patch(
+            &format!("/api/v1/conversations/{direct}"),
+            &ana.auth,
+            json!({ "title": "x" }),
+        )
+        .await;
+    assert_eq!(titled.status, StatusCode::CONFLICT);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn blocks_stop_starting_and_sending(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let id = conversation(&app, &ana, &[&bob]).await;
+    say(&app, &ana, &id, "Hello").await;
+
+    block(&app, &bob, &ana).await;
+    for (who, whom) in [(&ana, &bob), (&bob, &ana)] {
+        let sent = send(&app, who, &id, json!({ "text": "Still there?" })).await;
+        assert_eq!(sent.status, StatusCode::FORBIDDEN);
+        assert_eq!(sent.code(), Some("blocked"));
+        let started = start(&app, who, &[whom], json!({})).await;
+        assert_eq!(started.status, StatusCode::FORBIDDEN);
+        assert_eq!(started.code(), Some("blocked"));
+        // Nor into a group.
+        let group = start(&app, who, &[whom, &cyd], json!({})).await;
+        assert_eq!(group.status, StatusCode::FORBIDDEN);
+    }
+    // A group without them is fine, but they can't be added to it.
+    let group = conversation(&app, &ana, &[&cyd, &app.member("dan").await]).await;
+    let add = app
+        .post(
+            &format!("/api/v1/conversations/{group}/members"),
+            &ana.auth,
+            json!({ "profile_ids": [bob.profile_id] }),
+        )
+        .await;
+    assert_eq!(add.status, StatusCode::FORBIDDEN);
+    // What was said is still there.
+    assert_eq!(messages(&app, &ana, &id).await.status, StatusCode::OK);
+
+    let unblocked = app
+        .delete(
+            &format!("/api/v1/profiles/{}/block", ana.profile_id),
+            &bob.auth,
+        )
+        .await;
+    assert!(unblocked.status.is_success());
+    say(&app, &ana, &id, "Back").await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn only_members_read_and_write_except_moderators_read(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let message = say(&app, &ana, &id, "Just us").await;
+
+    assert_eq!(get(&app, &cyd, &id).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        messages(&app, &cyd, &id).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, &cyd, &id, json!({ "text": "Me too" }))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    for (path, body) in [
+        (
+            format!("/api/v1/conversations/{id}/read"),
+            json!({ "message_id": message }),
+        ),
+        (format!("/api/v1/conversations/{id}/typing"), json!({})),
+    ] {
+        assert_eq!(
+            app.post(&path, &cyd.auth, body).await.status,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        app.patch(
+            &format!("/api/v1/messages/{message}"),
+            &cyd.auth,
+            json!({ "text": "x" })
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.delete(&format!("/api/v1/messages/{message}"), &cyd.auth)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.get("/api/v1/conversations", &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    app.grant(&cyd, "moderator").await;
+    let read = messages(&app, &cyd, &id).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert_eq!(read.body["items"][0]["text"], "Just us");
+    assert_eq!(read.body["items"][0]["viewer"]["can_delete"], false);
+    // Reading isn't joining.
+    assert_eq!(get(&app, &cyd, &id).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        send(&app, &cyd, &id, json!({ "text": "Staff here" }))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        messages(&app, &cyd, &Id::from_raw(7).to_string())
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn authors_edit_and_authors_or_owners_delete(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let direct = conversation(&app, &ana, &[&bob]).await;
+    let mine = say(&app, &ana, &direct, "Helo").await;
+    let path = format!("/api/v1/messages/{mine}");
+
+    let theirs = app.patch(&path, &bob.auth, json!({ "text": "x" })).await;
+    assert_eq!(theirs.status, StatusCode::FORBIDDEN);
+    let empty = app.patch(&path, &ana.auth, json!({ "text": "  " })).await;
+    assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let edited = app
+        .patch(&path, &ana.auth, json!({ "text": "Hello <b>you</b>" }))
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    assert_eq!(edited.body["body_html"], "Hello <b>you</b>");
+    assert_eq!(edited.body["text"], "Hello you");
+    assert!(edited.body["edited_at"].is_string());
+    assert_eq!(edited.body["viewer"]["can_edit"], true);
+    assert_eq!(
+        get(&app, &bob, &direct).await.body["last_message"]["text"],
+        "Hello you"
+    );
+    // In a direct conversation, only the author deletes.
+    assert_eq!(
+        app.delete(&path, &bob.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+
+    // A group's owner deletes anyone's.
+    let group = conversation(&app, &ana, &[&bob, &cyd]).await;
+    let bobs = say(&app, &bob, &group, "Spam").await;
+    let anas = say(&app, &ana, &group, "Mine").await;
+    assert_eq!(
+        app.delete(&format!("/api/v1/messages/{anas}"), &bob.auth)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let listed = messages(&app, &ana, &group).await;
+    assert_eq!(listed.body["items"][1]["viewer"]["can_delete"], true);
+    assert_eq!(listed.body["items"][1]["viewer"]["can_edit"], false);
+    for _ in 0..2 {
+        assert_eq!(
+            app.delete(&format!("/api/v1/messages/{bobs}"), &ana.auth)
+                .await
+                .status,
+            StatusCode::NO_CONTENT
+        );
+    }
+    let listed = messages(&app, &bob, &group).await;
+    let tombstone = &listed.body["items"][1];
+    assert_eq!(tombstone["id"], bobs.as_str());
+    assert_eq!(tombstone["deleted"], true);
+    assert_eq!(tombstone["body_html"], "");
+    assert_eq!(tombstone["text"], "");
+    assert_eq!(tombstone["viewer"]["can_edit"], false);
+    assert_eq!(tombstone["viewer"]["can_delete"], false);
+    assert_eq!(
+        app.patch(
+            &format!("/api/v1/messages/{bobs}"),
+            &bob.auth,
+            json!({ "text": "Undo" })
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Deleting the last message shows it as deleted.
+    assert_eq!(
+        app.delete(&format!("/api/v1/messages/{anas}"), &ana.auth)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    let shown = get(&app, &cyd, &group).await;
+    assert_eq!(shown.body["last_message"]["deleted"], true);
+    assert_eq!(shown.body["last_message"]["text"], "");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn replies_stay_in_their_conversation(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let one = conversation(&app, &ana, &[&bob]).await;
+    let other = conversation(&app, &ana, &[&cyd]).await;
+    let elsewhere = say(&app, &ana, &other, "Elsewhere").await;
+    let here = say(&app, &bob, &one, "Question?").await;
+
+    let wrong = send(
+        &app,
+        &ana,
+        &one,
+        json!({ "text": "Answer", "reply_to_id": elsewhere }),
+    )
+    .await;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(wrong.body["errors"][0]["field"], "reply_to_id");
+    let reply = send(
+        &app,
+        &ana,
+        &one,
+        json!({ "text": "Answer", "reply_to_id": here }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(
+        reply.body["reply_to"],
+        json!({ "id": here, "author_id": bob.profile_id, "text": "Question?" })
+    );
+    let nothing = send(&app, &ana, &one, json!({ "text": " " })).await;
+    assert_eq!(nothing.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(nothing.body["errors"][0]["code"], "empty");
+    let long = send(&app, &ana, &one, json!({ "text": "a".repeat(4_001) })).await;
+    assert_eq!(long.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(long.body["errors"][0]["code"], "too_long");
+    // Plain text keeps its lines; markup is sanitized.
+    let lines = send(&app, &ana, &one, json!({ "text": "one\ntwo & three" })).await;
+    assert_eq!(lines.body["body_html"], "<p>one<br>two &amp; three</p>");
+    assert_eq!(lines.body["text"], "one\ntwo & three");
+    let script = send(
+        &app,
+        &ana,
+        &one,
+        json!({ "text": "<p>hi</p><script>alert(1)</script>" }),
+    )
+    .await;
+    assert_eq!(script.body["body_html"], "<p>hi</p>");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn read_markers_move_forward_and_count_unread(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let m1 = say(&app, &bob, &id, "one").await;
+    let m2 = say(&app, &bob, &id, "two").await;
+    let m3 = say(&app, &bob, &id, "three").await;
+    // The author has read their own.
+    assert_eq!(get(&app, &bob, &id).await.body["unread"], 0);
+    assert_eq!(
+        get(&app, &bob, &id).await.body["viewer"]["last_read_message_id"],
+        m3.as_str()
+    );
+    assert_eq!(get(&app, &ana, &id).await.body["unread"], 3);
+    assert_eq!(unread_count(&app, &ana).await, 1);
+    assert_eq!(unread_count(&app, &bob).await, 0);
+    assert_eq!(
+        ids(&list(&app, &ana, "?filter=unread").await),
+        [id.as_str()]
+    );
+    assert!(list(&app, &bob, "?filter=unread").await.is_empty());
+
+    let read = |message: String| {
+        let path = format!("/api/v1/conversations/{id}/read");
+        let auth = ana.auth.clone();
+        let app = &app;
+        async move {
+            app.post(&path, &auth, json!({ "message_id": message }))
+                .await
+                .status
+        }
+    };
+    assert_eq!(read(m2.clone()).await, StatusCode::NO_CONTENT);
+    assert_eq!(get(&app, &ana, &id).await.body["unread"], 1);
+    assert_eq!(read(m1).await, StatusCode::NO_CONTENT);
+    let after = get(&app, &ana, &id).await;
+    assert_eq!(after.body["unread"], 1, "markers don't move back");
+    assert_eq!(after.body["viewer"]["last_read_message_id"], m2.as_str());
+    assert_eq!(read(m3).await, StatusCode::NO_CONTENT);
+    assert_eq!(get(&app, &ana, &id).await.body["unread"], 0);
+    assert_eq!(unread_count(&app, &ana).await, 0);
+    assert!(list(&app, &ana, "?filter=unread").await.is_empty());
+    // A message elsewhere isn't a marker here.
+    let other = conversation(&app, &bob, &[&app.member("cyd").await]).await;
+    let elsewhere = say(&app, &bob, &other, "elsewhere").await;
+    assert_eq!(read(elsewhere).await, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Unread counts stop at 99, and deleted messages don't count.
+    for n in 0..101 {
+        say(&app, &bob, &id, &format!("n{n}")).await;
+    }
+    assert_eq!(get(&app, &ana, &id).await.body["unread"], 99);
+    let last = say(&app, &ana, &id, "Enough").await;
+    assert_eq!(get(&app, &ana, &id).await.body["unread"], 0);
+    let gone = say(&app, &bob, &id, "oops").await;
+    assert_eq!(unread_count(&app, &ana).await, 1);
+    app.delete(&format!("/api/v1/messages/{gone}"), &bob.auth)
+        .await;
+    assert_eq!(unread_count(&app, &ana).await, 0);
+    let _ = last;
+
+    // Newest first, a page at a time.
+    let page = app
+        .get(
+            &format!("/api/v1/conversations/{id}/messages?limit=2"),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(page.body["items"][0]["id"], gone.as_str());
+    let next = page.body["next_cursor"].as_str().unwrap();
+    let page2 = app
+        .get(
+            &format!("/api/v1/conversations/{id}/messages?limit=2&cursor={next}"),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(page2.body["items"][0]["text"], "n100");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn hidden_conversations_come_back_with_a_new_message(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let old = conversation(&app, &ana, &[&cyd]).await;
+    say(&app, &cyd, &old, "Old news").await;
+    let id = conversation(&app, &ana, &[&bob]).await;
+    say(&app, &bob, &id, "Hi").await;
+    assert_eq!(
+        ids(&list(&app, &ana, "").await),
+        [id.as_str(), old.as_str()]
+    );
+
+    app.delete(&format!("/api/v1/conversations/{id}"), &ana.auth)
+        .await;
+    assert_eq!(ids(&list(&app, &ana, "").await), [old.as_str()]);
+    assert_eq!(unread_count(&app, &ana).await, 1);
+    // Still readable directly.
+    assert_eq!(get(&app, &ana, &id).await.status, StatusCode::OK);
+
+    say(&app, &bob, &id, "Are you there?").await;
+    assert_eq!(
+        ids(&list(&app, &ana, "").await),
+        [id.as_str(), old.as_str()]
+    );
+    // Newest last message first; the cursor pages through.
+    let page = app.get("/api/v1/conversations?limit=1", &ana.auth).await;
+    assert_eq!(ids(page.body["items"].as_array().unwrap()), [id.as_str()]);
+    let cursor = page.body["next_cursor"].as_str().unwrap();
+    let rest = app
+        .get(
+            &format!("/api/v1/conversations?limit=1&cursor={cursor}"),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(ids(rest.body["items"].as_array().unwrap()), [old.as_str()]);
+    assert_eq!(rest.body["next_cursor"], Value::Null);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn leaving_a_group_ends_access_and_hints(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dan) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dan").await,
+    );
+    let id = conversation(&app, &ana, &[&bob, &cyd, &dan]).await;
+    let mut hints = Hints::new(&pool).await;
+
+    for _ in 0..2 {
+        assert_eq!(
+            app.delete(&format!("/api/v1/conversations/{id}"), &bob.auth)
+                .await
+                .status,
+            StatusCode::NO_CONTENT
+        );
+    }
+    let left = hints.take().await;
+    for who in [&ana, &bob, &cyd, &dan] {
+        assert_eq!(
+            to(&left, who, "messages.conversation"),
+            [json!({ "conversation_id": id })]
+        );
+    }
+    assert_eq!(get(&app, &bob, &id).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        messages(&app, &bob, &id).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, &bob, &id, json!({ "text": "wait" }))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(list(&app, &bob, "").await.is_empty());
+
+    say(&app, &cyd, &id, "Bob's gone").await;
+    let sent = hints.take().await;
+    assert!(to(&sent, &bob, "messages.created").is_empty());
+    assert_eq!(to(&sent, &ana, "messages.created").len(), 1);
+    assert_eq!(get(&app, &ana, &id).await.body["member_count"], 3);
+
+    // The owner leaves; the longest-standing member takes over.
+    app.delete(&format!("/api/v1/conversations/{id}"), &ana.auth)
+        .await;
+    assert_eq!(get(&app, &cyd, &id).await.body["viewer"]["role"], "owner");
+    assert_eq!(get(&app, &dan, &id).await.body["viewer"]["role"], "member");
+    // Only the owner removes others; anyone removes themself.
+    let path = |p: Id| format!("/api/v1/conversations/{id}/members/{p}");
+    assert_eq!(
+        app.delete(&path(cyd.profile_id), &dan.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.delete(&path(dan.profile_id), &cyd.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(get(&app, &dan, &id).await.status, StatusCode::NOT_FOUND);
+    // Added back, they come in with the history read.
+    let back = app
+        .post(
+            &format!("/api/v1/conversations/{id}/members"),
+            &cyd.auth,
+            json!({ "profile_ids": [bob.profile_id] }),
+        )
+        .await;
+    assert_eq!(back.status, StatusCode::OK, "{}", back.body);
+    let bobs = get(&app, &bob, &id).await;
+    assert_eq!(bobs.status, StatusCode::OK);
+    assert_eq!(bobs.body["unread"], 0);
+    assert_eq!(
+        app.delete(&path(cyd.profile_id), &cyd.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(get(&app, &bob, &id).await.body["viewer"]["role"], "owner");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn typing_is_announced_at_most_every_two_seconds(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let mut hints = Hints::new(&pool).await;
+    let typing = format!("/api/v1/conversations/{id}/typing");
+
+    for _ in 0..3 {
+        assert_eq!(
+            app.post(&typing, &ana.auth, json!({})).await.status,
+            StatusCode::NO_CONTENT
+        );
+    }
+    let first = hints.take().await;
+    assert_eq!(
+        to(&first, &bob, "messages.typing"),
+        [json!({ "conversation_id": id, "profile_id": ana.profile_id })]
+    );
+    assert!(to(&first, &ana, "messages.typing").is_empty());
+
+    app.clock.advance(chrono::Duration::seconds(3));
+    app.post(&typing, &ana.auth, json!({})).await;
+    assert_eq!(to(&hints.take().await, &bob, "messages.typing").len(), 1);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn attachments_are_the_viewers_own_unused_uploads(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let (a1, a2) = (upload(&app, &ana, 10).await, upload(&app, &ana, 20).await);
+    let b1 = upload(&app, &bob, 30).await;
+
+    let foreign = send(&app, &ana, &id, json!({ "media_ids": [a1, b1] })).await;
+    assert_eq!(foreign.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(foreign.body["errors"][0]["code"], "unknown_media");
+    let eleven: Vec<Id> = (1..=11).map(Id::from_raw).collect();
+    let many = send(&app, &ana, &id, json!({ "media_ids": eleven })).await;
+    assert_eq!(many.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(many.body["errors"][0]["code"], "too_many");
+
+    let sent = send(&app, &ana, &id, json!({ "media_ids": [a2, a1] })).await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+    let media = sent.body["media"].as_array().unwrap();
+    assert_eq!(media.len(), 2);
+    assert_eq!(media[0]["id"], a2.as_str());
+    assert!(
+        media[0]["url"]
+            .as_str()
+            .is_some_and(|u| u.contains("signature="))
+    );
+    // Bob sees them too, signed for him.
+    let seen = messages(&app, &bob, &id).await;
+    assert_eq!(seen.body["items"][0]["media"][1]["id"], a1.as_str());
+    let (status, _, _) = app
+        .raw(seen.body["items"][0]["media"][1]["url"].as_str().unwrap())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Used once, and not elsewhere.
+    let again = send(&app, &ana, &id, json!({ "media_ids": [a1] })).await;
+    assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let post = app
+        .post(
+            "/api/v1/conversations",
+            &ana.auth,
+            json!({ "member_ids": [bob.profile_id], "media_ids": [a2] }),
+        )
+        .await;
+    assert_eq!(post.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let expiring: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM media WHERE id = ANY($1) AND expires_at IS NOT NULL",
+    )
+    .bind(vec![a1.parse::<i64>().unwrap(), a2.parse::<i64>().unwrap()])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(expiring, 0);
+
+    // Deleting the message lets them go.
+    let message = sent.body["id"].as_str().unwrap();
+    app.delete(&format!("/api/v1/messages/{message}"), &ana.auth)
+        .await;
+    let expiring: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM media WHERE id = ANY($1) AND expires_at IS NOT NULL",
+    )
+    .bind(vec![a1.parse::<i64>().unwrap(), a2.parse::<i64>().unwrap()])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(expiring, 2);
+    assert_eq!(
+        messages(&app, &bob, &id).await.body["items"][0]["media"],
+        json!([])
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn every_change_is_told_to_the_members(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, eve) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("eve").await,
+    );
+    let id = conversation(&app, &ana, &[&bob, &cyd]).await;
+    let mut hints = Hints::new(&pool).await;
+
+    let m = say(&app, &bob, &id, "Hi all").await;
+    let created = hints.take().await;
+    for who in [&ana, &bob, &cyd] {
+        assert_eq!(
+            to(&created, who, "messages.created"),
+            [json!({ "conversation_id": id, "message_id": m, "author_id": bob.profile_id })]
+        );
+    }
+    assert!(
+        created
+            .iter()
+            .all(|h| !h.to_string().contains(&eve.profile_id.to_string()))
+    );
+
+    app.patch(
+        &format!("/api/v1/messages/{m}"),
+        &bob.auth,
+        json!({ "text": "Hi everyone" }),
+    )
+    .await;
+    let updated = hints.take().await;
+    assert_eq!(
+        to(&updated, &cyd, "messages.updated"),
+        [json!({ "conversation_id": id, "message_id": m })]
+    );
+
+    app.post(
+        &format!("/api/v1/conversations/{id}/read"),
+        &ana.auth,
+        json!({ "message_id": m }),
+    )
+    .await;
+    let read = hints.take().await;
+    assert_eq!(
+        to(&read, &bob, "messages.read"),
+        [json!({ "conversation_id": id, "profile_id": ana.profile_id, "message_id": m })]
+    );
+
+    app.patch(
+        &format!("/api/v1/conversations/{id}"),
+        &ana.auth,
+        json!({ "title": "Crew" }),
+    )
+    .await;
+    app.post(
+        &format!("/api/v1/conversations/{id}/members"),
+        &ana.auth,
+        json!({ "profile_ids": [eve.profile_id] }),
+    )
+    .await;
+    let changed = hints.take().await;
+    assert_eq!(to(&changed, &bob, "messages.conversation").len(), 2);
+    assert_eq!(to(&changed, &eve, "messages.conversation").len(), 1);
+
+    app.delete(&format!("/api/v1/messages/{m}"), &bob.auth)
+        .await;
+    let deleted = hints.take().await;
+    for who in [&ana, &cyd, &eve] {
+        assert_eq!(
+            to(&deleted, who, "messages.deleted"),
+            [json!({ "conversation_id": id, "message_id": m })]
+        );
+    }
+    app.kernel.run_pending().await.unwrap();
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn websocket_delivers_to_members_only(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let shutdown = CancellationToken::new();
+    let mut tasks = app.kernel.spawn(Roles { worker: true }, shutdown.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = app.router.clone();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let connect = |m: &Member| {
+        let Auth::Bearer(token) = &m.auth else {
+            unreachable!()
+        };
+        let mut request = format!("ws://{address}/api/v1/realtime")
+            .into_client_request()
+            .unwrap();
+        request.headers_mut().insert(
+            "authorization",
+            HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+        );
+        tokio_tungstenite::connect_async(request)
+    };
+    let (mut bob_socket, _) = connect(&bob).await.unwrap();
+    let (mut cyd_socket, _) = connect(&cyd).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let m = say(&app, &ana, &id, "Psst").await;
+    let message = tokio::time::timeout(Duration::from_secs(10), bob_socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let message: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+    assert_eq!(
+        message,
+        json!({
+            "type": "messages.created",
+            "data": { "conversation_id": id, "message_id": m, "author_id": ana.profile_id },
+        })
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), cyd_socket.next())
+            .await
+            .is_err(),
+        "cyd isn't in it"
+    );
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+}
+
+async fn sync(app: &TestApp, who: &Member, body: Value) -> Value {
+    let reply = app.post("/api/v1/sync", &who.auth, body).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body
+}
+
+fn conversation_changes(answer: &Value) -> Vec<Value> {
+    answer["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["type"] == "conversation")
+        .cloned()
+        .collect()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn sync_sends_the_badge_changes_and_tombstones(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let start = sync(&app, &ana, json!({})).await;
+    assert_eq!(start["badges"]["messages"], 0);
+    assert!(conversation_changes(&start).is_empty());
+    let cursor = start["cursor"].as_str().unwrap().to_owned();
+
+    let id = conversation(&app, &bob, &[&ana]).await;
+    say(&app, &bob, &id, "News").await;
+    let answer = sync(&app, &ana, json!({ "cursor": cursor })).await;
+    assert_eq!(answer["badges"]["messages"], 1);
+    let changes = conversation_changes(&answer);
+    assert_eq!(changes.len(), 1, "{answer}");
+    assert_eq!(changes[0]["id"], id.as_str());
+    assert_eq!(changes[0]["data"]["unread"], 1);
+    let version = changes[0]["version"].as_str().unwrap().to_owned();
+    assert_eq!(get(&app, &ana, &id).await.body["version"], version.as_str());
+    let cursor = answer["cursor"].as_str().unwrap().to_owned();
+
+    // Nothing new: the held copy is current.
+    let hold = |version: &str| json!([{ "type": "conversation", "id": id, "version": version }]);
+    let quiet = sync(
+        &app,
+        &ana,
+        json!({ "cursor": cursor, "holds": hold(&version) }),
+    )
+    .await;
+    assert!(conversation_changes(&quiet).is_empty(), "{quiet}");
+    let cursor = quiet["cursor"].as_str().unwrap().to_owned();
+
+    say(&app, &bob, &id, "More news").await;
+    let newer = sync(
+        &app,
+        &ana,
+        json!({ "cursor": cursor, "holds": hold(&version) }),
+    )
+    .await;
+    let changes = conversation_changes(&newer);
+    assert_eq!(changes.len(), 1, "{newer}");
+    assert_ne!(changes[0]["version"], version.as_str());
+    assert_eq!(changes[0]["data"]["last_message"]["text"], "More news");
+    let version = changes[0]["version"].as_str().unwrap().to_owned();
+
+    // Hidden: a tombstone for what's held.
+    app.delete(&format!("/api/v1/conversations/{id}"), &ana.auth)
+        .await;
+    let gone = sync(&app, &ana, json!({ "holds": hold(&version) })).await;
+    assert_eq!(
+        conversation_changes(&gone),
+        [json!({ "type": "conversation", "id": id, "gone": true })]
+    );
+
+    // Leaving a group: a tombstone, also through the cursor.
+    let group = conversation(&app, &bob, &[&ana, &cyd]).await;
+    let held = get(&app, &ana, &group).await.body["version"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let before = sync(&app, &ana, json!({})).await["cursor"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    app.delete(&format!("/api/v1/conversations/{group}"), &ana.auth)
+        .await;
+    let left = sync(&app, &ana, json!({ "cursor": before })).await;
+    assert_eq!(
+        conversation_changes(&left),
+        [json!({ "type": "conversation", "id": group, "gone": true })]
+    );
+    let held = json!([{ "type": "conversation", "id": group, "version": held }]);
+    let left = sync(&app, &ana, json!({ "holds": held })).await;
+    assert_eq!(conversation_changes(&left)[0]["gone"], true);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn held_conversations_cost_the_same_however_many(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let mut holds = Vec::new();
+    for n in 0..3 {
+        let other = app.member(&format!("friend{n}")).await;
+        let id = conversation(&app, &ana, &[&other]).await;
+        say(&app, &other, &id, "Hi").await;
+        holds.push(json!({ "type": "conversation", "id": id, "version": "old" }));
+    }
+    let (_, one) = app
+        .count_queries(|| sync(&app, &ana, json!({ "holds": &holds[..1] })))
+        .await;
+    let (answer, three) = app
+        .count_queries(|| sync(&app, &ana, json!({ "holds": holds })))
+        .await;
+    assert_eq!(conversation_changes(&answer).len(), 3);
+    assert_eq!(one, three);
+}

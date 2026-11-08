@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT role AS \"role: ConversationRole\" FROM conversation_members\n           WHERE conversation_id = $1 AND profile_id = $2 AND left_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role: ConversationRole",
+        "type_info": {
+          "Custom": {
+            "name": "conversation_role",
+            "kind": {
+              "Enum": [
+                "owner",
+                "member"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "190321dc17fa01bdc81ae1f61bf30c1ee0dafcf0d14dca4b8bfba3734ca71aa3"
+}

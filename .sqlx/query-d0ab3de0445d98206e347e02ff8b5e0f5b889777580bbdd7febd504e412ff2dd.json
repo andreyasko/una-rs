@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO message_media (message_id, media_id, position)\n             SELECT $1, m, (n - 1)::smallint FROM unnest($2::bigint[]) WITH ORDINALITY AS u (m, n)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0ab3de0445d98206e347e02ff8b5e0f5b889777580bbdd7febd504e412ff2dd"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2) AS \"here!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "here!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fc330aa3319719d65f0ed88de0ef49f824d9a765a5945a8db29770734f42f3d0"
+}

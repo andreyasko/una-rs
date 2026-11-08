@@ -113,6 +113,14 @@ const BUDGETS: &[Budget] = &[
         cold: 3,
     },
     Budget {
+        operation: "listConversations",
+        viewer: As::Ana,
+        path: |_| "/api/v1/conversations".into(),
+        // The page with each viewer's row and unread count, then the members shown.
+        warm: 2,
+        cold: 4,
+    },
+    Budget {
         operation: "listDiscussions",
         viewer: As::Guest,
         path: |_| "/api/v1/discussions".into(),
@@ -240,6 +248,14 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listMessages",
+        viewer: As::Ana,
+        path: |w| format!("/api/v1/conversations/{}/messages", w.conversation),
+        // Membership, the page with replies and upload ids, then the uploads.
+        warm: 3,
+        cold: 5,
+    },
+    Budget {
         operation: "listNotifications",
         viewer: As::Ana,
         path: |_| "/api/v1/notifications".into(),
@@ -324,6 +340,7 @@ struct World {
     album: String,
     event: String,
     agent: String,
+    conversation: String,
 }
 
 impl World {
@@ -789,6 +806,52 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .await;
     }
 
+    // Conversations, a direct one with replies and an upload, and groups.
+    let direct = id(&ok(
+        app,
+        app.post(
+            "/api/v1/conversations",
+            &ana.auth,
+            json!({ "member_ids": [bob.profile_id], "text": "Hi Bob" }),
+        )
+        .await,
+        "conversation",
+    )
+    .await);
+    let mut said = Vec::new();
+    for (n, x) in [&bob, &ana, &bob].into_iter().enumerate() {
+        let photo = upload(app, x, &format!("chat{n}.jpg"), &jpeg(200 + n as u8)).await;
+        let mut body = json!({ "text": format!("Message {n}"), "media_ids": [photo] });
+        if let Some(previous) = said.last() {
+            body["reply_to_id"] = json!(previous);
+        }
+        said.push(id(&ok(
+            app,
+            app.post(
+                &format!("/api/v1/conversations/{direct}/messages"),
+                &x.auth,
+                body,
+            )
+            .await,
+            "message",
+        )
+        .await));
+    }
+    for (title, members) in [("Crew", [&bob, &cyd]), ("Family", [&dan, &eve])] {
+        let members: Vec<Id> = members.iter().map(|m| m.profile_id).collect();
+        ok(
+            app,
+            app.post(
+                "/api/v1/conversations",
+                &ana.auth,
+                json!({ "member_ids": members, "title": title, "text": "Welcome" }),
+            )
+            .await,
+            "group conversation",
+        )
+        .await;
+    }
+
     app.kernel.run_pending().await.unwrap();
     una_kernel::Job::run(una_timeline::RankHot, app.state().clone())
         .await
@@ -806,6 +869,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         album,
         event: events[0].clone(),
         agent,
+        conversation: direct,
     }
 }
 

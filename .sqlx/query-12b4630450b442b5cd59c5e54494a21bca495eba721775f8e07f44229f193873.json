@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members SET hidden_at = NULL\n             WHERE conversation_id = $1 AND profile_id = $2 AND hidden_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "12b4630450b442b5cd59c5e54494a21bca495eba721775f8e07f44229f193873"
+}

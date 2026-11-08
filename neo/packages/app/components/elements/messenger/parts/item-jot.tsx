@@ -15,6 +15,8 @@ import { Icon } from 'app/ui/atoms/icon';
 import { toUnaDisplayImageItem } from 'app/lib/image-helpers'
 import CarouselJs from 'app/ui/molecules/content/carousel'
 import { Modal } from 'app/design/controls'
+import { NEO_BACKEND } from 'app/config'
+import RsMessengerComposer from 'app/components/una-rs/messenger-composer'
 import emitter, { EVENTS } from 'app/context/emitter';
 import { TouchableWithoutFeedback } from 'react-native';
 import { ContentMore } from 'app/ui/molecules/content/content-more'
@@ -51,6 +53,11 @@ export default function JotItem({ item, handleReply, unreadCount = 0, onSavedCha
     const handleManageMenuSelect = useCallback(async (oItem: DropdownMenuItemData & { name?: string }) => {
         switch (oItem.name) {
             case 'edit': {
+                // una-rs: its own composer, started from the message's text.
+                if (NEO_BACKEND === 'una-rs') {
+                    setViewState({ view: 'edited' });
+                    break;
+                }
                 const result = await fetcher('/api.php?r=bx_messenger/get_send_form/Services&params=' + JSON.stringify({ 'action': 'edit', id: item.id }));
                 setViewState({ view: 'edited', data: result });
                 break;
@@ -120,7 +127,7 @@ export default function JotItem({ item, handleReply, unreadCount = 0, onSavedCha
                 </View>
                 <Row className='gap-2'>
                     <View className=''>
-                        {Reactions ? <Reactions key={'reactions_' + item.id} {...reactionsWithUpdatedParams} /> : null}
+                        {Reactions && item.reactions ? <Reactions key={'reactions_' + item.id} {...reactionsWithUpdatedParams} /> : null}
                     </View>
                     {aManageMenu.length > 0 &&
                         <DropdownMenu items={aManageMenu.map((aItem) => {
@@ -147,12 +154,21 @@ export default function JotItem({ item, handleReply, unreadCount = 0, onSavedCha
                             headerBorder={true}
                         >
                             <View className="p-2">
-                                <Form
-                                    name='bx_messenger'
-                                    {...viewState.data}
-                                    classContainerName="flex-row flex-wrap px-2 w-full items-start justify-between"
-                                    onFormSubmit={onFormSubmit}
-                                />
+                                {NEO_BACKEND === 'una-rs' ? (
+                                    <RsMessengerComposer
+                                        autoFocus
+                                        initial={String(item.text ?? '')}
+                                        fields={{ action: 'edit', message_id: String(item.id) }}
+                                        onFormSubmit={onFormSubmit}
+                                    />
+                                ) : (
+                                    <Form
+                                        name='bx_messenger'
+                                        {...viewState.data}
+                                        classContainerName="flex-row flex-wrap px-2 w-full items-start justify-between"
+                                        onFormSubmit={onFormSubmit}
+                                    />
+                                )}
                             </View>
 
                         </Modal>

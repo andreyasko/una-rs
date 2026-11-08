@@ -1,0 +1,405 @@
+//! Conversations and messages as a viewer sees them, rendered a page or a
+//! batch at a time with a fixed number of queries.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use una_core::{Error, Id, Result};
+use una_identity::Profile;
+use una_kernel::AppState;
+use una_media::Media;
+use utoipa::ToSchema;
+
+/// Members a conversation shows, the viewer included.
+const SHOWN_MEMBERS: usize = 10;
+/// Characters of a last message or a replied-to message shown.
+const EXCERPT: usize = 140;
+/// Unread messages counted at most.
+pub(crate) const UNREAD_CAP: i64 = 99;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "conversation_kind", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum ConversationKind {
+    /// Between two profiles; one per pair.
+    Direct,
+    /// Named, with an owner who adds and removes members.
+    Group,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "conversation_role", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum ConversationRole {
+    Owner,
+    Member,
+}
+
+/// The newest message, in short.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ConversationLastMessage {
+    pub id: Id,
+    /// `null` once the author's profile is gone.
+    pub author_id: Option<Id>,
+    /// A plain excerpt of up to 140 characters; empty when deleted.
+    pub text: String,
+    pub created_at: DateTime<Utc>,
+    pub deleted: bool,
+}
+
+/// The viewer's own side of a conversation.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ConversationViewer {
+    pub role: ConversationRole,
+    pub muted: bool,
+    pub starred: bool,
+    /// The newest message the viewer has read.
+    pub last_read_message_id: Option<Id>,
+}
+
+/// A conversation as one of its members sees it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Conversation {
+    pub id: Id,
+    pub kind: ConversationKind,
+    /// Groups only; `null` until the owner names it.
+    pub title: Option<String>,
+    /// Up to 10 current members, the viewer last.
+    pub members: Vec<Profile>,
+    pub member_count: i64,
+    pub last_message: Option<ConversationLastMessage>,
+    /// Messages others wrote after the viewer's read marker, at most 99.
+    pub unread: i64,
+    pub viewer: ConversationViewer,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    /// A digest of the conversation as the viewer sees it; send it back in
+    /// sync holds as type `conversation`.
+    pub version: String,
+}
+
+/// The message a message replies to, in short.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MessageReply {
+    pub id: Id,
+    pub author_id: Option<Id>,
+    /// A plain excerpt of up to 140 characters; empty when deleted.
+    pub text: String,
+}
+
+/// What the viewer may do with a message.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MessageViewer {
+    pub can_edit: bool,
+    pub can_delete: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Message {
+    pub id: Id,
+    pub conversation_id: Id,
+    /// `null` once the author's profile is gone.
+    pub author: Option<Profile>,
+    /// Sanitized rich text; empty when deleted.
+    pub body_html: String,
+    /// The words of `body_html`, lines separated by `\n`.
+    pub text: String,
+    /// `null` when it replies to nothing, or when deleted.
+    pub reply_to: Option<MessageReply>,
+    /// Empty when deleted.
+    pub media: Vec<Media>,
+    pub created_at: DateTime<Utc>,
+    pub edited_at: Option<DateTime<Utc>>,
+    pub deleted: bool,
+    pub viewer: MessageViewer,
+}
+
+/// A conversation and one member's row, as both list queries read it.
+pub(crate) struct Row {
+    pub(crate) profile_id: Id,
+    pub(crate) id: Id,
+    pub(crate) kind: ConversationKind,
+    pub(crate) title: Option<String>,
+    pub(crate) created_at: DateTime<Utc>,
+    pub(crate) updated_at: DateTime<Utc>,
+    pub(crate) role: ConversationRole,
+    pub(crate) muted: bool,
+    pub(crate) starred: bool,
+    pub(crate) last_read_message_id: Option<Id>,
+    pub(crate) hidden: bool,
+    /// The keyset position.
+    pub(crate) sort_at: DateTime<Utc>,
+    pub(crate) lm_id: Option<Id>,
+    pub(crate) lm_author_id: Option<Id>,
+    pub(crate) lm_text: Option<String>,
+    pub(crate) lm_created_at: Option<DateTime<Utc>>,
+    pub(crate) lm_deleted: Option<bool>,
+    pub(crate) unread: i64,
+}
+
+/// The rows of each `(profile, conversation)` pair whose profile is a
+/// current member, hidden or not. One query however many pairs.
+pub(crate) async fn rows_for(state: &AppState, pairs: &[(Id, Id)]) -> Result<Vec<Row>> {
+    if pairs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let profiles: Vec<i64> = pairs.iter().map(|p| p.0.get()).collect();
+    let conversations: Vec<i64> = pairs.iter().map(|p| p.1.get()).collect();
+    Ok(sqlx::query_as!(
+        Row,
+        r#"SELECT m.profile_id AS "profile_id!: Id", c.id AS "id!: Id", c.kind AS "kind!: ConversationKind",
+                  c.title, c.created_at AS "created_at!", c.updated_at AS "updated_at!",
+                  m.role AS "role!: ConversationRole", m.muted AS "muted!", m.starred AS "starred!",
+                  m.last_read_message_id AS "last_read_message_id: Id", m.hidden_at IS NOT NULL AS "hidden!",
+                  m.last_message_at AS "sort_at!",
+                  lm.id AS "lm_id?: Id", lm.author_id AS "lm_author_id?: Id", lm.body_text AS "lm_text?",
+                  lm.created_at AS "lm_created_at?", lm.deleted_at IS NOT NULL AS "lm_deleted?",
+                  u.n AS "unread!"
+           FROM unnest($1::bigint[], $2::bigint[]) AS p (profile_id, conversation_id)
+           JOIN conversation_members m
+             ON m.conversation_id = p.conversation_id AND m.profile_id = p.profile_id AND m.left_at IS NULL
+           JOIN conversations c ON c.id = m.conversation_id
+           LEFT JOIN messages lm ON lm.id = c.last_message_id
+           CROSS JOIN LATERAL (
+               SELECT count(*) AS n FROM (
+                   SELECT 1 FROM messages x
+                   WHERE m.last_other_message_id > coalesce(m.last_read_message_id, 0)
+                     AND x.conversation_id = m.conversation_id AND x.id > coalesce(m.last_read_message_id, 0)
+                     AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL
+                   ORDER BY x.id LIMIT 99
+               ) y
+           ) u"#,
+        &profiles,
+        &conversations,
+    )
+    .fetch_all(state.db().rw())
+    .await?)
+}
+
+/// One query for the members shown, the profiles kept in memory.
+pub(crate) async fn render(state: &AppState, rows: Vec<Row>) -> Result<Vec<Conversation>> {
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut ids: Vec<i64> = rows.iter().map(|r| r.id.get()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut viewers: Vec<i64> = rows.iter().map(|r| r.profile_id.get()).collect();
+    viewers.sort_unstable();
+    viewers.dedup();
+    // The first members to join, and each viewer wherever they are.
+    let members = sqlx::query!(
+        r#"SELECT conversation_id AS "conversation_id!: Id", profile_id AS "profile_id!: Id", n AS "n!"
+           FROM (SELECT conversation_id, profile_id, count(*) OVER (PARTITION BY conversation_id) AS n,
+                        row_number() OVER (PARTITION BY conversation_id ORDER BY joined_at, profile_id) AS rn
+                 FROM conversation_members WHERE conversation_id = ANY($1) AND left_at IS NULL) t
+           WHERE rn <= $3 OR profile_id = ANY($2)
+           ORDER BY conversation_id, rn"#,
+        &ids,
+        &viewers,
+        SHOWN_MEMBERS as i64,
+    )
+    .fetch_all(state.db().rw())
+    .await?;
+    let mut by_conversation: HashMap<Id, (i64, Vec<Id>)> = HashMap::new();
+    for m in &members {
+        let entry = by_conversation
+            .entry(m.conversation_id)
+            .or_insert((m.n, Vec::new()));
+        entry.1.push(m.profile_id);
+    }
+    let mut profile_ids: Vec<Id> = members.iter().map(|m| m.profile_id).collect();
+    profile_ids.sort_unstable();
+    profile_ids.dedup();
+    let profiles: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state, &profile_ids)
+        .await?
+        .into_iter()
+        .map(|p| (p.id, p))
+        .collect();
+
+    rows.into_iter()
+        .map(|row| {
+            let (count, all) = by_conversation.get(&row.id).cloned().unwrap_or_default();
+            let mut shown: Vec<Profile> = all
+                .iter()
+                .filter(|id| **id != row.profile_id)
+                .filter_map(|id| profiles.get(id).cloned())
+                .take(SHOWN_MEMBERS - 1)
+                .collect();
+            shown.extend(profiles.get(&row.profile_id).cloned());
+            conversation(row, shown, count)
+        })
+        .collect()
+}
+
+fn conversation(row: Row, members: Vec<Profile>, member_count: i64) -> Result<Conversation> {
+    let last_message = match (row.lm_id, row.lm_created_at) {
+        (Some(id), Some(created_at)) => {
+            let deleted = row.lm_deleted.unwrap_or(false);
+            Some(ConversationLastMessage {
+                id,
+                author_id: row.lm_author_id,
+                text: if deleted {
+                    String::new()
+                } else {
+                    excerpt(row.lm_text.as_deref().unwrap_or_default())
+                },
+                created_at,
+                deleted,
+            })
+        }
+        _ => None,
+    };
+    let mut conversation = Conversation {
+        id: row.id,
+        kind: row.kind,
+        title: row.title,
+        members,
+        member_count,
+        last_message,
+        unread: row.unread.min(UNREAD_CAP),
+        viewer: ConversationViewer {
+            role: row.role,
+            muted: row.muted,
+            starred: row.starred,
+            last_read_message_id: row.last_read_message_id,
+        },
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        version: String::new(),
+    };
+    let value = serde_json::to_value(&conversation).map_err(anyhow::Error::from)?;
+    conversation.version = una_realtime::version_of(&value);
+    Ok(conversation)
+}
+
+/// Up to [`EXCERPT`] characters on one line, cut at a word.
+pub(crate) fn excerpt(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= EXCERPT {
+        return line;
+    }
+    let cut: String = line.chars().take(EXCERPT - 1).collect();
+    let trimmed = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head);
+    format!("{}…", trimmed.trim_end())
+}
+
+/// One conversation for one member.
+pub(crate) async fn one(state: &AppState, profile: Id, id: Id) -> Result<Conversation> {
+    let rows = rows_for(state, &[(profile, id)]).await?;
+    render(state, rows)
+        .await?
+        .pop()
+        .ok_or(Error::not_found("conversation"))
+}
+
+/// A message row with what it replies to.
+pub(crate) struct MessageRow {
+    pub(crate) id: Id,
+    pub(crate) conversation_id: Id,
+    pub(crate) author_id: Option<Id>,
+    pub(crate) body_html: String,
+    pub(crate) body_text: String,
+    pub(crate) created_at: DateTime<Utc>,
+    pub(crate) edited_at: Option<DateTime<Utc>>,
+    pub(crate) deleted: bool,
+    pub(crate) reply_id: Option<Id>,
+    pub(crate) reply_author_id: Option<Id>,
+    pub(crate) reply_text: Option<String>,
+    pub(crate) reply_deleted: Option<bool>,
+    pub(crate) media_ids: Vec<i64>,
+}
+
+/// Messages as `viewer` sees them; `owner` when the viewer owns the group.
+/// One query for the media, the authors kept in memory.
+pub(crate) async fn render_messages(
+    state: &AppState,
+    viewer: Id,
+    owner: bool,
+    rows: Vec<MessageRow>,
+) -> Result<Vec<Message>> {
+    let media_ids: Vec<Id> = rows
+        .iter()
+        .flat_map(|r| r.media_ids.iter().copied().map(Id::from_raw))
+        .collect();
+    let mut stored = una_media::stored_by_ids(state, &media_ids).await?;
+    let mut authors: Vec<Id> = rows.iter().filter_map(|r| r.author_id).collect();
+    authors.sort_unstable();
+    authors.dedup();
+    let profiles: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state, &authors)
+        .await?
+        .into_iter()
+        .map(|p| (p.id, p))
+        .collect();
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let mine = r.author_id == Some(viewer);
+            let reply_to = match (r.deleted, r.reply_id) {
+                (false, Some(id)) => Some(MessageReply {
+                    id,
+                    author_id: r.reply_author_id,
+                    text: if r.reply_deleted.unwrap_or(false) {
+                        String::new()
+                    } else {
+                        excerpt(r.reply_text.as_deref().unwrap_or_default())
+                    },
+                }),
+                _ => None,
+            };
+            Message {
+                id: r.id,
+                conversation_id: r.conversation_id,
+                author: r.author_id.and_then(|a| profiles.get(&a).cloned()),
+                body_html: r.body_html,
+                text: r.body_text,
+                reply_to,
+                media: if r.deleted {
+                    Vec::new()
+                } else {
+                    una_media::sign(
+                        state,
+                        r.media_ids
+                            .iter()
+                            .filter_map(|m| stored.remove(&Id::from_raw(*m))),
+                    )
+                },
+                created_at: r.created_at,
+                edited_at: r.edited_at,
+                deleted: r.deleted,
+                viewer: MessageViewer {
+                    can_edit: mine && !r.deleted,
+                    can_delete: (mine || owner) && !r.deleted,
+                },
+            }
+        })
+        .collect())
+}
+
+/// One message, for whoever may read its conversation.
+pub(crate) async fn load_message(
+    state: &AppState,
+    viewer: Id,
+    owner: bool,
+    id: Id,
+) -> Result<Message> {
+    let rows = sqlx::query_as!(
+        MessageRow,
+        r#"SELECT m.id AS "id: Id", m.conversation_id AS "conversation_id: Id", m.author_id AS "author_id: Id",
+                  m.body_html, m.body_text, m.created_at, m.edited_at, m.deleted_at IS NOT NULL AS "deleted!",
+                  r.id AS "reply_id?: Id", r.author_id AS "reply_author_id?: Id", r.body_text AS "reply_text?",
+                  r.deleted_at IS NOT NULL AS "reply_deleted?",
+                  ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)
+                      AS "media_ids!"
+           FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
+           WHERE m.id = $1"#,
+        id.get(),
+    )
+    .fetch_all(state.db().rw())
+    .await?;
+    render_messages(state, viewer, owner, rows)
+        .await?
+        .pop()
+        .ok_or(Error::not_found("message"))
+}

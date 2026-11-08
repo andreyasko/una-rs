@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT conversation_id AS \"conversation_id!: Id\", profile_id AS \"profile_id!: Id\", n AS \"n!\"\n           FROM (SELECT conversation_id, profile_id, count(*) OVER (PARTITION BY conversation_id) AS n,\n                        row_number() OVER (PARTITION BY conversation_id ORDER BY joined_at, profile_id) AS rn\n                 FROM conversation_members WHERE conversation_id = ANY($1) AND left_at IS NULL) t\n           WHERE rn <= $3 OR profile_id = ANY($2)\n           ORDER BY conversation_id, rn",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "conversation_id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "conversation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "profile_id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d1382fb8f137da5c87f019384c13b80b85a7a9d0ca474e4528f4e7a71a798684"
+}

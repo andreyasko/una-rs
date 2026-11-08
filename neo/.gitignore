@@ -99,3 +99,6 @@ yarn.lock
 
 yarn.lock
 yarn.lock
+
+# EAS Simulator session (holds a token; written by eas-cli)
+.env.eas-simulator

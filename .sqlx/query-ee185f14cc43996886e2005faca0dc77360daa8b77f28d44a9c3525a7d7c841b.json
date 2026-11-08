@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members SET muted = coalesce($3, muted), starred = coalesce($4, starred)\n             WHERE conversation_id = $1 AND profile_id = $2\n               AND (muted IS DISTINCT FROM coalesce($3, muted) OR starred IS DISTINCT FROM coalesce($4, starred))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ee185f14cc43996886e2005faca0dc77360daa8b77f28d44a9c3525a7d7c841b"
+}

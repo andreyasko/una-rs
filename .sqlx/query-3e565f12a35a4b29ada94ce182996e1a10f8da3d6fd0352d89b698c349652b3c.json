@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE media SET expires_at = NULL\n         WHERE id = ANY($2) AND account_id = $1 AND content_id IS NULL AND expires_at IS NOT NULL\n           AND state <> 'failed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3e565f12a35a4b29ada94ce182996e1a10f8da3d6fd0352d89b698c349652b3c"
+}

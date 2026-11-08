@@ -327,9 +327,15 @@ async function answer(method: string, p: any, body: unknown): Promise<any> {
                     : { data: { action: 'added', data: { msg: refused(r.status).message } } };
             }
             const lot = field(body, 'id') || String(p.convo_id ?? p.id ?? '');
-            if (!lot || !text) return {};
+            // Uploads the composer made (`components/una-rs/messenger-composer.tsx`), comma-separated.
+            const media = field(body, 'media_ids').split(',').filter(Boolean);
+            if (!lot || (!text && !media.length)) return {};
             const reply = p.reply_id && String(p.reply_id) !== '0' ? String(p.reply_id) : undefined;
-            const r = await call<RsMessage>(`/conversations/${lot}/messages`, 'POST', { text, ...(reply ? { reply_to_id: reply } : {}) });
+            const r = await call<RsMessage>(`/conversations/${lot}/messages`, 'POST', {
+                ...(text ? { text } : {}),
+                ...(media.length ? { media_ids: media } : {}),
+                ...(reply ? { reply_to_id: reply } : {}),
+            });
             if (r.status >= 300 || !r.body) return { data: { action: 'added', data: { msg: refused(r.status).message } } };
             return { jot_id: r.body.id, data: { action: 'added', data: { jots: [toJot(r.body)] } } };
         }

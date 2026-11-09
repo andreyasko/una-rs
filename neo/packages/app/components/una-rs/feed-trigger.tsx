@@ -17,6 +17,8 @@ import { useCurrentUser } from 'app/context/user';
 import { useBreakpointName } from 'app/context/measure';
 import Profile from 'app/ui/molecules/profile/profile';
 import { getBreakpoint, isWeb } from 'app/lib/util';
+import { responsiveClasses } from 'app/lib/responsive-classes';
+import { usePageChrome } from 'app/ui/molecules/page/page-chrome';
 import { useRouter } from 'app/lib/hooks/router';
 import { lazyComponent } from 'app/lib/lazy-component';
 import { pickLibraryMedia } from 'app/lib/media/pick-media';
@@ -42,6 +44,9 @@ export function FeedPostTrigger({ contextId }: { contextId?: string }) {
     const phone = useBreakpointName() === '';
     const messages = useCatalog();
     const [opened, setOpened] = useState<Opened | null>(null);
+    // A block's corners: rounded where the page's padding keeps it off the screen's edge.
+    const { inset } = usePageChrome();
+    const rounded = responsiveClasses('rounded', inset === false ? [] : (inset ?? undefined));
     // The Plus menu's other kinds; on the starting site, `update` is this box itself.
     const { data: menu } = useQuery(['una-rs', 'menu-items', 'add'], () => rsMenu('add'), { enabled: !contextId, staleTime: 60_000 });
     const others = menu ? menuContent(menu, messages).items.filter((item) => item.name !== 'update' && item.link) : [];
@@ -56,7 +61,7 @@ export function FeedPostTrigger({ contextId }: { contextId?: string }) {
     };
 
     return (
-        <View className="rounded-2xl bg-card p-3 shadow-card-outline dark:shadow-card-outline-deep">
+        <View className={`${rounded} bg-card p-3 shadow-card-outline dark:shadow-card-outline-deep`}>
             <Row className="items-center gap-3 min-w-0">
                 <View className="flex-none">
                     <Profile {...currentUser} url_avatar={currentUser.avatar} url={null} displaySize="base" displayType="unit_wo_info" />

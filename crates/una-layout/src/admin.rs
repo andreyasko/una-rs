@@ -122,6 +122,11 @@ fn yes() -> bool {
     true
 }
 
+/// A page's design as stored: normalized.
+fn design_value(design: crate::model::PageDesign) -> serde_json::Value {
+    serde_json::to_value(design.normalized()).unwrap_or_else(|_| json!({}))
+}
+
 /// A whole page. Blocks are placed in their cell in the order given.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct PageInput {
@@ -132,6 +137,8 @@ pub struct PageInput {
     pub title_key: Option<String>,
     /// Roles that may open it; absent for everyone.
     pub visible_to: Option<Vec<String>>,
+    /// How it sits on each screen; absent keeps what it has (a new page: the default).
+    pub design: Option<crate::model::PageDesign>,
     #[serde(default)]
     pub blocks: Vec<BlockInput>,
 }
@@ -154,6 +161,7 @@ pub struct PageDefinition {
     pub title: String,
     pub title_key: Option<String>,
     pub visible_to: Option<Vec<String>>,
+    pub design: crate::model::PageDesign,
     pub blocks: Vec<BlockDefinition>,
 }
 
@@ -375,7 +383,7 @@ async fn write_blocks(
 
 async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     let page = sqlx::query!(
-        r#"SELECT uri, system, layout AS "layout: Layout", title, title_key, visible_to FROM pages WHERE id = $1"#,
+        r#"SELECT uri, system, layout AS "layout: Layout", title, title_key, visible_to, design FROM pages WHERE id = $1"#,
         id.get()
     )
     .fetch_optional(&mut *conn)
@@ -396,6 +404,7 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
         title: page.title,
         title_key: page.title_key,
         visible_to: page.visible_to,
+        design: crate::model::PageDesign::from_stored(page.design),
         blocks: blocks
             .into_iter()
             .map(|b| BlockDefinition {
@@ -474,13 +483,14 @@ async fn create_page(
     let id = state.new_id();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
-        "INSERT INTO pages (id, uri, layout, title, title_key, visible_to) VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO pages (id, uri, layout, title, title_key, visible_to, design) VALUES ($1, $2, $3, $4, $5, $6, $7)",
         id.get(),
         input.uri,
         input.layout as Layout,
         input.title.trim(),
         input.title_key,
         input.visible_to.as_deref() as Option<&[String]>,
+        design_value(input.design.clone().unwrap_or_default()),
     )
     .execute(&mut *tx)
     .await
@@ -537,7 +547,8 @@ async fn update_page(
         return Err(Error::conflict("system_page_path").into());
     }
     let updated = sqlx::query!(
-        "UPDATE pages SET uri = $2, layout = $3, title = $4, title_key = $5, visible_to = $6, updated_at = now()
+        "UPDATE pages SET uri = $2, layout = $3, title = $4, title_key = $5, visible_to = $6,
+             design = COALESCE($7, design), updated_at = now()
          WHERE id = $1",
         id.get(),
         input.uri,
@@ -545,6 +556,7 @@ async fn update_page(
         input.title.trim(),
         input.title_key,
         input.visible_to.as_deref() as Option<&[String]>,
+        input.design.clone().map(design_value),
     )
     .execute(&mut *tx)
     .await

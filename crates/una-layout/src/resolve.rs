@@ -105,6 +105,9 @@ pub struct ResolvedPage {
     /// as UNA's page submenus: settings' Email, Password, Sessions, Delete.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub submenu: Option<String>,
+    /// How the page sits on each screen (`padding`, `gap`); absent: the client's default.
+    #[serde(skip_serializing_if = "crate::model::PageDesign::is_default")]
+    pub design: crate::model::PageDesign,
 }
 
 /// A requested path without its query string, and the values the query
@@ -250,6 +253,7 @@ async fn resolve(
         cells,
         splash,
         submenu: page.submenu,
+        design: page.design,
     };
     let body = Bytes::from(serde_json::to_vec(&resolved).map_err(|e| Error::Internal(e.into()))?);
     if let Some(key) = guest_key {
@@ -683,5 +687,6 @@ async fn preview(
         cells,
         splash: None,
         submenu: None,
+        design: page.design.clone().unwrap_or_default().normalized(),
     }))
 }

@@ -75,6 +75,37 @@ pub struct Frame {
     pub padding: bool,
 }
 
+/// How a page sits on each screen, as UNA's page App config (`padding`,
+/// `gap`): the screens its content has no padding around (blocks run to the
+/// screen's edges, as a feed does on phones) or no gap between blocks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct PageDesign {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub padding_hidden_on: Vec<Screen>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gap_hidden_on: Vec<Screen>,
+}
+
+impl PageDesign {
+    /// Each screen once, in order.
+    pub(crate) fn normalized(mut self) -> Self {
+        for list in [&mut self.padding_hidden_on, &mut self.gap_hidden_on] {
+            list.sort();
+            list.dedup();
+        }
+        self
+    }
+
+    pub(crate) fn from_stored(value: serde_json::Value) -> Self {
+        serde_json::from_value(value).unwrap_or_default()
+    }
+
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// How a block is drawn, per screen (Studio's Pages builder: "Hidden on",
 /// "Title, background and padding hidden on"). Clients that don't draw a
 /// part ignore its setting.

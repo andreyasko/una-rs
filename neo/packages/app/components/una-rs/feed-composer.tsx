@@ -20,15 +20,17 @@ import { useRefusal, WaitingWrites } from './actions';
  * `picked` are files chosen before it opened (the trigger's media button), which
  * it uploads first.
  */
-export default function FeedComposer({ contextId, picked, onPosted }: {
+export default function FeedComposer({ contextId, picked, edit, onPosted }: {
     contextId?: string;
     picked?: { assets: PickedFile[]; unsupported: number } | null;
+    /** A feed post to change: its words only, as UNA's edit form. */
+    edit?: { id: string; text: string };
     onPosted?: () => void;
 }) {
     const { t } = useTranslation();
     const qc = useQueryClient();
     const refusal = useRefusal();
-    const [text, setText] = useState('');
+    const [text, setText] = useState(edit?.text ?? '');
     const [poll, setPoll] = useState<PollDraft | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -45,7 +47,22 @@ export default function FeedComposer({ contextId, picked, onPosted }: {
     const options = poll?.options.map((o) => o.trim()).filter(Boolean) ?? [];
     const ready = !picks.busy && (poll ? !!poll.question.trim() && options.length >= 2 : !!text.trim() || media.length > 0);
 
+    const save = async () => {
+        if (!edit || !text.trim() || busy) return;
+        setBusy(true);
+        setError(null);
+        const r = await rs().PATCH('/api/v1/feed-posts/{id}', { params: { path: { id: edit.id } }, body: { body_html: textToHtml(text) } });
+        setBusy(false);
+        if (r.error) {
+            setError(refusal(r.error));
+            return;
+        }
+        await refreshLists(qc, (e) => e.includes('/feeds/') || e.includes('/timeline'));
+        onPosted?.();
+    };
+
     const send = async () => {
+        if (edit) return save();
         if (!ready || busy) return;
         setBusy(true);
         setError(null);
@@ -122,16 +139,18 @@ export default function FeedComposer({ contextId, picked, onPosted }: {
             {poll && <PollDraftEditor value={poll} onChange={setPoll} />}
             <Row className="items-center justify-end gap-3">
                 {!!(error || picks.error) && <Text role="alert" className="flex-1 text-sm text-destructive-text">{error || picks.error}</Text>}
-                <NeoButton
-                    style="borderless"
-                    controlSize="small"
-                    image={<Icon icon="ImagePlus" size={16} />}
-                    label={t('Photo or video')}
-                    loading={picks.busy}
-                    disabled={picks.busy}
-                    onPress={() => void picks.pick(addMedia)}
-                />
-                {!poll && (
+                {!edit && (
+                    <NeoButton
+                        style="borderless"
+                        controlSize="small"
+                        image={<Icon icon="ImagePlus" size={16} />}
+                        label={t('Photo or video')}
+                        loading={picks.busy}
+                        disabled={picks.busy}
+                        onPress={() => void picks.pick(addMedia)}
+                    />
+                )}
+                {!poll && !edit && (
                     <NeoButton
                         style="borderless"
                         controlSize="small"
@@ -140,7 +159,14 @@ export default function FeedComposer({ contextId, picked, onPosted }: {
                         onPress={() => setPoll({ question: '', options: ['', ''], hidden: false })}
                     />
                 )}
-                <NeoButton style="borderedProminent" controlSize="small" label={t('Post')} loading={busy} disabled={!ready} onPress={() => void send()} />
+                <NeoButton
+                    style="borderedProminent"
+                    controlSize="small"
+                    label={edit ? t('Save') : t('Post')}
+                    loading={busy}
+                    disabled={edit ? !text.trim() : !ready}
+                    onPress={() => void send()}
+                />
             </Row>
         </View>
     );

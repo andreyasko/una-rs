@@ -1374,3 +1374,52 @@ async fn the_dashboard_counts_the_members_own_things(pool: PgPool) {
         StatusCode::NOT_FOUND
     );
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pages_say_how_they_sit_on_each_screen(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    // The starting site's feeds run to the screen's edges on phones.
+    let home = resolve(&app, &Auth::None, "/explore").await.body;
+    assert_eq!(home["design"], json!({ "padding_hidden_on": ["phone"] }));
+    // A page without a design of its own says nothing.
+    assert!(
+        resolve(&app, &Auth::None, "/about")
+            .await
+            .body
+            .get("design")
+            .is_none()
+    );
+
+    let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
+    let about = pages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["uri"] == "/about")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/api/v1/admin/layout/pages/{about}");
+    let mut definition = app.get(&path, &boss.auth).await.body;
+    definition["design"] = json!({ "gap_hidden_on": ["desktop", "phone", "phone"] });
+    let saved = app.put(&path, &boss.auth, definition.clone()).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    assert_eq!(
+        saved.body["design"],
+        json!({ "gap_hidden_on": ["phone", "desktop"] })
+    );
+    app.sync().await;
+    assert_eq!(
+        resolve(&app, &Auth::None, "/about").await.body["design"],
+        json!({ "gap_hidden_on": ["phone", "desktop"] })
+    );
+    // A save without it keeps it.
+    definition.as_object_mut().unwrap().remove("design");
+    let kept = app.put(&path, &boss.auth, definition).await;
+    assert_eq!(
+        kept.body["design"],
+        json!({ "gap_hidden_on": ["phone", "desktop"] })
+    );
+}

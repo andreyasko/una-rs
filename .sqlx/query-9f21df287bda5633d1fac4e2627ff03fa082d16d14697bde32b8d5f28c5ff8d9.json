@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT uri, system, layout AS \"layout: Layout\", title, title_key, visible_to FROM pages WHERE id = $1",
+  "query": "SELECT uri, system, layout AS \"layout: Layout\", title, title_key, visible_to, design FROM pages WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -80,6 +80,17 @@
             "name": "visible_to"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "design",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "design"
+          }
+        }
       }
     ],
     "parameters": {
@@ -93,8 +104,9 @@
       false,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "3bd902b1faffa181f27b74d7480198bda3a6a6f885dce88f9fa08ab83adfa51d"
+  "hash": "9f21df287bda5633d1fac4e2627ff03fa082d16d14697bde32b8d5f28c5ff8d9"
 }

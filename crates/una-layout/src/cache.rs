@@ -24,6 +24,7 @@ pub(crate) struct PageRow {
     pub(crate) title_key: Option<String>,
     pub(crate) visible_to: Option<Vec<String>>,
     pub(crate) submenu: Option<String>,
+    pub(crate) design: crate::model::PageDesign,
 }
 
 #[derive(Clone)]
@@ -51,12 +52,23 @@ pub(crate) struct LayoutCache {
 
 impl LayoutCache {
     pub(crate) async fn reload(&self, db: &Db) -> anyhow::Result<()> {
-        let pages = sqlx::query_as!(
-            PageRow,
-            r#"SELECT id AS "id: Id", uri, layout AS "layout: Layout", title, title_key, visible_to, submenu FROM pages"#
+        let pages = sqlx::query!(
+            r#"SELECT id AS "id: Id", uri, layout AS "layout: Layout", title, title_key, visible_to, submenu, design FROM pages"#
         )
         .fetch_all(db.rw())
-        .await?;
+        .await?
+        .into_iter()
+        .map(|p| PageRow {
+            id: p.id,
+            uri: p.uri,
+            layout: p.layout,
+            title: p.title,
+            title_key: p.title_key,
+            visible_to: p.visible_to,
+            submenu: p.submenu,
+            design: crate::model::PageDesign::from_stored(p.design),
+        })
+        .collect::<Vec<_>>();
         let rows = sqlx::query!(
             r#"SELECT page_id AS "page_id: Id", id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms, design
                FROM page_blocks WHERE enabled ORDER BY page_id, cell, position"#

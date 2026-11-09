@@ -110,6 +110,28 @@ async function pageSubmenu(name: string, cookie: string | undefined, messages: M
     };
 }
 
+/** NEO's screen tiers for UNA's page config, and una-rs's screens they stand for. */
+const TIERS: [string, string][] = [
+    ['mobile', 'phone'],
+    ['tablet', 'tablet'],
+    ['desktop', 'desktop'],
+];
+
+/**
+ * The page's `design` as UNA's page App config, which NEO's layouts read:
+ * `padding` and `gap` list the tiers that keep them. Absent parts take NEO's
+ * default, as a UNA page without the key does.
+ */
+function pageConfig(page: ResolvedPage): Record<string, string[]> | '' {
+    const design = (page as { design?: { padding_hidden_on?: string[]; gap_hidden_on?: string[] } }).design;
+    if (!design) return '';
+    const config: Record<string, string[]> = {};
+    const keep = (hidden: string[] | undefined) => TIERS.filter(([, screen]) => !hidden?.includes(screen)).map(([tier]) => tier);
+    if (design.padding_hidden_on?.length) config.padding = keep(design.padding_hidden_on);
+    if (design.gap_hidden_on?.length) config.gap = keep(design.gap_hidden_on);
+    return Object.keys(config).length ? config : '';
+}
+
 /** Block kinds that list items: they draw their own title and cards. */
 function isList(block: ResolvedBlock): boolean {
     return block.paged || block.kind === 'notify.list';
@@ -308,6 +330,8 @@ export function toUser(me: Schema<'Me'> | null) {
         confirmed: !(me.roles ?? []).includes('unconfirmed'),
         // UNA's membership level, which the dashboard shows under the name: the highest role.
         membership_name: MEMBERSHIPS.find(([role]) => (me.roles ?? []).includes(role))?.[1] ?? '',
+        // Moderators and administrators: what only they may do (stick, promote) shows for them.
+        staff: (me.roles ?? []).some((role: string) => role === 'admin' || role === 'moderator'),
         confirm_pending: false,
         profile_required: false,
         informer: [] as any[],
@@ -641,7 +665,7 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
             menu: '',
             menu_bottom: '',
             menu_add: '',
-            config: '',
+            config: pageConfig(page),
             elements,
             user,
     };

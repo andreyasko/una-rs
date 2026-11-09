@@ -6,6 +6,7 @@ import UniList from 'app/ui/atoms/unilist';
 import { BlockTitle } from 'app/ui/molecules/page/page-block';
 import type { Page } from 'app/lib/una-rs/client';
 import { useRsList } from 'app/lib/una-rs/use-list';
+import { usePageChrome } from 'app/ui/molecules/page/page-chrome';
 
 /** Rows drawn with the page, before the list measures anything. */
 const FIRST_ROWS = 20;
@@ -26,12 +27,17 @@ export function RsListBlock<T extends { id: string }>({ endpoint, first, title, 
     const { t } = useTranslation();
     const list = useRsList<T>(endpoint, first);
     const single = layout.trim() === 'w-full';
+    // On a page that runs to the screen's edge on phones (a feed), the title keeps 16px in there.
+    const { inset } = usePageChrome();
+    const edgeOnPhones = Array.isArray(inset) && !inset.includes('mobile');
     return (
         <View className="w-full @container/list gap-2">
             {!!title && (
-                <BlockTitle isBg={false} isPad={false} rounded={false}>
-                    {t(title)}
-                </BlockTitle>
+                <View className={edgeOnPhones ? 'px-4 sm:px-0' : ''}>
+                    <BlockTitle isBg={false} isPad={false} rounded={false}>
+                        {t(title)}
+                    </BlockTitle>
+                </View>
             )}
             {list.items.length === 0 && !list.loading ? (
                 <Text className="py-6 text-center text-sm text-muted-foreground">{t(empty ?? 'Nothing here yet.')}</Text>

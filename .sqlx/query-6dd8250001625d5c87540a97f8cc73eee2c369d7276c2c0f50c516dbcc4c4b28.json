@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", uri, layout AS \"layout: Layout\", title, title_key, visible_to, submenu FROM pages",
+  "query": "SELECT id AS \"id: Id\", uri, layout AS \"layout: Layout\", title, title_key, visible_to, submenu, design FROM pages",
   "describe": {
     "columns": [
       {
@@ -91,6 +91,17 @@
             "name": "submenu"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "design",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "design"
+          }
+        }
       }
     ],
     "parameters": {
@@ -103,8 +114,9 @@
       false,
       true,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "b8e7251978274652d3e037e6e56b8940d9daf90a7ce7c695213922ec45d01170"
+  "hash": "6dd8250001625d5c87540a97f8cc73eee2c369d7276c2c0f50c516dbcc4c4b28"
 }

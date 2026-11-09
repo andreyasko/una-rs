@@ -16700,6 +16700,7 @@
           "system",
           "layout",
           "title",
+          "design",
           "blocks"
         ],
         "properties": {
@@ -16734,11 +16735,34 @@
               "type": "string"
             }
           },
+          "design": {
+            "$ref": "#/components/schemas/PageDesign"
+          },
           "blocks": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BlockDefinition"
             }
+          }
+        }
+      },
+      "PageDesign": {
+        "type": "object",
+        "description": "How a page sits on each screen, as UNA's page App config (`padding`,\n`gap`): the screens its content has no padding around (blocks run to the\nscreen's edges, as a feed does on phones) or no gap between blocks.",
+        "properties": {
+          "padding_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "default": []
+          },
+          "gap_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "default": []
           }
         }
       },
@@ -16774,6 +16798,17 @@
               "type": "string"
             },
             "description": "Roles that may open it; absent for everyone."
+          },
+          "design": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageDesign",
+                "description": "How it sits on each screen; absent keeps what it has (a new page: the default)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "blocks": {
             "type": "array",
@@ -20213,6 +20248,10 @@
               "null"
             ],
             "description": "The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),\nas UNA's page submenus: settings' Email, Password, Sessions, Delete."
+          },
+          "design": {
+            "$ref": "#/components/schemas/PageDesign",
+            "description": "How the page sits on each screen (`padding`, `gap`); absent: the client's default."
           }
         }
       },

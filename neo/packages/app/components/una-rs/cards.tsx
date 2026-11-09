@@ -19,6 +19,7 @@ import { CommentComposer, ItemActions, ReactButton } from './actions';
 import { RsLinks, RsPoll, RsVideos } from './attachments';
 import { RsAuthor, RsBadge, RsGallery, RsHtml, eventWhen, mediaUrl, useCount } from './common';
 import { RsFiles } from './media-items';
+import { ItemMenu } from './item-menu';
 
 export function PostCard({ item: post, index = 0 }: { item: Schema<'Post'>; index?: number }) {
     return (
@@ -81,17 +82,9 @@ export function DiscussionCard({ item: d }: { item: Schema<'Discussion'> }) {
  */
 export function ActivityCard({ item: activity, index = 0, full = false }: { item: Schema<'Activity'>; index?: number; full?: boolean }) {
     const { t } = useTranslation();
-    const qc = useQueryClient();
     const object = activity.object;
     const [gone, setGone] = useState(false);
     if (gone) return null;
-    // Feed posts are deleted here; other kinds on their own page.
-    const remove = async () => {
-        const { error } = await rs().DELETE('/api/v1/feed-posts/{id}', { params: { path: { id: object.id } } });
-        if (error) return;
-        setGone(true);
-        removeCached(qc, object.id);
-    };
     const href = full ? '' : paths.item(object.kind, object.id);
     const image = object.media.find((m) => m.kind === 'image');
     const body = object.card.body_html ? (
@@ -114,18 +107,11 @@ export function ActivityCard({ item: activity, index = 0, full = false }: { item
                 )}
                 <Row className="items-center gap-2">
                     <View className="flex-1 min-w-0">
-                        <RsAuthor profile={object.author ?? (object.anonymous ? null : activity.actor)} at={object.published_at ?? activity.created_at} size="sm" />
+                        {/* NEO's feed author size on UNA (feed-item-parts.js `Author`). */}
+                        <RsAuthor profile={object.author ?? (object.anonymous ? null : activity.actor)} at={object.published_at ?? activity.created_at} size="base" />
                     </View>
                     {activity.pinned && <RsBadge>{t('Pinned')}</RsBadge>}
-                    {object.kind === 'feed_post' && object.viewer?.can_delete && activity.verb === 'posted' && (
-                        <NeoButton
-                            style="borderless"
-                            controlSize="small"
-                            image={<Icon icon="Trash2" size={16} className="text-muted-foreground" />}
-                            accessibilityLabel={t('Delete post')}
-                            onPress={() => void remove()}
-                        />
-                    )}
+                    <ItemMenu activity={activity} onGone={() => setGone(true)} />
                 </Row>
                 {href ? <Link href={href}>{content}</Link> : content}
                 {object.poll && <RsPoll poll={object.poll} />}

@@ -5198,7 +5198,19 @@ export interface components {
             title: string;
             title_key?: string | null;
             visible_to?: string[] | null;
+            design: components["schemas"]["PageDesign"];
             blocks: components["schemas"]["BlockDefinition"][];
+        };
+        /**
+         * @description How a page sits on each screen, as UNA's page App config (`padding`,
+         *     `gap`): the screens its content has no padding around (blocks run to the
+         *     screen's edges, as a feed does on phones) or no gap between blocks.
+         */
+        PageDesign: {
+            /** @default [] */
+            padding_hidden_on?: components["schemas"]["Screen"][];
+            /** @default [] */
+            gap_hidden_on?: components["schemas"]["Screen"][];
         };
         /** @description A whole page. Blocks are placed in their cell in the order given. */
         PageInput: {
@@ -5208,6 +5220,7 @@ export interface components {
             title_key?: string | null;
             /** @description Roles that may open it; absent for everyone. */
             visible_to?: string[] | null;
+            design?: components["schemas"]["PageDesign"] | null;
             blocks?: components["schemas"]["BlockInput"][];
         };
         /** @description A page being edited, to see before saving it. */
@@ -6108,6 +6121,8 @@ export interface components {
              *     as UNA's page submenus: settings' Email, Password, Sessions, Delete.
              */
             submenu?: string | null;
+            /** @description How the page sits on each screen (`padding`, `gap`); absent: the client's default. */
+            design?: components["schemas"]["PageDesign"];
         };
         Revision: {
             /** Format: int32 */

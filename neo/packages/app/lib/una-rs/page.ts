@@ -53,11 +53,15 @@ export function lucide(icon?: string | null): string {
         .join('');
 }
 
+const ACCOUNT_ACTIONS: Record<string, string> = { sign_in: '/login', sign_up: '/register', sign_out: '/logout' };
+
 function linkOf(target: any): string {
     if (target?.type === 'route') return target.path;
     if (target?.type === 'url') return target.href;
     // Studio runs at an address of its own (`NEXT_PUBLIC_STUDIO_URL`).
     if (target?.type === 'action' && target.action === 'studio') return process.env.NEXT_PUBLIC_STUDIO_URL || '';
+    // The account actions are NEO's own pages; `/logout` ends the session (`builtInPage`).
+    if (target?.type === 'action' && ACCOUNT_ACTIONS[target.action]) return ACCOUNT_ACTIONS[target.action];
     return '';
 }
 

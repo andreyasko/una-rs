@@ -1,5 +1,31 @@
 # Load results
 
+## 2026-11-10: guests' pages kept as HTML
+
+SpeedVitals (South Carolina, desktop) measured NEO's home on Railway at
+207 ms TTFB. Most of it is distance (every service runs in us-west2); from
+Australia, a static file and the page differed by 40-70 ms, the page's
+render, while una-rs answered its requests in 0-17 ms.
+
+NEO's proxy now keeps a guest's page as HTML and serves it again once
+una-rs confirms, with `If-None-Match`, that the resolved page, the menus
+and the sign-in form haven't changed (`neo/apps/next/lib/guest-page-cache.ts`).
+Local production build (`neo-una-rs-prod`, M-series Mac), guest home:
+
+| | Before | After |
+|---|---|---|
+| Server time, rendered | 28 ms | 28 ms (a miss, then kept) |
+| Server time, kept | | 2-4 ms; 10 ms when it asks una-rs (once a second) |
+
+An edit to a public post showed on the kept `/updates` as soon as
+una-rs's own answer changed (5 s after the SQL update, una-rs's own lag).
+
+Lighthouse (mobile, simulated 4x CPU) gave TBT 190-256 ms and LCP
+4.8-6.2 s, before and after loading the interface sounds on demand (no
+measurable change, so not kept). Script time is React hydrating the page
+(Next's runtime chunk, ~460 ms) more than NEO's own chunks, and LCP is the
+splash text waiting in a streamed Suspense boundary for the first free frame.
+
 ## 2026-11-09: NEO web asks less after a page arrives
 
 UNA Bench's wave 0 audit (una-rs `5825f4b2e`, NEO web, a fresh browser)

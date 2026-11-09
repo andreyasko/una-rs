@@ -7,6 +7,7 @@ import { Platform } from 'react-native';
 import type { Schema } from 'una-rs-client';
 import type { PageData, PageElement } from 'app/lib/util/page-data';
 import { unaRsRequest, type UnaRsResponse } from './http';
+import { LOGIN_FORM_REQUEST, SEEDED_MENUS, menuRequest, normalizePagePath, resolveRequest } from './page-requests';
 import { mayHaveSession, saveSession } from './session';
 import { catalog, format, type Messages } from './i18n';
 import { appSetting } from 'app/lib/util/settings';
@@ -61,7 +62,8 @@ function linkOf(target: any): string {
     // Studio runs at an address of its own (`NEXT_PUBLIC_STUDIO_URL`).
     if (target?.type === 'action' && target.action === 'studio') return process.env.NEXT_PUBLIC_STUDIO_URL || '';
     // The account actions are NEO's own pages; `/logout` ends the session (`builtInPage`).
-    if (target?.type === 'action' && ACCOUNT_ACTIONS[target.action]) return ACCOUNT_ACTIONS[target.action];
+    const account = target?.type === 'action' ? ACCOUNT_ACTIONS[target.action] : undefined;
+    if (account) return account;
     return '';
 }
 
@@ -459,20 +461,6 @@ function messengerPage(route: string, user: any) {
  * UNA's paths that NEO's own chrome links to (Sign up, Log in), as una-rs's
  * pages for the same thing.
  */
-const ALIASES: Record<string, string> = {
-    '/create-account': '/register',
-};
-
-function alias(path: string): string {
-    // UNA's search results page, which NEO's search box opens, is una-rs's `/search`.
-    const keyword = path.match(/^\/search-keyword(?:\?(.*))?$/);
-    if (keyword) {
-        const q = new URLSearchParams(keyword[1] ?? '').get('keyword') ?? '';
-        return q ? `/search?${new URLSearchParams({ q })}` : '/search';
-    }
-    return ALIASES[path] ?? path;
-}
-
 /** A page as kept on the device, for when una-rs can't be reached. */
 type StoredPage = { page: ResolvedPage; unread: number };
 
@@ -553,21 +541,18 @@ export type PageSeed = {
     forms: Record<string, unknown>;
 };
 
-/** The menus a page's header and footer draw: everyone's, and a member's own. */
-const SEEDED_MENUS = { guest: ['main', 'footer'], member: ['main', 'footer', 'account', 'add'] };
-
 /** Starts the seed's requests for a page the web server renders; null anywhere else. */
 function startSeed(normalized: string, cookie: string | undefined, signedIn: boolean) {
     if (Platform.OS !== 'web' || typeof window !== 'undefined') return null;
     const names = signedIn ? SEEDED_MENUS.member : SEEDED_MENUS.guest;
     const menus = Promise.all(
         names.map(async (name) => {
-            const r = await unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${name}?platform=web`, { cookie });
+            const r = await unaRsRequest<Schema<'Menu'>>(menuRequest(name), { cookie });
             return [name, r.status === 200 ? (r.body?.items ?? null) : null] as const;
         }),
     );
     // The guest splash on Home draws the sign-in form.
-    const login = !signedIn && normalized === '/' ? unaRsRequest<unknown>('/api/v1/forms/identity.login', { cookie }) : null;
+    const login = !signedIn && normalized === '/' ? unaRsRequest<unknown>(LOGIN_FORM_REQUEST, { cookie }) : null;
     return async (locale: string, messages: Messages): Promise<PageSeed> => {
         const seed: PageSeed = { locale, messages, menus: {}, forms: {} };
         for (const [name, items] of await menus) if (items) seed.menus[name] = items;
@@ -579,11 +564,10 @@ function startSeed(normalized: string, cookie: string | undefined, signedIn: boo
 
 /** The UNA page envelope for `path`, built from una-rs. */
 export async function unaRsPage(path: string, cookie?: string): Promise<{ status: number; code?: number; data: PageData }> {
-    const normalized = alias('/' + path.replace(/^\/+/, '').replace(/^home$/, ''));
-    const query = new URLSearchParams({ path: normalized, platform: Platform.OS === 'web' ? 'web' : 'native' });
+    const normalized = normalizePagePath(path);
     const finishSeed = startSeed(normalized, cookie, await mayHaveSession(cookie));
     const [resolved, [me, unread]] = await Promise.all([
-        unaRsRequest<ResolvedPage>(`/api/v1/layout/resolve?${query}`, { cookie }),
+        unaRsRequest<ResolvedPage>(resolveRequest(normalized, Platform.OS === 'web' ? 'web' : 'native'), { cookie }),
         askViewer(cookie),
     ]);
     const device = onDevice(cookie);

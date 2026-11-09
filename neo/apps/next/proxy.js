@@ -7,6 +7,9 @@ import {
     applySetCookies, hasStaleSessionMark, needsSessionTouch, sessionMarkAge, sessionMarkCookie,
 } from './lib/session-touch';
 import { dropTenantHeaders } from './lib/tenant';
+import { FILL_HEADER, createGuestPageCache, guestPageKey } from './lib/guest-page-cache';
+import { resolveLangCode } from './lib/resolve-lang';
+import { guestPageRequests, menuRequest, normalizePagePath } from 'app/lib/una-rs/page-requests';
 
 export const config = {
     // Skip public files: exact names, or folders ending in `/`. A prefix such as
@@ -19,6 +22,55 @@ export const config = {
     matcher: ["/((?!(?:sw\\.js|logo192\\.png|loader\\.svg|favicon\\.ico|favicon\\.svg|manifest\\.json)$|(?:_next/image|_next/webpack-hmr)(?:/|$)|(?:_next/static|static|lucide|_vercel|\\.well-known)/).*)"],
     //runtime: 'experimental-edge',
 };
+
+// Guests' pages kept as HTML (una-rs only; lib/guest-page-cache). On in production builds;
+// NEO_GUEST_PAGE_CACHE=1 or 0 turns it on or off anywhere.
+const GUEST_PAGE_CACHE = NEO_BACKEND === 'una-rs' && (process.env.NEO_GUEST_PAGE_CACHE
+    ? process.env.NEO_GUEST_PAGE_CACHE === '1'
+    : process.env.NODE_ENV === 'production');
+const guestPages = GUEST_PAGE_CACHE ? createGuestPageCache({
+    unaRsUrl: UNA_RS_URL,
+    fetcher: (url, init) => fetch(url, { ...init, cache: 'no-store' }),
+    pageRequests: (page) => guestPageRequests(normalizePagePath(page)),
+    menuRequest,
+}) : null;
+// This server's own request for a page it keeps carries this; the proxy lets it render.
+const FILL_TOKEN = crypto.randomUUID();
+
+/** The kept guest page for this request, or null; starts keeping it when it isn't kept yet. */
+async function guestPage(request, event) {
+    if (!guestPages) return null;
+    const key = guestPageKey({
+        method: request.method,
+        pathname: request.nextUrl.pathname,
+        search: request.nextUrl.search,
+        header: (name) => request.headers.get(name),
+        cookieNames: request.cookies.getAll().map((c) => c.name),
+        lang: resolveLangCode(request.headers.get('cookie') || '', request.headers.get('accept-language') || ''),
+    }, FILL_TOKEN);
+    if (!key) return null;
+    const kept = await guestPages.get(key);
+    if (kept) return kept;
+    // Rendered again on this server, not through the public address.
+    const self = `http://127.0.0.1:${process.env.PORT || request.nextUrl.port || 3000}`;
+    event.waitUntil(guestPages.fill(key, () => fetch(self + request.nextUrl.pathname + request.nextUrl.search, {
+        headers: {
+            accept: 'text/html',
+            'accept-language': request.headers.get('accept-language') || '',
+            ...(request.headers.get('cookie') ? { cookie: request.headers.get('cookie') } : {}),
+            [FILL_HEADER]: FILL_TOKEN,
+        },
+        cache: 'no-store',
+    })));
+    return null;
+}
+
+/** Cache headers for a page every guest sees the same way: the CDN may keep it too. */
+function setGuestCacheHeaders(headers) {
+    headers.set('Cache-Control', 'public, s-maxage=1')
+    headers.set('CDN-Cache-Control', 'public, s-maxage=60')
+    headers.set('Vercel-CDN-Cache-Control', 'public, s-maxage=3600')
+}
 
 // The CDN or proxy in front of NEO, whose address and location headers UNA may read.
 const EDGE = resolveEdge(process.env);
@@ -135,7 +187,7 @@ function rewriteToUna(request, tenant, unaPath) {
     });
 }
 
-export async function proxy(request) {    
+export async function proxy(request, event) {    
     // Main middleware entry: decide how to rewrite incoming requests.
     const pathname = request.nextUrl.pathname;
 
@@ -207,6 +259,13 @@ export async function proxy(request) {
         // A normal page. The page reads the viewer's cookies from its own request
         // (`headers()`), so they are never copied into the URL.
         if (!request.nextUrl.pathname.includes('.icon')) {
+            const kept = await guestPage(request, event);
+            if (kept) {
+                const response = new NextResponse(kept.html, { status: 200, headers: kept.headers });
+                setGuestCacheHeaders(response.headers);
+                response.headers.set('x-neo-guest-page', 'kept');
+                return response;
+            }
             // Map root URL `/` to `/home` for downstream routing.
             const pathname = request.nextUrl.pathname == '/' ? '/home' : request.nextUrl.pathname;
             const url = request.nextUrl.origin + pathname + request.nextUrl.search;
@@ -221,9 +280,7 @@ export async function proxy(request) {
             for (const cookie of setCookies) response.headers.append('set-cookie', cookie);
             if (request.cookies.getAll().length === 0) {
                 // Guests see the same page: let the CDN cache it.
-                response.headers.set('Cache-Control', 'public, s-maxage=1')
-                response.headers.set('CDN-Cache-Control', 'public, s-maxage=60')
-                response.headers.set('Vercel-CDN-Cache-Control', 'public, s-maxage=3600')
+                setGuestCacheHeaders(response.headers)
             }
             return response
         }

@@ -14,10 +14,11 @@ import Mockup from './mockup';
 // revealed hundreds of milliseconds apart (late paint, layout shift).
 import UnaRsBlock from 'app/components/una-rs/block';
 import UnaRsSplash from 'app/components/una-rs/splash';
-import UnaRsOAuth from 'app/components/una-rs/oauth';
 
 // Everything else is its own chunk: fetched when a page renders it, and
 // preloaded in the HTML when it was rendered during SSR (see lib/dynamic-fallback.js).
+// An app's Allow / Deny page: one page, rarely opened.
+const UnaRsOAuth = dynamic(() => import('app/components/una-rs/oauth'), { loading: DynamicFallback });
 const Browse = dynamic(() => import('./browse'), { loading: DynamicFallback });
 const BrowseSimple = dynamic(() => import('./browse-simple'), { loading: DynamicFallback });
 const BrowseList = dynamic(() => import('./browse-list'), { loading: DynamicFallback });

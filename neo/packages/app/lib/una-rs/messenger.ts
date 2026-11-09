@@ -127,7 +127,8 @@ async function call<T>(path: string, method?: 'POST' | 'PATCH' | 'DELETE', body?
 /** UNA's refusal: what the messenger shows in its dialog. */
 const refused = (status: number) => ({ code: 1, message: status === 403 ? 'You can’t do that here.' : 'Something didn’t go as planned. Please try again.' });
 
-export const CONVO_MENU = 'bx_messenger_lot_info_menu';
+export { CONVO_MENU } from './messenger-loader';
+import { CONVO_MENU } from './messenger-loader';
 
 /** The gear menu of a conversation: what this viewer may do there (`headers.tsx` names). */
 export async function convoMenu(params: { lot?: string } | undefined) {

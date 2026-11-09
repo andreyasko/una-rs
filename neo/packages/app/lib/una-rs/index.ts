@@ -20,7 +20,7 @@ import { catalog, seedCatalog } from './i18n';
 import { seededForms } from './seed';
 import { askViewer, menuContent, noteViewer, storedViewer, toUser, unaRsPage, unreachable, type PageSeed } from './page';
 import * as store from './store';
-import { CONVO_MENU, convoMenu, messengerFetch } from './messenger';
+import { CONVO_MENU, loadMessenger } from './messenger-loader';
 
 export { unaRsPage } from './page';
 
@@ -52,7 +52,7 @@ async function fetchMenu(url: string) {
         object = '';
     }
     // The messenger's per-conversation actions.
-    if (object === CONVO_MENU) return { status: 200, data: await convoMenu(params) };
+    if (object === CONVO_MENU) return { status: 200, data: await (await loadMessenger()).convoMenu(params) };
     // UNA's member toolbar tells NEO which header tools guests get: una-rs has search.
     if (object === 'sys_toolbar_member') return { status: 200, data: { items: [{ name: 'search' }] } };
     const name = MENUS[object];
@@ -149,9 +149,11 @@ export async function unaRsFetch(request: unknown): Promise<any | undefined> {
         const result = await unaRsPage(decodeURIComponent(page));
         return { status: result.status, data: result.data };
     }
-    // The messenger (`lib/una-rs/messenger.ts`).
-    const messenger = await messengerFetch(url, Array.isArray(request) ? request[2] : undefined);
-    if (messenger) return messenger;
+    // The messenger (`lib/una-rs/messenger.ts`), loaded for its first call.
+    if (/[?&]r=bx_messenger\//.test(url)) {
+        const messenger = await (await loadMessenger()).messengerFetch(url, Array.isArray(request) ? request[2] : undefined);
+        if (messenger) return messenger;
+    }
     // Everything else is api.php, which this mode has none of.
     return {};
 }

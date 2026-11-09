@@ -16,7 +16,7 @@ import { cursorChanged, flush, forgetDirty, isStoredList, listChanged } from 'ap
 import { connectionBack, drain } from 'app/lib/una-rs/pending';
 import * as store from 'app/lib/una-rs/store';
 import { onConnectionBack } from 'app/lib/una-rs/online';
-import { messengerRealtime, messengerViewer, onUnreadConversations, refreshUnread } from 'app/lib/una-rs/messenger';
+import { loadMessenger, messengerIfLoaded } from 'app/lib/una-rs/messenger-loader';
 import { forgetOfflinePages, keepPagesOffline } from 'app/lib/una-rs/offline-pages';
 
 /**
@@ -72,12 +72,24 @@ export default function RsRealtime() {
 
     // The messenger (`lib/una-rs/messenger.ts`): whose it is, and the header's count of
     // conversations with unread messages.
+    // It loads for members only; a guest clears it only if a member had loaded it.
     useEffect(() => {
-        messengerViewer(signedIn && profile ? profile : null);
-        if (!signedIn) return;
-        onUnreadConversations(setMessagesBadge);
-        void refreshUnread();
-        return () => onUnreadConversations(null);
+        if (!signedIn) {
+            void messengerIfLoaded()?.then((m) => m.messengerViewer(null));
+            return;
+        }
+        let gone = false;
+        const messenger = loadMessenger();
+        void messenger.then((m) => {
+            if (gone) return;
+            m.messengerViewer(profile ?? null);
+            m.onUnreadConversations(setMessagesBadge);
+            void m.refreshUnread();
+        });
+        return () => {
+            gone = true;
+            void messenger.then((m) => m.onUnreadConversations(null));
+        };
     }, [signedIn, profile, setCurrentUser]);
 
     useEffect(() => {
@@ -96,7 +108,7 @@ export default function RsRealtime() {
             } else if ((type === 'notification' || type === 'notifications_read') && typeof data?.unread === 'number') {
                 setUnread(data.unread);
             } else if (type.startsWith('messages.')) {
-                void messengerRealtime(type, data);
+                void loadMessenger().then((m) => m.messengerRealtime(type, data));
             } else if (type === 'feed.new') {
                 void refreshLists(qc, (endpoint) => /\/feeds\/for-you/.test(endpoint));
             }

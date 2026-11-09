@@ -27,6 +27,8 @@ test('a guest asking for a page gets a key with its language and query', () => {
 
 test('signed-in viewers, client navigations, other requests and pages that act render', () => {
     assert.equal(guestPageKey(request({ cookieNames: ['una_csrf'] }), TOKEN), null);
+    // The session cookie alone is still a session.
+    assert.equal(guestPageKey(request({ cookieNames: ['una_session'] }), TOKEN), null);
     assert.equal(guestPageKey(request({ headers: { rsc: '1' } }), TOKEN), null);
     assert.equal(guestPageKey(request({ headers: { 'next-router-prefetch': '1' } }), TOKEN), null);
     assert.equal(guestPageKey(request({ headers: { accept: 'application/json' } }), TOKEN), null);

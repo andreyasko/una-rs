@@ -28,6 +28,9 @@ export const FILL_HEADER = 'x-neo-guest-fill';
 /** Query parameters that never change the page; the page shell leaves them out too. */
 const TRACKING_PARAM = /^(utm_.*|fbclid|gclid|igshid|mc_cid|mc_eid|_rsc)$/i;
 
+/** una-rs's session cookie and its script-readable CSRF copy. */
+const SESSION_COOKIES = ['una_session', 'una_csrf'];
+
 /** Pages that do something rather than show something. */
 const NEVER = /^\/(logout|oauth|messenger)(\/|$)/;
 
@@ -63,13 +66,14 @@ export type Fetcher = (url: string, init?: { headers?: Record<string, string> })
 
 /**
  * The page key for a guest's request for a page, or null when this request must render:
- * a signed-in viewer (una-rs's `una_csrf` cookie), a client-side navigation or prefetch
+ * a signed-in viewer (una-rs's `una_session` or `una_csrf` cookie), a client-side navigation or prefetch
  * (React Server Components), a request for anything but HTML, a page that acts.
  */
 export function guestPageKey(request: GuestRequest, fillToken: string): string | null {
     if (request.method !== 'GET') return null;
     if (request.header(FILL_HEADER) === fillToken) return null;
-    if (request.cookieNames.includes('una_csrf')) return null;
+    // Either of una-rs's cookies is a session: the script-readable copy can go missing alone.
+    if (request.cookieNames.some((name) => SESSION_COOKIES.includes(name))) return null;
     if (request.header('rsc') || request.header('next-router-prefetch') || request.header('next-action')) return null;
     const accept = request.header('accept') || '';
     if (!accept.includes('text/html')) return null;

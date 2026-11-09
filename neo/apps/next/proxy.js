@@ -40,13 +40,14 @@ const FILL_TOKEN = crypto.randomUUID();
 /** The kept guest page for this request, or null; starts keeping it when it isn't kept yet. */
 async function guestPage(request, event) {
     if (!guestPages) return null;
+    const lang = resolveLangCode(request.headers.get('cookie') || '', request.headers.get('accept-language') || '');
     const key = guestPageKey({
         method: request.method,
         pathname: request.nextUrl.pathname,
         search: request.nextUrl.search,
         header: (name) => request.headers.get(name),
         cookieNames: request.cookies.getAll().map((c) => c.name),
-        lang: resolveLangCode(request.headers.get('cookie') || '', request.headers.get('accept-language') || ''),
+        lang,
     }, FILL_TOKEN);
     if (!key) return null;
     const kept = await guestPages.get(key);
@@ -57,7 +58,8 @@ async function guestPage(request, event) {
         headers: {
             accept: 'text/html',
             'accept-language': request.headers.get('accept-language') || '',
-            ...(request.headers.get('cookie') ? { cookie: request.headers.get('cookie') } : {}),
+            // Only the page's language goes along: a kept page is built from nobody's cookies.
+            cookie: 'neo_lang_code=' + encodeURIComponent(lang),
             [FILL_HEADER]: FILL_TOKEN,
         },
         cache: 'no-store',

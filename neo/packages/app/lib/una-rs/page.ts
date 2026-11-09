@@ -262,10 +262,19 @@ function pageDescription(page: ResolvedPage, messages: Messages): string {
             text = plainText(data.summary) || plainText(data.body_html) || plainText(data.text_html) || plainText(data.about) || plainText(data.description);
         }
     }
+    const site = String(appSetting('config', 'title') ?? '');
+    // A profile or group without words of its own: "<name> on <site>", as UNA titles them.
     if (!text) {
-        const site = String(appSetting('config', 'title') ?? '');
-        text = format(messages['page.description'] ?? '', { site_title: site });
+        for (const cell of page.cells) {
+            for (const block of cell.blocks) {
+                const data: any = block.data;
+                if (!text && ['identity.profile', 'groups.view'].includes(block.kind) && data?.display_name) {
+                    text = format(messages['page.description_profile'] ?? '{name} on {site_title}', { name: data.display_name, site_title: site });
+                }
+            }
+        }
     }
+    if (!text) text = format(messages['page.description'] ?? '', { site_title: site });
     if (text.length <= DESCRIPTION_MAX) return text;
     const cut = text.slice(0, DESCRIPTION_MAX - 1);
     return cut.slice(0, Math.max(cut.lastIndexOf(' '), DESCRIPTION_MAX / 2)).trimEnd() + '…';

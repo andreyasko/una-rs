@@ -67,6 +67,7 @@
   "menu.terms": "Terms",
   "page.about": "About",
   "page.description": "{site_title} is an online community where people share, discuss and stay in touch with others who care about the same things.",
+  "page.description_profile": "{name} on {site_title}",
   "page.discussion": "Discussion",
   "page.discussions": "Discussions",
   "page.edit_discussion": "Edit discussion",

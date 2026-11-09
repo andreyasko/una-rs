@@ -55,6 +55,7 @@ pub mod permissions {
     pub const PROFILES_CREATE: &str = "identity.profiles.create";
     pub const PROFILES_VIEW: &str = "identity.profiles.view";
     pub const PROFILES_EDIT_ANY: &str = "identity.profiles.edit_any";
+    pub const PROFILES_FEATURE: &str = "identity.profiles.feature";
 }
 
 pub struct IdentityModule;
@@ -108,6 +109,12 @@ impl Module for IdentityModule {
         r.permission(PermissionSpec {
             key: permissions::PROFILES_EDIT_ANY,
             description: "Edit any profile.",
+            granted_to: roles::STAFF,
+            quota: None,
+        });
+        r.permission(PermissionSpec {
+            key: permissions::PROFILES_FEATURE,
+            description: "Feature people, organizations and groups, for showcases such as Explore.",
             granted_to: roles::STAFF,
             quota: None,
         });

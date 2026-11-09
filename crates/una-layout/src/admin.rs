@@ -218,6 +218,15 @@ pub(crate) fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<V
         check_title(at("title"), &block.title, &mut errors);
         check_key(at("title_key"), block.title_key.as_deref(), &mut errors);
         check_roles(at("visible_to"), block.visible_to.as_deref(), &mut errors);
+        if let Some(path) = &block.design.more_path
+            && let Err(message) = (crate::model::Target::Route { path: path.clone() }).check()
+        {
+            errors.push(FieldError::new(
+                at("design.more_path"),
+                "invalid_path",
+                message,
+            ));
+        }
         let params = match kind(state, &block.kind) {
             None => {
                 errors.push(FieldError::new(

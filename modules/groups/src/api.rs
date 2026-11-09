@@ -11,7 +11,7 @@ use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -65,6 +65,8 @@ pub struct Group {
     pub post_policy: PostPolicy,
     pub member_count: i32,
     pub created_at: DateTime<Utc>,
+    /// Featured by staff, for showcases such as Explore.
+    pub featured: bool,
     /// The acting profile's membership, if any.
     pub viewer: Option<ViewerMembership>,
 }
@@ -80,6 +82,7 @@ pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
         post_policy: row.post_policy,
         member_count: row.member_count,
         created_at: row.created_at,
+        featured: row.featured,
         viewer: membership.map(|m| ViewerMembership::new(m, row.post_policy)),
     }
 }
@@ -412,21 +415,47 @@ async fn delete_group(
 #[derive(Debug, Serialize, Deserialize)]
 struct DiscoverCursor(i32, Id);
 
-/// Public and closed groups, largest first.
-#[utoipa::path(get, path = "/groups", tag = "groups", operation_id = "listGroups", params(PageRequest), responses((status = 200, body = Page<Group>)))]
+/// Which groups to list.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct GroupListQuery {
+    /// Only featured groups.
+    #[serde(default)]
+    pub featured: bool,
+    pub cursor: Option<String>,
+    pub limit: Option<u32>,
+}
+
+/// Parameters of the group list block.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = GroupListBlock)]
+pub struct GroupListBlock {
+    pub featured: Option<bool>,
+    pub limit: Option<u32>,
+}
+
+/// Public and closed groups, largest first; with `featured`, only the featured ones.
+#[utoipa::path(get, path = "/groups", tag = "groups", operation_id = "listGroups", params(GroupListQuery), responses((status = 200, body = Page<Group>)))]
 async fn discover(
     State(state): State<AppState>,
-    Query(request): Query<PageRequest>,
+    Query(query): Query<GroupListQuery>,
 ) -> ApiResult<Json<Page<Group>>> {
+    let request = PageRequest {
+        cursor: query.cursor,
+        limit: query.limit,
+    };
     let after: Option<DiscoverCursor> = request.after()?;
     let ids: Vec<(Id, i32)> = sqlx::query!(
         r#"SELECT g.id AS "id: Id", g.member_count FROM groups g JOIN profiles p ON p.id = g.id
            WHERE g.visibility <> 'secret' AND p.status = 'active'
+             AND (NOT $4 OR p.featured_at IS NOT NULL)
              AND ($1::int IS NULL OR (g.member_count, g.id) < ($1, $2))
            ORDER BY g.member_count DESC, g.id DESC LIMIT $3"#,
         after.as_ref().map(|c| c.0),
         after.as_ref().map_or(i64::MAX, |c| c.1.get()),
         request.fetch_limit(),
+        query.featured,
     )
     .fetch_all(state.db().ro())
     .await

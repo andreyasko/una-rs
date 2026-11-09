@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO profiles (id, account_id, kind, handle, display_name, status)\n           VALUES ($1, $2, $3, $4::text, $5, $6)\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                     handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\"\n           FROM profiles WHERE account_id = $1 ORDER BY id",
   "describe": {
     "columns": [
       {
@@ -129,38 +129,17 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Int8",
-        "Int8",
-        {
-          "Custom": {
-            "name": "profile_kind",
-            "kind": {
-              "Enum": [
-                "person",
-                "organization",
-                "group"
-              ]
-            }
-          }
-        },
-        "Text",
-        "Text",
-        {
-          "Custom": {
-            "name": "profile_status",
-            "kind": {
-              "Enum": [
-                "active",
-                "pending",
-                "suspended"
-              ]
-            }
-          }
-        }
+        "Int8"
       ]
     },
     "nullable": [
@@ -173,8 +152,9 @@
       false,
       true,
       true,
-      false
+      false,
+      null
     ]
   },
-  "hash": "3954f87dc1b4f663b3de0fb6335002930da2b918cbafc265ade1a1d8d129a552"
+  "hash": "4dd572147d04f2e9aa83e28d08df74ce105d44f4d6fa0381bc42ae85ad26167f"
 }

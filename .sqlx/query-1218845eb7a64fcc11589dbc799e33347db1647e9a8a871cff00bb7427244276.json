@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT g.id AS \"id: Id\", p.handle::text AS handle, p.display_name, p.about,\n                  g.visibility AS \"visibility: Visibility\", g.join_policy AS \"join_policy: JoinPolicy\",\n                  g.post_policy AS \"post_policy: PostPolicy\", g.member_count, g.created_at\n           FROM groups g JOIN profiles p ON p.id = g.id\n           WHERE g.id = ANY($1) AND p.status = 'active'",
+  "query": "SELECT g.id AS \"id: Id\", p.handle::text AS handle, p.display_name, p.about,\n                  g.visibility AS \"visibility: Visibility\", g.join_policy AS \"join_policy: JoinPolicy\",\n                  g.post_policy AS \"post_policy: PostPolicy\", g.member_count, g.created_at, p.featured_at IS NOT NULL AS \"featured!\"\n           FROM groups g JOIN profiles p ON p.id = g.id\n           WHERE g.id = ANY($1) AND p.status = 'active'",
   "describe": {
     "columns": [
       {
@@ -128,6 +128,12 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 9,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -144,8 +150,9 @@
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "76d17809249fb611b8059646256a9bedb780f2fa73d908e0d25c39cf63b24359"
+  "hash": "1218845eb7a64fcc11589dbc799e33347db1647e9a8a871cff00bb7427244276"
 }

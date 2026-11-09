@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at\n           FROM profiles WHERE account_id = $1 ORDER BY id",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\"\n           FROM profiles WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -129,6 +129,12 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -146,8 +152,9 @@
       false,
       true,
       true,
-      false
+      false,
+      null
     ]
   },
-  "hash": "130a4ddf58fe320b7d15a579cad8e51350af00836c3e18a59640e03320b84347"
+  "hash": "8a4e58bdd9ed7802afc6f9d847782cae5879e1d34dd03b9774a82eb6949c5293"
 }

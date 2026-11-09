@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account_id: Id\", p.kind AS \"kind: ProfileKind\",\n                  p.handle::text AS handle, p.display_name, p.about, p.status AS \"status: ProfileStatus\",\n                  p.avatar_media_id AS \"avatar: ImagePath\", p.cover_media_id AS \"cover: ImagePath\", p.created_at\n           FROM profiles p\n           WHERE p.status = 'active' AND p.kind <> 'group'\n             AND (p.display_name ILIKE '%' || $1 || '%' OR p.handle::text ILIKE $1 || '%' OR p.display_name % $2)\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)\n                                                    OR (b.blocker_id = $3 AND b.blocked_id = p.id))\n           ORDER BY (p.handle::text = lower($2)) DESC, similarity(p.display_name, $2) DESC, p.id\n           LIMIT $4",
+  "query": "INSERT INTO profiles (id, account_id, kind, handle, display_name, status)\n           VALUES ($1, $2, $3, $4::text, $5, $6)\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                     handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\"",
   "describe": {
     "columns": [
       {
@@ -129,14 +129,44 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
         "Int8",
-        "Int8"
+        "Int8",
+        {
+          "Custom": {
+            "name": "profile_kind",
+            "kind": {
+              "Enum": [
+                "person",
+                "organization",
+                "group"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "profile_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "pending",
+                "suspended"
+              ]
+            }
+          }
+        }
       ]
     },
     "nullable": [
@@ -149,8 +179,9 @@
       false,
       true,
       true,
-      false
+      false,
+      null
     ]
   },
-  "hash": "63d57d711842687dffba0f1c6b127896a44f9000a418517fe7ec3a50247ffb00"
+  "hash": "29092d77bca2181869d83f2b3d2ad83979779eeaf59cfcece816a94ee33153e3"
 }

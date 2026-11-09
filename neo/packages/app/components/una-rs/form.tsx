@@ -433,9 +433,10 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
                         </Text>
                     ) : null}
                     {beforeSubmit}
+                    {/* The size NEO's submit field gives a form's button (`size: 'base'`, form-fields/submit.js). */}
                     <NeoButton
                         style="borderedProminent"
-                        controlSize="large"
+                        controlSize="regular"
                         width={fullWidth ? 'fill' : undefined}
                         label={submitLabel ?? t('Save')}
                         loading={busy}

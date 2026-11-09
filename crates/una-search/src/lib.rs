@@ -227,7 +227,8 @@ async fn search_profiles(
         Profile,
         r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
                   p.handle::text AS handle, p.display_name, p.about, p.status AS "status: ProfileStatus",
-                  p.avatar_media_id AS "avatar: ImagePath", p.cover_media_id AS "cover: ImagePath", p.created_at
+                  p.avatar_media_id AS "avatar: ImagePath", p.cover_media_id AS "cover: ImagePath", p.created_at,
+                  p.featured_at IS NOT NULL AS "featured!"
            FROM profiles p
            WHERE p.status = 'active' AND p.kind <> 'group'
              AND (p.display_name ILIKE '%' || $1 || '%' OR p.handle::text ILIKE $1 || '%' OR p.display_name % $2)

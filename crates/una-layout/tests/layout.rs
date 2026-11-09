@@ -114,8 +114,30 @@ async fn pages_come_with_their_data(pool: PgPool) {
             "side/discussions.list"
         ]
     );
+    // Explore, Updates and Trends are UNA's: tabs over featured showcases, the public feed and the popular one.
     let explore = resolve(&app, &Auth::None, "/explore/").await.body;
-    let feed = block(&explore, "timeline.public");
+    assert_eq!(explore["submenu"], "explore");
+    assert_eq!(
+        blocks(&explore),
+        [
+            "main/identity.people",
+            "main/posts.list",
+            "main/groups.list",
+            "main/events.list"
+        ]
+    );
+    assert_eq!(
+        block(&explore, "posts.list")["endpoint"],
+        "/api/v1/posts?sort=featured&limit=12"
+    );
+    let trends = resolve(&app, &Auth::None, "/trends").await.body;
+    assert_eq!(
+        (trends["submenu"].as_str(), blocks(&trends)),
+        (Some("explore"), vec!["main/timeline.hot".to_owned()])
+    );
+    let updates = resolve(&app, &Auth::None, "/updates").await.body;
+    assert_eq!(updates["submenu"], "explore");
+    let feed = block(&updates, "timeline.public");
     assert_eq!(feed["endpoint"], "/api/v1/feeds/public?limit=20");
     assert_eq!(feed["paged"], true);
     assert_eq!(feed["data"]["items"][0]["object"]["card"]["text"], "Hello");
@@ -731,7 +753,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 57);
+    assert_eq!(pages.as_array().unwrap().len(), 60);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -1116,7 +1138,18 @@ async fn guests_get_the_splash_on_the_home_page(pool: PgPool) {
     let home = resolve(&app, &Auth::None, "/").await.body;
     assert_eq!(home["splash"]["title"], "Connect. Share. Create.");
     assert_eq!(home["splash"]["sign_in"], true);
-    assert!(blocks(&home).is_empty(), "no blocks behind the splash");
+    // Behind the splash only the home page's sign-in form, which it shows, rounded on every screen as UNA's.
+    assert_eq!(
+        blocks(&home),
+        ["main/layout.form"],
+        "only the sign-in form behind the splash"
+    );
+    let form = block(&home, "layout.form");
+    assert_eq!(form["data"]["name"], "identity.login");
+    assert_eq!(
+        form["design"]["rounded_on"],
+        json!(["phone", "tablet", "desktop"])
+    );
     let native = resolve(&app, &Auth::None, "/&platform=native").await.body;
     assert!(native["splash"].is_object());
     // Members get the home page; other pages never have a splash.
@@ -1421,5 +1454,125 @@ async fn pages_say_how_they_sit_on_each_screen(pool: PgPool) {
     assert_eq!(
         kept.body["design"],
         json!({ "gap_hidden_on": ["phone", "desktop"] })
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn explore_shows_what_staff_feature_in_rows(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let ana = app.member("ana").await;
+    let bob = app.member("bob").await;
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Bakers" }),
+        )
+        .await;
+    assert_eq!(group.status, StatusCode::CREATED, "{}", group.body);
+    let group = group.body["id"].as_str().unwrap().to_owned();
+
+    // Only staff feature profiles; guests and members are refused.
+    let path = format!("/api/v1/profiles/{}/featured", ana.profile_id);
+    assert_eq!(
+        app.put(&path, &Auth::None, json!({})).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.put(&path, &bob.auth, json!({})).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.put(&path, &boss.auth, json!({})).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let group_path = format!("/api/v1/profiles/{group}/featured");
+    assert_eq!(
+        app.put(&group_path, &boss.auth, json!({})).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let nobody = "/api/v1/profiles/123/featured";
+    assert_eq!(
+        app.put(nobody, &boss.auth, json!({})).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Everyone is listed newest first; featured people only with `featured`.
+    let people = app.get("/api/v1/people", &Auth::None).await.body;
+    let names: Vec<&str> = people["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["display_name"].as_str().unwrap())
+        .collect();
+    assert!(
+        names.contains(&"ana") && names.contains(&"bob"),
+        "{names:?}"
+    );
+    let featured = app
+        .get("/api/v1/people?featured=true", &Auth::None)
+        .await
+        .body;
+    assert_eq!(featured["items"].as_array().unwrap().len(), 1);
+    assert_eq!(featured["items"][0]["id"], ana.profile_id.to_string());
+    let groups = app
+        .get("/api/v1/groups?featured=true", &Auth::None)
+        .await
+        .body;
+    assert_eq!(groups["items"][0]["id"], group);
+    assert_eq!(groups["items"][0]["featured"], true);
+    let profile = format!("/api/v1/profiles/{}", ana.profile_id);
+    assert_eq!(app.get(&profile, &Auth::None).await.body["featured"], true);
+
+    // Explore shows them in rows that link to the rest.
+    app.sync().await;
+    let explore = resolve(&app, &Auth::None, "/explore").await.body;
+    let row = block(&explore, "identity.people");
+    assert_eq!(
+        row["design"],
+        json!({ "view": "row", "more_path": "/people" })
+    );
+    assert_eq!(row["data"]["items"][0]["id"], ana.profile_id.to_string());
+    assert_eq!(
+        block(&explore, "groups.list")["data"]["items"][0]["id"],
+        group
+    );
+    assert!(
+        block(&explore, "events.list")["data"]["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // Unfeatured, they leave the row.
+    assert_eq!(
+        app.delete(&path, &boss.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let featured = app
+        .get("/api/v1/people?featured=true", &Auth::None)
+        .await
+        .body;
+    assert!(featured["items"].as_array().unwrap().is_empty());
+
+    // A block's "more" link must be a path on this site.
+    let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
+    let explore_id = pages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["uri"] == "/explore")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/api/v1/admin/layout/pages/{explore_id}");
+    let mut page = app.get(&path, &boss.auth).await.body;
+    page["blocks"][0]["design"]["more_path"] = json!("javascript:alert(1)");
+    app.confirm(&boss).await;
+    assert_eq!(
+        app.put(&path, &boss.auth, page).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
     );
 }

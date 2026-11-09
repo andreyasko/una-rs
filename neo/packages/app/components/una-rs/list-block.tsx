@@ -2,6 +2,8 @@ import type { ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'app/design/typography';
 import { View } from 'app/design/view';
+import ShowcaseRow from 'app/ui/molecules/content/showcase-row';
+import { BlockWrapper } from 'app/components/block-wrapper';
 import UniList from 'app/ui/atoms/unilist';
 import { BlockTitle } from 'app/ui/molecules/page/page-block';
 import type { Page } from 'app/lib/una-rs/client';
@@ -59,5 +61,33 @@ export function RsListBlock<T extends { id: string }>({ endpoint, first, title, 
                 />
             )}
         </View>
+    );
+}
+
+/**
+ * A showcase: the first page in one row, in a titled block whose header links
+ * to `moreUrl`, as NEO draws UNA's `browse_simple` blocks with `view: row`
+ * (elements/browse-simple.tsx). Nothing when there are no items, as UNA
+ * leaves out an empty showcase.
+ */
+export function RsShowcaseRow<T extends { id: string }>({ id, title, first, layout, Card, moreUrl }: {
+    id: string;
+    title?: string;
+    first: Page<T> | null | undefined;
+    layout: string;
+    Card: ComponentType<{ item: T; index?: number }>;
+    moreUrl?: string;
+}) {
+    const { t } = useTranslation();
+    const items = first?.items ?? [];
+    if (!items.length) return null;
+    return (
+        <BlockWrapper block={{ id, title: title ? t(title) : '', designbox_id: 11 }} config={moreUrl ? { header_more_url: moreUrl } : {}}>
+            <ShowcaseRow layout={layout}>
+                {items.map((item, index) => (
+                    <Card key={item.id} item={item} index={index} />
+                ))}
+            </ShowcaseRow>
+        </BlockWrapper>
     );
 }

@@ -165,6 +165,23 @@ function screens(list: string[] | undefined): string[] | false {
 }
 
 /**
+ * The block's App config as UNA sends it (`config_api`): the corners per tier
+ * (`{"designbox": {"rounded": [...]}}`), read by NEO's block wrapper.
+ */
+function blockConfig(block: ResolvedBlock): Record<string, any> | '' {
+    const rounded = block.design?.rounded_on;
+    if (!rounded) return '';
+    // NEO's tier for each una-rs screen (`mobile-app` is no breakpoint).
+    return { designbox: { rounded: TIERS.filter(([, screen]) => rounded.includes(screen as never)).map(([tier]) => tier) } };
+}
+
+/** The home page's sign-in form, which the guest splash shows. */
+function isSignInForm(element: PageElement): boolean {
+    const block = element.content?.[0]?.data as ResolvedBlock | undefined;
+    return block?.kind === 'layout.form' && (block.data as any)?.name === 'identity.login';
+}
+
+/**
  * One block as a page element: a single `una_rs_block` item carrying the
  * resolved block, drawn by the component for its kind (`components/una-rs`).
  * Its design per screen (Studio's Pages builder) goes as UNA sends it.
@@ -179,7 +196,7 @@ function toElement(block: ResolvedBlock): PageElement | null {
         module: 'una_rs',
         title: block.title,
         designbox_id: designBox(block, list),
-        config_api: '',
+        config_api: blockConfig(block),
         menu: '',
         hidden_on: screens(design.hidden_on),
         title_hidden_on: screens(design.title_hidden_on),
@@ -614,8 +631,17 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
         if (first && !first.title) first.title = title;
     }
     const elements: Record<string, any> = {};
-    // A guest on the home page gets the splash instead (settings in Studio's Designer).
+    for (const cell of page.cells) {
+        const key = cells[cell.name] ?? 'cell_center';
+        const blocks = cell.blocks.map(toElement).filter((b): b is PageElement => b !== null);
+        elements[key] = [...(elements[key] ?? []), ...blocks];
+    }
+    // A guest on the home page gets the splash instead (settings in Studio's Designer). It shows
+    // the home page's sign-in form block, as UNA's splash shows its Log in block.
     if (page.splash) {
+        const all = Object.values(elements).flat() as PageElement[];
+        const signIn = all.find(isSignInForm);
+        for (const key of Object.keys(elements)) elements[key] = elements[key].filter((b: PageElement) => !isSignInForm(b));
         elements.cell_center = [
             {
                 id: 'rs-splash',
@@ -627,14 +653,10 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
                 menu: '',
                 hidden_on: '',
                 content_empty: '',
-                content: [{ id: 1, type: 'una_rs_splash', data: page.splash }],
+                content: [{ id: 1, type: 'una_rs_splash', data: { ...page.splash, sign_in_block: signIn ?? null } }],
             },
+            ...(elements.cell_center ?? []),
         ];
-    }
-    for (const cell of page.cells) {
-        const key = cells[cell.name] ?? 'cell_center';
-        const blocks = cell.blocks.map(toElement).filter((b): b is PageElement => b !== null);
-        elements[key] = [...(elements[key] ?? []), ...blocks];
     }
     return {
             id: page.id,

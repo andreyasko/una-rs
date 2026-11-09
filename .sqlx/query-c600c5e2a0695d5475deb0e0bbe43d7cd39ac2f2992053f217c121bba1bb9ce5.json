@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profiles SET featured_at = CASE WHEN $2 THEN COALESCE(featured_at, now()) END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c600c5e2a0695d5475deb0e0bbe43d7cd39ac2f2992053f217c121bba1bb9ce5"
+}

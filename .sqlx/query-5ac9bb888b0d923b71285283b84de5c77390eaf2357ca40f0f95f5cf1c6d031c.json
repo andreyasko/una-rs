@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT g.id AS \"id: Id\", g.member_count FROM groups g JOIN profiles p ON p.id = g.id\n           WHERE g.visibility <> 'secret' AND p.status = 'active'\n             AND ($1::int IS NULL OR (g.member_count, g.id) < ($1, $2))\n           ORDER BY g.member_count DESC, g.id DESC LIMIT $3",
+  "query": "SELECT g.id AS \"id: Id\", g.member_count FROM groups g JOIN profiles p ON p.id = g.id\n           WHERE g.visibility <> 'secret' AND p.status = 'active'\n             AND (NOT $4 OR p.featured_at IS NOT NULL)\n             AND ($1::int IS NULL OR (g.member_count, g.id) < ($1, $2))\n           ORDER BY g.member_count DESC, g.id DESC LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -30,7 +30,8 @@
       "Left": [
         "Int4",
         "Int8",
-        "Int8"
+        "Int8",
+        "Bool"
       ]
     },
     "nullable": [
@@ -38,5 +39,5 @@
       false
     ]
   },
-  "hash": "0b647f23169fbbca293edcd5f54455e4b1b70b8743dc49f9d2671e213abe842e"
+  "hash": "5ac9bb888b0d923b71285283b84de5c77390eaf2357ca40f0f95f5cf1c6d031c"
 }

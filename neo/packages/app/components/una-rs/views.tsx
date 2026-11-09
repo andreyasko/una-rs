@@ -9,7 +9,7 @@ import Link from 'app/ui/atoms/link';
 import Profile from 'app/ui/molecules/profile/profile';
 import { imageUrl, paths, profileProps, type BlockData } from 'app/lib/una-rs/client';
 import { useCurrentUser } from 'app/context/user';
-import { EditLink, FollowBar, ItemActions, JoinButton, RsvpButtons, SubscribeButton } from './actions';
+import { EditLink, FeatureToggle, FollowBar, ItemActions, JoinButton, RsvpButtons, SubscribeButton } from './actions';
 import { RsLinks, RsPoll, RsVideos } from './attachments';
 import { RsAuthor, RsBadge, RsGallery, RsHtml, eventWhen, mediaUrl, useCount } from './common';
 
@@ -28,6 +28,7 @@ export function PostView({ data: post }: { data: BlockData['posts.view'] }) {
                     <RsAuthor profile={post.author} at={post.published_at ?? post.created_at} size="sm" />
                 </View>
                 <Row className="shrink-0 items-center gap-2">
+                    <FeatureToggle kind="content" id={post.id} featured={post.featured} />
                     {post.reading_minutes > 0 && <Text className="text-xs text-muted-foreground">{t('{{count}} min read', { count: post.reading_minutes })}</Text>}
                     {post.category && <RsBadge>{post.category.name}</RsBadge>}
                 </Row>
@@ -83,7 +84,12 @@ export function EventView({ data }: { data: BlockData['events.view'] }) {
                     <Text className="text-base text-foreground">{going}</Text>
                 </Row>
             </View>
-            <RsvpButtons event={event} onChange={setEvent} />
+            <Row className="items-center gap-2">
+                <View className="flex-1">
+                    <RsvpButtons event={event} onChange={setEvent} />
+                </View>
+                <FeatureToggle kind="content" id={event.id} featured={event.featured} />
+            </Row>
             <RsAuthor profile={event.author} at={event.published_at ?? event.created_at} size="sm" />
             {!!event.body_html && <RsHtml html={event.body_html} />}
             <RsGallery media={event.media.filter((m) => m.id !== event.cover?.id)} />
@@ -144,6 +150,7 @@ export function ProfileView({ data: profile }: { data: BlockData['identity.profi
                     <H1>{profile.display_name}</H1>
                     {!!profile.handle && <Text className="text-sm text-muted-foreground">@{profile.handle}</Text>}
                 </View>
+                <FeatureToggle kind="profile" id={profile.id} featured={profile.featured} />
                 {mine && <EditLink href={paths.edit(paths.profile(profile.id))} />}
             </Row>
             <FollowBar profileId={profile.id} />
@@ -176,6 +183,7 @@ export function GroupView({ data: group }: { data: BlockData['groups.view'] }) {
             <Row className="items-center gap-2">
                 <JoinButton group={group} onChange={onMembership} />
                 {group.viewer?.can_edit && <EditLink href={paths.edit(paths.group(group.id))} />}
+                <FeatureToggle kind="profile" id={group.id} featured={group.featured} />
             </Row>
             {!!group.about && <Text className="text-base text-foreground">{group.about}</Text>}
         </View>

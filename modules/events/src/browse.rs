@@ -42,6 +42,9 @@ pub struct ListQuery {
     pub author: Option<Id>,
     /// Only events in this group.
     pub context: Option<Id>,
+    /// Only featured events.
+    #[serde(default)]
+    pub featured: bool,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -54,6 +57,7 @@ pub struct ListBlock {
     pub when: Option<EventWhen>,
     pub author: Option<Id>,
     pub context: Option<Id>,
+    pub featured: Option<bool>,
     pub limit: Option<u32>,
 }
 
@@ -99,6 +103,9 @@ async fn list_events(
     }
     if let Some(context) = query.context {
         sql.push(" AND c.context_id = ").push_bind(context.get());
+    }
+    if query.featured {
+        sql.push(" AND c.featured_at IS NOT NULL");
     }
     if let Some(cursor) = after {
         sql.push(format!(" AND (e.starts_at, e.id) {compare} ("))

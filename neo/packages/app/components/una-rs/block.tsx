@@ -27,7 +27,7 @@ import { AgentChat } from './agent-chat';
 import { ActivityCard, AttendeeItem, CommentItem, DiscussionCard, EventCard, GroupCard, HitCard, InviteItem, NotificationItem, PostCard, ProfileCard } from './cards';
 import { SessionsView } from './sessions';
 import { FormBlock } from './form';
-import { RsListBlock } from './list-block';
+import { RsListBlock, RsShowcaseRow } from './list-block';
 import { BlockTitle } from 'app/ui/molecules/page/page-block';
 import { AlbumCard, AlbumView, FileItemCard, FileItemView } from './media-items';
 import {
@@ -54,6 +54,19 @@ function list<K extends BlockKind>(Card: ComponentType<{ item: Paged<K>; index?:
         // One person's items beside their profile: nothing to say when there are none.
         const first = block.data as Page<{ id: string }> | null | undefined;
         if (/[?&]author=/.test(block.endpoint) && first && !first.items.length) return null;
+        // A showcase (Studio's "view: row", as UNA's): the first items in one row, a link to the rest.
+        if (block.design?.view === 'row') {
+            return (
+                <RsShowcaseRow
+                    id={block.id}
+                    title={block.title}
+                    first={first}
+                    layout={preset === 'w-full' ? 'w-full' : layoutForList(preset)}
+                    Card={Card as ComponentType<{ item: { id: string }; index?: number }>}
+                    moreUrl={block.design.more_path ?? undefined}
+                />
+            );
+        }
         return (
             <RsListBlock
                 endpoint={block.endpoint}
@@ -234,6 +247,7 @@ const LISTS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'posts.list': list<'posts.list'>(PostCard, 'bx_posts', 'No posts yet.'),
     'discussions.list': list<'discussions.list'>(DiscussionCard, 'bx_forum', 'No discussions yet.'),
     'groups.list': list<'groups.list'>(GroupCard, 'bx_groups', 'No groups yet.'),
+    'identity.people': list<'identity.people'>(ProfileCard, 'bx_persons', 'No people yet.'),
     'timeline.home': feed<'timeline.home'>('Follow people or join groups to fill your feed.'),
     'timeline.public': list<'timeline.public'>(ActivityCard, 'w-full'),
     'timeline.hot': list<'timeline.hot'>(ActivityCard, 'w-full'),
@@ -273,11 +287,18 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'identity.sessions': view<'identity.sessions'>(SessionsView),
 };
 
-type ElementProps = { data: TypedBlock; blockWrapperProps?: Record<string, any> };
+type ElementProps = { data: TypedBlock; blockWrapperProps?: Record<string, any>; extraProps?: { splash?: boolean } };
 
-export default function UnaRsBlock({ data: block, blockWrapperProps }: ElementProps) {
+/** The sign-in form on the guest splash: the button across it and no links under it (the splash has them). */
+function SplashFormBlock({ block }: { block: TypedBlock<'layout.form'> }) {
+    return <FormBlock block={block} signUp={false} compact />;
+}
+
+export default function UnaRsBlock({ data: block, blockWrapperProps, extraProps }: ElementProps) {
     const preview = (block as PreviewBlock).preview;
-    const Item = (LISTS[block.kind] ?? VIEWS[block.kind]) as ComponentType<{ block: TypedBlock }> | undefined;
+    const Item = (extraProps?.splash && block.kind === 'layout.form'
+        ? SplashFormBlock
+        : LISTS[block.kind] ?? VIEWS[block.kind]) as ComponentType<{ block: TypedBlock }> | undefined;
     let inner: React.ReactNode = null;
     if (block.error || !Item) {
         // In Studio's preview a block that can't show says so; on the site it's left out.

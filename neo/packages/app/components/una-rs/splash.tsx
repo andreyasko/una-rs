@@ -14,10 +14,13 @@ import Illustration from 'app/ui/molecules/content/illustration';
 import { PageHeaderOptions } from 'app/ui/molecules/header/options';
 import { appSetting } from 'app/lib/util';
 import { BlockWrapper } from 'app/components/block-wrapper';
+import Block from 'app/components/block';
+import type { PageElement } from 'app/lib/util/page-data';
 import type { Schema } from 'app/lib/una-rs/client';
 import { RsSignInForm } from './form';
 
-type Splash = Schema<'Splash'>;
+/** The splash, with the home page's sign-in form block (`lib/una-rs/page.ts`). */
+type Splash = Schema<'Splash'> & { sign_in_block?: PageElement | null };
 
 /** The words in the viewer's language (`pt-BR`, then `pt`), or the default ones. */
 function words(splash: Splash, language: string) {
@@ -49,8 +52,12 @@ export default function RsSplash({ data }: { data: Splash }) {
                 </View>
                 {(data.sign_in || data.sign_up) && (
                     <View className="w-full max-w-md gap-6">
-                        {/* The sign-in form in a block, titled, as UNA's splash shows its login form block. */}
-                        {data.sign_in && (
+                        {/* The home page's sign-in form block, with its design, as UNA's splash shows its
+                            Log in block. A server without that block: the form in a titled block. */}
+                        {data.sign_in && data.sign_in_block && (
+                            <Block uri="/" block={data.sign_in_block} extraProps={{ splash: true }} />
+                        )}
+                        {data.sign_in && !data.sign_in_block && (
                             <BlockWrapper block={{ id: 'rs-splash-sign-in', designbox_id: 11, title: t('Log in') }}>
                                 <RsSignInForm signUp={false} compact />
                             </BlockWrapper>

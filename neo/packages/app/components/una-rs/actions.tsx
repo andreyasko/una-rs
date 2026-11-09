@@ -14,6 +14,7 @@ import { BAR_HEIGHT, BAR_ITEM_WIDTH, BAR_PADDING, ReactionBar, ReactionPopover, 
 import { patchCached, refreshLists, staleCached, withReaction } from 'app/lib/una-rs/actions';
 import { discard, send as sendWrite, settled, useWaiting } from 'app/lib/una-rs/pending';
 import { refreshMyGroups } from 'app/lib/una-rs/my-groups';
+import { unaRsRequest } from 'app/lib/una-rs/http';
 import { RsStats } from './common';
 
 type ItemViewer = Schema<'ItemViewer'>;
@@ -219,6 +220,41 @@ export function EditLink({ href }: { href: string }) {
             controlSize="small"
             image={<Icon icon="Pencil" size={16} className="text-muted-foreground" />}
             accessibilityLabel={t('Edit')}
+        />
+    );
+}
+
+/**
+ * Feature or stop featuring an item, for staff (UNA's "Feature" in an item's
+ * menu): featured items fill Explore's showcases. `kind` says which una-rs
+ * route: content (posts, events …) or a profile (a person, organization or group).
+ */
+export function FeatureToggle({ kind, id, featured: initial }: { kind: 'content' | 'profile'; id: string; featured: boolean }) {
+    const { t } = useTranslation();
+    const qc = useQueryClient();
+    const { currentUser } = useCurrentUser() as { currentUser: any };
+    const [featured, setFeatured] = useState(initial);
+    const [busy, setBusy] = useState(false);
+    if (!currentUser?.staff) return null;
+    const toggle = async () => {
+        setBusy(true);
+        const path = kind === 'content' ? `/content/${id}/featured` : `/profiles/${id}/featured`;
+        const r = await unaRsRequest(`/api/v1${path}`, { method: featured ? 'DELETE' : 'PUT', body: featured ? undefined : {} });
+        setBusy(false);
+        if (r.status !== 204) return;
+        setFeatured(!featured);
+        // Showcases list what's featured.
+        await refreshLists(qc, (e) => e.includes('featured'));
+    };
+    return (
+        <NeoButton
+            style="borderless"
+            controlSize="small"
+            image={<Icon icon={featured ? 'StarOff' : 'Star'} size={16} className="text-muted-foreground" />}
+            accessibilityLabel={featured ? t('Unfeature') : t('Feature')}
+            loading={busy}
+            disabled={busy}
+            onPress={() => void toggle()}
         />
     );
 }

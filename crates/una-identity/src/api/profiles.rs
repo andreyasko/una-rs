@@ -3,12 +3,13 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use serde::Deserialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use una_acl::Acl;
-use una_core::{Error, Id};
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_core::{Error, Id, Page, PageRequest};
+use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use super::auth::insert_profile;
 use crate::events::{ProfileCreated, ProfileUpdated};
@@ -272,7 +273,7 @@ pub(crate) async fn update_profile(
            WHERE id = $1
            RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at"#,
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!""#,
         id.get(),
         display_name,
         handle.is_some(),
@@ -344,4 +345,189 @@ pub async fn set_profile_image(
     .await?;
     publish(tx, state.ids(), &ProfileUpdated { profile_id }).await?;
     Ok(())
+}
+
+/// Which people to list.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PeopleQuery {
+    /// Only featured people, most recently featured first. Otherwise
+    /// everyone, newest first.
+    #[serde(default)]
+    pub featured: bool,
+    pub cursor: Option<String>,
+    pub limit: Option<u32>,
+}
+
+/// Parameters of the people list block.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = PeopleListBlock)]
+pub struct PeopleListBlock {
+    pub featured: Option<bool>,
+    pub limit: Option<u32>,
+}
+
+/// Keyset position: when the person was featured (featured lists), and the id.
+#[derive(Debug, Serialize, Deserialize)]
+struct PeopleCursor(Option<DateTime<Utc>>, Id);
+
+struct PersonRow {
+    profile: Profile,
+    featured_at: Option<DateTime<Utc>>,
+}
+
+/// Active people (person profiles): everyone, newest first, or only the
+/// featured ones, most recently featured first. People the viewer blocked,
+/// or who blocked them, are left out.
+#[utoipa::path(get, path = "/people", tag = "profiles", operation_id = "listPeople", params(PeopleQuery), responses((status = 200, body = Page<Profile>)))]
+pub(crate) async fn list_people(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+    Query(query): Query<PeopleQuery>,
+) -> ApiResult<Json<Page<Profile>>> {
+    state
+        .ext::<Acl>()
+        .check(&viewer.roles(), permissions::PROFILES_VIEW)?;
+    let request = PageRequest {
+        cursor: query.cursor,
+        limit: query.limit,
+    };
+    let after: Option<PeopleCursor> = request.after()?;
+    let before_id = after.as_ref().map_or(i64::MAX, |c| c.1.get());
+    // People the acting profile blocked, or who blocked it, are left out, as in search.
+    let acting = viewer.0.as_ref().and_then(|v| v.profile_id).map(Id::get);
+    let rows: Vec<PersonRow> = if query.featured {
+        sqlx::query!(
+            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                      avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at,
+                      featured_at AS "featured_at!"
+               FROM profiles
+               WHERE kind = 'person' AND status = 'active' AND featured_at IS NOT NULL
+                 AND ($1::timestamptz IS NULL OR (featured_at, id) < ($1, $2))
+                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $4)
+                                                        OR (b.blocker_id = $4 AND b.blocked_id = profiles.id))
+               ORDER BY featured_at DESC, id DESC LIMIT $3"#,
+            after.as_ref().and_then(|c| c.0),
+            before_id,
+            request.fetch_limit(),
+            acting,
+        )
+        .fetch_all(state.db().ro())
+        .await
+        .map_err(Error::from)?
+        .into_iter()
+        .map(|r| PersonRow {
+            featured_at: Some(r.featured_at),
+            profile: Profile {
+                id: r.id,
+                account_id: r.account_id,
+                kind: r.kind,
+                handle: r.handle,
+                display_name: r.display_name,
+                about: r.about,
+                status: r.status,
+                avatar: r.avatar,
+                cover: r.cover,
+                created_at: r.created_at,
+                featured: true,
+            },
+        })
+        .collect()
+    } else {
+        sqlx::query_as!(
+            Profile,
+            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                      avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
+               FROM profiles
+               WHERE kind = 'person' AND status = 'active' AND id < $1
+                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $3)
+                                                        OR (b.blocker_id = $3 AND b.blocked_id = profiles.id))
+               ORDER BY id DESC LIMIT $2"#,
+            before_id,
+            request.fetch_limit(),
+            acting,
+        )
+        .fetch_all(state.db().ro())
+        .await
+        .map_err(Error::from)?
+        .into_iter()
+        .map(|profile| PersonRow {
+            profile,
+            featured_at: None,
+        })
+        .collect()
+    };
+    let page = Page::from_overfetch(rows, request.limit(), |r| {
+        PeopleCursor(r.featured_at, r.profile.id)
+    });
+    Ok(Json(page.map(|r| r.profile)))
+}
+
+/// Features a profile: a person, organization or group. Staff only.
+#[utoipa::path(
+    put,
+    path = "/profiles/{id}/featured",
+    tag = "profiles",
+    operation_id = "featureProfile",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 204),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn feature_profile(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    set_featured(&state, &viewer, id, true).await
+}
+
+/// Stops featuring a profile. Staff only.
+#[utoipa::path(
+    delete,
+    path = "/profiles/{id}/featured",
+    tag = "profiles",
+    operation_id = "unfeatureProfile",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 204),
+        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn unfeature_profile(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<StatusCode> {
+    set_featured(&state, &viewer, id, false).await
+}
+
+async fn set_featured(
+    state: &AppState,
+    viewer: &Viewer,
+    id: Id,
+    featured: bool,
+) -> ApiResult<StatusCode> {
+    state
+        .ext::<Acl>()
+        .check(&viewer.roles, permissions::PROFILES_FEATURE)?;
+    let updated = sqlx::query!(
+        "UPDATE profiles SET featured_at = CASE WHEN $2 THEN COALESCE(featured_at, now()) END
+         WHERE id = $1",
+        id.get(),
+        featured,
+    )
+    .execute(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::not_found("profile").into());
+    }
+    Ok(StatusCode::NO_CONTENT)
 }

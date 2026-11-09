@@ -125,6 +125,27 @@ pub struct BlockDesign {
     pub bg_hidden_on: Vec<Screen>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub padding_hidden_on: Vec<Screen>,
+    /// Screens its card has rounded corners on (UNA's App config `rounded`);
+    /// square on the others. Absent: rounded where the page's padding keeps
+    /// the block off the screen's edge, square where it meets it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rounded_on: Option<Vec<Screen>>,
+    /// How a list shows its items (UNA's App config `view`). Absent: one
+    /// below another, paged as people scroll.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<ListView>,
+    /// A page of this site its header links to, such as the module's home
+    /// (UNA's App config `header_more_url`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub more_path: Option<String>,
+}
+
+/// How a list block shows its items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ListView {
+    /// Its first items in one row people scroll sideways, as UNA's showcases.
+    Row,
 }
 
 impl BlockDesign {
@@ -135,7 +156,10 @@ impl BlockDesign {
             &mut self.title_hidden_on,
             &mut self.bg_hidden_on,
             &mut self.padding_hidden_on,
-        ] {
+        ]
+        .into_iter()
+        .chain(self.rounded_on.as_mut())
+        {
             list.sort();
             list.dedup();
         }

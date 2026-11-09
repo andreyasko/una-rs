@@ -185,6 +185,13 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listPeople",
+        viewer: As::Guest,
+        path: |_| "/api/v1/people".into(),
+        warm: 1,
+        cold: 1,
+    },
+    Budget {
         operation: "listGroupContent",
         viewer: As::Guest,
         path: |w| format!("/api/v1/groups/{}/content", w.group),

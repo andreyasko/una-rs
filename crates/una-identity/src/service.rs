@@ -62,6 +62,8 @@ pub struct Profile {
     /// Wide banner, if set.
     pub cover: Option<ImagePath>,
     pub created_at: DateTime<Utc>,
+    /// Featured by staff, for showcases such as Explore.
+    pub featured: bool,
 }
 
 pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
@@ -69,7 +71,7 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
            FROM profiles WHERE account_id = $1 ORDER BY id"#,
         account_id.get(),
     )
@@ -82,7 +84,7 @@ pub async fn load_profile(db: &Db, id: Id) -> Result<Option<Profile>> {
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
            FROM profiles WHERE id = $1"#,
         id.get(),
     )
@@ -95,7 +97,7 @@ pub(crate) async fn load_profile_by_handle(db: &Db, handle: &str) -> Result<Opti
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
            FROM profiles WHERE handle = ($1::text)::citext"#,
         handle,
     )
@@ -448,7 +450,7 @@ pub async fn load_profiles_by_ids(state: &AppState, ids: &[Id]) -> Result<Vec<Pr
                 Profile,
                 r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                           handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                          avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at
+                          avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
                    FROM profiles WHERE id = ANY($1)"#,
                 &raw,
             )

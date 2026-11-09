@@ -215,7 +215,7 @@ pub(crate) async fn insert_profile(
            VALUES ($1, $2, $3, $4::text, $5, $6)
            RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at"#,
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!""#,
         id.get(),
         account_id.get(),
         kind as ProfileKind,

@@ -183,6 +183,12 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
         "/me/sessions",
         false,
     ));
+    r.block(BlockSpec::new::<profiles::PeopleListBlock>(
+        "identity.people",
+        "People on the site, newest first, or the featured ones.",
+        "/people",
+        true,
+    ));
     r.block(BlockSpec::new::<ItemParams>(
         "identity.profile",
         "A profile's card.",
@@ -221,6 +227,11 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(profiles::get_profile, profiles::update_profile))
         .routes(routes!(profiles::get_profile_by_handle))
         .routes(routes!(profiles::get_editable_profile))
+        .routes(routes!(profiles::list_people))
+        .routes(routes!(
+            profiles::feature_profile,
+            profiles::unfeature_profile
+        ))
 }
 
 /// Which kind of session to create.

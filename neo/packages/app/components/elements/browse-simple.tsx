@@ -15,7 +15,8 @@
 // @ts-nocheck
 import Unit from 'app/components/unit'
 import Galery from 'app/ui/molecules/content/gallery'
-import { View, Row } from 'app/design/view'
+import { View } from 'app/design/view'
+import ShowcaseRow from 'app/ui/molecules/content/showcase-row'
 import { layoutForList } from 'app/customization/functions'
 import { BlockWrapper } from 'app/components/block-wrapper'
 
@@ -64,13 +65,7 @@ export default function Browse({ unitMode, data, limit_by, view, autoscroll, blo
         };
 
         const itemKey = getItemKey?.(item) ?? index;
-        const unitElement = <Unit key={`item${itemKey}`} {...unitProps} />;
-
-        return view === BrowseSimpleView.Row ? (
-            <View key={`wrapper${itemKey}`} className={layout || 'w-full'}>
-                {unitElement}
-            </View>
-        ) : unitElement;
+        return <Unit key={`item${itemKey}`} {...unitProps} />;
     })
 
      if (!view && normalizedData?.params?.view){
@@ -81,7 +76,7 @@ export default function Browse({ unitMode, data, limit_by, view, autoscroll, blo
         (view === BrowseSimpleView.Galery || view === BrowseSimpleView.Gallery) ? (
             <Galery autoscroll={autoscroll} items={items} />
         ) : view === BrowseSimpleView.Row ? (
-            <Row className="@container/list -mx-2 -my-2 overflow-x-scroll">{items}</Row>
+            <ShowcaseRow layout={layout}>{items}</ShowcaseRow>
         ) : (
             <View className="w-full gap-0.5">{items}</View>
         )

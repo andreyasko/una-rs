@@ -154,6 +154,12 @@ fn segments(path: &str) -> Option<Vec<&str>> {
     parts.iter().all(fine).then_some(parts)
 }
 
+/// A block with the sign-in form, which the guest splash shows.
+fn is_sign_in_form(block: &BlockRow) -> bool {
+    block.kind == "layout.form"
+        && block.params.get("name").and_then(|n| n.as_str()) == Some("identity.login")
+}
+
 /// The page for a path, with every block the viewer may see on this
 /// platform. Blocks from disabled modules are left out; a block whose data
 /// fails carries the error instead.
@@ -204,9 +210,14 @@ async fn resolve(
         .then(|| state.settings().get::<crate::SplashSettings>())
         .filter(|s| s.shown_on(query.platform))
         .map(|s| crate::Splash::from((*s).clone()));
-    // A guest who gets the splash doesn't need the home page's blocks.
+    // A guest who gets the splash gets only the home page's sign-in form, which
+    // the splash shows, as UNA's splash shows its home page's Log in block.
     let blocks = if splash.is_some() {
-        Vec::new()
+        cache
+            .blocks(page.id)
+            .into_iter()
+            .filter(is_sign_in_form)
+            .collect()
     } else {
         cache.blocks(page.id)
     };

@@ -55,6 +55,7 @@ const people: Profile[] = PEOPLE.map(([display_name, handle, about], i) => ({
     status: 'active',
     avatar: picture(200 + i * 40, 200, 200),
     created_at: at(400 - i * 30),
+    featured: i === 0,
 }));
 const person = (i: number): Profile => people[i % people.length]!;
 
@@ -157,6 +158,7 @@ function group(i: number): Schema<'Group'> {
         handle: ['photowalks', 'readers', 'gardeners', 'builders'][i % 4]!,
         display_name: ['Photo walks', 'Readers’ club', 'Community gardeners', 'Makers and builders'][i % 4]!,
         about: 'A group where members share and plan together. This is a sample.',
+        featured: i === 0,
         visibility: 'public',
         join_policy: 'open',
         post_policy: 'members',

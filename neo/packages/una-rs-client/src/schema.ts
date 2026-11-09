@@ -1910,7 +1910,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public and closed groups, largest first. */
+        /** Public and closed groups, largest first; with `featured`, only the featured ones. */
         get: operations["listGroups"];
         put?: never;
         /** Creates a group owned by the acting profile. */
@@ -2924,6 +2924,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Active people (person profiles): everyone, newest first, or only the
+         *     featured ones, most recently featured first. People the viewer blocked,
+         *     or who blocked them, are left out.
+         */
+        get: operations["listPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/photos": {
         parameters: {
             query?: never;
@@ -3232,6 +3253,24 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profiles/{id}/featured": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Features a profile: a person, organization or group. Staff only. */
+        put: operations["featureProfile"];
+        post?: never;
+        /** Stops featuring a profile. Staff only. */
+        delete: operations["unfeatureProfile"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3827,6 +3866,21 @@ export interface components {
             bg_hidden_on?: components["schemas"]["Screen"][];
             /** @default [] */
             padding_hidden_on?: components["schemas"]["Screen"][];
+            /**
+             * @description Screens its card has rounded corners on (UNA's App config `rounded`);
+             *     square on the others. Absent: rounded where the page's padding keeps
+             *     the block off the screen's edge, square where it meets it.
+             * @default null
+             */
+            rounded_on?: components["schemas"]["Screen"][] | null;
+            /** @default null */
+            view?: components["schemas"]["ListView"] | null;
+            /**
+             * @description A page of this site its header links to, such as the module's home
+             *     (UNA's App config `header_more_url`).
+             * @default null
+             */
+            more_path?: string | null;
         };
         BlockError: {
             /** Format: int32 */
@@ -4445,6 +4499,8 @@ export interface components {
             member_count: number;
             /** Format: date-time */
             created_at: string;
+            /** @description Featured by staff, for showcases such as Explore. */
+            featured: boolean;
             viewer?: components["schemas"]["ViewerMembership"] | null;
         };
         GroupChanges: {
@@ -4655,6 +4711,11 @@ export interface components {
             /** @description More arrived than fit: reload the list from the top. */
             gap: boolean;
         };
+        /**
+         * @description How a list block shows its items.
+         * @enum {string}
+         */
+        ListView: "row";
         LoginRequest: {
             email: string;
             password: string;
@@ -5567,6 +5628,8 @@ export interface components {
                 member_count: number;
                 /** Format: date-time */
                 created_at: string;
+                /** @description Featured by staff, for showcases such as Explore. */
+                featured: boolean;
                 viewer?: components["schemas"]["ViewerMembership"] | null;
             }[];
             /** @description Send it as `cursor` for the next page; `null` on the last one. */
@@ -5747,6 +5810,25 @@ export interface components {
                 created_at: string;
                 /** Format: date-time */
                 updated_at: string;
+            }[];
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
+        Page_Profile: {
+            items: {
+                id: components["schemas"]["Id"];
+                kind: components["schemas"]["ProfileKind"];
+                handle?: string | null;
+                display_name: string;
+                about: string;
+                status: components["schemas"]["ProfileStatus"];
+                avatar?: components["schemas"]["ImagePath"] | null;
+                cover?: components["schemas"]["ImagePath"] | null;
+                /** Format: date-time */
+                created_at: string;
+                /** @description Featured by staff, for showcases such as Explore. */
+                featured: boolean;
             }[];
             /** @description Send it as `cursor` for the next page; `null` on the last one. */
             next_cursor: string | null;
@@ -5979,6 +6061,8 @@ export interface components {
             cover?: components["schemas"]["ImagePath"] | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Featured by staff, for showcases such as Explore. */
+            featured: boolean;
         };
         ProfileImageRequest: {
             /** @description An image the account uploaded and hasn't attached to anything else. */
@@ -10557,6 +10641,8 @@ export interface operations {
                 author?: components["schemas"]["Id"];
                 /** @description Only events in this group. */
                 context?: components["schemas"]["Id"];
+                /** @description Only featured events. */
+                featured?: boolean;
                 cursor?: string;
                 limit?: number;
             };
@@ -11338,9 +11424,9 @@ export interface operations {
     listGroups: {
         parameters: {
             query?: {
-                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                /** @description Only featured groups. */
+                featured?: boolean;
                 cursor?: string;
-                /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
             header?: never;
@@ -13283,6 +13369,33 @@ export interface operations {
             };
         };
     };
+    listPeople: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only featured people, most recently featured first. Otherwise
+                 *     everyone, newest first.
+                 */
+                featured?: boolean;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Profile"];
+                };
+            };
+        };
+    };
     listPhotos: {
         parameters: {
             query?: {
@@ -14183,6 +14296,76 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Profile"];
                 };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    featureProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unfeatureProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             403: {
                 headers: {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                          handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                          avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at\n                   FROM profiles WHERE id = ANY($1)",
+  "query": "UPDATE profiles SET\n               display_name = COALESCE($2, display_name),\n               handle = CASE WHEN $3 THEN ($4::text)::citext ELSE handle END,\n               about = COALESCE($5, about),\n               updated_at = now()\n           WHERE id = $1\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                     handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\"",
   "describe": {
     "columns": [
       {
@@ -129,11 +129,21 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Int8Array"
+        "Int8",
+        "Text",
+        "Bool",
+        "Text",
+        "Text"
       ]
     },
     "nullable": [
@@ -146,8 +156,9 @@
       false,
       true,
       true,
-      false
+      false,
+      null
     ]
   },
-  "hash": "9c1b7bcb69213f310f1344617eb31590d8276f75d6f2b0efce4acab699b7122e"
+  "hash": "76785750f4eac4675ecc4986e68e66d63f4f5df9281abb802b486e2ffd1fc770"
 }

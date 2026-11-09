@@ -25,6 +25,7 @@ export interface BlockData {
     "groups.list": GetResponse<"/api/v1/groups">;
     "groups.view": GetResponse<"/api/v1/groups/{id}">;
     "identity.dashboard": GetResponse<"/api/v1/me/dashboard">;
+    "identity.people": GetResponse<"/api/v1/people">;
     "identity.profile": GetResponse<"/api/v1/profiles/{id}">;
     "identity.sessions": GetResponse<"/api/v1/me/sessions">;
     "invites.mine": GetResponse<"/api/v1/invites">;
@@ -71,6 +72,7 @@ export const BLOCK_ENDPOINTS = {
     "groups.list": "/api/v1/groups",
     "groups.view": "/api/v1/groups/{id}",
     "identity.dashboard": "/api/v1/me/dashboard",
+    "identity.people": "/api/v1/people",
     "identity.profile": "/api/v1/profiles/{id}",
     "identity.sessions": "/api/v1/me/sessions",
     "invites.mine": "/api/v1/invites",
@@ -93,4 +95,4 @@ export const BLOCK_ENDPOINTS = {
     "videos.view": "/api/v1/videos/{id}",
 } as const;
 
-export const PAGED_BLOCKS: readonly BlockKind[] = ["albums.items", "albums.list", "discussions.list", "events.attendees", "events.list", "files.list", "groups.list", "invites.mine", "notify.list", "photos.list", "posts.list", "search.content", "social.comments", "timeline.for_you", "timeline.home", "timeline.hot", "timeline.profile", "timeline.public", "videos.list"];
+export const PAGED_BLOCKS: readonly BlockKind[] = ["albums.items", "albums.list", "discussions.list", "events.attendees", "events.list", "files.list", "groups.list", "identity.people", "invites.mine", "notify.list", "photos.list", "posts.list", "search.content", "social.comments", "timeline.for_you", "timeline.home", "timeline.hot", "timeline.profile", "timeline.public", "videos.list"];

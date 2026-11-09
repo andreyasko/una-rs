@@ -1,5 +1,5 @@
 import { Text } from 'app/design/typography'
-import { View, Row } from 'app/design/view'
+import { View } from 'app/design/view'
 import { NeoButton, NeoButtonLink, Input } from 'app/design/controls';
 import { useCurrentUser } from 'app/context/user'
 import { useState, useRef, useEffect } from 'react'
@@ -82,59 +82,66 @@ export default function ElementConfirmEmail(props) {
         setShowMsg(true);
     };
 
+    // One padding around the card: the page's (no inner padding of our own), then the card's.
     return (
-        <View className={`${appSetting('layout', 'page_content_width_default')} ${appSetting('layout', 'page_content_padding_default')} lg:flex-row mx-auto my-auto`}>
-            <View className="max-w-xl w-full flex-auto mx-auto p-4 sm:p-8 my-auto gap-y-4">
-                <View>
-                    <Redirect ref={redirectdRef} />
-                    <Card padding="p-6  gap-6">
-                        <CardHeader>
-                            <CardTitle>{t("Verify your email address")}</CardTitle>
-                            <CardDescription>
-                                {t("Enter the verification code we sent to your email.", { email: currentUser?.email || "" })}
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="gap-4">
-                            <Msg onVisible={showMsg} title={"New verification code emailed"} handleOk={() => { setShowMsg(false) }} />
-                            <View className='gap-4'>
-                                <Row className='w-full gap-3 items-center'>
-                                    <View className='flex-auto'>
-                                        <Input placeholder={t("Enter verification code")} value={inputValue} onChangeText={(value) => { setInputValue(value) }} />
-                                    </View>
-                                    <NeoButton
-                                        style="borderedProminent"
-                                        controlSize="regular"
-                                        label={t("Verify")}
-                                        onPress={() => handleConfirm()}
-                                        classNames={{ root: 'self-center' }}
-                                    />
-                                </Row>
-                                {inputError && <FormError errorText={t("Code invalid")} />}
-                                <View className="flex-row items-center justify-center w-full">
-                                    <View className="flex-1 h-px w-full bg-secondary dark:bg-muted-foreground" />
-                                    <Text className="mx-4 text-xs text-muted-foreground  font-normal">{t('OR')}</Text>
-                                    <View className="flex-1 h-px w-full bg-secondary dark:bg-muted-foreground" />
-                                </View>
-                                <View className="gap-y-2 w-full">
-                                    <NeoButton
-                                        style="bordered"
-                                        controlSize="regular"
-                                        label={t("Resend verification email")}
-                                        onPress={pressBack}
-                                        width="fill"
-                                    />
-                                    <NeoButtonLink
-                                        href="/logout"
-                                        style="bordered"
-                                        controlSize="regular"
-                                        label={t("Wrong email? Sign out")}
-                                        width="fill"
-                                    />
-                                </View>
-                            </View>
-                        </CardContent>
-                    </Card>
-                </View>
+        <View className={`${appSetting('layout', 'page_content_width_default')} ${appSetting('layout', 'page_content_padding_default')} mx-auto my-auto`}>
+            <View className="max-w-xl w-full mx-auto my-auto">
+                <Redirect ref={redirectdRef} />
+                <Msg onVisible={showMsg} title={"New verification code emailed"} handleOk={() => { setShowMsg(false) }} />
+                <Card padding="p-6 gap-6">
+                    <CardHeader>
+                        <CardTitle>{t("Verify your email address")}</CardTitle>
+                        <CardDescription>
+                            {t("Enter the verification code we sent to your email.", { email: currentUser?.email || "" })}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="gap-6">
+                        <View className="w-full gap-3">
+                            <Input
+                                placeholder={t("Enter verification code")}
+                                accessibilityLabel={t("Verification code")}
+                                value={inputValue}
+                                onChangeText={(value) => { setInputValue(value); setInputError(false) }}
+                                onSubmitEditing={() => handleConfirm()}
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                autoComplete="one-time-code"
+                                textContentType="oneTimeCode"
+                                returnKeyType="go"
+                            />
+                            {inputError && <FormError errorText={t("Code invalid")} />}
+                            <NeoButton
+                                style="borderedProminent"
+                                controlSize="large"
+                                width="fill"
+                                label={t("Verify")}
+                                disabled={!inputValue.trim()}
+                                onPress={() => handleConfirm()}
+                            />
+                        </View>
+                        <View className="flex-row items-center justify-center w-full">
+                            <View className="flex-1 h-px bg-border/70" />
+                            <Text className="px-2 text-xs text-muted-foreground">{t('OR')}</Text>
+                            <View className="flex-1 h-px bg-border/70" />
+                        </View>
+                        <View className="w-full gap-3">
+                            <NeoButton
+                                style="bordered"
+                                controlSize="large"
+                                width="fill"
+                                label={t("Resend verification email")}
+                                onPress={pressBack}
+                            />
+                            <NeoButtonLink
+                                href="/logout"
+                                style="borderless"
+                                controlSize="large"
+                                width="fill"
+                                label={t("Wrong email? Sign out")}
+                            />
+                        </View>
+                    </CardContent>
+                </Card>
             </View>
         </View>
     );

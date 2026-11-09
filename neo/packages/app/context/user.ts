@@ -97,6 +97,12 @@ export const useCurrentUserStore = create<CurrentUserStore>()((set, get) => ({
             set({ currentUser: userUpdate as false | null });
             return;
         }
+        // A partial update (a counter, a flag) for a guest or an unknown viewer is
+        // dropped: merging it would make a signed-in user out of nothing, with no
+        // `confirmed`, so the confirm-email lock and member tabs would show.
+        if (!currentUser && userUpdate.id == null) {
+            return;
+        }
 
         const hasCounters = userUpdate.counters != null;
         const nextNotifications = hasCounters

@@ -8002,7 +8002,7 @@
           "account"
         ],
         "summary": "The viewer's dashboard: a tile for each count the enabled modules keep.",
-        "operationId": "getDashboard",
+        "operationId": "getMyDashboard",
         "responses": {
           "200": {
             "content": {

@@ -2474,7 +2474,7 @@ export interface paths {
             cookie?: never;
         };
         /** The viewer's dashboard: a tile for each count the enabled modules keep. */
-        get: operations["getDashboard"];
+        get: operations["getMyDashboard"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12544,7 +12544,7 @@ export interface operations {
             };
         };
     };
-    getDashboard: {
+    getMyDashboard: {
         parameters: {
             query?: never;
             header?: never;

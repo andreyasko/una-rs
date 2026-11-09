@@ -65,7 +65,7 @@ impl DashboardSources {
     get,
     path = "/me/dashboard",
     tag = "account",
-    operation_id = "getDashboard",
+    operation_id = "getMyDashboard",
     responses(
         (status = 200, body = Vec<DashboardTile>),
         (status = 401, body = Problem, content_type = "application/problem+json"),

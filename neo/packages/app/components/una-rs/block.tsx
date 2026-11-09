@@ -18,7 +18,11 @@ import { useMyGroups } from 'app/lib/una-rs/my-groups';
 import { layoutForList } from 'app/customization/functions';
 import { rs, type BlockData, type BlockKind, type Page, type TypedBlock } from 'app/lib/una-rs/client';
 import type { PreviewBlock } from 'app/lib/una-rs/samples';
-import { CommentComposer, FeedComposer } from './actions';
+import { CommentComposer } from './actions';
+import { FeedPostTrigger } from './feed-trigger';
+import { lazyComponent } from 'app/lib/lazy-component';
+import { useCatalog } from 'app/lib/una-rs/use-catalog';
+import { lucide } from 'app/lib/una-rs/page';
 import { AgentChat } from './agent-chat';
 import { ActivityCard, AttendeeItem, CommentItem, DiscussionCard, EventCard, GroupCard, HitCard, InviteItem, NotificationItem, PostCard, ProfileCard } from './cards';
 import { SessionsView } from './sessions';
@@ -118,12 +122,31 @@ function feed<K extends 'timeline.home' | 'timeline.for_you' | 'timeline.profile
         const group = groups.find((g) => String(g.id) === profile && g.viewer?.can_post);
         return (
             <View className="gap-3">
-                {mine && <FeedComposer />}
-                {group && <FeedComposer contextId={String(group.id)} />}
+                {mine && <FeedPostTrigger />}
+                {group && <FeedPostTrigger contextId={String(group.id)} />}
                 <Feed block={block} />
             </View>
         );
     };
+}
+
+/**
+ * The member dashboard, drawn by NEO's `dashboard_stat` element as on UNA: the
+ * profile with its switcher, a tile for each module's count, settings and
+ * Sign out. una-rs's tiles carry UNA's keys, which the element filters by.
+ */
+const DashboardStat = lazyComponent(() => import('app/components/elements/dashboard-stat'), { name: 'DashboardStat' });
+
+function DashboardBlock({ block }: { block: TypedBlock<'identity.dashboard'> }) {
+    const messages = useCatalog();
+    const modules = (block.data ?? []).map((tile) => ({
+        key: tile.key,
+        title: messages[tile.title_key] ?? tile.key,
+        url: tile.path,
+        count: tile.count,
+        icon: lucide(tile.icon),
+    }));
+    return <DashboardStat data={{ modules }} />;
 }
 
 /** The words a search block was given: its endpoint's `q`. */
@@ -206,6 +229,8 @@ function FeedPostView({ data }: { data: BlockData['timeline.feed_post'] }) {
 }
 
 const LISTS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
+    // NEO's own dashboard element draws its frame.
+    'identity.dashboard': DashboardBlock,
     'posts.list': list<'posts.list'>(PostCard, 'bx_posts', 'No posts yet.'),
     'discussions.list': list<'discussions.list'>(DiscussionCard, 'bx_forum', 'No discussions yet.'),
     'groups.list': list<'groups.list'>(GroupCard, 'bx_groups', 'No groups yet.'),

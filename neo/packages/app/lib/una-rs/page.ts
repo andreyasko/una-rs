@@ -43,7 +43,7 @@ function pageUri(pattern: string): string {
 }
 
 /** `house` → `House`: Lucide names. */
-function lucide(icon?: string | null): string {
+export function lucide(icon?: string | null): string {
     return (icon || 'circle')
         .split('-')
         .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
@@ -280,6 +280,15 @@ function pageDescription(page: ResolvedPage, messages: Messages): string {
     return cut.slice(0, Math.max(cut.lastIndexOf(' '), DESCRIPTION_MAX / 2)).trimEnd() + '…';
 }
 
+/** una-rs's roles as UNA names its levels, highest first. */
+const MEMBERSHIPS: [string, string][] = [
+    ['admin', 'Administrator'],
+    ['moderator', 'Moderator'],
+    ['premium', 'Premium'],
+    ['member', 'Standard'],
+    ['unconfirmed', 'Unconfirmed'],
+];
+
 /** The signed-in viewer as UNA's `user`, or undefined for guests. */
 export function toUser(me: Schema<'Me'> | null) {
     if (!me) return undefined;
@@ -297,6 +306,8 @@ export function toUser(me: Schema<'Me'> | null) {
         email: (me.account as any)?.email ?? '',
         // A site that requires confirmed emails gives the account only `unconfirmed` until then.
         confirmed: !(me.roles ?? []).includes('unconfirmed'),
+        // UNA's membership level, which the dashboard shows under the name: the highest role.
+        membership_name: MEMBERSHIPS.find(([role]) => (me.roles ?? []).includes(role))?.[1] ?? '',
         confirm_pending: false,
         profile_required: false,
         informer: [] as any[],

@@ -1,5 +1,6 @@
 {
   "block.event_attendees": "Going",
+  "dashboard.events": "Events",
   "form.events.all_day": "All day",
   "form.events.body_html": "Description",
   "form.events.capacity": "How many can go",

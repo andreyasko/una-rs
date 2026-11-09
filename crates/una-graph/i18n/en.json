@@ -1,4 +1,6 @@
 {
+  "dashboard.followers": "Followers",
+  "dashboard.friends": "Friends",
   "problem.blocked": "You can't connect with this profile.",
   "problem.not_connectable": "You can only connect with active people and organizations.",
   "problem.self": "That's your own profile."

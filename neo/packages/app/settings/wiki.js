@@ -1,7 +1,9 @@
+import { env } from 'app/lib/platform/env';
+
 export const settingsWiki = {
     wiki: {
-        // Show Documentation entry on dashboard (and related surfaces).
-        enable: true,
+        // Show Documentation entry on dashboard (and related surfaces). una-rs has no wiki.
+        enable: env('NEO_BACKEND') !== 'una-rs',
         // Client cache TTL for in-layout wiki navigations (sidebar).
         // Falls back to browse.stale_time when unset.
         page_cache_stale_ms: 5 * 60 * 1000,

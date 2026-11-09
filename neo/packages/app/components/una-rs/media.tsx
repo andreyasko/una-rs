@@ -53,6 +53,11 @@ export function usePickAndUpload(multiple: boolean, accept: Accept = 'image') {
                 : // una-rs reads JPEG, PNG, GIF and WebP, not HEIC: iOS sends JPEG copies.
                   await pickLibraryMedia(accept === 'image' ? ['images'] : accept === 'video' ? ['videos'] : ['images', 'videos'], multiple, true);
         if (!picked) return;
+        await upload(picked, onStored);
+    };
+    /** Uploads files picked elsewhere (a feed trigger's media button), as `pick` does. */
+    const upload = async (picked: { assets: PickedFile[]; unsupported: number }, onStored: (media: Media[]) => void) => {
+        setError('');
         if (picked.unsupported) setError(t(UPLOAD_MESSAGES.unsupported_type!));
         setBusy(true);
         const stored: Media[] = [];
@@ -71,7 +76,7 @@ export function usePickAndUpload(multiple: boolean, accept: Accept = 'image') {
         setBusy(false);
         if (stored.length) onStored(stored);
     };
-    return { pick, busy, error, local, kinds, names };
+    return { pick, upload, busy, error, local, kinds, names };
 }
 
 /** The display URL of a stored upload: a resized copy or a video's poster, else the device's picture. */

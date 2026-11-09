@@ -16,6 +16,7 @@
 mod api;
 mod attendance;
 mod browse;
+mod dashboard;
 pub mod events;
 mod view;
 
@@ -173,6 +174,7 @@ impl Module for EventsModule {
                 .merge(attendance::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
+        dashboard::install(r);
     }
 }
 

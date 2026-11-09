@@ -24,6 +24,7 @@ export interface BlockData {
     "files.view": GetResponse<"/api/v1/files/{id}">;
     "groups.list": GetResponse<"/api/v1/groups">;
     "groups.view": GetResponse<"/api/v1/groups/{id}">;
+    "identity.dashboard": GetResponse<"/api/v1/me/dashboard">;
     "identity.profile": GetResponse<"/api/v1/profiles/{id}">;
     "identity.sessions": GetResponse<"/api/v1/me/sessions">;
     "invites.mine": GetResponse<"/api/v1/invites">;
@@ -69,6 +70,7 @@ export const BLOCK_ENDPOINTS = {
     "files.view": "/api/v1/files/{id}",
     "groups.list": "/api/v1/groups",
     "groups.view": "/api/v1/groups/{id}",
+    "identity.dashboard": "/api/v1/me/dashboard",
     "identity.profile": "/api/v1/profiles/{id}",
     "identity.sessions": "/api/v1/me/sessions",
     "invites.mine": "/api/v1/invites",

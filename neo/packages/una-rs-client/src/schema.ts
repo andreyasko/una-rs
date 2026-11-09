@@ -2466,6 +2466,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The viewer's dashboard: a tile for each count the enabled modules keep. */
+        get: operations["getDashboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/delete": {
         parameters: {
             query?: never;
@@ -3586,7 +3603,7 @@ export interface components {
          * @description Something a client does when a menu item is chosen.
          * @enum {string}
          */
-        Action: "sign_in" | "sign_up" | "sign_out" | "switch_profile" | "compose" | "studio";
+        Action: "sign_in" | "sign_up" | "sign_out" | "switch_profile" | "compose" | "studio" | "profile";
         ActiveProfileRequest: {
             profile_id: components["schemas"]["Id"];
         };
@@ -4069,6 +4086,19 @@ export interface components {
             content: components["schemas"]["KindCount"][];
             storage: components["schemas"]["StorageUse"];
             queues: components["schemas"]["QueueState"];
+        };
+        /** @description One count on the dashboard. */
+        DashboardTile: {
+            /** @description UNA's key for it: `friends`, `followers`, `bx_posts`, `bx_groups`, `bx_forum`, `bx_events`. */
+            key: string;
+            /** @description The catalog key of its title. */
+            title_key: string;
+            /** @description A Lucide icon name. */
+            icon: string;
+            /** @description Where it leads. */
+            path: string;
+            /** Format: int64 */
+            count: number;
         };
         DecideInvitationRequest: {
             decision: components["schemas"]["InvitationRequestDecision"];
@@ -12404,6 +12434,33 @@ export interface operations {
             };
             /** @description `code_required`. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDashboard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardTile"][];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

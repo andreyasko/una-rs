@@ -1,4 +1,5 @@
 {
+  "dashboard.discussions": "Discussions",
   "form.discussions.resolvable": "Resolvable",
   "form.discussions.title": "Topic",
   "problem.category_not_empty": "Move this category's discussions somewhere else first.",

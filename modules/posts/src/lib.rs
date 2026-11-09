@@ -13,6 +13,7 @@
 
 mod api;
 mod browse;
+mod dashboard;
 pub mod events;
 mod view;
 
@@ -170,6 +171,7 @@ impl Module for PostsModule {
                 .merge(browse::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
+        dashboard::install(r);
     }
 }
 

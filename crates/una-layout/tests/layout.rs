@@ -210,7 +210,13 @@ async fn menus_follow_roles_and_platforms(pool: PgPool) {
         .body;
     assert_eq!(
         labels(&member),
-        ["Notifications", "Invite friends", "Settings", "Sign out"]
+        [
+            "Dashboard",
+            "Notifications",
+            "Invite friends",
+            "Settings",
+            "Sign out"
+        ]
     );
     // What members can create is in the Plus menu, as UNA's `sys_add_content`.
     let add = app.get("/api/v1/layout/menus/add", &ana.auth).await.body;
@@ -725,7 +731,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 56);
+    assert_eq!(pages.as_array().unwrap().len(), 57);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -1295,4 +1301,76 @@ async fn blocks_keep_their_design_per_screen(pool: PgPool) {
         })
     );
     assert_eq!(blocks[1]["design"], json!({}));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_dashboard_counts_the_members_own_things(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    app.post(
+        "/api/v1/posts",
+        &ana.auth,
+        json!({ "title": "Mine", "body_html": "<p>x</p>", "audience": "public" }),
+    )
+    .await;
+    app.post(
+        &format!("/api/v1/profiles/{}/follow", ana.profile_id),
+        &bob.auth,
+        json!({}),
+    )
+    .await;
+
+    let tiles = app.get("/api/v1/me/dashboard", &ana.auth).await;
+    assert_eq!(tiles.status, StatusCode::OK, "{}", tiles.body);
+    let count = |key: &str| {
+        tiles
+            .body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["key"] == key)
+            .map(|t| t["count"].as_i64().unwrap())
+    };
+    assert_eq!(count("bx_posts"), Some(1));
+    assert_eq!(count("followers"), Some(1));
+    assert_eq!(count("friends"), Some(0));
+    assert_eq!(count("bx_groups"), Some(0));
+    // Bob's are his own.
+    let bobs = app.get("/api/v1/me/dashboard", &bob.auth).await.body;
+    let posts = bobs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["key"] == "bx_posts")
+        .unwrap();
+    assert_eq!(posts["count"], 0);
+    // A module that's off leaves its tile out.
+    app.state()
+        .modules()
+        .set_enabled(app.state().db(), "posts", false)
+        .await
+        .unwrap();
+    let without = app.get("/api/v1/me/dashboard", &ana.auth).await.body;
+    assert!(
+        without
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["key"] != "bx_posts"),
+        "{without}"
+    );
+
+    assert_eq!(
+        app.get("/api/v1/me/dashboard", &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let page = resolve(&app, &ana.auth, "/dashboard").await.body;
+    assert!(
+        block(&page, "identity.dashboard")["data"].is_array(),
+        "{page}"
+    );
+    assert_eq!(
+        resolve(&app, &Auth::None, "/dashboard").await.status,
+        StatusCode::NOT_FOUND
+    );
 }

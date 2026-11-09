@@ -18,6 +18,7 @@
 mod api;
 mod browse;
 mod categories;
+mod dashboard;
 pub mod events;
 mod view;
 
@@ -176,6 +177,7 @@ impl Module for DiscussionsModule {
                 .merge(categories::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
+        dashboard::install(r);
     }
 }
 

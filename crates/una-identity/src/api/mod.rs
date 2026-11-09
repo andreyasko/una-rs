@@ -172,6 +172,12 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
         .source("/profiles/{id}/editable"),
     );
     r.block(BlockSpec::new::<NoParams>(
+        "identity.dashboard",
+        "The member's dashboard: their profile and a count from each module (friends, posts, groups ...).",
+        "/me/dashboard",
+        false,
+    ));
+    r.block(BlockSpec::new::<NoParams>(
         "identity.sessions",
         "The account's signed-in sessions, each with a way to end it.",
         "/me/sessions",
@@ -199,6 +205,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::forgot_password))
         .routes(routes!(auth::reset_password))
         .routes(routes!(account::me))
+        .routes(routes!(crate::dashboard::dashboard))
         .routes(routes!(account::my_permission))
         .routes(routes!(account::set_active_profile))
         .routes(routes!(account::change_password))

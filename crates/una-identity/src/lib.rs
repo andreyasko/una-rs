@@ -15,6 +15,7 @@
 
 mod api;
 mod crypto;
+pub mod dashboard;
 pub mod events;
 mod model;
 mod service;
@@ -37,6 +38,7 @@ pub use api::{
     recently_confirmed, set_profile_image,
 };
 pub use crypto::hash_password;
+pub use dashboard::{DashboardSource, DashboardSources, DashboardTile};
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
 pub use service::{
     ImagePath, Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
@@ -72,6 +74,7 @@ impl Module for IdentityModule {
         r.settings::<OAuthSettings>();
         r.extension(|state: AppState| async move { Identity::new(&state).await });
         r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
+        r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });
         r.on_change_detail(
             service::PROFILES_CHANGED,
             |state: AppState, profile: Option<String>| async move {

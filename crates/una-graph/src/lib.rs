@@ -6,6 +6,7 @@
 //! every relation between the two profiles, both ways, and stops new ones.
 
 mod api;
+mod dashboard;
 pub mod events;
 
 use sqlx::PgConnection;
@@ -38,6 +39,7 @@ impl Module for GraphModule {
         });
         r.routes(api::routes());
         r.translations("en", include_str!("../i18n/en.json"));
+        dashboard::install(r);
     }
 }
 

@@ -132,6 +132,8 @@ pub enum Action {
     Compose,
     /// Open Studio, the site's admin app, wherever the client knows it runs.
     Studio,
+    /// Open the profile the viewer acts as (UNA's `{own_profile_url}`).
+    Profile,
 }
 
 /// Where a menu item leads.

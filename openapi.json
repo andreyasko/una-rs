@@ -7981,6 +7981,38 @@
         }
       }
     },
+    "/api/v1/me/dashboard": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The viewer's dashboard: a tile for each count the enabled modules keep.",
+        "operationId": "getDashboard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DashboardTile"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/delete": {
       "post": {
         "tags": [
@@ -11283,7 +11315,8 @@
           "sign_out",
           "switch_profile",
           "compose",
-          "studio"
+          "studio",
+          "profile"
         ]
       },
       "ActiveProfileRequest": {
@@ -12924,6 +12957,39 @@
           },
           "queues": {
             "$ref": "#/components/schemas/QueueState"
+          }
+        }
+      },
+      "DashboardTile": {
+        "type": "object",
+        "description": "One count on the dashboard.",
+        "required": [
+          "key",
+          "title_key",
+          "icon",
+          "path",
+          "count"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "UNA's key for it: `friends`, `followers`, `bx_posts`, `bx_groups`, `bx_forum`, `bx_events`."
+          },
+          "title_key": {
+            "type": "string",
+            "description": "The catalog key of its title."
+          },
+          "icon": {
+            "type": "string",
+            "description": "A Lucide icon name."
+          },
+          "path": {
+            "type": "string",
+            "description": "Where it leads."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -21461,6 +21527,10 @@
     }
   ],
   "x-una-blocks": {
+    "identity.dashboard": {
+      "endpoint": "/api/v1/me/dashboard",
+      "paged": false
+    },
     "identity.sessions": {
       "endpoint": "/api/v1/me/sessions",
       "paged": false

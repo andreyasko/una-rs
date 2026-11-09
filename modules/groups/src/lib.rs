@@ -13,6 +13,7 @@
 //!   content in the same transaction. Making it more visible never widens it.
 
 mod api;
+mod dashboard;
 pub mod events;
 mod members;
 mod model;
@@ -178,6 +179,7 @@ impl Module for GroupsModule {
                 .merge(members::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
+        dashboard::install(r);
     }
 }
 

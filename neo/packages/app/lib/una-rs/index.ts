@@ -29,7 +29,8 @@ export const USES_UNA_RS = NEO_BACKEND === 'una-rs';
 /** una-rs menus for the UNA menus NEO's chrome asks for. */
 const MENUS: Record<string, string> = {
     sys_site: 'main',
-    sys_tabbar: 'main',
+    // The apps' tab bar has a menu of its own, as UNA's `sys_tabbar`.
+    sys_tabbar: 'tabbar',
     sys_account_popup: 'account',
     // NEO's account menu (`menu_items.objects.account`), under the avatar.
     sys_account_notifications: 'account',
@@ -87,6 +88,11 @@ export function seedFromPage(seed: PageSeed | undefined) {
     for (const [name, doc] of Object.entries(seed.forms)) seededForms.set(name, doc);
 }
 
+
+/** A una-rs menu's items for the viewer, cached as the header's are. */
+export function rsMenu(name: string): Promise<Schema<'MenuItem'>[]> {
+    return menuItems(name);
+}
 
 function menuItems(name: string): Promise<Schema<'MenuItem'>[]> {
     const cached = menuCache.get(name);

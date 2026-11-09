@@ -19,6 +19,7 @@ axum = { workspace = true }
 chrono = { workspace = true }
 serde = { workspace = true }
 sqlx = { workspace = true }
+futures = { workspace = true }
 utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 

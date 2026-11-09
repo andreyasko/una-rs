@@ -15125,6 +15125,13 @@
               "$ref": "#/components/schemas/Platform"
             }
           },
+          "hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "description": "Screens the item is hidden on (UNA's \"Hidden on\")."
+          },
           "enabled": {
             "type": "boolean"
           }
@@ -15559,6 +15566,13 @@
           },
           "target": {
             "$ref": "#/components/schemas/Target"
+          },
+          "hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "description": "Screens the item is hidden on (UNA's \"Hidden on\"); clients leave it out there."
           }
         }
       },

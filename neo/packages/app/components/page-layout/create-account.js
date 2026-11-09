@@ -52,6 +52,8 @@ function pageHasForm(data) {
 // The Invites request form is not a way to join: with invitation-only registration UNA sends it,
 // after a message, in place of the join form.
 function isJoinForm(item) {
+    // una-rs's sign-up form block (lib/una-rs/page.ts).
+    if (item?.type === 'una_rs_block') return item?.data?.data?.name === 'identity.register'
     return item?.type === 'form' && formDisplay(item) !== 'bx_invites_request_send'
 }
 

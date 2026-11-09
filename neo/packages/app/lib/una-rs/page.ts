@@ -36,6 +36,9 @@ const LAYOUTS: Record<string, string> = {
 /** Views of one item: a 404 there is the page's 404. */
 const ITEM_VIEWS = ['posts.view', 'discussions.view', 'groups.view', 'identity.profile'];
 
+/** una-rs pages that take UNA's URI, for NEO's layout of that page. */
+const UNA_URIS: Record<string, string> = { '/login': 'login', '/register': 'create-account' };
+
 /** A page URI of its own, so NEO's special layouts for UNA's `home`, `login`, ... stay out. */
 function pageUri(pattern: string): string {
     const slug = pattern.replace(/[{}]/g, '').replace(/\//g, '-').replace(/^-|-$/g, '');
@@ -79,12 +82,15 @@ export function menuContent(items: Schema<'MenuItem'>[], messages: Messages = {}
                 title: label(item),
                 link: linkOf(item.target),
                 icon: lucide(item.icon),
+                // Studio's "Hidden on", in UNA's names (`phone`, `tablet` …), as NEO's menus read it.
+                hidden_on: item.hidden_on?.length ? item.hidden_on : false,
                 subitems: (item.children ?? []).map((child: any) => ({
                     id: child.id,
                     name: itemName(child),
                     title: label(child),
                     link: linkOf(child.target),
                     icon: lucide(child.icon),
+                    hidden_on: child.hidden_on?.length ? child.hidden_on : false,
                 })),
             })),
     };
@@ -188,6 +194,10 @@ function isSignInForm(element: PageElement): boolean {
  */
 function toElement(block: ResolvedBlock): PageElement | null {
     if (block.error) return null;
+    // An empty showcase is left out, as UNA leaves it out of the page: a page of empty showcases
+    // (Explore with nothing featured) then says it has nothing to show, as UNA's does.
+    const page = block.data as { items?: unknown[] } | null | undefined;
+    if (block.design?.view === 'row' && Array.isArray(page?.items) && !page.items.length) return null;
     const list = isList(block);
     const design = block.design ?? {};
     return {
@@ -665,7 +675,9 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
             description: pageDescription(page, messages),
             // URIs of their own keep una-rs pages away from NEO's UNA-specific
             // layouts and settings (`home` has both); `home` says which page is Home.
-            uri: pageUri(page.uri),
+            // The sign-in and sign-up pages take UNA's `login` and `create-account`, for NEO's
+            // layouts of them as on UNA.
+            uri: UNA_URIS[page.uri] ?? pageUri(page.uri),
             home: isHome,
             url: normalized.replace(/^\//, '') || 'home',
             module: pageModule(page),

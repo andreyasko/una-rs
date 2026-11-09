@@ -277,7 +277,8 @@ export function getPageForms(data: any): any[] {
     return Object.values(data?.elements ?? {})
         .flatMap((cell: any) => Object.values(cell ?? {}))
         .flatMap((block: any) => block?.content ?? [])
-        .filter((item: any) => item?.type === 'form');
+        // UNA's forms, and una-rs's form blocks (lib/una-rs/page.ts).
+        .filter((item: any) => item?.type === 'form' || (item?.type === 'una_rs_block' && item?.data?.kind === 'layout.form'));
 }
 
 /**

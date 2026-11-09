@@ -10,6 +10,7 @@
   "form.identity.new_profile.kind.organization": "Organization",
   "form.identity.new_profile.kind.person": "Person",
   "form.identity.password.new_password": "Create a password",
+  "form.identity.register.display_name": "Account name",
   "form.identity.register.password": "Create a password",
   "identity.email.reset.body": "Hi {name},\n\nSomeone asked to reset the password for your {site} account. To choose a new password, open this link:\n\n{link}\n\nThe link expires in 1 hour. If you didn't ask for this, you can ignore this email. Your password won't change.",
   "identity.email.reset.subject": "Reset your {site} password",

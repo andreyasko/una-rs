@@ -10,6 +10,21 @@ import type { Page } from 'app/lib/una-rs/client';
 import { useRsList } from 'app/lib/una-rs/use-list';
 import { usePageChrome } from 'app/ui/molecules/page/page-chrome';
 
+/**
+ * Side padding for a list's title on the screens where the page has none. The page says which
+ * screens it pads (PageChromeProvider `inset`); layouts that don't say (the tabbed conductor, a
+ * profile …) run to the edge on phones, as their blocks' square corners there assume.
+ */
+function edgePadding(inset: unknown): string {
+    if (inset === false) return 'px-4';
+    if (!Array.isArray(inset)) return 'px-4 sm:px-0';
+    return [
+        inset.includes('mobile') ? '' : 'px-4',
+        inset.includes('tablet') ? 'sm:px-0' : 'sm:px-4',
+        inset.includes('desktop') ? 'lg:px-0' : 'lg:px-4',
+    ].join(' ');
+}
+
 /** Rows drawn with the page, before the list measures anything. */
 const FIRST_ROWS = 20;
 
@@ -29,13 +44,13 @@ export function RsListBlock<T extends { id: string }>({ endpoint, first, title, 
     const { t } = useTranslation();
     const list = useRsList<T>(endpoint, first);
     const single = layout.trim() === 'w-full';
-    // On a page that runs to the screen's edge on phones (a feed), the title keeps 16px in there.
+    // Where the page runs to the screen's edge (a feed on phones), the title keeps 16px in there.
     const { inset } = usePageChrome();
-    const edgeOnPhones = Array.isArray(inset) && !inset.includes('mobile');
+    const titlePadding = edgePadding(inset);
     return (
         <View className="w-full @container/list gap-2">
             {!!title && (
-                <View className={edgeOnPhones ? 'px-4 sm:px-0' : ''}>
+                <View className={titlePadding}>
                     <BlockTitle isBg={false} isPad={false} rounded={false}>
                         {t(title)}
                     </BlockTitle>

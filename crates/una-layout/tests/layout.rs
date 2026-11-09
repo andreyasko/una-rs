@@ -1576,3 +1576,35 @@ async fn explore_shows_what_staff_feature_in_rows(pool: PgPool) {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_main_menu_is_unas_site_menu(pool: PgPool) {
+    let app = app(&pool).await;
+    // Each module's home in UNA's install order and About last; Explore is a tab, not here.
+    let main = app.get("/api/v1/layout/menus/main", &Auth::None).await.body;
+    let labels: Vec<&str> = main["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "Home",
+            "People",
+            "Posts",
+            "Groups",
+            "Discussions",
+            "Photos",
+            "Videos",
+            "Files",
+            "Albums",
+            "Events",
+            "About"
+        ]
+    );
+    // Home is hidden on phones, as UNA's install hides it: the logo and the tab bar lead home there.
+    assert_eq!(main["items"][0]["hidden_on"], json!(["phone"]));
+    assert!(main["items"][1].get("hidden_on").is_none());
+}

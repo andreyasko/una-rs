@@ -34,7 +34,7 @@ export default function RsSplash({ data }: { data: Splash }) {
     return (
         <View className="flex-auto">
             <PageHeaderOptions band={false} showTitle={false} />
-            <View className={`flex-auto items-center justify-center lg:flex-row p-6 lg:p-12 gap-6 lg:gap-12 w-full mx-auto ${appSetting('layout', 'max_width_landing')}`}>
+            <View className={`flex-auto items-center justify-center lg:flex-row p-4 sm:p-6 lg:p-12 gap-6 lg:gap-12 w-full mx-auto ${appSetting('layout', 'max_width_landing')}`}>
                 <View className="items-center lg:items-start gap-6 my-auto flex-auto w-full">
                     {data.illustration && (
                         <View className="h-48 w-48">

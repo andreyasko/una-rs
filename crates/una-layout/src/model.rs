@@ -234,6 +234,14 @@ impl Target {
     }
 }
 
+/// Screens as stored (`phone`, `tablet` …), leaving out names it doesn't know.
+pub(crate) fn screens_from(names: &[String]) -> Vec<Screen> {
+    names
+        .iter()
+        .filter_map(|n| serde_json::from_value(serde_json::Value::String(n.clone())).ok())
+        .collect()
+}
+
 /// A role filter allows `roles` when it's absent or shares a role.
 pub(crate) fn allows(filter: Option<&[String]>, roles: &RoleSet) -> bool {
     filter.is_none_or(|allowed| allowed.iter().any(|r| roles.contains(r)))

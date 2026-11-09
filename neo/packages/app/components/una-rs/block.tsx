@@ -287,16 +287,22 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'identity.sessions': view<'identity.sessions'>(SessionsView),
 };
 
-type ElementProps = { data: TypedBlock; blockWrapperProps?: Record<string, any>; extraProps?: { splash?: boolean } };
+type ElementProps = { data: TypedBlock; uri?: string; blockWrapperProps?: Record<string, any>; extraProps?: { splash?: boolean } };
 
-/** The sign-in form on the guest splash: the button across it and no links under it (the splash has them). */
+/**
+ * The sign-in or sign-up form on the guest splash and on the sign-in and sign-up pages: the button
+ * across it and no links under it, which NEO's splash and layouts draw around it, as for UNA's forms.
+ */
 function SplashFormBlock({ block }: { block: TypedBlock<'layout.form'> }) {
     return <FormBlock block={block} signUp={false} compact />;
 }
 
-export default function UnaRsBlock({ data: block, blockWrapperProps, extraProps }: ElementProps) {
+export default function UnaRsBlock({ data: block, uri, blockWrapperProps, extraProps }: ElementProps) {
     const preview = (block as PreviewBlock).preview;
-    const Item = (extraProps?.splash && block.kind === 'layout.form'
+    // NEO's sign-in and sign-up layouts draw the links around the form, as for UNA's.
+    const formName = block.kind === 'layout.form' ? (block.data as { name?: string } | null)?.name : undefined;
+    const accountPage = (uri === 'login' && formName === 'identity.login') || (uri === 'create-account' && formName === 'identity.register');
+    const Item = ((extraProps?.splash && block.kind === 'layout.form') || accountPage
         ? SplashFormBlock
         : LISTS[block.kind] ?? VIEWS[block.kind]) as ComponentType<{ block: TypedBlock }> | undefined;
     let inner: React.ReactNode = null;

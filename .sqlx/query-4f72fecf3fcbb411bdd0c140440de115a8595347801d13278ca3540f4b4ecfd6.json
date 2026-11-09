@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO menu_items (id, menu, parent_id, position, label, label_key, icon, target, visible_to, platforms, enabled)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+  "query": "INSERT INTO menu_items (id, menu, parent_id, position, label, label_key, icon, target, visible_to, platforms, hidden_on, enabled)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
   "describe": {
     "columns": [],
     "parameters": {
@@ -15,10 +15,11 @@
         "Jsonb",
         "TextArray",
         "TextArray",
+        "TextArray",
         "Bool"
       ]
     },
     "nullable": []
   },
-  "hash": "0360133d8370e7955a971e9e9430cccca8921186c091537329a506c82f203783"
+  "hash": "4f72fecf3fcbb411bdd0c140440de115a8595347801d13278ca3540f4b4ecfd6"
 }

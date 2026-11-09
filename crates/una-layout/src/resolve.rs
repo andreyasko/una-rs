@@ -443,6 +443,9 @@ pub struct MenuLink {
     pub label_key: Option<String>,
     pub icon: Option<String>,
     pub target: Target,
+    /// Screens the item is hidden on (UNA's "Hidden on"); clients leave it out there.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden_on: Vec<crate::model::Screen>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -467,6 +470,7 @@ struct ItemRow {
     target: Value,
     visible_to: Option<Vec<String>>,
     platforms: Option<Vec<String>>,
+    hidden_on: Vec<String>,
 }
 
 /// A menu's items the viewer may see, two levels deep.
@@ -488,7 +492,7 @@ pub(crate) async fn load_menu(
     let rows = sqlx::query_as!(
         ItemRow,
         r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", label, label_key, icon, target,
-                  visible_to, platforms
+                  visible_to, platforms, hidden_on
            FROM menu_items WHERE menu = $1 AND enabled ORDER BY position, id"#,
         name
     )
@@ -508,6 +512,7 @@ pub(crate) async fn load_menu(
             label_key: r.label_key.clone(),
             icon: r.icon.clone(),
             target: serde_json::from_value(r.target.clone()).ok()?,
+            hidden_on: crate::model::screens_from(&r.hidden_on),
         })
     };
     Ok(shown

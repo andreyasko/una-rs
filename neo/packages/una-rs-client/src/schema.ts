@@ -4689,6 +4689,8 @@ export interface components {
             target: components["schemas"]["Target"];
             visible_to?: string[] | null;
             platforms?: components["schemas"]["Platform"][] | null;
+            /** @description Screens the item is hidden on (UNA's "Hidden on"). */
+            hidden_on?: components["schemas"]["Screen"][];
             enabled?: boolean;
         };
         LinkPreview: {
@@ -4810,6 +4812,8 @@ export interface components {
             label_key?: string | null;
             icon?: string | null;
             target: components["schemas"]["Target"];
+            /** @description Screens the item is hidden on (UNA's "Hidden on"); clients leave it out there. */
+            hidden_on?: components["schemas"]["Screen"][];
         };
         Message: {
             id: components["schemas"]["Id"];

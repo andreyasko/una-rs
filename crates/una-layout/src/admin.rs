@@ -19,7 +19,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::model::{
-    BlockDesign, Layout, Pattern, Platform, Target, check_key, check_roles, check_title,
+    BlockDesign, Layout, Pattern, Platform, Screen, Target, check_key, check_roles, check_title,
 };
 use crate::{Kind, MENU, MenuParams, TEXT, TextParams, kind};
 
@@ -648,6 +648,9 @@ pub struct LinkInput {
     pub target: Target,
     pub visible_to: Option<Vec<String>>,
     pub platforms: Option<Vec<Platform>>,
+    /// Screens the item is hidden on (UNA's "Hidden on").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_on: Vec<Screen>,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
@@ -721,8 +724,8 @@ async fn insert_link(
         .as_ref()
         .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect());
     sqlx::query!(
-        "INSERT INTO menu_items (id, menu, parent_id, position, label, label_key, icon, target, visible_to, platforms, enabled)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        "INSERT INTO menu_items (id, menu, parent_id, position, label, label_key, icon, target, visible_to, platforms, hidden_on, enabled)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         id.get(),
         menu,
         parent.map(Id::get),
@@ -733,6 +736,7 @@ async fn insert_link(
         serde_json::to_value(&link.target).map_err(|e| Error::Internal(e.into()))?,
         link.visible_to.as_deref() as Option<&[String]>,
         platforms.as_deref() as Option<&[String]>,
+        &screen_names(&link.hidden_on),
         link.enabled,
     )
     .execute(conn)
@@ -757,7 +761,7 @@ async fn list_menus(
     let rows = sqlx::query_as!(
         MenuRow,
         r#"SELECT id AS "id: Id", menu, parent_id AS "parent_id: Id", label, label_key, icon, target,
-                  visible_to, platforms, enabled
+                  visible_to, platforms, hidden_on, enabled
            FROM menu_items ORDER BY menu, position, id"#
     )
     .fetch_all(state.db().ro())
@@ -797,7 +801,19 @@ struct MenuRow {
     target: Value,
     visible_to: Option<Vec<String>>,
     platforms: Option<Vec<String>>,
+    hidden_on: Vec<String>,
     enabled: bool,
+}
+
+/// Screens as stored, each once.
+fn screen_names(screens: &[Screen]) -> Vec<String> {
+    let mut names: Vec<String> = screens
+        .iter()
+        .filter_map(|s| serde_json::to_value(s).ok()?.as_str().map(str::to_owned))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 fn link_of(r: &MenuRow) -> Option<LinkInput> {
@@ -812,6 +828,7 @@ fn link_of(r: &MenuRow) -> Option<LinkInput> {
                 .filter_map(|p| serde_json::from_value(Value::String(p.clone())).ok())
                 .collect()
         }),
+        hidden_on: crate::model::screens_from(&r.hidden_on),
         enabled: r.enabled,
     })
 }

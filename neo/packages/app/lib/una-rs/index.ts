@@ -16,8 +16,9 @@ import type { Schema } from 'una-rs-client';
 import { Platform } from 'react-native';
 import { unaRsRequest } from './http';
 import i18n from 'i18next';
-import { catalog } from './i18n';
-import { menuContent, noteViewer, storedViewer, toUser, unaRsPage, unreachable } from './page';
+import { catalog, seedCatalog } from './i18n';
+import { seededForms } from './seed';
+import { askViewer, menuContent, noteViewer, storedViewer, toUser, unaRsPage, unreachable, type PageSeed } from './page';
 import * as store from './store';
 import { CONVO_MENU, convoMenu, messengerFetch } from './messenger';
 
@@ -69,6 +70,24 @@ async function fetchMenu(url: string) {
 const menuCache = new Map<string, { at: number; items: Promise<Schema<'MenuItem'>[]> }>();
 const MENU_TTL_MS = 60_000;
 
+/**
+ * Starts the browser's caches from what a server-rendered page came with
+ * (`PageSeed` in `./page`), so the header, footer and splash don't ask
+ * una-rs again for what the server just asked. Only the first page counts:
+ * later pages are fetched by the browser itself.
+ */
+let seeded = false;
+export function seedFromPage(seed: PageSeed | undefined) {
+    if (seeded || !seed || typeof window === 'undefined') return;
+    seeded = true;
+    seedCatalog(seed.locale, seed.messages);
+    for (const [name, items] of Object.entries(seed.menus)) {
+        if (!menuCache.has(name)) menuCache.set(name, { at: Date.now(), items: Promise.resolve(items) });
+    }
+    for (const [name, doc] of Object.entries(seed.forms)) seededForms.set(name, doc);
+}
+
+
 function menuItems(name: string): Promise<Schema<'MenuItem'>[]> {
     const cached = menuCache.get(name);
     if (cached && Date.now() - cached.at < MENU_TTL_MS) return cached.items;
@@ -92,10 +111,7 @@ function menuItems(name: string): Promise<Schema<'MenuItem'>[]> {
  * `data: null` for guests, as UNA answers. Anything but a 200 or 401 is an error.
  */
 async function fetchViewer() {
-    const [me, unread] = await Promise.all([
-        unaRsRequest<Schema<'Me'>>('/api/v1/me'),
-        unaRsRequest<Schema<'UnreadCount'>>('/api/v1/notifications/unread-count'),
-    ]);
+    const [me, unread] = await askViewer();
     if (unreachable(me)) {
         // Offline: whoever used the app last, so it shows what they saw.
         const stored = await storedViewer();

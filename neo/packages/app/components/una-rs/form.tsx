@@ -18,6 +18,7 @@ import { Row, View } from 'app/design/view';
 import { redirectTo, useLocalSearchParams, useRouter } from 'app/lib/hooks/router';
 import { playCue } from 'app/lib/sound';
 import { getPath, paths, type Schema, type TypedBlock } from 'app/lib/una-rs/client';
+import { takeSeededForm } from 'app/lib/una-rs/seed';
 import { unaRsRequest } from 'app/lib/una-rs/http';
 import { send as sendWrite } from 'app/lib/una-rs/pending';
 import { refreshLists } from 'app/lib/una-rs/actions';
@@ -272,6 +273,8 @@ const MESSAGES: Record<string, string> = {
     email_taken: 'An account with this email already exists.',
     handle_taken: 'This handle is taken.',
     rate_limited: 'Too many attempts. Try again later.',
+    wrong_password: 'That isn\'t your current password.',
+    last_admin: 'You\'re the site\'s only administrator. Make someone else an administrator before deleting your account.',
 };
 
 const ACCOUNT_FORMS = ['identity.login', 'identity.two_factor', 'identity.register'];
@@ -379,9 +382,11 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
             placed = true;
         }
         // Conflicts that belong to one field.
-        const owner = { email_taken: 'email', handle_taken: 'handle' }[problem?.code ?? ''];
+        const owner = { email_taken: 'email', handle_taken: 'handle', invalid_credentials: 'current_password' }[problem?.code ?? ''];
         if (!placed && owner && shown.some((f) => f.name === owner)) {
-            methods.setError(owner, { type: problem!.code, message: say(problem!.code, '') });
+            // Settings ask only for the current password, so it's that one that's wrong.
+            const code = owner === 'current_password' ? 'wrong_password' : problem!.code;
+            methods.setError(owner, { type: problem!.code, message: say(code, '') });
             placed = true;
         }
         if (!placed) {
@@ -492,6 +497,8 @@ const DONE: Record<string, string> = {
     'identity.forgot_password': 'If an account uses that address, we\'ve emailed it a link to set a new password.',
     'identity.reset_password': 'Your password is changed. Sign in with the new one.',
     'invites.request': 'Thanks. We\'ll email you if your request is approved.',
+    'identity.email': 'Your email address is changed. Open the link we\'ve sent to the new address to confirm it.',
+    'identity.password': 'Your password is changed. Your other devices are signed out.',
 };
 
 const SUBMIT_LABELS: Record<string, string> = {
@@ -507,6 +514,7 @@ const SUBMIT_LABELS: Record<string, string> = {
     'events.new': 'Create event',
     'invites.invite': 'Invite',
     'invites.request': 'Send request',
+    'identity.delete_account': 'Delete account',
 };
 
 /** The sign-in form outside a page, for NEO's sign-in dialog and the splash. */
@@ -515,8 +523,9 @@ const SUBMIT_LABELS: Record<string, string> = {
  * across the form and no links under it; the splash draws its own.
  */
 export function RsSignInForm({ signUp = true, compact = false }: { signUp?: boolean; compact?: boolean } = {}) {
-    const { data } = useQuery(['una-rs', 'form', 'identity.login'], () =>
-        unaRsRequest<FormDoc>('/api/v1/forms/identity.login').then((r) => r.body),
+    const { data } = useQuery(['una-rs', 'form', 'identity.login'], async () =>
+        (takeSeededForm('identity.login') as FormDoc | undefined) ??
+        (await unaRsRequest<FormDoc>('/api/v1/forms/identity.login')).body,
     );
     return data ? <FormBlock block={{ data }} signUp={signUp} compact={compact} /> : null;
 }
@@ -587,8 +596,20 @@ export function FormBlock({ block, signUp = true, compact = false }: { block: Pi
             await refreshLists(qc, (endpoint) => endpoint.includes('/invites'));
             return;
         }
+        if (form.name === 'identity.delete_account') {
+            // Every session ended with the account, this one too.
+            await saveSession(null);
+            if (Platform.OS === 'web') {
+                redirectTo(router, '/');
+                return;
+            }
+            setCurrentUser(false);
+            router.replace('/');
+            return;
+        }
         if (DONE[form.name]) {
             if (form.name === 'identity.verify_email' && currentUser) setCurrentUser({ confirmed: true });
+            if (form.name === 'identity.email' && currentUser) setCurrentUser({ confirmed: false });
             // A new password ends every session, this one too.
             if (form.name === 'identity.reset_password') {
                 await saveSession(null);

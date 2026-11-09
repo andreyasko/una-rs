@@ -121,7 +121,8 @@ function UnitWoImage({ oProps, bShowLinks, emulate, info, sSizeFont, actions, in
                     fontSize={sSizeFont}
                     href={oProps.href}
                     link_variant="default" 
-                    link_className="flex flex-row items-center shrink min-w-0 overflow-hidden" 
+                    // 24px tall at least: a name link is a tap target (WCAG target size).
+                    link_className="flex flex-row items-center shrink min-w-0 overflow-hidden min-h-6" 
                     link_emulate={emulate} 
                     link_haptics="Select" 
                     link_href={oProps.url}

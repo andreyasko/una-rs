@@ -37,3 +37,9 @@ export async function saveSession(next: string | null): Promise<void> {
 
 /** The `client` una-rs sessions are created for on this platform. */
 export const SESSION_CLIENT = 'native' as const;
+
+/** Whether there may be a session to ask una-rs about: a token is kept. */
+export async function mayHaveSession(_cookie?: string): Promise<boolean> {
+    await load();
+    return !!token;
+}

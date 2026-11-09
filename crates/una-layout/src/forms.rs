@@ -110,29 +110,45 @@ pub(crate) async fn get_form(
         .is_none_or(|permission| state.ext::<Acl>().allows(&viewer.roles(), permission));
     let mut action = format!("/api/v1{}", spec.action);
     let mut values = None;
-    if let Some(id) = query.id.filter(|_| action.contains("{id}")) {
-        let id = id.get().to_string();
-        action = action.replace("{id}", &id);
-        if let Some(source) = spec.source {
-            let path = format!("/api/v1{}", source.replace("{id}", &id));
-            let (status, item) = crate::resolve::get(&api, &viewer, &path).await?;
-            match status {
-                StatusCode::OK => {}
-                // Whether it exists is for the item's own endpoint to say.
-                StatusCode::NOT_FOUND | StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED => {
-                    return Err(Error::not_found("item").into());
-                }
-                status => {
-                    return Err(Error::Internal(anyhow::anyhow!(
-                        "form {name}: {path} answered {status}"
-                    ))
-                    .into());
-                }
+    let id = query
+        .id
+        .filter(|_| action.contains("{id}"))
+        .map(|id| id.get().to_string());
+    if let Some(id) = &id {
+        action = action.replace("{id}", id);
+    }
+    // An item's form fills from the item; a form about the viewer's own
+    // account (`/me/email`) fills from its source without an id.
+    let source = match (spec.source, &id) {
+        (Some(source), Some(id)) => Some(source.replace("{id}", id)),
+        (Some(source), None) if !source.contains("{id}") && !spec.action.contains("{id}") => {
+            Some(source.to_owned())
+        }
+        _ => None,
+    };
+    if let Some(source) = source {
+        let path = format!("/api/v1{source}");
+        let (status, item) = crate::resolve::get(&api, &viewer, &path).await?;
+        match status {
+            StatusCode::OK => {}
+            // A form about the viewer's own account, asked for by a guest.
+            StatusCode::UNAUTHORIZED if id.is_none() => allowed = false,
+            // Whether it exists is for the item's own endpoint to say.
+            StatusCode::NOT_FOUND | StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED => {
+                return Err(Error::not_found("item").into());
             }
-            // Items carry what the viewer may do with them (absent for guests).
-            if let Some(may) = item.get("viewer") {
-                allowed &= may["can_edit"].as_bool() == Some(true);
+            status => {
+                return Err(Error::Internal(anyhow::anyhow!(
+                    "form {name}: {path} answered {status}"
+                ))
+                .into());
             }
+        }
+        // Items carry what the viewer may do with them (absent for guests).
+        if let Some(may) = item.get("viewer") {
+            allowed &= may["can_edit"].as_bool() == Some(true);
+        }
+        if status == StatusCode::OK {
             values = Some(prefill(spec, &item));
         }
     }

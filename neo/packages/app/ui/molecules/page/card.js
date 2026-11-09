@@ -61,8 +61,9 @@ const Card = ({
                 baseClass="u-card-base"
                 className={className}
                 padding={padding}
-                role={role}
-                aria-labelledby={resolvedAriaLabelledby}
+                role={role ?? undefined}
+                // `role={null}` (a card that is a link's content) is no landmark, so it needs no name.
+                aria-labelledby={role === null ? undefined : resolvedAriaLabelledby}
                 {...restProps}
             />
         </CardContext.Provider>

@@ -210,7 +210,7 @@ async fn menus_follow_roles_and_platforms(pool: PgPool) {
         .body;
     assert_eq!(
         labels(&member),
-        ["Notifications", "Invite friends", "Sign out"]
+        ["Notifications", "Invite friends", "Settings", "Sign out"]
     );
     // What members can create is in the Plus menu, as UNA's `sys_add_content`.
     let add = app.get("/api/v1/layout/menus/add", &ana.auth).await.body;
@@ -550,6 +550,22 @@ async fn forms_describe_request_bodies(pool: PgPool) {
             .body["allowed"],
         true
     );
+    // A form about the viewer's own account fills from it, and isn't a guest's.
+    let email = app
+        .get("/api/v1/forms/identity.email", &ana.auth)
+        .await
+        .body;
+    assert_eq!(email["allowed"], true);
+    assert!(
+        email["values"]["email"]
+            .as_str()
+            .is_some_and(|e| e.contains('@')),
+        "{email}"
+    );
+    let guest = app.get("/api/v1/forms/identity.email", &Auth::None).await;
+    assert_eq!(guest.status, StatusCode::OK);
+    assert_eq!(guest.body["allowed"], false);
+    assert!(guest.body["values"].is_null(), "{}", guest.body);
 
     app.state()
         .modules()
@@ -709,7 +725,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 52);
+    assert_eq!(pages.as_array().unwrap().len(), 56);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app

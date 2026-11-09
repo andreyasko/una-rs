@@ -15,6 +15,7 @@ import {
     type UniListSlot,
 } from './shared'
 import { lazyComponent } from 'app/lib/lazy-component'
+import { useNearEnd } from './use-near-end'
 
 // Drag-and-drop (@hello-pangea/dnd) only when a list is actually sortable.
 const SortableList = lazyComponent(() => import('./sortable-list'), { name: 'SortableList' })
@@ -185,6 +186,7 @@ export default function UniList(props: UniListProps) {
     // zero-sized scroller makes Virtuoso throw. With a height the prop decides
     // and the default is an own scroller.
     const isWindowScroll = !fixedHeight || (useWindowScrollProp ?? false)
+    const endReached = useNearEnd(onEndReached, isWindowScroll)
     // Web CSS length ('400px', '50vh'), wider than RN DimensionValue.
     const wrapperStyle = isWindowScroll ? undefined : ({ height: fixedHeight } as ViewStyle)
     const virtuosoStyle = {
@@ -270,7 +272,7 @@ export default function UniList(props: UniListProps) {
         style: virtuosoStyle,
         ref: refer ?? uniRef,
         startReached: onStartReached,
-        endReached: onEndReached,
+        endReached,
         overscan,
         increaseViewportBy: INCREASE_VIEWPORT_BY,
         components: {

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id AS \"id: Id\" FROM account_roles r JOIN accounts a ON a.id = r.account_id\n           WHERE r.role = 'admin' AND a.status = 'active'\n             AND (r.expires_at IS NULL OR r.expires_at > now())\n           FOR UPDATE OF a",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "31d1a6f7f23c4e9b3a5ab541eeb193c502442109f15efd20944bf36a404570d1"
+}

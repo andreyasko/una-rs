@@ -1,5 +1,28 @@
 # Load results
 
+## 2026-11-09: NEO web asks less after a page arrives
+
+UNA Bench's wave 0 audit (una-rs `5825f4b2e`, NEO web, a fresh browser)
+counted the API calls each page made after the server had rendered it.
+Counted again with a fresh headless Chromium on the local stack
+(`neo-una-rs`, guest and member):
+
+| Page, viewer | Before | After |
+|---|---|---|
+| `/posts`, guest | menus `main` and `footer`, `i18n/en`, three more `posts?cursor=` pages without scrolling | none |
+| `/`, guest (splash) | menus `main` and `footer`, `i18n/en`, `forms/identity.login` | none |
+| a post opened from the list, guest | `/me` and `/notifications/unread-count`, both 401 | none |
+| `/posts`, member | menus `main`, `footer`, `account`, `add`, `i18n/en` | `/me`, the two unread counts |
+
+The server render now carries the catalog, the menus the header and footer
+draw and the splash's sign-in form, and the browser starts its caches from
+them; guests (no `una_csrf` cookie, or no stored token on native) skip `/me`
+and the unread count; and the web list loads its next page only when the
+page's end is within one and a half screens, where Virtuoso's 3,000 px
+pre-render had reported it reached on a short first page. The local stack
+has no public posts, so that last change waits for the bench's recheck with
+its 600.
+
 ## 2026-11-06: one batch per change
 
 The same Linux run as below (`load/linux`, Valkey, two servers, 20

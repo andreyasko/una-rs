@@ -7981,6 +7981,48 @@
         }
       }
     },
+    "/api/v1/me/delete": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Deletes the account: every session ends, its profiles are hidden and its\nemail is freed. The site's last administrator can't delete theirs.",
+        "operationId": "deleteAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "description": "`invalid_credentials`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`last_admin`: no other administrator would be left.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/discussions/unread-count": {
       "get": {
         "tags": [
@@ -7994,6 +8036,93 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DiscussionUnreadCount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/email": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The account's email, for the form that changes it.",
+        "operationId": "getEmail",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountEmail"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Changes the account's email. The new address is unconfirmed until its\nowner opens the link emailed to it, as for a new account.",
+        "operationId": "changeEmail",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "description": "`invalid_credentials`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`email_taken`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -11130,6 +11259,21 @@
           }
         }
       },
+      "AccountEmail": {
+        "type": "object",
+        "required": [
+          "email",
+          "email_verified"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "email_verified": {
+            "type": "boolean"
+          }
+        }
+      },
       "Action": {
         "type": "string",
         "description": "Something a client does when a menu item is chosen.",
@@ -12191,6 +12335,21 @@
           }
         }
       },
+      "ChangeEmailRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "current_password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "current_password": {
+            "type": "string"
+          }
+        }
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": [
@@ -12794,6 +12953,17 @@
         "properties": {
           "decision": {
             "$ref": "#/components/schemas/ModerationDecision"
+          }
+        }
+      },
+      "DeleteAccountRequest": {
+        "type": "object",
+        "required": [
+          "current_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string"
           }
         }
       },
@@ -19970,6 +20140,13 @@
                 "type": "null"
               }
             ]
+          },
+          "submenu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),\nas UNA's page submenus: settings' Email, Password, Sessions, Delete."
           }
         }
       },
@@ -21284,6 +21461,10 @@
     }
   ],
   "x-una-blocks": {
+    "identity.sessions": {
+      "endpoint": "/api/v1/me/sessions",
+      "paged": false
+    },
     "identity.profile": {
       "endpoint": "/api/v1/profiles/{id}",
       "paged": false

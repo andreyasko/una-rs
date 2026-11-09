@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use una_core::Id;
 use una_kernel::http::{ClientIp, Json};
 use una_kernel::{
-    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, Registrar, Widget,
+    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, NoParams, Registrar, Widget,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -103,6 +103,43 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
             ]
         },
     ));
+    r.form(
+        FormSpec::new::<account::ChangeEmailRequest>(
+            "identity.email",
+            "Change the account's email; the new address is confirmed by email.",
+            FormMethod::Post,
+            "/me/email",
+            None,
+            const {
+                &[
+                    FieldHint::new("email", Widget::Email),
+                    FieldHint::new("current_password", Widget::Password),
+                ]
+            },
+        )
+        .source("/me/email"),
+    );
+    r.form(FormSpec::new::<account::ChangePasswordRequest>(
+        "identity.password",
+        "Change the account's password; other sessions are signed out.",
+        FormMethod::Post,
+        "/me/password",
+        None,
+        const {
+            &[
+                FieldHint::new("current_password", Widget::Password),
+                FieldHint::new("new_password", Widget::Password),
+            ]
+        },
+    ));
+    r.form(FormSpec::new::<account::DeleteAccountRequest>(
+        "identity.delete_account",
+        "Delete the account and sign it out everywhere.",
+        FormMethod::Post,
+        "/me/delete",
+        None,
+        const { &[FieldHint::new("current_password", Widget::Password)] },
+    ));
     r.form(FormSpec::new::<profiles::CreateProfileRequest>(
         "identity.new_profile",
         "Add a profile to the account: a person or an organization.",
@@ -134,6 +171,12 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
         )
         .source("/profiles/{id}/editable"),
     );
+    r.block(BlockSpec::new::<NoParams>(
+        "identity.sessions",
+        "The account's signed-in sessions, each with a way to end it.",
+        "/me/sessions",
+        false,
+    ));
     r.block(BlockSpec::new::<ItemParams>(
         "identity.profile",
         "A profile's card.",
@@ -159,6 +202,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(account::my_permission))
         .routes(routes!(account::set_active_profile))
         .routes(routes!(account::change_password))
+        .routes(routes!(account::get_email, account::change_email))
+        .routes(routes!(account::delete_account))
         .routes(routes!(account::list_sessions))
         .routes(routes!(account::revoke_session))
         .routes(routes!(account::start_totp))

@@ -968,3 +968,166 @@ async fn public_clients_sign_in_with_pkce(pool: PgPool) {
         (StatusCode::BAD_REQUEST, Some("invalid_grant"))
     );
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn email_changes_need_the_password_and_a_new_confirmation(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.register("ana@example.com", "ana").await;
+    let old_link = link_token(&app.emails().await.last().unwrap().body);
+    app.register("bob@example.com", "bob").await;
+
+    let change =
+        |email: &str, password: &str| json!({ "email": email, "current_password": password });
+    let (status, body) = app
+        .post("/api/v1/me/email", &ana, change("ana@new.example", "wrong"))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("invalid_credentials"))
+    );
+    let (status, body) = app
+        .post(
+            "/api/v1/me/email",
+            &ana,
+            change("BOB@example.com", "a long passphrase"),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("email_taken"))
+    );
+    let (status, _) = app
+        .post(
+            "/api/v1/me/email",
+            &ana,
+            change("not an email", "a long passphrase"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        app.post(
+            "/api/v1/me/email",
+            &Auth::None,
+            change("ana@new.example", "a long passphrase")
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let (status, _) = app
+        .post(
+            "/api/v1/me/email",
+            &ana,
+            change("ana@new.example", "a long passphrase"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, me) = app.get("/api/v1/me", &ana).await;
+    assert_eq!(me["account"]["email"], "ana@new.example");
+    assert_eq!(me["account"]["email_verified"], false);
+
+    // The link sent to the old address no longer confirms anything.
+    let (status, _) = app
+        .post(
+            "/api/v1/auth/email/verify",
+            &Auth::None,
+            json!({ "token": old_link }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let emails = app.emails().await;
+    let sent = emails.last().unwrap();
+    assert_eq!(sent.to, "ana@new.example");
+    app.verify_latest_email().await;
+    assert_eq!(
+        app.get("/api/v1/me", &ana).await.1["account"]["email_verified"],
+        true
+    );
+
+    // Signing in takes the new address, not the old one.
+    let login = |email: &str| json!({ "email": email, "password": "a long passphrase", "client": "native" });
+    assert_eq!(
+        app.post("/api/v1/auth/login", &Auth::None, login("ana@example.com"))
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.post("/api/v1/auth/login", &Auth::None, login("ana@new.example"))
+            .await
+            .0,
+        StatusCode::OK
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn accounts_can_be_deleted_but_not_the_last_admin(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.register("ana@example.com", "ana").await;
+    let (_, me) = app.get("/api/v1/me", &ana).await;
+    let profile = me["active_profile_id"].as_str().unwrap().to_owned();
+
+    let delete = |password: &str| json!({ "current_password": password });
+    let (status, _) = app.post("/api/v1/me/delete", &ana, delete("wrong")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        app.post(
+            "/api/v1/me/delete",
+            &Auth::None,
+            delete("a long passphrase")
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // The site's only administrator keeps their account.
+    let account = me["account"]["id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    sqlx::query("INSERT INTO account_roles (account_id, role) VALUES ($1, 'admin')")
+        .bind(account)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, body) = app
+        .post("/api/v1/me/delete", &ana, delete("a long passphrase"))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("last_admin"))
+    );
+    sqlx::query("DELETE FROM account_roles WHERE account_id = $1 AND role = 'admin'")
+        .bind(account)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, _) = app
+        .post("/api/v1/me/delete", &ana, delete("a long passphrase"))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        app.get("/api/v1/me", &ana).await.0,
+        StatusCode::UNAUTHORIZED,
+        "every session ends"
+    );
+    let login =
+        json!({ "email": "ana@example.com", "password": "a long passphrase", "client": "native" });
+    assert_eq!(
+        app.post("/api/v1/auth/login", &Auth::None, login).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.get(&format!("/api/v1/profiles/{profile}"), &Auth::None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND,
+        "the profiles are hidden"
+    );
+    // The address is free again.
+    app.register("ana@example.com", "ana_again").await;
+}

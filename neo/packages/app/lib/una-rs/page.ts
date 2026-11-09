@@ -6,9 +6,10 @@
 import { Platform } from 'react-native';
 import type { Schema } from 'una-rs-client';
 import type { PageData, PageElement } from 'app/lib/util/page-data';
-import { unaRsRequest } from './http';
-import { saveSession } from './session';
-import { catalog, type Messages } from './i18n';
+import { unaRsRequest, type UnaRsResponse } from './http';
+import { mayHaveSession, saveSession } from './session';
+import { catalog, format, type Messages } from './i18n';
+import { appSetting } from 'app/lib/util/settings';
 import { imageUrl } from './client';
 import { queryClient } from 'app/lib/platform/query-client';
 import { seedLists } from './keep';
@@ -86,6 +87,26 @@ export function menuContent(items: Schema<'MenuItem'>[], messages: Messages = {}
                     icon: lucide(child.icon),
                 })),
             })),
+    };
+}
+
+/**
+ * A page's submenu (`submenu` on the resolved page) as NEO's page menu: the
+ * tabs NEO's navigator layout draws. An item's `name` is the page URI it
+ * leads to, which is how the layout marks the current tab.
+ */
+async function pageSubmenu(name: string, cookie: string | undefined, messages: Messages) {
+    const query = `platform=${Platform.OS === 'web' ? 'web' : 'native'}`;
+    const r = await unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${encodeURIComponent(name)}?${query}`, { cookie });
+    if (r.status !== 200 || !r.body?.items.length) return null;
+    const content = menuContent(r.body.items, messages);
+    return {
+        title: messages['menu.' + name] ?? '',
+        items: content.items.map((item) => ({
+            ...item,
+            name: item.link.startsWith('/') ? pageUri(item.link) : item.name,
+            link: item.link.replace(/^\//, ''),
+        })),
     };
 }
 
@@ -207,6 +228,47 @@ function pageTitle(page: ResolvedPage, messages: Messages): string {
     if (page.title_key && messages[page.title_key]) return messages[page.title_key]!;
     const key = page.title_key?.split('.').pop() ?? '';
     return key ? key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, ' ') : '';
+}
+
+/** Search engines show about this much of a description. */
+const DESCRIPTION_MAX = 160;
+
+/** Rich text as one line of plain text. */
+function plainText(html: unknown): string {
+    if (typeof html !== 'string') return '';
+    return html
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#0?39;/g, "'")
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/**
+ * The page's meta description, as UNA's: the item's own words on a page of
+ * one item (a post's summary or first lines, a profile's about text), else
+ * the site's sentence (`page.description`, UNA's `_sys_page_meta_description_default`).
+ */
+function pageDescription(page: ResolvedPage, messages: Messages): string {
+    let text = '';
+    for (const cell of page.cells) {
+        for (const block of cell.blocks) {
+            const data: any = block.data;
+            if (text || !(block.kind.endsWith('.view') || ITEM_VIEWS.includes(block.kind)) || !data) continue;
+            text = plainText(data.summary) || plainText(data.body_html) || plainText(data.text_html) || plainText(data.about) || plainText(data.description);
+        }
+    }
+    if (!text) {
+        const site = String(appSetting('config', 'title') ?? '');
+        text = format(messages['page.description'] ?? '', { site_title: site });
+    }
+    if (text.length <= DESCRIPTION_MAX) return text;
+    const cut = text.slice(0, DESCRIPTION_MAX - 1);
+    return cut.slice(0, Math.max(cut.lastIndexOf(' '), DESCRIPTION_MAX / 2)).trimEnd() + '…';
 }
 
 /** The signed-in viewer as UNA's `user`, or undefined for guests. */
@@ -388,14 +450,66 @@ async function storedPage(normalized: string) {
     return { status: 200, data: pageData(page, normalized, messages, { ...viewer, notifications: stored.unread }) };
 }
 
+/** What una-rs answers a guest's `/me`, without asking. */
+const GUEST = { status: 401, body: null };
+
+/**
+ * `/me` and the unread count, or a guest's 401 for both without a request
+ * when there is no session (`mayHaveSession`).
+ */
+export async function askViewer(cookie?: string): Promise<[UnaRsResponse<Schema<'Me'>>, UnaRsResponse<Schema<'UnreadCount'>>]> {
+    if (!(await mayHaveSession(cookie))) return [GUEST, GUEST];
+    return Promise.all([
+        unaRsRequest<Schema<'Me'>>('/api/v1/me', { cookie }),
+        unaRsRequest<Schema<'UnreadCount'>>('/api/v1/notifications/unread-count', { cookie }),
+    ]);
+}
+
+/**
+ * What the browser would ask una-rs for right after a server-rendered page
+ * arrives (the catalog, the header's and footer's menus, a guest's sign-in
+ * form on the splash): the web server sends it with the page, and the browser
+ * starts its caches from it (`seedFromPage` in `./index`).
+ */
+export type PageSeed = {
+    locale: string;
+    messages: Messages;
+    menus: Record<string, Schema<'MenuItem'>[]>;
+    forms: Record<string, unknown>;
+};
+
+/** The menus a page's header and footer draw: everyone's, and a member's own. */
+const SEEDED_MENUS = { guest: ['main', 'footer'], member: ['main', 'footer', 'account', 'add'] };
+
+/** Starts the seed's requests for a page the web server renders; null anywhere else. */
+function startSeed(normalized: string, cookie: string | undefined, signedIn: boolean) {
+    if (Platform.OS !== 'web' || typeof window !== 'undefined') return null;
+    const names = signedIn ? SEEDED_MENUS.member : SEEDED_MENUS.guest;
+    const menus = Promise.all(
+        names.map(async (name) => {
+            const r = await unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${name}?platform=web`, { cookie });
+            return [name, r.status === 200 ? (r.body?.items ?? null) : null] as const;
+        }),
+    );
+    // The guest splash on Home draws the sign-in form.
+    const login = !signedIn && normalized === '/' ? unaRsRequest<unknown>('/api/v1/forms/identity.login', { cookie }) : null;
+    return async (locale: string, messages: Messages): Promise<PageSeed> => {
+        const seed: PageSeed = { locale, messages, menus: {}, forms: {} };
+        for (const [name, items] of await menus) if (items) seed.menus[name] = items;
+        const form = login ? await login : null;
+        if (form?.status === 200 && form.body) seed.forms['identity.login'] = form.body;
+        return seed;
+    };
+}
+
 /** The UNA page envelope for `path`, built from una-rs. */
 export async function unaRsPage(path: string, cookie?: string): Promise<{ status: number; code?: number; data: PageData }> {
     const normalized = alias('/' + path.replace(/^\/+/, '').replace(/^home$/, ''));
     const query = new URLSearchParams({ path: normalized, platform: Platform.OS === 'web' ? 'web' : 'native' });
-    const [resolved, me, unread] = await Promise.all([
+    const finishSeed = startSeed(normalized, cookie, await mayHaveSession(cookie));
+    const [resolved, [me, unread]] = await Promise.all([
         unaRsRequest<ResolvedPage>(`/api/v1/layout/resolve?${query}`, { cookie }),
-        unaRsRequest<Schema<'Me'>>('/api/v1/me', { cookie }),
-        unaRsRequest<Schema<'UnreadCount'>>('/api/v1/notifications/unread-count', { cookie }),
+        askViewer(cookie),
     ]);
     const device = onDevice(cookie);
     if (device && unreachable(resolved) && normalized !== '/logout') {
@@ -410,11 +524,15 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
         });
     }
     const viewer = me.status === 200 ? toUser(me.body) : undefined;
-    const messages = await catalog(me.body?.account?.locale ?? 'en');
+    const locale = me.body?.account?.locale ?? 'en';
+    const messages = await catalog(locale);
+    const seed = finishSeed ? await finishSeed(locale, messages) : undefined;
     // The header's badge; realtime keeps it current (components/una-rs/realtime.tsx).
     const user = viewer && { ...viewer, notifications: unread.status === 200 ? (unread.body?.unread ?? 0) : 0 };
     const builtIn = await builtInPage(normalized.replace(/^\//, ''), cookie, user);
-    if (builtIn) return builtIn;
+    // The page's submenu, as tabs above its blocks (NEO's navigator layout, as UNA's settings).
+    const submenu = resolved.status === 200 && resolved.body?.submenu ? await pageSubmenu(resolved.body.submenu, cookie, messages) : null;
+    if (builtIn) return seed ? { ...builtIn, data: { ...builtIn.data, una_rs: seed } } : builtIn;
     const page = resolved.body;
     if (resolved.status !== 200 || !page) {
         const status = resolved.status === 404 ? 404 : 503;
@@ -426,7 +544,9 @@ export async function unaRsPage(path: string, cookie?: string): Promise<{ status
     if (missing) {
         return { status: 404, code: 404, data: { title: '', page_status: 404, user, elements: {} } };
     }
-    return { status: 200, data: pageData(page, normalized, messages, user) };
+    const data = pageData(page, normalized, messages, user);
+    if (submenu) data.menu = submenu;
+    return { status: 200, data: { ...data, ...(seed ? { una_rs: seed } : {}) } };
 }
 
 /**
@@ -476,7 +596,7 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
             id: page.id,
             title,
             name: title,
-            description: '',
+            description: pageDescription(page, messages),
             // URIs of their own keep una-rs pages away from NEO's UNA-specific
             // layouts and settings (`home` has both); `home` says which page is Home.
             uri: pageUri(page.uri),

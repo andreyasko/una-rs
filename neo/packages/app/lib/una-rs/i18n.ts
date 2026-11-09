@@ -37,6 +37,12 @@ export function catalog(locale = 'en'): Promise<Messages> {
     return messages;
 }
 
+/** Starts the cache for `locale` from a catalog the page came with (`seedFromPage`). */
+export function seedCatalog(locale: string, messages: Messages) {
+    const key = locale.toLowerCase();
+    if (!cache.has(key)) cache.set(key, { at: Date.now(), messages: Promise.resolve(messages) });
+}
+
 /** A message with its `{name}` arguments filled in. */
 export function format(message: string, args: Record<string, string | number> = {}): string {
     return message.replace(/\{(\w+)\}/g, (all, name: string) => (name in args ? String(args[name]) : all));

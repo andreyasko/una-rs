@@ -233,7 +233,7 @@ pub(crate) async fn insert_profile(
     }
 }
 
-async fn send_verification(
+pub(super) async fn send_verification(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     account_id: Id,
@@ -247,7 +247,8 @@ async fn send_verification(
         account_id,
         TokenPurpose::EmailVerify,
         VERIFY_TTL,
-        json!({}),
+        // The address this link confirms: after a change, only the new one's link counts.
+        json!({ "email": email }),
     )
     .await?;
     let link = format!(
@@ -574,14 +575,22 @@ pub(crate) async fn verify_email(
         return Err(Error::unauthenticated_because("invalid_token").into());
     };
     service::use_token(&mut tx, token.id).await?;
-    sqlx::query!(
-        "UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1",
+    // Links sent before the address changed don't confirm the new one.
+    let address = token.data.get("email").and_then(|e| e.as_str());
+    let confirmed = sqlx::query!(
+        "UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
+         WHERE id = $1 AND ($2::text IS NULL OR email = ($2::text)::citext)",
         token.account_id.get(),
+        address,
     )
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    if confirmed.rows_affected() == 0 {
+        return Err(Error::unauthenticated_because("invalid_token").into());
+    }
     tx.commit().await.map_err(Error::from)?;
+    crate::forget_sessions(&state, token.account_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -617,7 +626,7 @@ pub(crate) async fn resend_verification(
     Ok(StatusCode::ACCEPTED)
 }
 
-async fn display_name_for(state: &AppState, account_id: Id) -> ApiResult<String> {
+pub(super) async fn display_name_for(state: &AppState, account_id: Id) -> ApiResult<String> {
     let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
     let profile = service::default_profile(&mut conn, account_id).await?;
     Ok(match profile {

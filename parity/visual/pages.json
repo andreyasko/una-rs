@@ -98,5 +98,62 @@
       "una": "a.bx-sidebar-account-trigger",
       "rs": "[aria-label='Dashboard']"
     }
+  },
+  {
+    "name": "people",
+    "una": "/persons-home",
+    "rs": "/people"
+  },
+  {
+    "name": "videos",
+    "una": "/videos-home",
+    "rs": "/videos"
+  },
+  {
+    "name": "files",
+    "una": "/files-home",
+    "rs": "/files"
+  },
+  {
+    "name": "notifications",
+    "una": "/notifications-view",
+    "rs": "/notifications",
+    "memberOnly": true
+  },
+  {
+    "name": "dashboard",
+    "una": "/dashboard",
+    "rs": "/dashboard",
+    "memberOnly": true
+  },
+  {
+    "name": "register",
+    "una": "/create-account",
+    "rs": "/register",
+    "guestOnly": true
+  },
+  {
+    "name": "forgot-password",
+    "una": "/forgot-password",
+    "rs": "/forgot-password",
+    "guestOnly": true
+  },
+  {
+    "name": "settings-email",
+    "una": "/account-settings-email",
+    "rs": "/settings",
+    "memberOnly": true
+  },
+  {
+    "name": "settings-password",
+    "una": "/account-settings-password",
+    "rs": "/settings/password",
+    "memberOnly": true
+  },
+  {
+    "name": "settings-delete",
+    "una": "/account-settings-delete",
+    "rs": "/settings/delete",
+    "memberOnly": true
   }
 ]

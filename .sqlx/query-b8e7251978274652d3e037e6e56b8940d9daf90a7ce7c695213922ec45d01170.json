@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", uri, layout AS \"layout: Layout\", title, title_key, visible_to FROM pages",
+  "query": "SELECT id AS \"id: Id\", uri, layout AS \"layout: Layout\", title, title_key, visible_to, submenu FROM pages",
   "describe": {
     "columns": [
       {
@@ -80,6 +80,17 @@
             "name": "visible_to"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "submenu",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "submenu"
+          }
+        }
       }
     ],
     "parameters": {
@@ -91,8 +102,9 @@
       false,
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "ff810c52ca33bf914edb020895731e63c1d87e70f43306b2e153159491b326ff"
+  "hash": "b8e7251978274652d3e037e6e56b8940d9daf90a7ce7c695213922ec45d01170"
 }

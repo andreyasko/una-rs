@@ -3,6 +3,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use data_encoding::BASE32_NOPAD;
 use serde::{Deserialize, Serialize};
@@ -176,6 +177,189 @@ pub(crate) async fn change_password(
     tx.commit().await.map_err(Error::from)?;
     crate::forget_sessions(&state, account.id);
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountEmail {
+    pub email: String,
+    pub email_verified: bool,
+}
+
+/// The account's email, for the form that changes it.
+#[utoipa::path(
+    get,
+    path = "/me/email",
+    tag = "account",
+    operation_id = "getEmail",
+    responses((status = 200, body = AccountEmail), (status = 401, body = Problem, content_type = "application/problem+json")),
+)]
+pub(crate) async fn get_email(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<AccountEmail>> {
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    Ok(Json(AccountEmail {
+        email: account.email,
+        email_verified: account.email_verified,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ChangeEmailRequest {
+    pub email: String,
+    pub current_password: String,
+}
+
+/// Changes the account's email. The new address is unconfirmed until its
+/// owner opens the link emailed to it, as for a new account.
+#[utoipa::path(
+    post,
+    path = "/me/email",
+    tag = "account",
+    operation_id = "changeEmail",
+    request_body = ChangeEmailRequest,
+    responses(
+        (status = 204),
+        (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`email_taken`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, body = Problem, content_type = "application/problem+json"),
+        (status = 429, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn change_email(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<ChangeEmailRequest>,
+) -> ApiResult<StatusCode> {
+    rate::hit(
+        state.db(),
+        &format!("email:account:{}", viewer.account_id),
+        5,
+        std::time::Duration::from_secs(3600),
+    )
+    .await?;
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    confirm_password(
+        &state,
+        &request.current_password,
+        account.password_hash.clone(),
+    )
+    .await?;
+    let mut v = Validator::default();
+    let email = v.check(service::validate_email(&request.email));
+    v.finish()?;
+    let Some(email) = email else {
+        return Err(Error::invalid("email", "invalid", "Enter an email address.").into());
+    };
+    if email.eq_ignore_ascii_case(&account.email) {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let name = super::auth::display_name_for(&state, account.id).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let updated = sqlx::query!(
+        "UPDATE accounts SET email = ($2::text)::citext, email_verified_at = NULL, updated_at = now() WHERE id = $1",
+        account.id.get(),
+        email,
+    )
+    .execute(&mut *tx)
+    .await;
+    match updated {
+        Err(e) if service::is_unique_violation(&e, "accounts_email_key") => {
+            return Err(Error::conflict("email_taken").into());
+        }
+        other => {
+            other.map_err(Error::from)?;
+        }
+    }
+    super::auth::send_verification(&mut tx, &state, account.id, &email, &name, &account.locale)
+        .await?;
+    tx.commit().await.map_err(Error::from)?;
+    // Sessions hold whether the email is confirmed (the `unconfirmed` role).
+    crate::forget_sessions(&state, account.id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct DeleteAccountRequest {
+    pub current_password: String,
+}
+
+/// Deletes the account: every session ends, its profiles are hidden and its
+/// email is freed. The site's last administrator can't delete theirs.
+#[utoipa::path(
+    post,
+    path = "/me/delete",
+    tag = "account",
+    operation_id = "deleteAccount",
+    request_body = DeleteAccountRequest,
+    responses(
+        (status = 204),
+        (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`last_admin`: no other administrator would be left.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn delete_account(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(request): Json<DeleteAccountRequest>,
+) -> ApiResult<Response> {
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    confirm_password(
+        &state,
+        &request.current_password,
+        account.password_hash.clone(),
+    )
+    .await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    // The active administrators, locked: two of them deleting their accounts at
+    // once must not leave the site with none.
+    let admins = sqlx::query_scalar!(
+        r#"SELECT a.id AS "id: Id" FROM account_roles r JOIN accounts a ON a.id = r.account_id
+           WHERE r.role = 'admin' AND a.status = 'active'
+             AND (r.expires_at IS NULL OR r.expires_at > now())
+           FOR UPDATE OF a"#,
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    let is_admin = admins.contains(&account.id);
+    let others = admins.iter().filter(|id| **id != account.id).count();
+    if is_admin && others == 0 {
+        return Err(Error::conflict("last_admin").into());
+    }
+    sqlx::query!(
+        "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,
+             email = ('deleted-' || id || '@deleted.invalid')::citext, updated_at = now()
+         WHERE id = $1",
+        account.id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    sqlx::query!(
+        "UPDATE profiles SET status = 'suspended', updated_at = now() WHERE account_id = $1",
+        account.id.get(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    sqlx::query!(
+        "DELETE FROM totp_credentials WHERE account_id = $1",
+        account.id.get()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    service::revoke_sessions(&mut tx, account.id, None).await?;
+    tx.commit().await.map_err(Error::from)?;
+    crate::forget_sessions(&state, account.id);
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    for cookie in crate::viewer::clear_cookies(&state) {
+        response
+            .headers_mut()
+            .append(axum::http::header::SET_COOKIE, cookie);
+    }
+    Ok(response)
 }
 
 async fn confirm_password(

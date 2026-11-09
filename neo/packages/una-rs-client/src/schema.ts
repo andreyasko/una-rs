@@ -2466,6 +2466,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deletes the account: every session ends, its profiles are hidden and its
+         *     email is freed. The site's last administrator can't delete theirs.
+         */
+        post: operations["deleteAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/discussions/unread-count": {
         parameters: {
             query?: never;
@@ -2477,6 +2497,27 @@ export interface paths {
         get: operations["countUnreadDiscussions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The account's email, for the form that changes it. */
+        get: operations["getEmail"];
+        put?: never;
+        /**
+         * Changes the account's email. The new address is unconfirmed until its
+         *     owner opens the link emailed to it, as for a new account.
+         */
+        post: operations["changeEmail"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3537,6 +3578,10 @@ export interface components {
             locale: string;
             two_factor: boolean;
         };
+        AccountEmail: {
+            email: string;
+            email_verified: boolean;
+        };
         /**
          * @description Something a client does when a menu item is chosen.
          * @enum {string}
@@ -3848,6 +3893,10 @@ export interface components {
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
         };
+        ChangeEmailRequest: {
+            email: string;
+            current_password: string;
+        };
         ChangePasswordRequest: {
             current_password: string;
             new_password: string;
@@ -4028,6 +4077,9 @@ export interface components {
         Decision: "approve" | "reject";
         DecisionRequest: {
             decision: components["schemas"]["ModerationDecision"];
+        };
+        DeleteAccountRequest: {
+            current_password: string;
         };
         Discussion: {
             id: components["schemas"]["Id"];
@@ -6021,6 +6073,11 @@ export interface components {
             /** @description The layout's cells in reading order, empty ones included. */
             cells: components["schemas"]["Cell"][];
             splash?: components["schemas"]["Splash"] | null;
+            /**
+             * @description The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),
+             *     as UNA's page submenus: settings' Email, Password, Sessions, Delete.
+             */
+            submenu?: string | null;
         };
         Revision: {
             /** Format: int32 */
@@ -12356,6 +12413,45 @@ export interface operations {
             };
         };
     };
+    deleteAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_credentials`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `last_admin`: no other administrator would be left. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     countUnreadDiscussions: {
         parameters: {
             query?: never;
@@ -12371,6 +12467,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiscussionUnreadCount"];
+                };
+            };
+        };
+    };
+    getEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountEmail"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeEmailRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_credentials`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `email_taken`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

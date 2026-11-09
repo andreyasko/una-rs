@@ -101,6 +101,10 @@ pub struct ResolvedPage {
     /// platform: show it instead. The cells are then empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub splash: Option<crate::Splash>,
+    /// The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),
+    /// as UNA's page submenus: settings' Email, Password, Sessions, Delete.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub submenu: Option<String>,
 }
 
 /// A requested path without its query string, and the values the query
@@ -245,6 +249,7 @@ async fn resolve(
         params,
         cells,
         splash,
+        submenu: page.submenu,
     };
     let body = Bytes::from(serde_json::to_vec(&resolved).map_err(|e| Error::Internal(e.into()))?);
     if let Some(key) = guest_key {
@@ -677,5 +682,6 @@ async fn preview(
         params,
         cells,
         splash: None,
+        submenu: None,
     }))
 }

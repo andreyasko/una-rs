@@ -76,6 +76,9 @@ function UnitSurface({
                 {...flushNavProps}
             >
                 <Surface
+                    // A unit is a link's content, not a landmark: every card of a list
+                    // as a region would make many landmarks with the same name.
+                    role={null}
                     padding={flushOnMobile ? FLUSH_LIST_PADDING : padding}
                     className={className}
                     flushOnMobile={flushOnMobile}

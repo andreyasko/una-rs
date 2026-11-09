@@ -21,6 +21,7 @@ import type { PreviewBlock } from 'app/lib/una-rs/samples';
 import { CommentComposer, FeedComposer } from './actions';
 import { AgentChat } from './agent-chat';
 import { ActivityCard, AttendeeItem, CommentItem, DiscussionCard, EventCard, GroupCard, HitCard, InviteItem, NotificationItem, PostCard, ProfileCard } from './cards';
+import { SessionsView } from './sessions';
 import { FormBlock } from './form';
 import { RsListBlock } from './list-block';
 import { BlockTitle } from 'app/ui/molecules/page/page-block';
@@ -244,6 +245,7 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'files.view': view<'files.view'>(FileItemView),
     'albums.view': view<'albums.view'>(AlbumView),
     'agents.chat': view<'agents.chat'>(AgentChat),
+    'identity.sessions': view<'identity.sessions'>(SessionsView),
 };
 
 type ElementProps = { data: TypedBlock; blockWrapperProps?: Record<string, any> };

@@ -35,15 +35,15 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.3, in progress** (Phase 1): parts a to c are verified and deployed; the rest of the phase is listed under Plan.
+Now at **0.3** (Phase 1, first half). The second half of the phase is 0.4, listed under Plan.
 
 | Aspect | Score | One line |
 |---|---|---|
 | Parity: stock UNA install | 7/10 | The fourteen stock modules are mostly there |
 | Parity: what NEO client sites run | 5/10 | About 55%; profile fields, email and push, payments missing |
 | Parity: full 95-module catalogue | 2/10 | About 20%; much of the rest is legacy or not planned |
-| Structure | 7/10 | Clean crate graph, one kernel; no service layer, some god files |
-| No duplicated systems | 6/10 | One published event and shared helpers; content kinds still mostly copies |
+| Structure | 7.5/10 | Clean crate graph, one kernel, modules no longer depend on each other for events; no service layer, some god files |
+| No duplicated systems | 7/10 | Kinds share their rules, listing, published event and helpers; hydration and attachments are still copies |
 | Code hygiene | 7.5/10 | No unwraps, TODOs or narrating comments in production code |
 | Tests | 7/10 | Excellent guardrails, now over foreign keys too; thin scenario tests; importer untested in CI |
 | Security | 9/10 | Every finding closed but the unpinned web dependencies; the authorization walk is still to do |
@@ -54,7 +54,7 @@ Now at **0.3, in progress** (Phase 1): parts a to c are verified and deployed; t
 | API design | 7/10 | Consistent and typed; headers, auth and error codes absent from the spec |
 | Multi-client readiness | 4/10 | TypeScript works; Swift and Kotlin would hit untyped blobs and unions |
 | NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
-| Release and versioning | 2/10 | No tags before 0.2, no changelog, nothing published |
+| Release and versioning | 2.5/10 | Tagged since 0.2 with this file as the record; no changelog, nothing published |
 | Client-project extensibility | 3/10 | Adding a module means forking the monorepo |
 | CI/CD | 5/10 | Strong Rust gates; nothing runs for `neo/`; no release or deploy |
 
@@ -63,13 +63,13 @@ shipped to client projects today.
 
 ### History
 
-| Aspect | 0.1 | 0.2 | 0.3 so far |
+| Aspect | 0.1 | 0.2 | 0.3 |
 |---|---|---|---|
 | Parity: stock UNA install | 7 | 7 | 7 |
 | Parity: what NEO client sites run | 5 | 5 | 5 |
 | Parity: full catalogue | 2 | 2 | 2 |
-| Structure | 7 | 7 | 7 |
-| No duplicated systems | 4.5 | 5 | 6 |
+| Structure | 7 | 7 | 7.5 |
+| No duplicated systems | 4.5 | 5 | 7 |
 | Code hygiene | 7.5 | 7.5 | 7.5 |
 | Tests | 6.5 | 6.5 | 7 |
 | Security | 7.5 | 8.5 | 9 |
@@ -80,7 +80,7 @@ shipped to client projects today.
 | API design | 7 | 7 | 7 |
 | Multi-client readiness | 4 | 4 | 4 |
 | NEO adapter | 5 | 5 | 5 |
-| Release and versioning | 2 | 2 | 2 |
+| Release and versioning | 2 | 2 | 2.5 |
 | Client-project extensibility | 3 | 3 | 3 |
 | CI/CD | 5 | 5 | 5 |
 
@@ -88,7 +88,7 @@ shipped to client projects today.
 |---|---|---|
 | 0.1 | 10 Nov 2026 | Baseline review |
 | 0.2 | 10 Nov 2026 | Phase 0: the guest page cache leak, the development secret on public addresses, anonymous authors behind blocks, limits on password and two-factor guessing, step-up and audit for category changes, the moderation bypass by permission, the agents access check, stale docs |
-| 0.3 a to c | 10 Nov 2026 | The low security findings; fan-out and trims in batches, a lane for heavy jobs, video through disk, indexes for every deleted row's foreign keys; one published event with approvals announced by the shared queue; shared helpers in `una-core` |
+| 0.3 | 10 Nov 2026 | The low security findings; fan-out and trims in batches, a lane for heavy jobs, video through disk, indexes for every deleted row's foreign keys; one published event with approvals announced by the shared queue; the rules, listing and dashboard tile every content kind shares (`una_social::kind`); an `install` hook in place of marker types; guardrails for foreign-key indexes and bare-array routes; shared helpers in `una-core` |
 
 ### What 10 means
 
@@ -158,29 +158,30 @@ code and comments that explain why. This is not slop.
 
 **Where a system was rebuilt beside an existing one:**
 
-- **Content kinds.** After normalising names, `events/api.rs` shares 294 of
-  481 lines with `posts/api.rs`, and `albums/browse.rs` 109 of 159 with
-  `posts/browse.rs`. `modules/files` already drives three kinds from one
-  `Family`, so the shared layer is proven possible.
-- **Helpers copied per module (partly closed in 0.3c).** The nullable
-  `PATCH` field helper, the unique-violation mapping and email validation
-  now have one copy each. Still open: `resolve_audience` five times (posts,
-  events, files, albums, discussions); the delete handler's group-moderator
-  block four times; the sorted keyset builder four times; `dashboard.rs` four
-  times; the double-option deserializer six times; email validation twice.
+- **Content kinds (partly closed in 0.3d).** The audience, visibility, edit,
+  delete, new-item moderation and edit-check rules, the keyset listing and
+  the dashboard tile now live once in `una_social::kind`, which posts,
+  events, albums, files, discussions and feed posts call. Still copied per
+  module: hydration (authors, marks, media, links), attachments and covers,
+  and the tail of each update handler.
+- **Helpers copied per module (closed in 0.3).** The nullable `PATCH` field
+  helper, the unique-violation mapping, email validation and
+  `resolve_audience` each have one copy.
 - **Three "published" events (closed in 0.3c).** Every kind now announces
   itself with `una_content::ItemPublished`, which carries the kind; the
   timeline no longer depends on the posts and discussions crates.
 - **Two moderation paths for posts (closed in 0.3c).** Posts are decided in
   the shared queue, which announces an approved item itself. Held
   discussions, never announced before, now are.
-- **Registration by marker structs.** `Registrar` has no hook for card
-  sources, sync sources, moderation hooks, dashboard tiles or contexts, so
-  sixteen modules install them inside an `r.extension` closure that returns a
-  dummy struct.
-- **Lists that dodge the list rule.** 21 handlers return `Json<Vec<_>>` with a
-  silent cap (500 group members, 200 categories). The guardrail only finds
-  `Page_*` routes, so these have no query budget either.
+- **Registration by marker structs (closed in 0.3e).** `Registrar::install`
+  runs a module's installs into other modules' registries; the sixteen
+  marker types are gone.
+- **Lists that dodge the list rule (held in 0.3e).** A guardrail lists every
+  route that answers a bare array with what bounds it, so a new one must be
+  a page or say why it is short. `listMyGroups` (capped at 500) and
+  `listPostRevisions` (capped at 200) are marked to become pages with the
+  contract work in Phase 2, since `/me/groups` is a shape shared with UNA's
+  API v2.
 
 **Drift in the newer modules, closed in 0.2:**
 
@@ -390,34 +391,32 @@ log; moved the moderation bypass to a permission; fixed the agents access
 check; brought README, `EXPECTED_DIFFS.md` and `una-parity.md` up to date.
 The low security findings left open move to Phase 1.
 
-### Phase 1: one way to do each thing — 0.3, in progress
+### Phase 1: one way to do each thing — 0.3 done, 0.4 next
 
-Done and deployed:
+Done in 0.3:
 
-- **The low security findings** (0.3a).
-- **Write path** (0.3b): batched trims and fan-out, a lane for heavy jobs,
-  video through disk, foreign-key indexes with a guardrail.
-- **One published event** (0.3c); the posts-only moderation route is gone;
-  shared helpers moved into `una-core` and identity.
+- **The low security findings.**
+- **Write path:** batched trims and fan-out, a lane for heavy jobs, video
+  through disk, foreign-key indexes with a guardrail.
+- **One published event;** the posts-only moderation route is gone; shared
+  helpers moved into `una-core` and identity.
+- **Content-kind layer, first half:** `una_social::kind` holds the audience,
+  visibility, edit, delete, new-item moderation and edit-check rules, the
+  keyset listing and the dashboard tile.
+- **An `install` hook on `Registrar`** in place of sixteen marker structs, and
+  a guardrail that every bare-array route is a known short list.
 
-Written, being verified:
+0.4, the second half:
 
-- **Content-kind layer, part 1** (0.3d): `una_social::kind` holds the audience,
-  visibility, edit, delete, new-item moderation and edit-check rules and the
-  dashboard tile; posts, events, albums, files, discussions and feed posts
-  call it.
-- **An `install` hook on `Registrar`** (0.3e) in place of sixteen marker
-  structs, and a guardrail that every bare-array route is a known short list.
-
-Still to do in 0.3:
-
-- **Content-kind layer, part 2:** attachments, sorted browse and hydration.
-- **Lists:** make `listMyGroups` and `listPostRevisions` pages.
+- **Content-kind layer, second half:** hydration, attachments and covers, the
+  update tail; then a new plain kind should take a few hundred lines.
 - **Service functions** pulled out of the long handlers; split the three
   large files.
 - **Importer in CI** against a small UNA fixture database.
 - **Left from the write path:** a tombstone state and a job for deleting
   groups; skipping inactive accounts in fan-out; `yarn.lock` in git.
+- **The authorization walk** over every write in groups, files, events and
+  the timeline, and each sync source's tombstones.
 
 ### Phase 2: the contract is the product (two to three weeks)
 

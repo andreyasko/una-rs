@@ -4,15 +4,14 @@ use serde::Deserialize;
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{
-    Audience, ContentState, Contexts, ItemPublished, Moderation, NewContent, ViewerCtx,
-};
+use una_content::{Audience, ContentState, ItemPublished, Moderation, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, publish};
 use una_media::events::VideoProcessed;
 use una_media::{MediaKind, MediaState};
+use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -204,29 +203,6 @@ fn document(title: &str, body: &RichText, embed_url: Option<&str>) -> String {
     doc
 }
 
-/// The audience the item gets: in a group, what the group allows.
-async fn resolve_audience(
-    state: &AppState,
-    author: Id,
-    context: Option<Id>,
-    requested: Audience,
-) -> Result<Audience> {
-    match context {
-        Some(context) => {
-            state
-                .ext::<Contexts>()
-                .posting_audience(state, author, context, requested)
-                .await
-        }
-        None if requested == Audience::Context => Err(Error::invalid(
-            "audience",
-            "context_required",
-            "Members-only items need a group.",
-        )),
-        None => Ok(requested),
-    }
-}
-
 struct Upload {
     id: Id,
     kind: MediaKind,
@@ -388,7 +364,14 @@ async fn create(
         }
         _ => {}
     }
-    let audience = resolve_audience(state, author, draft.context_id, draft.audience).await?;
+    let audience = kind::resolve_audience(
+        state,
+        &family.spec(),
+        author,
+        draft.context_id,
+        draft.audience,
+    )
+    .await?;
     let acl = state.ext::<Acl>();
     // The quota counts items, as UNA counted entries.
     let permission = family.permissions().create;
@@ -571,10 +554,7 @@ async fn load_item(
     id: Id,
     with_text: bool,
 ) -> Result<FileItem> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
-    if item.kind != family.kind() {
-        return Err(Error::not_found(family.kind()));
-    }
+    kind::visible(state, ctx, &family.spec(), id).await?;
     view::hydrate(state, ctx, view::rows(state, &[id]).await?, with_text)
         .await?
         .pop()
@@ -594,17 +574,10 @@ async fn update(
     id: Id,
     changes: FileItemChanges,
 ) -> Result<FileItem> {
-    let maybe = MaybeViewer(Some(viewer.clone()));
-    let ctx = ViewerCtx::load(state, &maybe).await?;
-    let item = una_content::visible(state.db(), &ctx, id).await?;
-    if item.kind != family.kind() {
-        return Err(Error::not_found(family.kind()));
-    }
-    if !ctx.owns(item.author_id) {
-        state
-            .ext::<Acl>()
-            .check(&viewer.roles, family.permissions().edit_any)?;
-    }
+    let spec = family.spec();
+    let (maybe, ctx) = kind::viewer_ctx(state, &viewer).await?;
+    let item = kind::visible(state, &ctx, &spec, id).await?;
+    kind::require_edit(state, &viewer, &ctx, &spec, &item)?;
     let current = view::rows(state, &[id])
         .await?
         .pop()
@@ -624,7 +597,14 @@ async fn update(
             ));
         }
         Some(requested) => {
-            resolve_audience(state, item.author_id, item.context_id, requested).await?
+            kind::resolve_audience(
+                state,
+                &family.spec(),
+                item.author_id,
+                item.context_id,
+                requested,
+            )
+            .await?
         }
         None => current.audience,
     };
@@ -673,25 +653,10 @@ async fn update(
 }
 
 async fn delete(state: &AppState, viewer: Viewer, family: Family, id: Id) -> Result<()> {
-    let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer.clone()))).await?;
-    let item = una_content::visible(state.db(), &ctx, id).await?;
-    if item.kind != family.kind() {
-        return Err(Error::not_found(family.kind()));
-    }
-    let group_moderator = match (item.context_id, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
-            state
-                .ext::<Contexts>()
-                .moderates(state, profile, context)
-                .await?
-        }
-        _ => false,
-    };
-    if !ctx.owns(item.author_id) && !group_moderator {
-        state
-            .ext::<Acl>()
-            .check(&viewer.roles, family.permissions().delete_any)?;
-    }
+    let spec = family.spec();
+    let (_, ctx) = kind::viewer_ctx(state, &viewer).await?;
+    let item = kind::visible(state, &ctx, &spec, id).await?;
+    kind::require_delete(state, &viewer, &ctx, &spec, &item).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     tx.commit().await.map_err(Error::from)?;

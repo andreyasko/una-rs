@@ -45,6 +45,17 @@ pub mod permissions {
     pub const DELETE_ANY: &str = "events.delete_any";
 }
 
+/// Events as the rules every kind shares see them.
+pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
+    kind: KIND,
+    noun: "event",
+    plural: "events",
+    edit_any: permissions::EDIT_ANY,
+    delete_any: permissions::DELETE_ANY,
+    spam_kind: "blog-post",
+    review_exempt: una_social::permissions::MODERATE,
+};
+
 pub struct EventsModule;
 
 impl Module for EventsModule {

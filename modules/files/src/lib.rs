@@ -101,6 +101,20 @@ impl Family {
         }
     }
 
+    /// The family as the rules every kind shares see it.
+    pub(crate) fn spec(self) -> una_social::kind::KindSpec {
+        let permissions = self.permissions();
+        una_social::kind::KindSpec {
+            kind: self.kind(),
+            noun: self.kind(),
+            plural: self.module(),
+            edit_any: permissions.edit_any,
+            delete_any: permissions.delete_any,
+            spam_kind: self.spam_kind(),
+            review_exempt: una_social::permissions::MODERATE,
+        }
+    }
+
     pub fn permissions(self) -> Permissions {
         match self {
             Self::Photo => permissions::PHOTOS,

@@ -5,20 +5,19 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{
-    Audience, ContentState, Contexts, ItemPublished, Moderation, NewContent, ViewerCtx,
-};
+use una_content::{Audience, ContentState, ItemPublished, Moderation, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, publish};
+use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::{PostDeleted, PostUpdated};
 use crate::view::{self, Category, Post};
-use crate::{KIND, PostsSettings, permissions};
+use crate::{KIND, PostsSettings, SPEC, permissions};
 
 const SUMMARY_LENGTH: usize = 280;
 
@@ -156,29 +155,6 @@ fn validate_text(title: &str, summary: Option<&str>, body_html: &str) -> Result<
     }
 }
 
-/// The audience the post gets: in a group, what the group allows.
-async fn resolve_audience(
-    state: &AppState,
-    author: Id,
-    context: Option<Id>,
-    requested: Audience,
-) -> Result<Audience> {
-    match context {
-        Some(context) => {
-            state
-                .ext::<Contexts>()
-                .posting_audience(state, author, context, requested)
-                .await
-        }
-        None if requested == Audience::Context => Err(Error::invalid(
-            "audience",
-            "context_required",
-            "Members-only posts need a group.",
-        )),
-        None => Ok(requested),
-    }
-}
-
 fn check_schedule(
     status: Status,
     publish_at: Option<DateTime<Utc>>,
@@ -232,14 +208,11 @@ pub(crate) async fn load_post(
     id: Id,
     with_body: bool,
 ) -> Result<Post> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("post"));
-    }
+    kind::visible(state, ctx, &SPEC, id).await?;
     let edit_any = viewer
         .0
         .as_ref()
-        .is_some_and(|v| state.ext::<Acl>().allows(&v.roles, permissions::EDIT_ANY));
+        .is_some_and(|v| kind::edits_any(state, v, &SPEC));
     let rows = view::rows(state, &[id]).await?;
     view::hydrate(state, ctx, rows, with_body, edit_any)
         .await?
@@ -266,7 +239,8 @@ async fn create_post(
     let author = viewer.require_profile()?;
     let settings = state.settings().get::<PostsSettings>();
     let text = validate_text(&input.title, input.summary.as_deref(), &input.body_html)?;
-    let audience = resolve_audience(&state, author, input.context_id, input.audience).await?;
+    let audience =
+        kind::resolve_audience(&state, &SPEC, author, input.context_id, input.audience).await?;
     let publish_at = check_schedule(input.status, input.publish_at, state.clock().now())?;
     if input.status == Status::Hidden {
         return Err(
@@ -300,22 +274,17 @@ async fn create_post(
     let id = state.new_id();
     let state_now: ContentState = input.status.into();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let checked = una_social::Checked {
-        viewer: &viewer,
-        text: &document(&text),
-        content_id: id,
-        edit: false,
-        ip: ip.0,
-        kind: "blog-post",
-    };
-    let spam = una_social::check_content(&mut tx, &state, checked).await?;
-    let moderation = if spam == Moderation::Pending
-        || (settings.moderate_new_posts && !acl.allows(&viewer.roles, permissions::MODERATE))
-    {
-        Moderation::Pending
-    } else {
-        Moderation::Approved
-    };
+    let moderation = kind::check_new(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &SPEC,
+        id,
+        &document(&text),
+        settings.moderate_new_posts,
+    )
+    .await?;
     una_content::insert(
         &mut tx,
         id,
@@ -456,17 +425,9 @@ async fn update_post(
     Json(changes): Json<PostChanges>,
 ) -> ApiResult<Json<Post>> {
     let editor = viewer.require_profile()?;
-    let maybe = MaybeViewer(Some(viewer.clone()));
-    let ctx = ViewerCtx::load(&state, &maybe).await?;
-    let item = una_content::visible(state.db(), &ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("post").into());
-    }
-    if !ctx.owns(item.author_id) {
-        state
-            .ext::<Acl>()
-            .check(&viewer.roles, permissions::EDIT_ANY)?;
-    }
+    let (maybe, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
+    kind::require_edit(&state, &viewer, &ctx, &SPEC, &item)?;
     let current = view::rows(&state, &[id])
         .await?
         .pop()
@@ -489,7 +450,8 @@ async fn update_post(
     )?;
     let audience = match changes.audience {
         Some(requested) => {
-            resolve_audience(&state, item.author_id, item.context_id, requested).await?
+            kind::resolve_audience(&state, &SPEC, item.author_id, item.context_id, requested)
+                .await?
         }
         None => current.audience,
     };
@@ -575,19 +537,8 @@ async fn update_post(
     }
     let mut held = false;
     if text_changed {
-        held = una_social::check_edit(
-            &mut tx,
-            &state,
-            una_social::Checked {
-                viewer: &viewer,
-                text: &document(&text),
-                content_id: id,
-                edit: true,
-                ip: ip.0,
-                kind: "blog-post",
-            },
-        )
-        .await?;
+        held =
+            kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         save_revision(&mut tx, id, revision, editor, &text).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }
@@ -612,25 +563,9 @@ async fn delete_post(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
-    let item = una_content::visible(state.db(), &ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("post").into());
-    }
-    let group_moderator = match (item.context_id, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
-            state
-                .ext::<Contexts>()
-                .moderates(&state, profile, context)
-                .await?
-        }
-        _ => false,
-    };
-    if !ctx.owns(item.author_id) && !group_moderator {
-        state
-            .ext::<Acl>()
-            .check(&viewer.roles, permissions::DELETE_ANY)?;
-    }
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
+    kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     publish(&mut tx, state.ids(), &PostDeleted { post_id: id }).await?;
@@ -655,14 +590,9 @@ async fn revisions(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Vec<Revision>>> {
-    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
-    let item = una_content::visible(state.db(), &ctx, id).await?;
-    if item.kind != KIND
-        || !(ctx.owns(item.author_id)
-            || state
-                .ext::<Acl>()
-                .allows(&viewer.roles, permissions::EDIT_ANY))
-    {
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
+    if !(ctx.owns(item.author_id) || kind::edits_any(&state, &viewer, &SPEC)) {
         return Err(Error::not_found("post").into());
     }
     let revisions = sqlx::query_as!(

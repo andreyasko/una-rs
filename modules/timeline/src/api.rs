@@ -143,23 +143,14 @@ async fn create_feed_post(
     if let Some(poll) = &input.poll {
         una_social::check_poll(poll, "poll")?;
     }
-    let audience = match input.context_id {
-        Some(context) => {
-            state
-                .ext::<Contexts>()
-                .posting_audience(&state, author, context, input.audience)
-                .await?
-        }
-        None if input.audience == Audience::Context => {
-            return Err(Error::invalid(
-                "audience",
-                "context_required",
-                "Members-only posts need a group.",
-            )
-            .into());
-        }
-        None => input.audience,
-    };
+    let audience = una_social::kind::resolve_audience(
+        &state,
+        &crate::SPEC,
+        author,
+        input.context_id,
+        input.audience,
+    )
+    .await?;
     state
         .ext::<Acl>()
         .consume(

@@ -5,20 +5,19 @@ use serde::Deserialize;
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{
-    Audience, ContentState, Contexts, ItemPublished, Moderation, NewContent, ViewerCtx,
-};
+use una_content::{Audience, ContentState, ItemPublished, Moderation, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, publish};
+use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::{EventDeleted, EventUpdated};
 use crate::view::{self, Event};
-use crate::{EventsSettings, KIND, permissions};
+use crate::{EventsSettings, KIND, SPEC, permissions};
 
 const SUMMARY_LENGTH: usize = 280;
 const MAX_CAPACITY: i32 = 1_000_000;
@@ -259,29 +258,6 @@ fn validate(fields: &Fields<'_>) -> Result<Validated> {
     }
 }
 
-/// The audience the event gets: in a group, what the group allows.
-async fn resolve_audience(
-    state: &AppState,
-    author: Id,
-    context: Option<Id>,
-    requested: Audience,
-) -> Result<Audience> {
-    match context {
-        Some(context) => {
-            state
-                .ext::<Contexts>()
-                .posting_audience(state, author, context, requested)
-                .await
-        }
-        None if requested == Audience::Context => Err(Error::invalid(
-            "audience",
-            "context_required",
-            "Members-only events need a group.",
-        )),
-        None => Ok(requested),
-    }
-}
-
 /// Cover first, then the rest, without repeats.
 fn attachments(cover: Option<Id>, media: &[Id]) -> Vec<Id> {
     let mut all: Vec<Id> = cover.into_iter().collect();
@@ -320,14 +296,11 @@ pub(crate) async fn load_event(
     id: Id,
     with_body: bool,
 ) -> Result<Event> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("event"));
-    }
+    kind::visible(state, ctx, &SPEC, id).await?;
     let edit_any = viewer
         .0
         .as_ref()
-        .is_some_and(|v| state.ext::<Acl>().allows(&v.roles, permissions::EDIT_ANY));
+        .is_some_and(|v| kind::edits_any(state, v, &SPEC));
     let rows = view::rows(state, &[id]).await?;
     view::hydrate(state, ctx, rows, with_body, edit_any)
         .await?
@@ -341,11 +314,7 @@ pub(crate) async fn visible_event(
     ctx: &ViewerCtx,
     id: Id,
 ) -> Result<una_content::ContentMeta> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("event"));
-    }
-    Ok(item)
+    kind::visible(state, ctx, &SPEC, id).await
 }
 
 /// Creates an event. It's published at once unless it's a draft or the
@@ -377,7 +346,8 @@ async fn create_event(
         online_url: input.online_url.as_deref(),
         capacity: input.capacity,
     })?;
-    let audience = resolve_audience(&state, author, input.context_id, input.audience).await?;
+    let audience =
+        kind::resolve_audience(&state, &SPEC, author, input.context_id, input.audience).await?;
     let media = attachments(input.cover_media_id, &input.media_ids);
     if media.len() > settings.max_attachments as usize {
         return Err(too_many(&settings).into());
@@ -393,22 +363,17 @@ async fn create_event(
     let id = state.new_id();
     let state_now: ContentState = input.status.into();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let checked = una_social::Checked {
-        viewer: &viewer,
-        text: &document(&text),
-        content_id: id,
-        edit: false,
-        ip: ip.0,
-        kind: "blog-post",
-    };
-    let spam = una_social::check_content(&mut tx, &state, checked).await?;
-    let moderation = if spam == Moderation::Pending
-        || (settings.moderate_new_events && !una_social::may_moderate(&state, &viewer.roles))
-    {
-        Moderation::Pending
-    } else {
-        Moderation::Approved
-    };
+    let moderation = kind::check_new(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &SPEC,
+        id,
+        &document(&text),
+        settings.moderate_new_events,
+    )
+    .await?;
     una_content::insert(
         &mut tx,
         id,
@@ -507,11 +472,7 @@ async fn update_event(
     let maybe = MaybeViewer(Some(viewer.clone()));
     let ctx = ViewerCtx::load(&state, &maybe).await?;
     let item = visible_event(&state, &ctx, id).await?;
-    if !ctx.owns(item.author_id) {
-        state
-            .ext::<Acl>()
-            .check(&viewer.roles, permissions::EDIT_ANY)?;
-    }
+    kind::require_edit(&state, &viewer, &ctx, &SPEC, &item)?;
     let current = view::rows(&state, &[id])
         .await?
         .pop()
@@ -551,7 +512,8 @@ async fn update_event(
     })?;
     let audience = match changes.audience {
         Some(requested) => {
-            resolve_audience(&state, item.author_id, item.context_id, requested).await?
+            kind::resolve_audience(&state, &SPEC, item.author_id, item.context_id, requested)
+                .await?
         }
         None => current.audience,
     };
@@ -623,19 +585,8 @@ async fn update_event(
     }
     let mut held = false;
     if text_changed {
-        held = una_social::check_edit(
-            &mut tx,
-            &state,
-            una_social::Checked {
-                viewer: &viewer,
-                text: &document(&text),
-                content_id: id,
-                edit: true,
-                ip: ip.0,
-                kind: "blog-post",
-            },
-        )
-        .await?;
+        held =
+            kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }
     if !was_published
@@ -669,20 +620,7 @@ async fn delete_event(
 ) -> ApiResult<StatusCode> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let item = visible_event(&state, &ctx, id).await?;
-    let group_moderator = match (item.context_id, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
-            state
-                .ext::<Contexts>()
-                .moderates(&state, profile, context)
-                .await?
-        }
-        _ => false,
-    };
-    if !ctx.owns(item.author_id) && !group_moderator {
-        state
-            .ext::<Acl>()
-            .check(&viewer.roles, permissions::DELETE_ANY)?;
-    }
+    kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     publish(&mut tx, state.ids(), &EventDeleted { event_id: id }).await?;

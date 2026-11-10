@@ -11,13 +11,14 @@ use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, publish};
+use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::{DiscussionDeleted, DiscussionUpdated};
 use crate::view::{self, Discussion, ViewerState};
-use crate::{DiscussionsSettings, KIND, categories, mark_read, permissions, subscribe};
+use crate::{DiscussionsSettings, KIND, SPEC, categories, mark_read, permissions, subscribe};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -96,29 +97,6 @@ fn validate_text(title: &str, body_html: &str) -> Result<Text> {
     }
 }
 
-/// The audience the discussion gets: in a group, what the group allows.
-async fn resolve_audience(
-    state: &AppState,
-    author: Id,
-    context: Option<Id>,
-    requested: Audience,
-) -> Result<Audience> {
-    match context {
-        Some(context) => {
-            state
-                .ext::<Contexts>()
-                .posting_audience(state, author, context, requested)
-                .await
-        }
-        None if requested == Audience::Context => Err(Error::invalid(
-            "audience",
-            "context_required",
-            "Members-only discussions need a group.",
-        )),
-        None => Ok(requested),
-    }
-}
-
 async fn index(
     conn: &mut PgConnection,
     state: &AppState,
@@ -132,21 +110,6 @@ async fn index(
 /// The text a discussion is searched, tagged and checked by.
 fn document(text: &Text) -> String {
     format!("{}\n{}", text.title, text.body.text)
-}
-
-async fn ctx_of(state: &AppState, viewer: &Viewer) -> Result<(MaybeViewer, ViewerCtx)> {
-    let maybe = MaybeViewer(Some(viewer.clone()));
-    let ctx = ViewerCtx::load(state, &maybe).await?;
-    Ok((maybe, ctx))
-}
-
-/// A discussion the viewer may see.
-async fn visible(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<ContentMeta> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("discussion"));
-    }
-    Ok(item)
 }
 
 /// Staff with `discussions.moderate`, or a moderator of the group it's in.
@@ -213,8 +176,9 @@ async fn create_discussion(
 ) -> ApiResult<(StatusCode, Json<Discussion>)> {
     let author = viewer.require_profile()?;
     let text = validate_text(&input.title, &input.body_html)?;
-    let audience = resolve_audience(&state, author, input.context_id, input.audience).await?;
-    let (maybe, ctx) = ctx_of(&state, &viewer).await?;
+    let audience =
+        kind::resolve_audience(&state, &SPEC, author, input.context_id, input.audience).await?;
+    let (maybe, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     if let Some(poll) = &input.poll {
         una_social::check_poll(poll, "poll")?;
     }
@@ -231,15 +195,18 @@ async fn create_discussion(
     let id = state.new_id();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
-    let checked = una_social::Checked {
-        viewer: &viewer,
-        text: &document(&text),
-        content_id: id,
-        edit: false,
-        ip: ip.0,
-        kind: "forum-post",
-    };
-    let moderation = una_social::check_content(&mut tx, &state, checked).await?;
+    // Sites don't review new discussions; only the spam check can hold one.
+    let moderation = kind::check_new(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &SPEC,
+        id,
+        &document(&text),
+        false,
+    )
+    .await?;
     una_content::insert(
         &mut tx,
         id,
@@ -308,7 +275,7 @@ async fn get_discussion(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    visible(&state, &ctx, id).await?;
+    kind::visible(&state, &ctx, &SPEC, id).await?;
     Ok(Json(load(&state, &ctx, &viewer, id, true).await?))
 }
 
@@ -342,8 +309,8 @@ async fn update_discussion(
     Path(id): Path<Id>,
     Json(changes): Json<DiscussionChanges>,
 ) -> ApiResult<Json<Discussion>> {
-    let (maybe, ctx) = ctx_of(&state, &viewer).await?;
-    let item = visible(&state, &ctx, id).await?;
+    let (maybe, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     let staff = state
         .ext::<Acl>()
         .allows(&viewer.roles, permissions::MODERATE);
@@ -366,7 +333,8 @@ async fn update_discussion(
     )?;
     let audience = match changes.audience {
         Some(requested) => {
-            resolve_audience(&state, item.author_id, item.context_id, requested).await?
+            kind::resolve_audience(&state, &SPEC, item.author_id, item.context_id, requested)
+                .await?
         }
         None => item.audience,
     };
@@ -403,19 +371,7 @@ async fn update_discussion(
     .await
     .map_err(Error::from)?;
     if text_changed {
-        una_social::check_edit(
-            &mut tx,
-            &state,
-            una_social::Checked {
-                viewer: &viewer,
-                text: &document(&text),
-                content_id: id,
-                edit: true,
-                ip: ip.0,
-                kind: "forum-post",
-            },
-        )
-        .await?;
+        kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }
     publish(
@@ -439,8 +395,8 @@ async fn delete_discussion(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let (_, ctx) = ctx_of(&state, &viewer).await?;
-    let item = visible(&state, &ctx, id).await?;
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     if !ctx.owns(item.author_id) {
         require_moderator(&state, &viewer, &item).await?;
     }
@@ -464,8 +420,8 @@ async fn set_flag(
     flag: Flag,
     on: bool,
 ) -> Result<Discussion> {
-    let (maybe, ctx) = ctx_of(state, viewer).await?;
-    let item = visible(state, &ctx, id).await?;
+    let (maybe, ctx) = kind::viewer_ctx(state, viewer).await?;
+    let item = kind::visible(state, &ctx, &SPEC, id).await?;
     require_moderator(state, viewer, &item).await?;
     let mut tx = state.db().rw().begin().await?;
     match flag {
@@ -599,8 +555,8 @@ async fn resolve(
     Json(request): Json<Resolution>,
 ) -> ApiResult<Json<Discussion>> {
     let resolver = viewer.require_profile()?;
-    let (maybe, ctx) = ctx_of(&state, &viewer).await?;
-    let item = visible(&state, &ctx, id).await?;
+    let (maybe, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     may_resolve(&state, &viewer, &ctx, &item).await?;
     if let Some(answer) = request.answer_id {
         let ok = sqlx::query_scalar!(
@@ -649,8 +605,8 @@ async fn unresolve(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
-    let (maybe, ctx) = ctx_of(&state, &viewer).await?;
-    let item = visible(&state, &ctx, id).await?;
+    let (maybe, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     may_resolve(&state, &viewer, &ctx, &item).await?;
     sqlx::query!(
         "UPDATE discussions SET resolved_at = NULL, resolved_by = NULL, answer_id = NULL WHERE id = $1",
@@ -674,8 +630,8 @@ async fn subscribe_to(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let profile = viewer.require_profile()?;
-    let (_, ctx) = ctx_of(&state, &viewer).await?;
-    visible(&state, &ctx, id).await?;
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    kind::visible(&state, &ctx, &SPEC, id).await?;
     let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
     subscribe(&mut conn, id, profile).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -723,8 +679,8 @@ async fn read(
     Json(position): Json<ReadPosition>,
 ) -> ApiResult<Json<ViewerState>> {
     let profile = viewer.require_profile()?;
-    let (maybe, ctx) = ctx_of(&state, &viewer).await?;
-    visible(&state, &ctx, id).await?;
+    let (maybe, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    kind::visible(&state, &ctx, &SPEC, id).await?;
     let latest = sqlx::query_scalar!(
         "SELECT COALESCE(last_reply_id, 0) AS \"latest!\" FROM discussions WHERE id = $1",
         id.get()
@@ -761,7 +717,7 @@ async fn participants(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Vec<Participant>>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    visible(&state, &ctx, id).await?;
+    kind::visible(&state, &ctx, &SPEC, id).await?;
     let counts = sqlx::query!(
         r#"SELECT c.author_id AS "author_id: Id", count(*) AS "replies!"
            FROM comments cm JOIN content c ON c.id = cm.id

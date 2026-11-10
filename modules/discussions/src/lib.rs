@@ -18,7 +18,6 @@
 mod api;
 mod browse;
 mod categories;
-mod dashboard;
 pub mod events;
 mod view;
 
@@ -53,6 +52,18 @@ pub mod permissions {
     pub const MANAGE_CATEGORIES: &str = "discussions.manage_categories";
 }
 
+/// Discussions as the rules every kind shares see them. Moderators edit
+/// and delete other people's; there is no separate permission for each.
+pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
+    kind: KIND,
+    noun: "discussion",
+    plural: "discussions",
+    edit_any: permissions::MODERATE,
+    delete_any: permissions::MODERATE,
+    spam_kind: "forum-post",
+    review_exempt: una_social::permissions::MODERATE,
+};
+
 pub struct DiscussionsModule;
 
 impl Module for DiscussionsModule {
@@ -77,6 +88,17 @@ impl Module for DiscussionsModule {
             state
                 .ext::<una_social::ModerationRegistry>()
                 .install(KIND, Arc::new(una_social::Announced));
+            una_social::kind::install_authored_tile(
+                &state,
+                una_social::kind::AuthoredTile {
+                    module: "discussions",
+                    kind: KIND,
+                    key: "bx_forum",
+                    title_key: "dashboard.discussions",
+                    icon: "messages-square",
+                    path: "/discussions",
+                },
+            );
             Ok(DiscussionsInstalled)
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
@@ -180,7 +202,6 @@ impl Module for DiscussionsModule {
                 .merge(categories::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
-        dashboard::install(r);
     }
 }
 

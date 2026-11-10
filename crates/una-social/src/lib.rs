@@ -11,6 +11,7 @@ mod comments;
 pub mod events;
 mod fetch;
 mod interactions;
+pub mod kind;
 mod links;
 mod polls;
 mod reports;

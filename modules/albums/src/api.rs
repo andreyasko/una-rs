@@ -3,20 +3,19 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{
-    Audience, ContentState, Contexts, ItemPublished, Moderation, NewContent, ViewerCtx,
-};
+use una_content::{Audience, ContentState, ItemPublished, Moderation, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_files::{AlbumPlacement, FileItem};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, publish};
+use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::view::{self, Album};
-use crate::{AlbumsSettings, KIND, permissions};
+use crate::{AlbumsSettings, KIND, SPEC, permissions};
 
 const MAX_TEXT: usize = 50_000;
 
@@ -125,38 +124,13 @@ fn check_count(settings: &AlbumsSettings, existing: i64, adding: usize) -> Resul
     Ok(())
 }
 
-async fn resolve_audience(
-    state: &AppState,
-    author: Id,
-    context: Option<Id>,
-    requested: Audience,
-) -> Result<Audience> {
-    match context {
-        Some(context) => {
-            state
-                .ext::<Contexts>()
-                .posting_audience(state, author, context, requested)
-                .await
-        }
-        None if requested == Audience::Context => Err(Error::invalid(
-            "audience",
-            "context_required",
-            "Members-only albums need a group.",
-        )),
-        None => Ok(requested),
-    }
-}
-
 pub(crate) async fn load_album(
     state: &AppState,
     ctx: &ViewerCtx,
     id: Id,
     with_text: bool,
 ) -> Result<Album> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("album"));
-    }
+    kind::visible(state, ctx, &SPEC, id).await?;
     view::hydrate(state, ctx, view::rows(state, &[id]).await?, with_text)
         .await?
         .pop()
@@ -182,7 +156,8 @@ async fn create_album(
     let settings = state.settings().get::<AlbumsSettings>();
     let text = validate_text(&input.title, input.text_html.as_deref())?;
     check_count(&settings, 0, input.media_ids.len())?;
-    let audience = resolve_audience(&state, author, input.context_id, input.audience).await?;
+    let audience =
+        kind::resolve_audience(&state, &SPEC, author, input.context_id, input.audience).await?;
     state
         .ext::<Acl>()
         .consume(
@@ -194,22 +169,17 @@ async fn create_album(
         .await?;
     let id = state.new_id();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let checked = una_social::Checked {
-        viewer: &viewer,
-        text: &document(&text),
-        content_id: id,
-        edit: false,
-        ip: ip.0,
-        kind: "message",
-    };
-    let spam = una_social::check_content(&mut tx, &state, checked).await?;
-    let moderation = if spam == Moderation::Pending
-        || (settings.moderate_new_albums && !una_social::may_moderate(&state, &viewer.roles))
-    {
-        Moderation::Pending
-    } else {
-        Moderation::Approved
-    };
+    let moderation = kind::check_new(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &SPEC,
+        id,
+        &document(&text),
+        settings.moderate_new_albums,
+    )
+    .await?;
     una_content::insert(
         &mut tx,
         id,
@@ -281,15 +251,8 @@ async fn editable(
     ctx: &ViewerCtx,
     id: Id,
 ) -> Result<una_content::ContentMeta> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("album"));
-    }
-    if !ctx.owns(item.author_id) {
-        state
-            .ext::<Acl>()
-            .check(&viewer.roles, permissions::EDIT_ANY)?;
-    }
+    let item = kind::visible(state, ctx, &SPEC, id).await?;
+    kind::require_edit(state, viewer, ctx, &SPEC, &item)?;
     Ok(item)
 }
 
@@ -320,7 +283,8 @@ async fn update_album(
     )?;
     let audience = match changes.audience {
         Some(requested) => {
-            resolve_audience(&state, item.author_id, item.context_id, requested).await?
+            kind::resolve_audience(&state, &SPEC, item.author_id, item.context_id, requested)
+                .await?
         }
         None => current.audience,
     };
@@ -356,19 +320,7 @@ async fn update_album(
         .map_err(Error::from)?;
     }
     if text_changed {
-        una_social::check_edit(
-            &mut tx,
-            &state,
-            una_social::Checked {
-                viewer: &viewer,
-                text: &document(&text),
-                content_id: id,
-                edit: true,
-                ip: ip.0,
-                kind: "message",
-            },
-        )
-        .await?;
+        kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         una_social::index_text(&mut tx, &state, id, item.author_id, &document(&text)).await?;
     }
     tx.commit().await.map_err(Error::from)?;
@@ -384,24 +336,8 @@ async fn delete_album(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
-    let item = una_content::visible(state.db(), &ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("album").into());
-    }
-    let group_moderator = match (item.context_id, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
-            state
-                .ext::<Contexts>()
-                .moderates(&state, profile, context)
-                .await?
-        }
-        _ => false,
-    };
-    if !ctx.owns(item.author_id) && !group_moderator {
-        state
-            .ext::<Acl>()
-            .check(&viewer.roles, permissions::DELETE_ANY)?;
-    }
+    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
+    kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     sqlx::query!(
@@ -436,10 +372,7 @@ async fn add_items(
 ) -> ApiResult<(StatusCode, Json<Vec<FileItem>>)> {
     let maybe = MaybeViewer(Some(viewer.clone()));
     let ctx = ViewerCtx::load(&state, &maybe).await?;
-    let item = una_content::visible(state.db(), &ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("album").into());
-    }
+    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     if viewer.profile_id != Some(item.author_id) {
         return Err(Error::forbidden("not_album_author").into());
     }

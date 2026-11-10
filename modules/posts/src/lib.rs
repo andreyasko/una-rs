@@ -13,7 +13,6 @@
 
 mod api;
 mod browse;
-mod dashboard;
 pub mod events;
 mod view;
 
@@ -41,6 +40,17 @@ pub mod permissions {
     pub const MANAGE_CATEGORIES: &str = "posts.manage_categories";
 }
 
+/// Posts as the rules every kind shares see them.
+pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
+    kind: KIND,
+    noun: "post",
+    plural: "posts",
+    edit_any: permissions::EDIT_ANY,
+    delete_any: permissions::DELETE_ANY,
+    spam_kind: "blog-post",
+    review_exempt: permissions::MODERATE,
+};
+
 pub struct PostsModule;
 
 impl Module for PostsModule {
@@ -60,6 +70,17 @@ impl Module for PostsModule {
             state
                 .ext::<una_social::ModerationRegistry>()
                 .install(KIND, Arc::new(una_social::Announced));
+            una_social::kind::install_authored_tile(
+                &state,
+                una_social::kind::AuthoredTile {
+                    module: "posts",
+                    kind: KIND,
+                    key: "bx_posts",
+                    title_key: "dashboard.posts",
+                    icon: "file-text",
+                    path: "/posts",
+                },
+            );
             Ok(PostsInstalled)
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
@@ -169,7 +190,6 @@ impl Module for PostsModule {
                 .merge(browse::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
-        dashboard::install(r);
     }
 }
 

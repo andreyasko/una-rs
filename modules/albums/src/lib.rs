@@ -42,6 +42,17 @@ pub mod permissions {
     pub const DELETE_ANY: &str = "albums.delete_any";
 }
 
+/// Albums as the rules every kind shares see them.
+pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
+    kind: KIND,
+    noun: "album",
+    plural: "albums",
+    edit_any: permissions::EDIT_ANY,
+    delete_any: permissions::DELETE_ANY,
+    spam_kind: "message",
+    review_exempt: una_social::permissions::MODERATE,
+};
+
 pub struct AlbumsModule;
 
 impl Module for AlbumsModule {

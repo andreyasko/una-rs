@@ -56,6 +56,18 @@ pub mod permissions {
     pub const MODERATE: &str = "timeline.moderate";
 }
 
+/// Feed posts as the rules every kind shares see them. Moderators delete
+/// other people's; nobody edits them.
+pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
+    kind: KIND,
+    noun: "post",
+    plural: "posts",
+    edit_any: permissions::MODERATE,
+    delete_any: permissions::MODERATE,
+    spam_kind: "comment",
+    review_exempt: una_social::permissions::MODERATE,
+};
+
 pub struct TimelineModule;
 
 impl Module for TimelineModule {

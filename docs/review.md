@@ -158,12 +158,14 @@ code and comments that explain why. This is not slop.
 
 **Where a system was rebuilt beside an existing one:**
 
-- **Content kinds (partly closed in 0.3d).** The audience, visibility, edit,
+- **Content kinds (closed in 0.3d and 0.4a).** The audience, visibility, edit,
   delete, new-item moderation and edit-check rules, the keyset listing and
-  the dashboard tile now live once in `una_social::kind`, which posts,
-  events, albums, files, discussions and feed posts call. Still copied per
-  module: hydration (authors, marks, media, links), attachments and covers,
-  and the tail of each update handler.
+  the dashboard tile live once in `una_social::kind`, which posts, events,
+  albums, files, discussions and feed posts call. Since 0.4a a page of items
+  is filled in once by `kind::load` (authors, attachments, polls, link
+  previews, the viewer's marks, `can_edit` and `can_delete`); covers and
+  attachments go through `una_media`; a new item is announced with
+  `una_content::announce` and an edit saved with `set_shared`.
 - **Helpers copied per module (closed in 0.3).** The nullable `PATCH` field
   helper, the unique-violation mapping, email validation and
   `resolve_audience` each have one copy.
@@ -197,8 +199,9 @@ code and comments that explain why. This is not slop.
 
 **Other structure points:** handlers hold validation, SQL and publishing in
 one place (several are 160 lines), so there is no service layer to reuse from
-jobs or other modules. `una-content/src/lib.rs`, `agents/src/api.rs` and
-`una-realtime/src/lib.rs` each hold three or four concerns. There are 478
+jobs or other modules. `una-content`, the agents API and `una-realtime`,
+which each held three or four concerns in one file, are split by concern
+(0.4b). There are 478
 redundant `.map_err(Error::from)?` calls.
 
 **Tests.** `guardrails.rs` and the test app that runs the real change listener
@@ -408,13 +411,17 @@ Done in 0.3:
 
 0.4, the second half:
 
-- **Content-kind layer, second half:** hydration, attachments and covers, the
-  update tail; then a new plain kind should take a few hundred lines.
-- **Service functions** pulled out of the long handlers; split the three
-  large files.
+- **Content-kind layer, second half (done in 0.4a):** one page loader, one
+  attachment and cover rule, one announcement and shared-field save.
+- **Split the three large files (done in 0.4b).** Still to do: service
+  functions pulled out of the long handlers.
 - **Importer in CI** against a small UNA fixture database.
 - **Left from the write path:** a tombstone state and a job for deleting
-  groups; skipping inactive accounts in fan-out; `yarn.lock` in git.
+  groups (done in 0.4b: a deleted group's content goes in batches, then the
+  group); skipping inactive accounts in fan-out; `yarn.lock` in git.
+- **Found on the way (fixed):** the Studio dashboard counted "this week" by
+  the wall clock rather than the server's clock, so its test failed once the
+  test clock fell more than a week behind.
 - **The authorization walk** over every write in groups, files, events and
   the timeline, and each sync source's tombstones.
 

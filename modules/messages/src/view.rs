@@ -386,8 +386,11 @@ pub(crate) async fn load_message(
 ) -> Result<Message> {
     let rows = sqlx::query_as!(
         MessageRow,
-        r#"SELECT m.id AS "id: Id", m.conversation_id AS "conversation_id: Id", m.author_id AS "author_id: Id",
-                  m.body_html, m.body_text, m.created_at, m.edited_at, m.deleted_at IS NOT NULL AS "deleted!",
+        // The message's own columns are marked non-null: how sqlx reads a
+        // self-join's nullability depends on the plan Postgres picks.
+        r#"SELECT m.id AS "id!: Id", m.conversation_id AS "conversation_id!: Id", m.author_id AS "author_id?: Id",
+                  m.body_html AS "body_html!", m.body_text AS "body_text!", m.created_at AS "created_at!",
+                  m.edited_at AS "edited_at?", m.deleted_at IS NOT NULL AS "deleted!",
                   r.id AS "reply_id?: Id", r.author_id AS "reply_author_id?: Id", r.body_text AS "reply_text?",
                   r.deleted_at IS NOT NULL AS "reply_deleted?",
                   ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)

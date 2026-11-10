@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use una_content::{Card, CardSource, Cards};
+use una_content::{Card, CardSource, Cards, ItemPublished};
 use una_core::{FieldError, Id};
 use una_kernel::{
     AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, Job, Manifest, Module,

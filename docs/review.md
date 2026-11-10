@@ -440,17 +440,21 @@ Done in 0.3:
 
 - **Content-kind layer, second half (done in 0.4a):** one page loader, one
   attachment and cover rule, one announcement and shared-field save.
-- **Split the three large files (done in 0.4b).** Still to do: service
-  functions pulled out of the long handlers.
-- **Importer in CI** against a small UNA fixture database.
+- **Split the three large files (done in 0.4b).** Service functions out of
+  the long handlers: begun with media, where uploads and imports now share
+  one `record` and the upload handler is a flow of small steps. Comments,
+  conversations, sign-up and the content kinds' updates are next.
+- **Importer in CI (done):** a synthetic UNA fixture in MariaDB, loaded in
+  CI and by the compose file.
 - **Left from the write path:** a tombstone state and a job for deleting
   groups (done in 0.4b: a deleted group's content goes in batches, then the
-  group); skipping inactive accounts in fan-out; `yarn.lock` in git.
+  group); `yarn.lock` in git (done). Still to do: skipping inactive
+  accounts in fan-out, with their inbox rebuilt when they return.
 - **Found on the way (fixed):** the Studio dashboard counted "this week" by
   the wall clock rather than the server's clock, so its test failed once the
   test clock fell more than a week behind.
-- **The authorization walk** over every write in groups, files, events and
-  the timeline, and each sync source's tombstones.
+- **The authorization walk (done in 0.4c):** one high, four medium and
+  five low findings closed; see Security.
 
 ### Phase 2: the contract is the product (two to three weeks)
 

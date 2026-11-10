@@ -516,6 +516,73 @@ pub async fn replace_attachments(
     Ok(())
 }
 
+/// An item's cover and its other uploads as one list of attachments: the
+/// cover first, without repeats.
+pub fn with_cover(cover: Option<Id>, media: &[Id]) -> Vec<Id> {
+    let mut all: Vec<Id> = cover.into_iter().collect();
+    for id in media {
+        if !all.contains(id) {
+            all.push(*id);
+        }
+    }
+    all
+}
+
+/// Fails with `too_many` when an item would have more than `max`
+/// attachments.
+pub fn check_count(count: usize, max: u32) -> Result<()> {
+    if count > max as usize {
+        return Err(Error::invalid(
+            "media_ids",
+            "too_many",
+            format!("Attach at most {max}."),
+        ));
+    }
+    Ok(())
+}
+
+/// Applies an edit to an item's cover and attachments. A new list (`media`)
+/// replaces the old one, with `cover` first. A new cover alone joins the
+/// attachments already there. Either way the item keeps at most `max`.
+pub async fn change_attachments(
+    conn: &mut PgConnection,
+    account_id: Id,
+    content_id: Id,
+    cover: Option<Id>,
+    cover_changed: bool,
+    media: Option<&[Id]>,
+    max: u32,
+) -> Result<()> {
+    let all = match (media, cover) {
+        (Some(media), _) => with_cover(cover, media),
+        (None, Some(cover)) if cover_changed => {
+            let mut keep: Vec<Id> = sqlx::query_scalar!(
+                r#"SELECT id AS "id: Id" FROM media WHERE content_id = $1 ORDER BY position"#,
+                content_id.get()
+            )
+            .fetch_all(&mut *conn)
+            .await?;
+            if !keep.contains(&cover) {
+                keep.insert(0, cover);
+            }
+            keep
+        }
+        _ => return Ok(()),
+    };
+    check_count(all.len(), max)?;
+    replace_attachments(conn, account_id, content_id, &all).await
+}
+
+/// An item's attachments as its cover and the rest.
+pub fn split_cover(attached: Vec<Media>, cover: Option<Id>) -> (Option<Media>, Vec<Media>) {
+    let Some(cover) = cover else {
+        return (None, attached);
+    };
+    let (covers, rest): (Vec<Media>, Vec<Media>) =
+        attached.into_iter().partition(|m| m.id == cover);
+    (covers.into_iter().next(), rest)
+}
+
 /// Keeps the account's own unattached uploads for something other than
 /// content, such as a message: they stop expiring and can't be used again.
 /// Fails without changes if any id isn't such an upload. The caller

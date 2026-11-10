@@ -5,7 +5,6 @@ use axum::extract::State;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
-use una_acl::Acl;
 use una_content::{ViewerCtx, push_visible};
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::MaybeViewer;
@@ -15,7 +14,6 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::permissions;
 use crate::view::{self, Event};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -129,18 +127,7 @@ async fn list_events(
         id: Id::from_raw(k.id),
     });
     let ids: Vec<Id> = page.items.iter().map(|k| Id::from_raw(k.id)).collect();
-    let edit_any = viewer
-        .0
-        .as_ref()
-        .is_some_and(|v| state.ext::<Acl>().allows(&v.roles, permissions::EDIT_ANY));
-    let events = view::hydrate(
-        &state,
-        &ctx,
-        view::rows(&state, &ids).await?,
-        false,
-        edit_any,
-    )
-    .await?;
+    let events = view::hydrate(&state, &ctx, view::rows(&state, &ids).await?, false).await?;
     Ok(Json(Page {
         items: events,
         next_cursor: page.next_cursor,

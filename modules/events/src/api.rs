@@ -5,7 +5,7 @@ use serde::Deserialize;
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{Audience, ContentState, ItemPublished, Moderation, NewContent, ViewerCtx};
+use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
@@ -258,25 +258,6 @@ fn validate(fields: &Fields<'_>) -> Result<Validated> {
     }
 }
 
-/// Cover first, then the rest, without repeats.
-fn attachments(cover: Option<Id>, media: &[Id]) -> Vec<Id> {
-    let mut all: Vec<Id> = cover.into_iter().collect();
-    for id in media {
-        if !all.contains(id) {
-            all.push(*id);
-        }
-    }
-    all
-}
-
-fn too_many(settings: &EventsSettings) -> Error {
-    Error::invalid(
-        "media_ids",
-        "too_many",
-        format!("Attach at most {}.", settings.max_attachments),
-    )
-}
-
 /// The text an event is searched, tagged and checked by.
 fn document(text: &Validated) -> String {
     let mut doc = format!("{}\n{}", text.title, text.summary);
@@ -292,17 +273,12 @@ fn document(text: &Validated) -> String {
 pub(crate) async fn load_event(
     state: &AppState,
     ctx: &ViewerCtx,
-    viewer: &MaybeViewer,
     id: Id,
     with_body: bool,
 ) -> Result<Event> {
     kind::visible(state, ctx, &SPEC, id).await?;
-    let edit_any = viewer
-        .0
-        .as_ref()
-        .is_some_and(|v| kind::edits_any(state, v, &SPEC));
     let rows = view::rows(state, &[id]).await?;
-    view::hydrate(state, ctx, rows, with_body, edit_any)
+    view::hydrate(state, ctx, rows, with_body)
         .await?
         .pop()
         .ok_or(Error::not_found("event"))
@@ -348,10 +324,8 @@ async fn create_event(
     })?;
     let audience =
         kind::resolve_audience(&state, &SPEC, author, input.context_id, input.audience).await?;
-    let media = attachments(input.cover_media_id, &input.media_ids);
-    if media.len() > settings.max_attachments as usize {
-        return Err(too_many(&settings).into());
-    }
+    let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
+    una_media::check_count(media.len(), settings.max_attachments)?;
     let acl = state.ext::<Acl>();
     acl.consume(
         state.db(),
@@ -374,22 +348,18 @@ async fn create_event(
         settings.moderate_new_events,
     )
     .await?;
-    una_content::insert(
-        &mut tx,
-        id,
-        &NewContent {
-            kind: KIND,
-            author_id: author,
-            anonymous: false,
-            context_id: input.context_id,
-            audience,
-            state: state_now,
-            moderation,
-            publish_at: None,
-            comments_enabled: input.comments_enabled,
-        },
-    )
-    .await?;
+    let new = NewContent {
+        kind: KIND,
+        author_id: author,
+        anonymous: false,
+        context_id: input.context_id,
+        audience,
+        state: state_now,
+        moderation,
+        publish_at: None,
+        comments_enabled: input.comments_enabled,
+    };
+    una_content::insert(&mut tx, id, &new).await?;
     una_media::attach(&mut tx, viewer.account_id, id, &media).await?;
     sqlx::query!(
         "INSERT INTO events (id, title, summary, body_html, body_text, cover_media_id, starts_at, ends_at,
@@ -413,15 +383,11 @@ async fn create_event(
     .await
     .map_err(Error::from)?;
     index(&mut tx, &state, id, author, &text).await?;
-    if state_now == ContentState::Published && moderation == Moderation::Approved {
-        let event = ItemPublished::new(KIND, id, author, false, input.context_id);
-        publish(&mut tx, state.ids(), &event).await?;
-    }
+    una_content::announce(&mut tx, &state, id, &new).await?;
     tx.commit().await.map_err(Error::from)?;
 
-    let maybe = MaybeViewer(Some(viewer));
-    let ctx = ViewerCtx::load(&state, &maybe).await?;
-    let event = load_event(&state, &ctx, &maybe, id, true).await?;
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let event = load_event(&state, &ctx, id, true).await?;
     Ok((StatusCode::CREATED, Json(event)))
 }
 
@@ -446,7 +412,7 @@ async fn get_event(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Event>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    Ok(Json(load_event(&state, &ctx, &viewer, id, true).await?))
+    Ok(Json(load_event(&state, &ctx, id, true).await?))
 }
 
 /// Edits an event: its author, or staff with `events.edit_any`.
@@ -469,8 +435,7 @@ async fn update_event(
     Json(changes): Json<EventChanges>,
 ) -> ApiResult<Json<Event>> {
     viewer.require_profile()?;
-    let maybe = MaybeViewer(Some(viewer.clone()));
-    let ctx = ViewerCtx::load(&state, &maybe).await?;
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = visible_event(&state, &ctx, id).await?;
     kind::require_edit(&state, &viewer, &ctx, &SPEC, &item)?;
     let current = view::rows(&state, &[id])
@@ -519,36 +484,21 @@ async fn update_event(
     };
     let cover = changes.cover_media_id.unwrap_or(current.cover_media_id);
     let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
-    let was_published = item.published_at.is_some();
-    if was_published && new_state == ContentState::Draft {
+    if item.published_at.is_some() && new_state == ContentState::Draft {
         return Err(Error::conflict("already_published").into());
     }
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    if let Some(media) = &changes.media_ids {
-        let all = attachments(cover, media);
-        if all.len() > settings.max_attachments as usize {
-            return Err(too_many(&settings).into());
-        }
-        una_media::replace_attachments(&mut tx, viewer.account_id, id, &all).await?;
-    } else if cover != current.cover_media_id
-        && let Some(cover) = cover
-    {
-        let mut keep: Vec<Id> = sqlx::query_scalar!(
-            r#"SELECT id AS "id: Id" FROM media WHERE content_id = $1 ORDER BY position"#,
-            id.get()
-        )
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(Error::from)?;
-        if !keep.contains(&cover) {
-            keep.insert(0, cover);
-        }
-        if keep.len() > settings.max_attachments as usize {
-            return Err(too_many(&settings).into());
-        }
-        una_media::replace_attachments(&mut tx, viewer.account_id, id, &keep).await?;
-    }
+    una_media::change_attachments(
+        &mut tx,
+        viewer.account_id,
+        id,
+        cover,
+        cover != current.cover_media_id,
+        changes.media_ids.as_deref(),
+        settings.max_attachments,
+    )
+    .await?;
     sqlx::query!(
         "UPDATE events SET title = $2, summary = $3, body_html = $4, body_text = $5, cover_media_id = $6,
                            starts_at = $7, ends_at = $8, all_day = $9, timezone = $10, location = $11,
@@ -571,15 +521,8 @@ async fn update_event(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    sqlx::query!(
-        "UPDATE content SET audience = $2, comments_enabled = $3, updated_at = now() WHERE id = $1",
-        id.get(),
-        audience as Audience,
-        changes.comments_enabled.unwrap_or(current.comments_enabled),
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
+    una_content::set_shared(&mut tx, id, audience, comments_enabled).await?;
     if new_state != item.state {
         una_content::set_state(&mut tx, id, new_state).await?;
     }
@@ -589,18 +532,13 @@ async fn update_event(
             kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }
-    if !was_published
-        && new_state == ContentState::Published
-        && item.moderation == Moderation::Approved
-        && !held
-    {
-        let event = ItemPublished::of(&item);
-        publish(&mut tx, state.ids(), &event).await?;
+    if item.first_published_by(new_state, held) {
+        publish(&mut tx, state.ids(), &ItemPublished::of(&item)).await?;
     } else {
         publish(&mut tx, state.ids(), &EventUpdated { event_id: id }).await?;
     }
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(load_event(&state, &ctx, &maybe, id, true).await?))
+    Ok(Json(load_event(&state, &ctx, id, true).await?))
 }
 
 /// Deletes an event: its author, a moderator of the group it's in, or
@@ -618,7 +556,7 @@ async fn delete_event(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = visible_event(&state, &ctx, id).await?;
     kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;

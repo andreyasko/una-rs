@@ -10,8 +10,10 @@ use una_core::{Id, Result};
 use una_identity::Profile;
 use una_kernel::AppState;
 use una_media::Media;
-use una_social::ViewerMarks;
+use una_social::kind::{self, Needs, Subject};
 use utoipa::ToSchema;
+
+use crate::SPEC;
 
 use crate::attendance::RsvpStatus;
 
@@ -103,6 +105,16 @@ pub(crate) struct Row {
     pub(crate) views: i64,
 }
 
+impl Row {
+    fn subject(&self) -> Subject {
+        Subject {
+            id: self.id,
+            author_id: self.author_id,
+            context_id: self.context_id,
+        }
+    }
+}
+
 /// Rows for `ids`, in the order given; ids that don't exist are skipped.
 /// Callers have already checked visibility.
 pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
@@ -121,8 +133,7 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
     )
     .fetch_all(state.db().ro())
     .await?;
-    let order: HashMap<Id, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    rows.sort_by_key(|r| order.get(&r.id).copied().unwrap_or(usize::MAX));
+    kind::in_order(&mut rows, ids, |r| r.id);
     Ok(rows)
 }
 
@@ -144,45 +155,31 @@ async fn answers(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Result<HashMa
 }
 
 /// Turns rows into events with authors, media and the viewer's answers, in
-/// four queries.
+/// a fixed number of queries.
 pub(crate) async fn hydrate(
     state: &AppState,
     ctx: &ViewerCtx,
     rows: Vec<Row>,
     with_body: bool,
-    can_edit_any: bool,
 ) -> Result<Vec<Event>> {
-    let author_ids: Vec<Id> = rows.iter().map(|r| r.author_id).collect();
+    let subjects: Vec<Subject> = rows.iter().map(Row::subject).collect();
     let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let contexts = state.ext::<una_content::Contexts>();
-    let (authors, mut media, marks, answers, moderated) = futures::try_join!(
-        una_identity::load_profiles_by_ids(state, &author_ids),
-        una_media::for_content(state, &ids),
-        ViewerMarks::load(state, ctx, &ids),
+    let needs = Needs {
+        media: true,
+        ..Needs::default()
+    };
+    let (mut loaded, answers) = futures::try_join!(
+        kind::load(state, ctx, &subjects, &[], needs),
         answers(state, ctx, &ids),
-        contexts.moderated(state, ctx, rows.iter().map(|r| r.context_id)),
     )?;
-    let authors: HashMap<Id, Profile> = authors.into_iter().map(|p| (p.id, p)).collect();
-    let delete_any = state.ext::<una_acl::Acl>().allows(
-        &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
-        crate::permissions::DELETE_ANY,
-    );
 
     Ok(rows
         .into_iter()
         .map(|r| {
-            let owner = ctx.owns(r.author_id);
-            let attached = media.remove(&r.id).unwrap_or_default();
-            let cover = r
-                .cover_media_id
-                .and_then(|cover| attached.iter().find(|m| m.id == cover).cloned());
-            let viewer = marks
-                .viewer(
-                    r.id,
-                    r.comments_enabled,
-                    owner || can_edit_any,
-                    owner || delete_any || r.context_id.is_some_and(|c| moderated.contains(&c)),
-                )
+            let subject = r.subject();
+            let (cover, media) = una_media::split_cover(loaded.media(r.id), r.cover_media_id);
+            let viewer = loaded
+                .viewer(&SPEC, &subject, r.comments_enabled)
                 .map(|v| EventViewer {
                     rsvp: answers.get(&r.id).copied(),
                     reaction: v.reaction,
@@ -197,16 +194,13 @@ pub(crate) async fn hydrate(
                 title: r.title,
                 summary: r.summary,
                 body_html: with_body.then_some(r.body_html),
-                author: authors.get(&r.author_id).cloned(),
+                author: loaded.profile(r.author_id),
                 context_id: r.context_id,
                 audience: r.audience,
                 state: r.state,
                 moderation: r.moderation,
                 cover,
-                media: attached
-                    .into_iter()
-                    .filter(|m| Some(m.id) != r.cover_media_id)
-                    .collect(),
+                media,
                 starts_at: r.starts_at,
                 ends_at: r.ends_at,
                 all_day: r.all_day,

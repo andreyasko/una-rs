@@ -225,7 +225,7 @@ async fn list_discussions(
     let page = kind::page_ids(&state, sql, "d.id", key, &request).await?;
     let ids: Vec<Id> = pinned.into_iter().chain(page.items).collect();
     let rows = view::rows(&state, &ids).await?;
-    let items = view::hydrate(&state, &ctx, &viewer, rows, false).await?;
+    let items = view::hydrate(&state, &ctx, rows, false).await?;
     Ok(Json(Page {
         items,
         next_cursor: page.next_cursor,

@@ -555,3 +555,64 @@ async fn covers_attachments_categories_and_sorts(pool: PgPool) {
         (Value::Null, 0)
     );
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_new_cover_counts_as_an_attachment(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_posts::PostsSettings {
+                max_attachments: 1,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let cover = app.upload(&ana.auth, "cover.jpg", &jpeg()).await.body["id"].clone();
+    let photo = app.upload(&ana.auth, "photo.jpg", &jpeg()).await.body["id"].clone();
+
+    let both = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "x", "body_html": "y", "cover_media_id": cover, "media_ids": [photo] }),
+        )
+        .await;
+    assert_eq!(both.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let created = post(
+        &app,
+        &ana,
+        json!({ "title": "One", "body_html": "<p>a</p>", "media_ids": [photo] }),
+    )
+    .await;
+    let path = format!("/api/v1/posts/{}", created["id"].as_str().unwrap());
+    // A cover that isn't attached yet would be a second attachment.
+    let over = app
+        .patch(&path, &ana.auth, json!({ "cover_media_id": cover }))
+        .await;
+    assert_eq!(over.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let unchanged = app.get(&path, &ana.auth).await.body;
+    assert_eq!(
+        (
+            unchanged["cover"].clone(),
+            unchanged["media"].as_array().unwrap().len()
+        ),
+        (Value::Null, 1)
+    );
+    // The attachment it has can become its cover.
+    let covered = app
+        .patch(&path, &ana.auth, json!({ "cover_media_id": photo }))
+        .await
+        .body;
+    assert_eq!(
+        (
+            covered["cover"]["id"].clone(),
+            covered["media"].as_array().unwrap().len()
+        ),
+        (photo, 0)
+    );
+}

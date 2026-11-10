@@ -7,16 +7,21 @@
 //! The kind's own table, its input and output types, its card and its
 //! routes stay in its module.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Postgres, QueryBuilder};
-use una_acl::Acl;
+use una_acl::{Acl, RoleSet};
 use una_content::{Audience, ContentMeta, Contexts, Moderation, ViewerCtx};
 use una_core::{Error, Id, Page, PageRequest, Result};
-use una_identity::{MaybeViewer, Viewer};
+use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::AppState;
+use una_media::Media;
+
+use crate::{ItemViewer, LinkPreview, Poll, ViewerMarks};
 
 /// A content kind, as the shared rules need to know it.
 #[derive(Debug, Clone, Copy)]
@@ -335,4 +340,152 @@ pub async fn list_ids(
     una_content::push_visible(&mut sql, "c", ctx);
     filter(&mut sql);
     page_ids(state, sql, "c.id", key, request).await
+}
+
+/// Puts rows read with `= ANY(ids)` back in the order of `ids`.
+pub fn in_order<R>(rows: &mut [R], ids: &[Id], id: impl Fn(&R) -> Id) {
+    let order: HashMap<Id, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    rows.sort_by_key(|r| order.get(&id(r)).copied().unwrap_or(usize::MAX));
+}
+
+/// The start of `text`, cut at a word and marked with an ellipsis when it
+/// is longer than `length` characters.
+pub fn excerpt(text: &str, length: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= length {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(length).collect();
+    if let Some(space) = cut.rfind(char::is_whitespace) {
+        cut.truncate(space);
+    }
+    cut.push('…');
+    cut
+}
+
+/// One item of a page, as the shared loading needs to know it.
+#[derive(Debug, Clone, Copy)]
+pub struct Subject {
+    pub id: Id,
+    pub author_id: Id,
+    pub context_id: Option<Id>,
+}
+
+/// What a page's items show from the shared tables, besides their authors
+/// and the viewer's marks. Each costs one query for the page.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Needs {
+    pub media: bool,
+    pub polls: bool,
+    pub links: bool,
+}
+
+/// What a page of items shows beyond its own rows: authors, attachments,
+/// polls, link previews, and what the viewer has done and may do. Loaded
+/// once for the page by [`load`], whatever the page's length.
+pub struct Loaded<'a> {
+    ctx: &'a ViewerCtx,
+    acl: Arc<Acl>,
+    roles: RoleSet,
+    profiles: HashMap<Id, Profile>,
+    media: HashMap<Id, Vec<Media>>,
+    polls: HashMap<Id, Poll>,
+    links: HashMap<Id, Vec<LinkPreview>>,
+    marks: ViewerMarks,
+}
+
+/// Loads what `subjects` show. `profiles` names profiles to load besides
+/// the authors, such as whoever replied last.
+pub async fn load<'a>(
+    state: &AppState,
+    ctx: &'a ViewerCtx,
+    subjects: &[Subject],
+    profiles: &[Id],
+    needs: Needs,
+) -> Result<Loaded<'a>> {
+    let ids: Vec<Id> = subjects.iter().map(|s| s.id).collect();
+    let mut profile_ids: Vec<Id> = subjects.iter().map(|s| s.author_id).collect();
+    profile_ids.extend_from_slice(profiles);
+    // Polls and links read nothing for no items.
+    let none: &[Id] = &[];
+    let media = async {
+        if needs.media {
+            una_media::for_content(state, &ids).await
+        } else {
+            Ok(HashMap::new())
+        }
+    };
+    let (profiles, media, polls, links, marks) = futures::try_join!(
+        una_identity::load_profiles_by_ids(state, &profile_ids),
+        media,
+        crate::polls_for(state, ctx, if needs.polls { &ids } else { none }),
+        crate::links_for(state, if needs.links { &ids } else { none }),
+        ViewerMarks::load(state, ctx, &ids),
+    )?;
+    Ok(Loaded {
+        ctx,
+        acl: state.ext::<Acl>(),
+        roles: RoleSet::from_names(ctx.roles.iter().cloned()),
+        profiles: profiles.into_iter().map(|p| (p.id, p)).collect(),
+        media,
+        polls,
+        links,
+        marks,
+    })
+}
+
+impl Loaded<'_> {
+    pub fn profile(&self, id: Id) -> Option<Profile> {
+        self.profiles.get(&id).cloned()
+    }
+
+    /// The item's attachments, in order. They can be taken once.
+    pub fn media(&mut self, id: Id) -> Vec<Media> {
+        self.media.remove(&id).unwrap_or_default()
+    }
+
+    pub fn poll(&mut self, id: Id) -> Option<Poll> {
+        self.polls.remove(&id)
+    }
+
+    pub fn links(&mut self, id: Id) -> Vec<LinkPreview> {
+        self.links.remove(&id).unwrap_or_default()
+    }
+
+    /// Whether the viewer wrote the item.
+    pub fn owns(&self, subject: &Subject) -> bool {
+        self.ctx.owns(subject.author_id)
+    }
+
+    /// Whether the viewer holds `permission`.
+    pub fn allows(&self, permission: &str) -> bool {
+        self.acl.allows(&self.roles, permission)
+    }
+
+    /// Whether the viewer moderates items like this one: they hold the
+    /// kind's delete-any permission or moderate the group it is in.
+    pub fn moderates(&self, spec: &KindSpec, subject: &Subject) -> bool {
+        self.allows(spec.delete_any)
+            || subject
+                .context_id
+                .is_some_and(|c| self.ctx.moderates.contains(&c))
+    }
+
+    /// What the viewer has done with the item and may do with it, as
+    /// [`require_edit`] and [`require_delete`] would decide; `None` for a
+    /// guest. `comments_open` is whether the item takes comments now.
+    pub fn viewer(
+        &self,
+        spec: &KindSpec,
+        subject: &Subject,
+        comments_open: bool,
+    ) -> Option<ItemViewer> {
+        let owner = self.owns(subject);
+        self.marks.viewer(
+            subject.id,
+            comments_open,
+            owner || self.allows(spec.edit_any),
+            owner || self.moderates(spec, subject),
+        )
+    }
 }

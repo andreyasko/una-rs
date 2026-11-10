@@ -3,7 +3,6 @@
 //! query, so pages are always full.
 
 use serde::{Deserialize, Serialize};
-use una_acl::Acl;
 use una_content::{ContentState, ViewerCtx};
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{MaybeViewer, Viewer};
@@ -16,8 +15,8 @@ use utoipa_axum::routes;
 
 use axum::extract::State;
 
+use crate::KIND;
 use crate::view::{self, Post};
-use crate::{KIND, permissions};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -116,19 +115,7 @@ async fn list_posts(
         },
     )
     .await?;
-    let ids = page.items;
-    let edit_any = viewer
-        .0
-        .as_ref()
-        .is_some_and(|v| state.ext::<Acl>().allows(&v.roles, permissions::EDIT_ANY));
-    let posts = view::hydrate(
-        &state,
-        &ctx,
-        view::rows(&state, &ids).await?,
-        false,
-        edit_any,
-    )
-    .await?;
+    let posts = view::hydrate(&state, &ctx, view::rows(&state, &page.items).await?, false).await?;
     Ok(Json(Page {
         items: posts,
         next_cursor: page.next_cursor,
@@ -181,14 +168,7 @@ async fn my_posts(
     .map_err(Error::from)?;
     let page = Page::from_overfetch(ids, request.limit(), |id| MineCursor(*id));
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer))).await?;
-    let posts = view::hydrate(
-        &state,
-        &ctx,
-        view::rows(&state, &page.items).await?,
-        false,
-        false,
-    )
-    .await?;
+    let posts = view::hydrate(&state, &ctx, view::rows(&state, &page.items).await?, false).await?;
     Ok(Json(Page {
         items: posts,
         next_cursor: page.next_cursor,

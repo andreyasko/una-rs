@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{Audience, ContentState, ItemPublished, Moderation, NewContent, ViewerCtx};
+use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
@@ -190,31 +190,15 @@ async fn check_category(state: &AppState, category: Option<Id>) -> Result<()> {
     Ok(())
 }
 
-/// Cover first, then the rest, without repeats.
-fn attachments(cover: Option<Id>, media: &[Id]) -> Vec<Id> {
-    let mut all: Vec<Id> = cover.into_iter().collect();
-    for id in media {
-        if !all.contains(id) {
-            all.push(*id);
-        }
-    }
-    all
-}
-
 pub(crate) async fn load_post(
     state: &AppState,
     ctx: &ViewerCtx,
-    viewer: &MaybeViewer,
     id: Id,
     with_body: bool,
 ) -> Result<Post> {
     kind::visible(state, ctx, &SPEC, id).await?;
-    let edit_any = viewer
-        .0
-        .as_ref()
-        .is_some_and(|v| kind::edits_any(state, v, &SPEC));
     let rows = view::rows(state, &[id]).await?;
-    view::hydrate(state, ctx, rows, with_body, edit_any)
+    view::hydrate(state, ctx, rows, with_body)
         .await?
         .pop()
         .ok_or(Error::not_found("post"))
@@ -250,15 +234,8 @@ async fn create_post(
     if input.anonymous && !settings.allow_anonymous {
         return Err(Error::forbidden("anonymous_disabled").into());
     }
-    let media = attachments(input.cover_media_id, &input.media_ids);
-    if media.len() > settings.max_attachments as usize {
-        return Err(Error::invalid(
-            "media_ids",
-            "too_many",
-            format!("Attach at most {}.", settings.max_attachments),
-        )
-        .into());
-    }
+    let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
+    una_media::check_count(media.len(), settings.max_attachments)?;
     check_category(&state, input.category_id).await?;
     if let Some(poll) = &input.poll {
         una_social::check_poll(poll, "poll")?;
@@ -285,22 +262,18 @@ async fn create_post(
         settings.moderate_new_posts,
     )
     .await?;
-    una_content::insert(
-        &mut tx,
-        id,
-        &NewContent {
-            kind: KIND,
-            author_id: author,
-            anonymous: input.anonymous,
-            context_id: input.context_id,
-            audience,
-            state: state_now,
-            moderation,
-            publish_at,
-            comments_enabled: input.comments_enabled,
-        },
-    )
-    .await?;
+    let new = NewContent {
+        kind: KIND,
+        author_id: author,
+        anonymous: input.anonymous,
+        context_id: input.context_id,
+        audience,
+        state: state_now,
+        moderation,
+        publish_at,
+        comments_enabled: input.comments_enabled,
+    };
+    una_content::insert(&mut tx, id, &new).await?;
     una_media::attach(&mut tx, viewer.account_id, id, &media).await?;
     sqlx::query!(
         "INSERT INTO posts (id, title, summary, body_html, body_text, cover_media_id, category_id, reading_minutes)
@@ -322,18 +295,11 @@ async fn create_post(
         una_social::create_poll(&mut tx, &state, id, poll, "poll").await?;
     }
     index(&mut tx, &state, id, author, &text).await?;
-    if state_now == ContentState::Published && moderation == Moderation::Approved {
-        publish(
-            &mut tx,
-            state.ids(),
-            &ItemPublished::new(KIND, id, author, input.anonymous, input.context_id),
-        )
-        .await?;
-    }
+    una_content::announce(&mut tx, &state, id, &new).await?;
     tx.commit().await.map_err(Error::from)?;
 
-    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
-    let post = load_post(&state, &ctx, &MaybeViewer(Some(viewer)), id, true).await?;
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let post = load_post(&state, &ctx, id, true).await?;
     Ok((StatusCode::CREATED, Json(post)))
 }
 
@@ -384,7 +350,7 @@ async fn get_post(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Post>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    Ok(Json(load_post(&state, &ctx, &viewer, id, true).await?))
+    Ok(Json(load_post(&state, &ctx, id, true).await?))
 }
 
 /// Fields to change; omitted ones stay. Changing the title, summary or
@@ -425,7 +391,7 @@ async fn update_post(
     Json(changes): Json<PostChanges>,
 ) -> ApiResult<Json<Post>> {
     let editor = viewer.require_profile()?;
-    let (maybe, ctx) = kind::viewer_ctx(&state, &viewer).await?;
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     kind::require_edit(&state, &viewer, &ctx, &SPEC, &item)?;
     let current = view::rows(&state, &[id])
@@ -474,32 +440,16 @@ async fn update_post(
     };
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    if let Some(media) = &changes.media_ids {
-        let all = attachments(cover, media);
-        if all.len() > settings.max_attachments as usize {
-            return Err(Error::invalid(
-                "media_ids",
-                "too_many",
-                format!("Attach at most {}.", settings.max_attachments),
-            )
-            .into());
-        }
-        una_media::replace_attachments(&mut tx, viewer.account_id, id, &all).await?;
-    } else if cover != current.cover_media_id
-        && let Some(cover) = cover
-    {
-        let mut keep: Vec<Id> = sqlx::query_scalar!(
-            r#"SELECT id AS "id: Id" FROM media WHERE content_id = $1 ORDER BY position"#,
-            id.get()
-        )
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(Error::from)?;
-        if !keep.contains(&cover) {
-            keep.insert(0, cover);
-        }
-        una_media::replace_attachments(&mut tx, viewer.account_id, id, &keep).await?;
-    }
+    una_media::change_attachments(
+        &mut tx,
+        viewer.account_id,
+        id,
+        cover,
+        cover != current.cover_media_id,
+        changes.media_ids.as_deref(),
+        settings.max_attachments,
+    )
+    .await?;
     let revision = if text_changed {
         current.revision + 1
     } else {
@@ -542,17 +492,13 @@ async fn update_post(
         save_revision(&mut tx, id, revision, editor, &text).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }
-    if !was_published
-        && new_state == ContentState::Published
-        && item.moderation == Moderation::Approved
-        && !held
-    {
+    if item.first_published_by(new_state, held) {
         publish(&mut tx, state.ids(), &ItemPublished::of(&item)).await?;
     } else {
         publish(&mut tx, state.ids(), &PostUpdated { post_id: id }).await?;
     }
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(load_post(&state, &ctx, &maybe, id, true).await?))
+    Ok(Json(load_post(&state, &ctx, id, true).await?))
 }
 
 /// Deletes a post: its author, a moderator of the group it's in, or

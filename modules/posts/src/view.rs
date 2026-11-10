@@ -10,8 +10,11 @@ use una_core::{Id, Result};
 use una_identity::Profile;
 use una_kernel::AppState;
 use una_media::Media;
-use una_social::{ItemViewer, ViewerMarks};
+use una_social::ItemViewer;
+use una_social::kind::{self, Needs, Subject};
 use utoipa::ToSchema;
+
+use crate::SPEC;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[schema(as = PostCategory)]
@@ -89,6 +92,16 @@ pub(crate) struct Row {
     pub(crate) views: i64,
 }
 
+impl Row {
+    fn subject(&self) -> Subject {
+        Subject {
+            id: self.id,
+            author_id: self.author_id,
+            context_id: self.context_id,
+        }
+    }
+}
+
 /// Rows for `ids`, in the order given; ids that don't exist are skipped.
 /// Callers have already checked visibility.
 pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
@@ -107,69 +120,56 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
     )
     .fetch_all(state.db().ro())
     .await?;
-    let order: HashMap<Id, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    rows.sort_by_key(|r| order.get(&r.id).copied().unwrap_or(usize::MAX));
+    kind::in_order(&mut rows, ids, |r| r.id);
     Ok(rows)
 }
 
-/// Turns rows into posts with authors, categories and media, in five queries.
+/// Turns rows into posts with authors, categories and media, in a fixed
+/// number of queries.
 pub(crate) async fn hydrate(
     state: &AppState,
     ctx: &ViewerCtx,
     rows: Vec<Row>,
     with_body: bool,
-    can_edit_any: bool,
 ) -> Result<Vec<Post>> {
-    let author_ids: Vec<Id> = rows.iter().map(|r| r.author_id).collect();
-    let authors: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state, &author_ids)
-        .await?
-        .into_iter()
-        .map(|p| (p.id, p))
-        .collect();
+    let subjects: Vec<Subject> = rows.iter().map(Row::subject).collect();
     let category_ids: Vec<i64> = rows
         .iter()
         .filter_map(|r| r.category_id.map(Id::get))
         .collect();
-    let categories: HashMap<Id, Category> = sqlx::query_as!(
-        Category,
-        r#"SELECT id AS "id: Id", slug::text AS "slug!", name FROM post_categories WHERE id = ANY($1)"#,
-        &category_ids,
-    )
-    .fetch_all(state.db().ro())
-    .await?
-    .into_iter()
-    .map(|c| (c.id, c))
-    .collect();
-    let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let contexts = state.ext::<una_content::Contexts>();
-    let (mut media, marks, mut polls, mut links, moderated) = futures::try_join!(
-        una_media::for_content(state, &ids),
-        ViewerMarks::load(state, ctx, &ids),
-        una_social::polls_for(state, ctx, &ids),
-        una_social::links_for(state, &ids),
-        contexts.moderated(state, ctx, rows.iter().map(|r| r.context_id)),
-    )?;
-    let delete_any = state.ext::<una_acl::Acl>().allows(
-        &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
-        crate::permissions::DELETE_ANY,
-    );
+    let categories = async {
+        Ok::<_, una_core::Error>(
+            sqlx::query_as!(
+                Category,
+                r#"SELECT id AS "id: Id", slug::text AS "slug!", name FROM post_categories WHERE id = ANY($1)"#,
+                &category_ids,
+            )
+            .fetch_all(state.db().ro())
+            .await?,
+        )
+    };
+    let needs = Needs {
+        media: true,
+        polls: true,
+        links: true,
+    };
+    let (mut loaded, categories) =
+        futures::try_join!(kind::load(state, ctx, &subjects, &[], needs), categories)?;
+    let categories: HashMap<Id, Category> = categories.into_iter().map(|c| (c.id, c)).collect();
 
     Ok(rows
         .into_iter()
         .map(|r| {
-            let owner = ctx.owns(r.author_id);
-            let reveal = !r.anonymous || owner || ctx.staff;
-            let attached = media.remove(&r.id).unwrap_or_default();
-            let cover = r
-                .cover_media_id
-                .and_then(|cover| attached.iter().find(|m| m.id == cover).cloned());
+            let subject = r.subject();
+            let reveal = !r.anonymous || loaded.owns(&subject) || ctx.staff;
+            let (cover, media) = una_media::split_cover(loaded.media(r.id), r.cover_media_id);
             Post {
                 id: r.id,
                 title: r.title,
                 summary: r.summary,
                 body_html: with_body.then_some(r.body_html),
                 author: if reveal {
-                    authors.get(&r.author_id).cloned()
+                    loaded.profile(r.author_id)
                 } else {
                     None
                 },
@@ -180,12 +180,9 @@ pub(crate) async fn hydrate(
                 moderation: r.moderation,
                 category: r.category_id.and_then(|c| categories.get(&c).cloned()),
                 cover,
-                media: attached
-                    .into_iter()
-                    .filter(|m| Some(m.id) != r.cover_media_id)
-                    .collect(),
-                poll: polls.remove(&r.id),
-                links: links.remove(&r.id).unwrap_or_default(),
+                media,
+                poll: loaded.poll(r.id),
+                links: loaded.links(r.id),
                 reading_minutes: r.reading_minutes,
                 comments_enabled: r.comments_enabled,
                 featured: r.featured,
@@ -195,12 +192,7 @@ pub(crate) async fn hydrate(
                     views: r.views,
                 },
                 revision: r.revision,
-                viewer: marks.viewer(
-                    r.id,
-                    r.comments_enabled,
-                    owner || can_edit_any,
-                    owner || delete_any || r.context_id.is_some_and(|c| moderated.contains(&c)),
-                ),
+                viewer: loaded.viewer(&SPEC, &subject, r.comments_enabled),
                 published_at: r.published_at,
                 publish_at: r.publish_at,
                 created_at: r.created_at,

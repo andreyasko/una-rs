@@ -127,8 +127,7 @@ pub(crate) const FROM: &str = " FROM activities a JOIN content c ON c.id = a.obj
 /// visibility.
 pub(crate) async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Result<Vec<Activity>> {
     let mut rows = rows(state, ids).await?;
-    let order: HashMap<Id, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    rows.sort_by_key(|r| order.get(&r.id).copied().unwrap_or(usize::MAX));
+    una_social::kind::in_order(&mut rows, ids, |r| r.id);
     render(state, ctx, rows).await
 }
 

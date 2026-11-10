@@ -3,12 +3,12 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{Audience, ContentState, ItemPublished, Moderation, NewContent, ViewerCtx};
+use una_content::{Audience, ContentState, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result};
 use una_files::{AlbumPlacement, FileItem};
 use una_identity::{MaybeViewer, Viewer};
+use una_kernel::AppState;
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
-use una_kernel::{AppState, publish};
 use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -180,22 +180,18 @@ async fn create_album(
         settings.moderate_new_albums,
     )
     .await?;
-    una_content::insert(
-        &mut tx,
-        id,
-        &NewContent {
-            kind: KIND,
-            author_id: author,
-            anonymous: false,
-            context_id: input.context_id,
-            audience,
-            state: ContentState::Published,
-            moderation,
-            publish_at: None,
-            comments_enabled: input.comments_enabled,
-        },
-    )
-    .await?;
+    let new = NewContent {
+        kind: KIND,
+        author_id: author,
+        anonymous: false,
+        context_id: input.context_id,
+        audience,
+        state: ContentState::Published,
+        moderation,
+        publish_at: None,
+        comments_enabled: input.comments_enabled,
+    };
+    una_content::insert(&mut tx, id, &new).await?;
     sqlx::query!(
         "INSERT INTO albums (id, title, text_html, text) VALUES ($1, $2, $3, $4)",
         id.get(),
@@ -216,13 +212,10 @@ async fn create_album(
     };
     una_files::add_to_album(&mut tx, &state, &viewer, placement, &input.media_ids).await?;
     una_social::index_text(&mut tx, &state, id, author, &document(&text)).await?;
-    if moderation == Moderation::Approved {
-        let event = ItemPublished::new(KIND, id, author, false, input.context_id);
-        publish(&mut tx, state.ids(), &event).await?;
-    }
+    una_content::announce(&mut tx, &state, id, &new).await?;
     tx.commit().await.map_err(Error::from)?;
 
-    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer))).await?;
+    let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     Ok((
         StatusCode::CREATED,
         Json(load_album(&state, &ctx, id, true).await?),
@@ -299,15 +292,8 @@ async fn update_album(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    sqlx::query!(
-        "UPDATE content SET audience = $2, comments_enabled = $3, updated_at = now() WHERE id = $1",
-        id.get(),
-        audience as Audience,
-        changes.comments_enabled.unwrap_or(current.comments_enabled),
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
+    una_content::set_shared(&mut tx, id, audience, comments_enabled).await?;
     if audience != current.audience {
         sqlx::query!(
             "UPDATE content SET audience = $2, updated_at = now()

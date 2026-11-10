@@ -10,8 +10,11 @@ use una_core::{Id, Result};
 use una_identity::Profile;
 use una_kernel::AppState;
 use una_media::Media;
-use una_social::{ItemViewer, ViewerMarks};
+use una_social::ItemViewer;
+use una_social::kind::{self, Needs, Subject};
 use utoipa::ToSchema;
+
+use crate::SPEC;
 
 /// Album cards show this many photos and videos.
 const CARD_PREVIEW: i64 = 4;
@@ -75,17 +78,18 @@ pub(crate) struct Row {
     pub(crate) views: i64,
 }
 
+impl Row {
+    fn subject(&self) -> Subject {
+        Subject {
+            id: self.id,
+            author_id: self.author_id,
+            context_id: self.context_id,
+        }
+    }
+}
+
 pub(crate) fn excerpt(text: &str) -> String {
-    let text = text.trim();
-    if text.chars().count() <= EXCERPT_LENGTH {
-        return text.to_owned();
-    }
-    let mut cut: String = text.chars().take(EXCERPT_LENGTH).collect();
-    if let Some(space) = cut.rfind(char::is_whitespace) {
-        cut.truncate(space);
-    }
-    cut.push('…');
-    cut
+    kind::excerpt(text, EXCERPT_LENGTH)
 }
 
 /// Rows for `ids`, in the order given. Callers have already checked
@@ -106,8 +110,7 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
     )
     .fetch_all(state.db().ro())
     .await?;
-    let order: HashMap<Id, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    rows.sort_by_key(|r| order.get(&r.id).copied().unwrap_or(usize::MAX));
+    kind::in_order(&mut rows, ids, |r| r.id);
     Ok(rows)
 }
 
@@ -168,29 +171,25 @@ pub(crate) async fn hydrate(
     rows: Vec<Row>,
     with_text: bool,
 ) -> Result<Vec<Album>> {
-    let author_ids: Vec<Id> = rows.iter().map(|r| r.author_id).collect();
+    let subjects: Vec<Subject> = rows.iter().map(Row::subject).collect();
     let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let contexts = state.ext::<una_content::Contexts>();
-    let (authors, preview, counts, marks, mut links, moderated) = futures::try_join!(
-        una_identity::load_profiles_by_ids(state, &author_ids),
+    let needs = Needs {
+        links: true,
+        ..Needs::default()
+    };
+    let (mut loaded, preview, counts) = futures::try_join!(
+        kind::load(state, ctx, &subjects, &[], needs),
         preview_items(state.db().ro(), &ids, CARD_PREVIEW),
         item_counts(state, &ids),
-        ViewerMarks::load(state, ctx, &ids),
-        una_social::links_for(state, &ids),
-        contexts.moderated(state, ctx, rows.iter().map(|r| r.context_id)),
     )?;
+    // An album shows its items' media, not its own.
     let lent: Vec<Id> = preview.values().flatten().copied().collect();
     let mut media = una_media::for_content(state, &lent).await?;
-    let authors: HashMap<Id, Profile> = authors.into_iter().map(|p| (p.id, p)).collect();
-    let acl = state.ext::<una_acl::Acl>();
-    let roles = una_acl::RoleSet::from_names(ctx.roles.iter().cloned());
-    let edit_any = acl.allows(&roles, crate::permissions::EDIT_ANY);
-    let delete_any = acl.allows(&roles, crate::permissions::DELETE_ANY);
 
     Ok(rows
         .into_iter()
         .map(|r| {
-            let owner = ctx.owns(r.author_id);
+            let subject = r.subject();
             let preview: Vec<Media> = preview
                 .get(&r.id)
                 .into_iter()
@@ -203,12 +202,12 @@ pub(crate) async fn hydrate(
                 text_html: with_text.then_some(r.text_html),
                 title: r.title,
                 preview,
-                author: authors.get(&r.author_id).cloned(),
+                author: loaded.profile(r.author_id),
                 audience: r.audience,
                 context_id: r.context_id,
                 state: r.state,
                 moderation: r.moderation,
-                links: links.remove(&r.id).unwrap_or_default(),
+                links: loaded.links(r.id),
                 comments_enabled: r.comments_enabled,
                 featured: r.featured,
                 stats: AlbumStats {
@@ -217,12 +216,7 @@ pub(crate) async fn hydrate(
                     reactions: r.reactions,
                     views: r.views,
                 },
-                viewer: marks.viewer(
-                    r.id,
-                    r.comments_enabled,
-                    owner || edit_any,
-                    owner || delete_any || r.context_id.is_some_and(|c| moderated.contains(&c)),
-                ),
+                viewer: loaded.viewer(&SPEC, &subject, r.comments_enabled),
                 published_at: r.published_at,
                 created_at: r.created_at,
                 updated_at: r.updated_at,

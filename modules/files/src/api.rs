@@ -620,15 +620,8 @@ async fn update(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    sqlx::query!(
-        "UPDATE content SET audience = $2, comments_enabled = $3, updated_at = now() WHERE id = $1",
-        id.get(),
-        audience as Audience,
-        changes.comments_enabled.unwrap_or(current.comments_enabled),
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
+    una_content::set_shared(&mut tx, id, audience, comments_enabled).await?;
     if text_changed {
         let doc = document(&title, &text.body, current.embed_url.as_deref());
         if !text.body.text.is_empty() {

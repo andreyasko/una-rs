@@ -1,20 +1,20 @@
 //! The discussion as clients see it, loaded for many discussions in a
 //! fixed number of queries.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use una_acl::Acl;
-use una_content::{Audience, Contexts, ViewerCtx};
+use una_content::{Audience, ViewerCtx};
 use una_core::{Id, Result};
-use una_identity::{MaybeViewer, Profile};
+use una_identity::Profile;
 use una_kernel::AppState;
-use una_social::{ItemViewer, ViewerMarks};
+use una_social::ItemViewer;
+use una_social::kind::{self, Needs, Subject};
 use utoipa::ToSchema;
 
+use crate::SPEC;
 use crate::categories::Tree;
-use crate::permissions;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct CategoryRef {
@@ -112,6 +112,16 @@ pub(crate) struct Row {
     pub(crate) views: i64,
 }
 
+impl Row {
+    fn subject(&self) -> Subject {
+        Subject {
+            id: self.id,
+            author_id: self.author_id,
+            context_id: self.context_id,
+        }
+    }
+}
+
 /// Rows for `ids`, in the order given; ids that don't exist are skipped.
 /// Callers have already checked visibility.
 pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
@@ -132,8 +142,7 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
     )
     .fetch_all(state.db().rw())
     .await?;
-    let order: HashMap<Id, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    rows.sort_by_key(|r| order.get(&r.id).copied().unwrap_or(usize::MAX));
+    kind::in_order(&mut rows, ids, |r| r.id);
     Ok(rows)
 }
 
@@ -180,75 +189,53 @@ async fn personal(state: &AppState, profile: Id, ids: &[i64]) -> Result<HashMap<
 }
 
 /// Turns rows into discussions with authors, categories and the viewer's
-/// state, in four queries plus one per group the page touches.
+/// state, in a fixed number of queries.
 pub(crate) async fn hydrate(
     state: &AppState,
     ctx: &ViewerCtx,
-    viewer: &MaybeViewer,
     rows: Vec<Row>,
     with_body: bool,
 ) -> Result<Vec<Discussion>> {
-    let profile_ids: Vec<Id> = rows
-        .iter()
-        .flat_map(|r| [Some(r.author_id), r.last_reply_by])
-        .flatten()
-        .collect();
-    let profiles: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state, &profile_ids)
-        .await?
-        .into_iter()
-        .map(|p| (p.id, p))
-        .collect();
+    let subjects: Vec<Subject> = rows.iter().map(Row::subject).collect();
+    let repliers: Vec<Id> = rows.iter().filter_map(|r| r.last_reply_by).collect();
+    let needs = Needs {
+        polls: true,
+        links: true,
+        ..Needs::default()
+    };
+    let mut loaded = kind::load(state, ctx, &subjects, &repliers, needs).await?;
     let mut conn = state.db().ro().acquire().await?;
     let tree = Tree::load(&mut conn).await?;
     drop(conn);
-
-    let signed_in = viewer.0.as_ref().and_then(|v| v.profile_id.map(|p| (v, p)));
-    let item_ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let (marks, mut polls, mut links) = futures::try_join!(
-        ViewerMarks::load(state, ctx, &item_ids),
-        una_social::polls_for(state, ctx, &item_ids),
-        una_social::links_for(state, &item_ids),
-    )?;
-    let mut personal_state = HashMap::new();
-    let mut moderated = HashSet::new();
-    let mut staff = false;
-    if let Some((viewer, profile)) = signed_in {
-        let ids: Vec<i64> = rows.iter().map(|r| r.id.get()).collect();
-        personal_state = personal(state, profile, &ids).await?;
-        staff = state
-            .ext::<Acl>()
-            .allows(&viewer.roles, permissions::MODERATE);
-        if !staff {
-            moderated = state
-                .ext::<Contexts>()
-                .moderated(state, ctx, rows.iter().map(|r| r.context_id))
-                .await?;
+    let mut personal_state = match ctx.acting {
+        Some(profile) => {
+            let ids: Vec<i64> = rows.iter().map(|r| r.id.get()).collect();
+            personal(state, profile, &ids).await?
         }
-    }
+        None => HashMap::new(),
+    };
 
     Ok(rows
         .into_iter()
         .map(|r| {
-            let can_moderate = staff || r.context_id.is_some_and(|c| moderated.contains(&c));
-            let own = ctx.owns(r.author_id);
-            let viewer_state = signed_in
-                .zip(marks.viewer(r.id, !r.locked, own || staff, own || can_moderate))
-                .map(|(_, item)| {
-                    let mine = personal_state.remove(&r.id);
-                    ViewerState {
-                        item,
-                        subscribed: mine.as_ref().is_some_and(|m| m.subscribed),
-                        seen: mine.as_ref().is_some_and(|m| m.seen),
-                        unread_replies: mine.map_or(0, |m| m.unread),
-                        can_moderate,
-                    }
-                });
+            let subject = r.subject();
+            let can_moderate = loaded.moderates(&SPEC, &subject);
+            let viewer_state = loaded.viewer(&SPEC, &subject, !r.locked).map(|item| {
+                let mine = personal_state.remove(&r.id);
+                ViewerState {
+                    item,
+                    subscribed: mine.as_ref().is_some_and(|m| m.subscribed),
+                    seen: mine.as_ref().is_some_and(|m| m.seen),
+                    unread_replies: mine.map_or(0, |m| m.unread),
+                    can_moderate,
+                }
+            });
             Discussion {
                 id: r.id,
                 title: r.title,
                 excerpt: r.excerpt,
                 body_html: with_body.then_some(r.body_html),
-                author: profiles.get(&r.author_id).cloned(),
+                author: loaded.profile(r.author_id),
                 audience: r.audience,
                 context_id: r.context_id,
                 category: r
@@ -270,11 +257,11 @@ pub(crate) async fn hydrate(
                     reactions: r.reactions,
                     views: r.views,
                 },
-                poll: polls.remove(&r.id),
-                links: links.remove(&r.id).unwrap_or_default(),
+                poll: loaded.poll(r.id),
+                links: loaded.links(r.id),
                 last_reply: r.last_reply_id.map(|id| LastReply {
                     id,
-                    author: r.last_reply_by.and_then(|p| profiles.get(&p).cloned()),
+                    author: r.last_reply_by.and_then(|p| loaded.profile(p)),
                 }),
                 last_activity_at: r.last_activity_at,
                 viewer: viewer_state,

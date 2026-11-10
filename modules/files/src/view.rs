@@ -1,17 +1,15 @@
 //! Items as clients see them, loaded for many items in a fixed number of
 //! queries whatever families they mix.
 
-use std::collections::HashMap;
-
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use una_acl::{Acl, RoleSet};
 use una_content::{Audience, ContentState, Moderation, ViewerCtx};
 use una_core::{Id, Result};
 use una_identity::Profile;
 use una_kernel::AppState;
 use una_media::Media;
-use una_social::{ItemViewer, ViewerMarks};
+use una_social::ItemViewer;
+use una_social::kind::{self, Needs, Subject};
 use utoipa::ToSchema;
 
 use crate::Family;
@@ -85,17 +83,18 @@ pub(crate) struct Row {
     pub(crate) views: i64,
 }
 
+impl Row {
+    fn subject(&self) -> Subject {
+        Subject {
+            id: self.id,
+            author_id: self.author_id,
+            context_id: self.context_id,
+        }
+    }
+}
+
 pub(crate) fn excerpt(text: &str) -> String {
-    let text = text.trim();
-    if text.chars().count() <= EXCERPT_LENGTH {
-        return text.to_owned();
-    }
-    let mut cut: String = text.chars().take(EXCERPT_LENGTH).collect();
-    if let Some(space) = cut.rfind(char::is_whitespace) {
-        cut.truncate(space);
-    }
-    cut.push('…');
-    cut
+    kind::excerpt(text, EXCERPT_LENGTH)
 }
 
 /// Rows for `ids`, in the order given; ids that don't exist are skipped.
@@ -117,8 +116,7 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
     )
     .fetch_all(state.db().ro())
     .await?;
-    let order: HashMap<Id, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    rows.sort_by_key(|r| order.get(&r.id).copied().unwrap_or(usize::MAX));
+    kind::in_order(&mut rows, ids, |r| r.id);
     Ok(rows)
 }
 
@@ -130,32 +128,23 @@ pub(crate) async fn hydrate(
     rows: Vec<Row>,
     with_text: bool,
 ) -> Result<Vec<FileItem>> {
-    let author_ids: Vec<Id> = rows.iter().map(|r| r.author_id).collect();
-    let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
-    let contexts = state.ext::<una_content::Contexts>();
-    let (authors, mut media, marks, mut links, moderated) = futures::try_join!(
-        una_identity::load_profiles_by_ids(state, &author_ids),
-        una_media::for_content(state, &ids),
-        ViewerMarks::load(state, ctx, &ids),
-        una_social::links_for(state, &ids),
-        contexts.moderated(state, ctx, rows.iter().map(|r| r.context_id)),
-    )?;
-    let authors: HashMap<Id, Profile> = authors.into_iter().map(|p| (p.id, p)).collect();
-    let acl = state.ext::<Acl>();
-    let roles = RoleSet::from_names(ctx.roles.iter().cloned());
-    let may = |family: Option<Family>, pick: fn(crate::Permissions) -> &'static str| {
-        family.is_some_and(|f| acl.allows(&roles, pick(f.permissions())))
+    let subjects: Vec<Subject> = rows.iter().map(Row::subject).collect();
+    let needs = Needs {
+        media: true,
+        links: true,
+        ..Needs::default()
     };
+    let mut loaded = kind::load(state, ctx, &subjects, &[], needs).await?;
 
     Ok(rows
         .into_iter()
         .map(|r| {
-            let family = Family::of_kind(&r.kind);
-            let owner = ctx.owns(r.author_id);
-            let attached = media.remove(&r.id).unwrap_or_default();
+            let subject = r.subject();
+            // `file_items` holds these three kinds only.
+            let spec = Family::of_kind(&r.kind).unwrap_or(Family::File).spec();
             let upload = r
                 .media_id
-                .and_then(|m| attached.into_iter().find(|a| a.id == m));
+                .and_then(|m| loaded.media(r.id).into_iter().find(|a| a.id == m));
             FileItem {
                 id: r.id,
                 excerpt: excerpt(&r.text),
@@ -164,12 +153,12 @@ pub(crate) async fn hydrate(
                 media: upload,
                 embed_url: r.embed_url,
                 album_id: r.album_id,
-                author: authors.get(&r.author_id).cloned(),
+                author: loaded.profile(r.author_id),
                 audience: r.audience,
                 context_id: r.context_id,
                 state: r.state,
                 moderation: r.moderation,
-                links: links.remove(&r.id).unwrap_or_default(),
+                links: loaded.links(r.id),
                 comments_enabled: r.comments_enabled,
                 featured: r.featured,
                 stats: FileStats {
@@ -177,14 +166,7 @@ pub(crate) async fn hydrate(
                     reactions: r.reactions,
                     views: r.views,
                 },
-                viewer: marks.viewer(
-                    r.id,
-                    r.comments_enabled,
-                    owner || may(family, |p| p.edit_any),
-                    owner
-                        || may(family, |p| p.delete_any)
-                        || r.context_id.is_some_and(|c| moderated.contains(&c)),
-                ),
+                viewer: loaded.viewer(&spec, &subject, r.comments_enabled),
                 published_at: r.published_at,
                 created_at: r.created_at,
                 updated_at: r.updated_at,

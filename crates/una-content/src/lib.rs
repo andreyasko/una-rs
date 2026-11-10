@@ -616,6 +616,53 @@ pub async fn set_state(conn: &mut PgConnection, id: Id, state: ContentState) -> 
     Ok(())
 }
 
+/// Saves an edit to what every kind lets its author change: the audience
+/// and whether the item takes comments.
+pub async fn set_shared(
+    conn: &mut PgConnection,
+    id: Id,
+    audience: Audience,
+    comments_enabled: bool,
+) -> Result<()> {
+    sqlx::query!(
+        "UPDATE content SET audience = $2, comments_enabled = $3, updated_at = now() WHERE id = $1",
+        id.get(),
+        audience as Audience,
+        comments_enabled,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Announces a new item ([`ItemPublished`]) if it starts out published and
+/// approved. A draft, a scheduled or a held item is announced when it gets
+/// there.
+pub async fn announce(
+    conn: &mut PgConnection,
+    state: &AppState,
+    id: Id,
+    new: &NewContent,
+) -> Result<()> {
+    if new.state == ContentState::Published && new.moderation == Moderation::Approved {
+        let event = ItemPublished::new(new.kind, id, new.author_id, new.anonymous, new.context_id);
+        una_kernel::publish(conn, state.ids(), &event).await?;
+    }
+    Ok(())
+}
+
+impl ContentMeta {
+    /// Whether an edit that leaves the item in `state` publishes it for the
+    /// first time, so it is announced rather than reported as changed.
+    /// `held` is whether the edit left it waiting for a moderator.
+    pub fn first_published_by(&self, state: ContentState, held: bool) -> bool {
+        self.published_at.is_none()
+            && state == ContentState::Published
+            && self.moderation == Moderation::Approved
+            && !held
+    }
+}
+
 /// An active membership of a context.
 #[derive(Debug, Clone, Copy)]
 pub struct Membership {

@@ -224,6 +224,15 @@ impl FromRequestParts<AppState> for ClientIp {
             .map(|c| c.0.ip());
         let hops = state.config().http.trusted_proxy_hops;
         if hops == 0 {
+            if parts.headers.contains_key("x-forwarded-for") {
+                static WARNED: std::sync::Once = std::sync::Once::new();
+                WARNED.call_once(|| {
+                    tracing::warn!(
+                        "requests carry X-Forwarded-For but http.trusted_proxy_hops is 0: \
+                         behind a proxy every visitor shares one rate limit until it is set"
+                    );
+                });
+            }
             return Ok(Self(peer));
         }
         let forwarded: Vec<&str> = parts

@@ -221,6 +221,22 @@ pub(crate) async fn revoke_sessions(
     Ok(())
 }
 
+/// Spends the account's open tokens of `purpose`, so links sent earlier stop working.
+pub(crate) async fn retire_tokens(
+    conn: &mut PgConnection,
+    account_id: Id,
+    purpose: TokenPurpose,
+) -> Result<()> {
+    sqlx::query!(
+        "UPDATE auth_tokens SET used_at = now() WHERE account_id = $1 AND purpose = $2 AND used_at IS NULL",
+        account_id.get(),
+        purpose as TokenPurpose,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Issues a single-use token, retiring earlier open tokens of the same purpose.
 pub(crate) async fn issue_token(
     conn: &mut PgConnection,
@@ -230,13 +246,7 @@ pub(crate) async fn issue_token(
     ttl: Duration,
     data: serde_json::Value,
 ) -> Result<String> {
-    sqlx::query!(
-        "UPDATE auth_tokens SET used_at = now() WHERE account_id = $1 AND purpose = $2 AND used_at IS NULL",
-        account_id.get(),
-        purpose as TokenPurpose,
-    )
-    .execute(&mut *conn)
-    .await?;
+    retire_tokens(&mut *conn, account_id, purpose).await?;
     let token = crypto::random_token()?;
     sqlx::query!(
         "INSERT INTO auth_tokens (id, account_id, purpose, token_hash, data, expires_at)

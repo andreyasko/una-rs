@@ -14,7 +14,7 @@ use una_kernel::{AppState, SiteSettings, rate};
 use utoipa::ToSchema;
 
 use crate::crypto::{self, PasswordCheck};
-use crate::model::SessionKind;
+use crate::model::{SessionKind, TokenPurpose};
 use crate::service::{self, Profile, Validator};
 use crate::viewer::Viewer;
 use crate::{Identity, IdentitySettings, totp};
@@ -138,6 +138,7 @@ pub struct ChangePasswordRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
         (status = 422, body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -149,6 +150,7 @@ pub(crate) async fn change_password(
     let account = service::find_account(state.db(), viewer.account_id).await?;
     confirm_password(
         &state,
+        account.id,
         &request.current_password,
         account.password_hash.clone(),
     )
@@ -173,6 +175,7 @@ pub(crate) async fn change_password(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    service::retire_tokens(&mut tx, account.id, TokenPurpose::PasswordReset).await?;
     service::revoke_sessions(&mut tx, account.id, Some(viewer.session_id)).await?;
     tx.commit().await.map_err(Error::from)?;
     crate::forget_sessions(&state, account.id);
@@ -241,6 +244,7 @@ pub(crate) async fn change_email(
     let account = service::find_account(state.db(), viewer.account_id).await?;
     confirm_password(
         &state,
+        account.id,
         &request.current_password,
         account.password_hash.clone(),
     )
@@ -271,6 +275,8 @@ pub(crate) async fn change_email(
             other.map_err(Error::from)?;
         }
     }
+    // A reset link sent to the old address must not outlive it.
+    service::retire_tokens(&mut tx, account.id, TokenPurpose::PasswordReset).await?;
     super::auth::send_verification(&mut tx, &state, account.id, &email, &name, &account.locale)
         .await?;
     tx.commit().await.map_err(Error::from)?;
@@ -295,6 +301,7 @@ pub struct DeleteAccountRequest {
     responses(
         (status = 204),
         (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`last_admin`: no other administrator would be left.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -306,6 +313,7 @@ pub(crate) async fn delete_account(
     let account = service::find_account(state.db(), viewer.account_id).await?;
     confirm_password(
         &state,
+        account.id,
         &request.current_password,
         account.password_hash.clone(),
     )
@@ -362,11 +370,24 @@ pub(crate) async fn delete_account(
     Ok(response)
 }
 
+/// How often an account's password may be asked again by a signed-in session.
+const PASSWORD_CHECKS: (u32, std::time::Duration) = (10, std::time::Duration::from_secs(900));
+
+/// Checks the signed-in account's password again. Counted per account, so a
+/// borrowed session can't guess it without limit.
 async fn confirm_password(
     state: &AppState,
+    account_id: Id,
     password: &str,
     stored: Option<String>,
 ) -> ApiResult<()> {
+    rate::hit(
+        state.db(),
+        &format!("password:account:{account_id}"),
+        PASSWORD_CHECKS.0,
+        PASSWORD_CHECKS.1,
+    )
+    .await?;
     let dummy = state.ext::<Identity>().dummy_hash.clone();
     match crypto::verify_password(password.to_owned(), stored, dummy).await {
         PasswordCheck::Invalid => Err(Error::unauthenticated_because("invalid_credentials").into()),
@@ -581,16 +602,23 @@ pub(crate) async fn confirm_totp(
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct TotpDisableRequest {
     pub password: String,
+    /// A code from the authenticator app, or a recovery code.
+    pub code: String,
 }
 
-/// Turns two-factor off. Needs the account password.
+/// Turns two-factor off. Needs the account password and a code, so the
+/// password alone never removes the second factor.
 #[utoipa::path(
     post,
     path = "/me/2fa/totp/disable",
     tag = "account",
     operation_id = "disableTotp",
     request_body = TotpDisableRequest,
-    responses((status = 204), (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json")),
+    responses(
+        (status = 204),
+        (status = 401, description = "`invalid_credentials` or `invalid_code`.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 pub(crate) async fn disable_totp(
     State(state): State<AppState>,
@@ -598,8 +626,13 @@ pub(crate) async fn disable_totp(
     Json(request): Json<TotpDisableRequest>,
 ) -> ApiResult<StatusCode> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    confirm_password(&state, &request.password, account.password_hash).await?;
+    confirm_password(&state, account.id, &request.password, account.password_hash).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if !super::auth::check_second_factor(&mut tx, &state, account.id, &request.code).await? {
+        // A used recovery code or time step stays used.
+        tx.commit().await.map_err(Error::from)?;
+        return Err(Error::unauthenticated_because("invalid_code").into());
+    }
     sqlx::query!(
         "DELETE FROM totp_credentials WHERE account_id = $1",
         account.id.get()
@@ -641,6 +674,7 @@ pub struct Confirmed {
         (status = 200, body = Confirmed),
         (status = 401, description = "`invalid_credentials` or `invalid_code`.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`code_required`.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn confirm(
@@ -648,15 +682,8 @@ pub(crate) async fn confirm(
     viewer: Viewer,
     Json(request): Json<ConfirmRequest>,
 ) -> ApiResult<Json<Confirmed>> {
-    rate::hit(
-        state.db(),
-        &format!("confirm:account:{}", viewer.account_id),
-        10,
-        std::time::Duration::from_secs(600),
-    )
-    .await?;
     let account = service::find_account(state.db(), viewer.account_id).await?;
-    confirm_password(&state, &request.password, account.password_hash).await?;
+    confirm_password(&state, account.id, &request.password, account.password_hash).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let two_factor = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,

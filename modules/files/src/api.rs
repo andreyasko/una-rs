@@ -426,7 +426,7 @@ async fn create(
         };
         moderation = una_social::check_content(&mut tx, state, checked).await?;
     }
-    if moderate_new && !viewer.roles.is_staff() {
+    if moderate_new && !una_social::may_moderate(state, &viewer.roles) {
         moderation = Moderation::Pending;
     }
     for (i, id) in ids.iter().enumerate() {

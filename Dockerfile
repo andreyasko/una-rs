@@ -14,7 +14,9 @@ FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /usr/local/bin/una /usr/local/bin/una
 ENV UNA_ENVIRONMENT=production \
     UNA_HTTP__BIND=0.0.0.0:8080 \
-    UNA_HTTP__ADMIN_BIND=0.0.0.0:9464
-EXPOSE 8080 9464
+    UNA_HTTP__ADMIN_BIND=127.0.0.1:9464
+# /metrics has no sign-in: to scrape it, set UNA_HTTP__ADMIN_BIND to an address only
+# the monitoring network reaches.
+EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/una"]
 CMD ["serve"]

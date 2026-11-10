@@ -51,6 +51,15 @@ pub mod permissions {
     pub const FEATURE: &str = "social.feature";
 }
 
+/// Whether `roles` may decide items waiting for review, and so publish their
+/// own without one. Modules without a moderation permission of their own ask
+/// this, not for a role by name.
+pub fn may_moderate(state: &AppState, roles: &una_acl::RoleSet) -> bool {
+    state
+        .ext::<una_acl::Acl>()
+        .allows(roles, permissions::MODERATE)
+}
+
 pub struct SocialModule;
 
 impl Module for SocialModule {

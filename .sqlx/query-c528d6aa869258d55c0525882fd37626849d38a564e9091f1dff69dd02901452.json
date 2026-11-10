@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT actor_id AS \"actor_id: Id\", owner_id AS \"owner_id: Id\", object_id AS \"object_id: Id\",\n                  verb = 'reposted' AS \"reposted!\"\n           FROM activities WHERE id = $1",
+  "query": "SELECT actor_id AS \"actor_id: Id\", owner_id AS \"owner_id: Id\", object_id AS \"object_id: Id\",\n                  verb = 'reposted' AS \"reposted!\", actor_hidden\n           FROM activities WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -41,6 +41,17 @@
         "name": "reposted!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "actor_hidden",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "activities",
+            "name": "actor_hidden"
+          }
+        }
       }
     ],
     "parameters": {
@@ -52,8 +63,9 @@
       false,
       true,
       false,
-      null
+      null,
+      false
     ]
   },
-  "hash": "91be601c7755080221e6cc00231dbbf852977e7031a54e46883f81e0ce501615"
+  "hash": "c528d6aa869258d55c0525882fd37626849d38a564e9091f1dff69dd02901452"
 }

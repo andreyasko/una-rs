@@ -6,7 +6,7 @@
     "license": {
       "name": "MIT"
     },
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/api/v1/activities/{id}": {
@@ -1772,6 +1772,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -1811,6 +1821,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       },
@@ -1831,7 +1851,17 @@
           }
         ],
         "responses": {
-          "204": {}
+          "204": {},
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2956,6 +2986,16 @@
           },
           "401": {
             "description": "`invalid_code` or `invalid_token`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7888,7 +7928,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Turns two-factor off. Needs the account password.",
+        "summary": "Turns two-factor off. Needs the account password and a code, so the\npassword alone never removes the second factor.",
         "operationId": "disableTotp",
         "requestBody": {
           "content": {
@@ -7903,7 +7943,17 @@
         "responses": {
           "204": {},
           "401": {
-            "description": "`invalid_credentials`.",
+            "description": "`invalid_credentials` or `invalid_code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7992,6 +8042,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many attempts.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -8059,6 +8119,16 @@
           },
           "409": {
             "description": "`last_admin`: no other administrator would be left.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8336,6 +8406,16 @@
             }
           },
           "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21453,11 +21533,16 @@
       "TotpDisableRequest": {
         "type": "object",
         "required": [
-          "password"
+          "password",
+          "code"
         ],
         "properties": {
           "password": {
             "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "A code from the authenticator app, or a recovery code."
           }
         }
       },

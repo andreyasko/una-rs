@@ -98,11 +98,12 @@ pub(crate) fn push_filter_as(
     mutes: bool,
 ) {
     push_visible_as(sql, "c", viewer);
-    sql.push(" AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ");
+    // A hidden actor's activity stays across a block, as an anonymous item does.
+    sql.push(" AND (a.actor_hidden OR NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ");
     viewer.push_acting(sql);
     sql.push(" AND b.blocked_id = a.actor_id) OR (b.blocker_id = a.actor_id AND b.blocked_id = ");
     viewer.push_acting(sql);
-    sql.push("))");
+    sql.push(")))");
     if mutes {
         sql.push(" AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = ");
         viewer.push_acting(sql);

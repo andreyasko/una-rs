@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT max_turns, max_input_chars FROM agents\n         WHERE id = $1 AND active AND trigger = 'chat' AND (chat_roles && $2 OR $3)",
+  "query": "SELECT a.max_turns, a.max_input_chars FROM agents a JOIN agent_providers p ON p.id = a.provider_id\n         WHERE a.id = $1 AND a.active AND p.active AND a.trigger = 'chat' AND (a.chat_roles && $2 OR $3)",
   "describe": {
     "columns": [
       {
@@ -38,5 +38,5 @@
       false
     ]
   },
-  "hash": "dcf3fa39483349cfea6229d6b93fe7cba22f8a3a633fb51210a1ab112b1f649a"
+  "hash": "50cdd41960cc6b86a421e19abd01a4d212644dc24c07bc4ae9bc28e3240f6612"
 }

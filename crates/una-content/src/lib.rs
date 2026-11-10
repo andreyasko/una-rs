@@ -279,7 +279,8 @@ pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
         return false;
     }
     let acting = viewer.acting.is_some();
-    if acting && ties.blocked {
+    // An anonymous item stays visible across a block: hiding it would name its author.
+    if acting && ties.blocked && !item.anonymous {
         return false;
     }
     if let Some(allowed) = &item.allowed_roles
@@ -425,12 +426,14 @@ pub fn push_visible_as(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: 
     query.push(format!(
         " OR ({c}.state = 'published' AND {c}.moderation = 'approved'"
     ));
-    query.push(" AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ");
+    query.push(format!(
+        " AND ({c}.anonymous OR NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = "
+    ));
     query.push(format!("{c}.author_id AND b.blocked_id = "));
     viewer.push_acting(query);
     query.push(") OR (b.blocker_id = ");
     viewer.push_acting(query);
-    query.push(format!(" AND b.blocked_id = {c}.author_id))"));
+    query.push(format!(" AND b.blocked_id = {c}.author_id)))"));
     query.push(format!(
         " AND ({c}.allowed_roles IS NULL OR {c}.allowed_roles && "
     ));

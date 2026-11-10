@@ -42,6 +42,11 @@ is a fix or a deliberate simplification, not an omission.
 
 ## Not imported
 
-Media files, notifications, pages and menus (the starting site stays),
-votes, favorites, sessions, and every module una-rs doesn't have; the
-import report counts their timeline events.
+Photos, videos, files and albums come with their files when `--files`
+points at UNA's storage directory. Not imported: profile pictures and
+fields beyond the name and about text, post covers and attachments, feed
+posts' own comments, reactions and media, blocks, votes, favorites,
+notifications, events, messages, settings, pages and menus (the starting
+site stays), language strings, sessions, and every module una-rs doesn't
+have; the import report counts their timeline events. Content with a
+custom privacy list arrives private to its author.

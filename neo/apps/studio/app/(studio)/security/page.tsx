@@ -11,6 +11,7 @@ export default function SecurityPage() {
     const [code, setCode] = useState('');
     const [codes, setCodes] = useState<string[] | null>(null);
     const [password, setPassword] = useState('');
+    const [offCode, setOffCode] = useState('');
     const [disabling, setDisabling] = useState(false);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
@@ -44,13 +45,17 @@ export default function SecurityPage() {
         event.preventDefault();
         setError('');
         setBusy(true);
-        const { error } = await api.POST('/api/v1/me/2fa/totp/disable', { body: { password } });
+        const { error } = await api.POST('/api/v1/me/2fa/totp/disable', { body: { password, code: offCode } });
         setBusy(false);
         if (error) {
-            setError(problemOf(error)?.code === 'invalid_credentials' ? 'That password is wrong.' : describe(error));
+            const problem = problemOf(error)?.code;
+            setError(problem === 'invalid_credentials' ? 'That password is wrong.'
+                : problem === 'invalid_code' ? 'That code is wrong or already used.'
+                : describe(error));
             return;
         }
         setPassword('');
+        setOffCode('');
         setDisabling(false);
         await reload();
     };
@@ -101,6 +106,9 @@ export default function SecurityPage() {
                         <form onSubmit={disable} className="space-y-4 border-t border-line pt-4">
                             <Field label="Password">
                                 <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
+                            </Field>
+                            <Field label="Code" hint="From your authenticator app, or a recovery code.">
+                                <Input autoComplete="one-time-code" value={offCode} onChange={(e) => setOffCode(e.target.value)} required />
                             </Field>
                             <div className="flex gap-2">
                                 <Button type="submit" tone="danger" disabled={busy}>Turn off two-factor</Button>

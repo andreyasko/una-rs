@@ -8,7 +8,7 @@ node_id = 0                   # 0-511, unique per running process
 # secret_key = "..."
 
 [http]
-bind = "0.0.0.0:8080"
+bind = "127.0.0.1:8080"        # other addresses need secret_key set
 admin_bind = "127.0.0.1:9464"  # /metrics; keep it off the public network
 public_url = "http://localhost:8080"
 # app_url = "http://localhost:3000"   # web app, for links in emails; defaults to public_url

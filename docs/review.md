@@ -1,0 +1,479 @@
+# una-rs review and scorecard
+
+Where una-rs stands as UNA's successor, scored by area, with the plan that
+raises each score. This file is kept current: every iteration ends by
+updating the scores, the history table and the findings it closed.
+
+- **Baseline:** 10 November 2026, at `b632dab30` (version 0.1). Six read-only
+  passes over the code produced the findings; the ones named with a file and
+  line were read in the source, and a sample of each pass was re-checked.
+- **Scores are judgments**, not measurements, unless a line says what was
+  run. A score rises only for work that is merged and tested.
+- **Private until done.** The repository and its `0.n` releases stay private.
+  When every score is 10/10 the repository is cleaned up and made public.
+
+## Verdict
+
+una-rs is a well-built engine that is not yet a product. The kernel, identity,
+visibility, feeds, caching and the guardrail tests are better than most
+hand-written servers of this size, and there is very little careless code. What
+is missing is everything around the engine: about half of what a real UNA site
+uses, a release and extension story for client projects, a contract that other
+clients can generate from, and proof of the scale it was designed for.
+
+Two things would make each next month cheaper if done first:
+
+1. **A shared content-kind layer.** Posts, events, albums and discussions are
+   copies of each other. Every further module (about fifteen are needed for
+   NEO sites) will be another copy unless the layer exists.
+2. **One API contract.** Three APIs are live: `api.php`, UNA PHP's new
+   `/api/v2` (which the Tauri desktop app uses) and una-rs's `/api/v1`. v2
+   follows una-rs by a hand-written agreement (`docs/api-shared.md`) that
+   nothing checks. Making the shared spec the source of truth lets every new
+   client work against UNA PHP today and una-rs later, which is also the
+   cutover path for client projects.
+
+## Scores
+
+Now at **0.2** (Phase 0).
+
+| Aspect | Score | One line |
+|---|---|---|
+| Parity: stock UNA install | 7/10 | The fourteen stock modules are mostly there |
+| Parity: what NEO client sites run | 5/10 | About 55%; profile fields, email and push, payments missing |
+| Parity: full 95-module catalogue | 2/10 | About 20%; much of the rest is legacy or not planned |
+| Structure | 7/10 | Clean crate graph, one kernel; no service layer, some god files |
+| No duplicated systems | 5/10 | Content kinds are copy-paste; the permission drift is fixed |
+| Code hygiene | 7.5/10 | No unwraps, TODOs or narrating comments in production code |
+| Tests | 6.5/10 | Excellent guardrails; thin scenario tests; importer untested in CI |
+| Security | 8.5/10 | Phase 0 closed the leak, the dev default and the throttling gaps; low findings remain |
+| Performance: reads | 7.5/10 | Keyset everywhere, fixed query budgets, prebuilt documents |
+| Performance: writes and fan-out | 5.5/10 | Unbatched fan-out and trims, one job queue for everything |
+| Scale readiness | 4.5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
+| Operability | 5/10 | Six metrics, no tracing, no load shedding, no backup or migration policy |
+| API design | 7/10 | Consistent and typed; headers, auth and error codes absent from the spec |
+| Multi-client readiness | 4/10 | TypeScript works; Swift and Kotlin would hit untyped blobs and unions |
+| NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
+| Release and versioning | 2/10 | No tags before 0.2, no changelog, nothing published |
+| Client-project extensibility | 3/10 | Adding a module means forking the monorepo |
+| CI/CD | 5/10 | Strong Rust gates; nothing runs for `neo/`; no release or deploy |
+
+Overall: about 7/10 as a codebase, about 3.5/10 as a successor that can be
+shipped to client projects today.
+
+### History
+
+| Aspect | 0.1 | 0.2 |
+|---|---|---|
+| Parity: stock UNA install | 7 | 7 |
+| Parity: what NEO client sites run | 5 | 5 |
+| Parity: full catalogue | 2 | 2 |
+| Structure | 7 | 7 |
+| No duplicated systems | 4.5 | 5 |
+| Code hygiene | 7.5 | 7.5 |
+| Tests | 6.5 | 6.5 |
+| Security | 7.5 | 8.5 |
+| Performance: reads | 7.5 | 7.5 |
+| Performance: writes and fan-out | 5.5 | 5.5 |
+| Scale readiness | 4.5 | 4.5 |
+| Operability | 5 | 5 |
+| API design | 7 | 7 |
+| Multi-client readiness | 4 | 4 |
+| NEO adapter | 5 | 5 |
+| Release and versioning | 2 | 2 |
+| Client-project extensibility | 3 | 3 |
+| CI/CD | 5 | 5 |
+
+| Version | Date | What changed |
+|---|---|---|
+| 0.1 | 10 Nov 2026 | Baseline review |
+| 0.2 | 10 Nov 2026 | Phase 0: the guest page cache leak, the development secret on public addresses, anonymous authors behind blocks, limits on password and two-factor guessing, step-up and audit for category changes, the moderation bypass by permission, the agents access check, stale docs |
+
+### What 10 means
+
+| Aspect | 10/10 when |
+|---|---|
+| Parity: stock install | Every stock module and core system a fresh UNA has works, or is listed as replaced on purpose |
+| Parity: NEO client sites | A real client site cuts over with no feature its members use missing |
+| Parity: full catalogue | Every module still in use by a client is ported or has a stated replacement |
+| Structure | Services apart from handlers, no file with several concerns, modules depend only on crates |
+| No duplicated systems | One shared layer per repeated job; a new content kind is a few hundred lines |
+| Code hygiene | Nothing a careful reviewer would send back, enforced by lints where possible |
+| Tests | Every module covers its denied paths; importer, realtime and mail tested in CI |
+| Security | No open finding; an outside review and the authorization walk are done |
+| Performance: reads | Targets met at 1M people and 50M activities, measured on Linux with a replica |
+| Performance: writes | Fan-out, trims and media meet their targets at that scale, with lag measured |
+| Scale readiness | Several nodes, a pooler and a replica run under load without manual steps |
+| Operability | Metrics, tracing, alerts, backups, a runbook and zero-downtime deploys are in place and exercised |
+| API design | The spec says everything a client needs; a linter and a changelog guard it |
+| Multi-client readiness | TypeScript, Swift and Kotlin clients are generated and compiled in CI; auth, push and discovery are complete |
+| NEO adapter | NEO talks to una-rs natively through the generated client, with no translation layer |
+| Release and versioning | Tagged releases with a changelog, published images and a compatibility policy |
+| Client-project extensibility | A client adds modules, fields, strings and integrations without forking |
+| CI/CD | Server and clients are gated, and a release is built and deployed from a tag |
+
+## Parity with UNA
+
+- **Stock install** (persons, organizations, posts, timeline, groups, forum,
+  photos, videos, files, albums, invites, notifications, polls): about 70%.
+- **Core plus the 35 modules that have a NEO app side:** about 55% by weight,
+  about a third by module count.
+- **Core systems and Studio:** about 55%.
+
+What blocks a real site from cutting over, in order:
+
+1. **Profile data.** A profile is a name, about text, avatar and cover. There
+   are no standard or custom fields and no forms builder, and the importer
+   drops all field data and profile pictures.
+2. **Notifications outside the app.** No email, no push, no preferences.
+   `PushProvider` and `push_devices` are in the plan but not in the code.
+3. **Payments and paid levels.** Roles, quotas and expiry exist; purchase does
+   not. There is no payment code at all.
+4. **Importer holes.** Feed-post comments, reactions and media, post covers,
+   avatars, blocks, votes, favorites, events, messages, settings, pages, menus
+   and language strings are not imported. Custom privacy becomes private.
+5. **Privacy.** Six audiences; no custom lists, relations or per-profile
+   privacy, and no posting on another person's timeline.
+6. **Languages.** English only. No overrides in the database, no Polyglot, no
+   other locales, though the plan promised overrides.
+7. **Sign-in.** None of UNA's twelve connect modules, no OIDC.
+8. **Messenger.** No reactions, search, calls or delivery of new messages by
+   email or push, and no history import.
+9. **Events, spaces, channels, organizations with members.** Events are a
+   first cut; the others are missing.
+10. **Studio.** No forms and fields, Polyglot, email templates, storage
+    manager, account suspend or delete; four layouts against twenty-one.
+11. **SEO.** No sitemap, RSS, page meta or redirects from UNA's URLs.
+12. **The long tail NEO supports:** courses, classes, tasks, jobs, market, ads,
+    donations, glossary, wiki, reputation, contact, mass mailer.
+
+## Structure and duplicated systems
+
+**Good.** The crate graph has no cycles. Errors, extractors, settings, change
+notifications and listeners all go through the kernel, and I found no bypass.
+Dynamic SQL outside the importer always goes through the visibility builder,
+and nothing uses offsets. Production code has no `unwrap`, no TODOs, no dead
+code and comments that explain why. This is not slop.
+
+**Where a system was rebuilt beside an existing one:**
+
+- **Content kinds.** After normalising names, `events/api.rs` shares 294 of
+  481 lines with `posts/api.rs`, and `albums/browse.rs` 109 of 159 with
+  `posts/browse.rs`. `modules/files` already drives three kinds from one
+  `Family`, so the shared layer is proven possible.
+- **Helpers copied per module.** `resolve_audience` five times (posts,
+  events, files, albums, discussions); the delete handler's group-moderator
+  block four times; the sorted keyset builder four times; `dashboard.rs` four
+  times; the double-option deserializer six times; email validation twice.
+- **Three "published" events.** `PostPublished`, `DiscussionStarted` and the
+  generic `ItemPublished`, with three near-identical timeline subscribers
+  (`modules/timeline/src/lib.rs:114-152`). This is also why timeline depends
+  on posts and discussions.
+- **Two moderation paths for posts.** `POST /posts/{id}/moderation` beside the
+  shared `POST /moderation/content/{id}`.
+- **Registration by marker structs.** `Registrar` has no hook for card
+  sources, sync sources, moderation hooks, dashboard tiles or contexts, so
+  sixteen modules install them inside an `r.extension` closure that returns a
+  dummy struct.
+- **Lists that dodge the list rule.** 21 handlers return `Json<Vec<_>>` with a
+  silent cap (500 group members, 200 categories). The guardrail only finds
+  `Page_*` routes, so these have no query budget either.
+
+**Drift in the newer modules, closed in 0.2:**
+
+- Events, albums and files skipped moderation by role name; they now ask
+  `una_social::may_moderate`, the shared queue's permission.
+- Category changes for posts and discussions now go through
+  `una_admin::require_change` (permission, two-factor, recent confirmation)
+  and the audit log.
+- The agents' single-agent check now requires an active provider, as the
+  list does.
+- Checked and left: events send `blog-post` to the spam check, which is the
+  closest type Akismet has for a titled rich-text item.
+
+**Other structure points:** handlers hold validation, SQL and publishing in
+one place (several are 160 lines), so there is no service layer to reuse from
+jobs or other modules. `una-content/src/lib.rs`, `agents/src/api.rs` and
+`una-realtime/src/lib.rs` each hold three or four concerns. There are 478
+redundant `.map_err(Error::from)?` calls.
+
+**Tests.** `guardrails.rs` and the test app that runs the real change listener
+are the best part of the repo. Against that: posts has 5 tests, agents 2 for
+2,700 lines, albums 4, invites 3. The importer's four tests return early
+without `UNA_IMPORT_SOURCE`, which CI never sets, so 4,000 lines that move a
+client's data are untested in CI.
+
+## Security
+
+The server core is deliberate: 256-bit session tokens stored only as hashes,
+CSRF tokens bound to the session plus an Origin check, Argon2id with a dummy
+hash for unknown emails, sealed TOTP secrets, admin changes behind a recent
+re-confirmation, checked SQL, a tight HTML allowlist on every write path, link
+previews that pin DNS and refuse private ranges, and media types sniffed from
+bytes.
+
+**Closed in 0.2:**
+
+- The guest page cache could keep a signed-in page and serve it to guests when
+  a request had the session cookie without `una_csrf`. Either cookie is now a
+  session, and the render that fills the cache carries only the language.
+  Checked on the deployed site.
+- The built-in development secret is refused on any address other than
+  loopback, the default address is loopback, and the root Dockerfile keeps
+  `/metrics` on loopback.
+- Anonymous items stay visible across a block, in the policy, its SQL, feeds
+  and reposts, so a block no longer names their author.
+- Password re-checks (`/me/password`, `/me/email`, `/me/delete`,
+  `/me/confirm`, turning off two-factor) share a limit of ten per account per
+  fifteen minutes. Turning off two-factor also needs a code.
+- Two-factor codes are counted per account (ten an hour), not only per
+  challenge.
+- Sign-in attempts are counted per email and address, with a wider count per
+  email, so one visitor can't lock an owner out.
+- Reset links stop working when the email or password changes.
+- A warning is logged when requests carry `X-Forwarded-For` and
+  `trusted_proxy_hops` is 0.
+
+**Open:**
+
+1. **Low.** Recovery codes are 40 bits and unsalted.
+2. **Low.** The idempotency store accepts any bearer string, so guests can
+   create rows and a revoked session can replay its stored answers for a day.
+3. **Low.** The agent provider URL isn't checked against internal hosts.
+4. **Low.** A WebSocket keeps its roles from connect time and stays open if
+   the session check fails.
+5. **Low.** `yarn.lock` is ignored by git, so the web clients' dependencies
+   are unpinned.
+6. **Low.** No HSTS header; sign-in timing and `email_taken` tell whether an
+   email has an account.
+
+Not verified: a line-by-line authorization walk of every write in groups
+members, files, events and timeline updates, and each sync source's
+tombstones. All 165 mutating handlers take a viewer except twelve that are
+public by design.
+
+## Performance and operations
+
+**Reads are good.** Keyset pages everywhere, lists bounded, related rows
+loaded per kind, query counts enforced per route, documents versioned so
+caches need no hand invalidation. The measured targets are met.
+
+**But the measurements are small.** Everything in `load/results.md` is from
+50k people and 200k activities, on one Mac, one signed-in user, no replica.
+The plan's scale is 1M and 50M. The k6 write scenarios have no recorded
+results. The 10k requests a second target is met only by the guest page cache.
+
+**What will break at scale, from the code:**
+
+- `TrimInboxes` is one `DELETE FROM feed_inbox WHERE activity_id < $1`
+  (`modules/timeline/src/lib.rs:543`) under a 15-second statement timeout. It
+  will time out, fail its retries, and inboxes will grow without bound. The
+  notification prune has the same shape and no index on `read_at`.
+- Follower fan-out is one `INSERT … SELECT` of up to 10,000 rows in one
+  transaction with every id returned to memory
+  (`modules/timeline/src/fanout.rs:69-79`). The plan's skip of inactive
+  accounts isn't implemented.
+- One job queue with sixteen slots serves video transcodes, image decodes,
+  fan-out and notifications. A video job holds the whole file in memory.
+- Foreign keys without usable indexes (`reactions.profile_id`,
+  `notifications.actor_id`, `media.owner_id`), so deleting a group or profile
+  cascades through sequential scans, synchronously.
+- "PgBouncer-compatible" doesn't hold: LISTEN and the cron leader's advisory
+  lock need a direct connection, and nothing provides one separately.
+- `node_id` is set by hand; two nodes with the same id collide on ids.
+- No migration uses `CONCURRENTLY`, and servers refuse to start on pending
+  migrations, so every deploy is migrate-then-roll with no written rule for
+  what old binaries must tolerate.
+- Media is streamed through API nodes with no Range support.
+
+**Operations:** six metrics in total, no tracing, no concurrency limit, no cap
+on WebSocket connections, no backup or restore documentation.
+
+## The API and other clients
+
+**The spec is a good base.** 274 operations, consistent naming, one error
+shape, one page shape, ids as strings, 39 enums, no free-form
+`additionalProperties`. The generated TypeScript client works.
+
+**What stops it being a platform:**
+
+- **The spec leaves out what clients need most.** No security schemes, no
+  `servers`, no header parameters (`Idempotency-Key`, `If-None-Match`,
+  `X-CSRF-Token`, `Retry-After` all exist in code). Problem codes are prose in
+  85 responses, not an enum; 88 operations declare no error at all. 273 of 274
+  operations have no description.
+- **The most-used types are untyped.** `ResolvedBlock.data`,
+  `Notification.data`, `Change.data`, `Form.schema`. Blocks are typed only
+  through a vendor extension that one NEO script reads. Swift and Kotlin would
+  get `JsonElement` for feeds' core types.
+- **Unions without discriminators** (`Target`, `LoginResult`), 299 properties
+  both optional and nullable, and two nullable styles. Kotlin's generator is
+  the likely casualty; this is inferred, since no generator was run.
+- **Realtime is prose.** No AsyncAPI or frame schema.
+- **Auth for apps is half there.** Bearer sessions and OAuth with PKCE exist.
+  Refresh tokens (which the desktop app expects), scopes, personal access
+  tokens, OIDC discovery, push-device registration and outbound webhooks do
+  not.
+- **No versioning.** No tags, changelog, deprecation headers or a discovery
+  endpoint that tells a client which modules and sign-in methods a site has.
+
+**The Tauri desktop app** lives in a UNA worktree
+(`UNA/.claude/worktrees/desktop-api-v2/neo/apps/desktop`): Tauri 2, React 19,
+about 39k lines of TypeScript and 6.3k of Rust, 162 commits in five days. It
+talks to UNA PHP's `/api/v2`, signs in with OAuth and PKCE, keeps tokens in
+the keychain and polls `/sync`. 95 of v2's operations match una-rs's by path
+and 92 by operationId, by agreement only.
+
+**NEO's adapter** is a hybrid. Blocks render from una-rs's typed data, but the
+page envelope, menus, viewer and the whole messenger are translated back into
+UNA PHP shapes (`page.ts`, 694 lines; `messenger.ts`, 389). Every call passes
+through a regex over `api.php` URLs that returns `{}` for anything unmatched,
+so unported features fail silently. Only 18 calls use the generated client
+against 86 raw path strings. 106 files still reference `api.php`.
+
+**Server-driven pages cost each client** 39 block kinds, 13 form widgets, 3
+menu target types with 7 actions and 4 layouts; NEO's renderers are about
+4,700 lines. The good news is that every block is also an ordinary GET
+endpoint, so a native app can skip `/layout/resolve` and build its own
+screens. That path is not documented anywhere.
+
+## Fit with how UNA is delivered
+
+| | UNA PHP | una-rs |
+|---|---|---|
+| Versions | 96 tags, alpha/beta/RC every month or two, modules versioned on their own | `0.1.0`, no tags, no changelog |
+| Artefacts | Packaged zip from CI | Dockerfiles; nothing published; the root image has no ffmpeg |
+| Install | Web wizard and CLI | `una migrate` plus a dev compose file |
+| Upgrade | Upgrade packs, module updates, channels | Forward-only migrations; no dry run, rollback or guide |
+| Custom code | `modules/<vendor>/`, alerts, injections, templates | The `Module` trait is rich and public, but `bin/una/src/modules.rs` is the only list, every crate is unpublished, and migrations are one embedded directory |
+| Per-site content | Forms, pages, menus, strings, email templates in Studio | Pages, menus, roles, branding, typed settings; no fields, strings or templates |
+| Integrations | Alerts, webhooks, 95 modules | Nothing short of writing a module |
+| NEO for clients | Forks of unacms/neo with a customization folder | A private copy; client forks can't use it |
+
+A client project that needs one custom module must fork the whole monorepo
+today. That is the single largest gap against UNA's way of working.
+
+The NEO copy is still mergeable with upstream: no files removed, 157 added,
+107 changed by about a thousand lines, and the customization folder is
+untouched. Studio is a new Next app, not a port.
+
+CI runs format, clippy, migrations, the query check, tests, the OpenAPI diff
+and cargo-deny. It runs nothing in `neo/`: no lint, typecheck, tests, builds
+or check that the generated client is current. There is no release or deploy
+workflow.
+
+## Plan
+
+Ordered so that each phase makes the next cheaper. Sizes assume the current
+way of working and are rough. Each phase ends with a `0.n` release and an
+update of the scores above.
+
+### Phase 0: close what the review found — done in 0.2
+
+Deployed the guest cache fix; refused the development secret on public
+addresses; stopped blocks naming anonymous authors; limited password and
+two-factor guessing; put category changes behind confirmation and the audit
+log; moved the moderation bypass to a permission; fixed the agents access
+check; brought README, `EXPECTED_DIFFS.md` and `una-parity.md` up to date.
+The low security findings left open move to Phase 1.
+
+### Phase 1: one way to do each thing (two to three weeks)
+
+- **Content-kind layer:** audience, create and update, delete authorization,
+  moderation, attachments, sorted browse and hydration in one place; port
+  posts, events, albums and discussions onto it as files already is.
+- **Typed installs on `Registrar`** for card sources, sync sources, moderation
+  hooks, dashboard tiles and contexts; delete the sixteen marker structs.
+- **One published event.** Collapse into `ItemPublished`; timeline stops
+  depending on posts and discussions. Remove the posts-only moderation route.
+- **Every list is a page.** Convert the 21 array lists, or make the guardrail
+  fail on array responses.
+- **Service functions** pulled out of the long handlers; split the three god
+  files; move the shared helpers into core.
+- **Importer in CI** against a small UNA fixture database.
+- **The low security findings** still open above.
+- **Write path:** batch the inbox trim and notification prune (or partition
+  the inbox by time), chunk fan-out, add job lanes, stream video to disk, add
+  the missing foreign-key indexes, move group and profile deletion to a job.
+
+### Phase 2: the contract is the product (two to three weeks)
+
+- **One shared spec** as the source of truth for the core, with CI on both
+  sides: una-rs's `/api/v1` and UNA PHP's `/api/v2` must both conform. Move
+  the version prefix into `servers` so one generated client serves both.
+- **Complete the spec:** security schemes, headers, an enum of problem codes,
+  error responses on every operation, discriminated unions for blocks,
+  notifications and sync changes, discriminators on `Target` and
+  `LoginResult`, one nullable style.
+- **Realtime as a schema** (AsyncAPI or JSON Schema for frames and the agent
+  event stream).
+- **Codegen in CI:** lint the spec, then generate and compile TypeScript,
+  Swift and Kotlin on every change. This turns "would Swift work" into a
+  failing test.
+- **Auth for apps:** refresh tokens or a documented sliding session, scopes,
+  personal access tokens, OIDC discovery, token revocation, push-device
+  registration.
+- **Discovery and versioning:** an endpoint with the API version, enabled
+  modules, sign-in methods, limits and minimum client version; a deprecation
+  policy; semver tags and a changelog.
+- **A contract document for server-driven pages**, stating that resource-only
+  clients are supported.
+
+### Phase 3: shippable to client projects (three to four weeks)
+
+- **Release pipeline:** tags, changelog, published images for the server (with
+  ffmpeg), NEO web and Studio; the build's commit in `/system/info`.
+- **Modules outside the tree:** versioned kernel crates from a private
+  registry or git, migrations owned by each module, and a template "site
+  binary" repository where a client lists its own modules. No forks.
+- **Forkable NEO:** mirror `neo/` to its own repository or move the una-rs
+  layer upstream, and publish the client package, so customization forks keep
+  working.
+- **CI for `neo/`:** lint, typecheck, tests, client freshness, builds.
+- **Upgrade policy:** `migrate --status` and `--dry-run`, an expand and
+  contract rule, concurrent index builds, backup before migrating, a rollback
+  procedure.
+- **Self-host kit:** production compose or Helm, a complete example config,
+  backup and restore, a direct database URL for listeners and cron,
+  automatic node ids.
+- **Observability:** metrics for pools, queues, outbox lag, sockets and
+  caches; tracing; load shedding and a socket cap.
+- **Scale proof:** seed 1M people and 50M activities on Linux with a replica,
+  run the read and write scenarios, record plans and post-to-inbox lag.
+
+### Phase 4: parity for a first cutover (six to ten weeks)
+
+In blocker order: custom fields with a forms builder and their import; email
+and push notifications with preferences; language overrides, Polyglot and
+more locales; the importer's holes; privacy lists; social and OIDC sign-in;
+messenger completion; the rich editor; sitemap, page meta and redirects from
+UNA URLs; payments and paid levels; outbound webhooks. Then a pilot cutover of
+one real client site with a full runbook.
+
+Finish NEO's move in the same phase: delete the translation back into PHP
+shapes and the silent `{}` fallback, and use the generated client everywhere.
+
+### Phase 5: more clients
+
+- **Desktop (Tauri):** already on the shared shapes. Once Phase 2 lands it can
+  point at una-rs by changing the server URL; add the WebSocket where una-rs
+  offers it.
+- **A shared client core in Rust.** The desktop app already has auth, sync,
+  uploads and deep links in Rust. Extracting those into one crate (sign-in,
+  token storage hooks, the change stream, the offline write queue, uploads)
+  with UniFFI bindings gives Swift and Kotlin the hardest client logic for
+  free and keeps three apps from re-implementing sync three ways. The cost is
+  a build step on each platform; I think it's worth it, and it's the main
+  judgment call in this plan.
+- **Swift (iOS, macOS) and Kotlin apps:** generated API types plus the shared
+  core, native screens built from resource endpoints, menus and discovery.
+  Don't make them render server-driven pages at first; add that later for the
+  pages Studio users actually edit.
+- **Operator SDKs:** versioned TypeScript first, then Swift and Kotlin from
+  the same pipeline, with personal access tokens, webhooks, a mock server from
+  the spec, an example app and a small conformance suite.
+
+### After that
+
+The long tail of modules (spaces, channels, courses, tasks, market and the
+rest), each a thin crate on the content-kind layer.

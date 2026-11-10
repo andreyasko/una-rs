@@ -992,8 +992,8 @@ async fn chat_agent(
 async fn chattable(state: &AppState, viewer: &Viewer, id: Id) -> Result<(i32, i32)> {
     let roles: Vec<String> = viewer.roles.iter().map(str::to_owned).collect();
     let row = sqlx::query!(
-        "SELECT max_turns, max_input_chars FROM agents
-         WHERE id = $1 AND active AND trigger = 'chat' AND (chat_roles && $2 OR $3)",
+        "SELECT a.max_turns, a.max_input_chars FROM agents a JOIN agent_providers p ON p.id = a.provider_id
+         WHERE a.id = $1 AND a.active AND p.active AND a.trigger = 'chat' AND (a.chat_roles && $2 OR $3)",
         id.get(),
         &roles,
         viewer.roles.is_admin(),

@@ -564,15 +564,66 @@ async fn two_factor_sign_in(pool: PgPool) {
         .await;
     assert_eq!(burned.1["code"], "invalid_token");
 
+    // Fresh challenges don't buy more guesses: codes are counted per account too.
+    let challenge = login().await.1["challenge"].as_str().unwrap().to_owned();
+    let mut last = StatusCode::OK;
+    for _ in 0..3 {
+        last = app
+            .post(
+                "/api/v1/auth/2fa/verify",
+                &Auth::None,
+                json!({ "challenge": challenge, "code": "123456" }),
+            )
+            .await
+            .0;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+
+    // Turning it off takes the password and a code, not the password alone.
+    let no_code = app
+        .post(
+            "/api/v1/me/2fa/totp/disable",
+            &auth,
+            json!({ "password": "a long passphrase", "code": "123456" }),
+        )
+        .await;
+    assert_eq!(no_code.1["code"], "invalid_code");
+    let recovery = codes["codes"][1].as_str().unwrap().to_owned();
     let disabled = app
         .post(
             "/api/v1/me/2fa/totp/disable",
             &auth,
-            json!({ "password": "a long passphrase" }),
+            json!({ "password": "a long passphrase", "code": recovery }),
         )
         .await;
     assert_eq!(disabled.0, StatusCode::NO_CONTENT);
     assert_eq!(login().await.1["status"], "signed_in");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_session_cannot_guess_its_password_without_limit(pool: PgPool) {
+    let app = app(&pool).await;
+    let auth = app.register("ana@example.com", "ana").await;
+    let guess = || {
+        app.post(
+            "/api/v1/me/password",
+            &auth,
+            json!({ "current_password": "not the passphrase", "new_password": "another long passphrase" }),
+        )
+    };
+    for _ in 0..10 {
+        assert_eq!(guess().await.1["code"], "invalid_credentials");
+    }
+    assert_eq!(guess().await.0, StatusCode::TOO_MANY_REQUESTS);
+    // The other doors that ask for the password share the count.
+    let delete = app
+        .post(
+            "/api/v1/me/delete",
+            &auth,
+            json!({ "current_password": "a long passphrase" }),
+        )
+        .await;
+    assert_eq!(delete.0, StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

@@ -204,7 +204,7 @@ async fn create_album(
     };
     let spam = una_social::check_content(&mut tx, &state, checked).await?;
     let moderation = if spam == Moderation::Pending
-        || (settings.moderate_new_albums && !viewer.roles.is_staff())
+        || (settings.moderate_new_albums && !una_social::may_moderate(&state, &viewer.roles))
     {
         Moderation::Pending
     } else {

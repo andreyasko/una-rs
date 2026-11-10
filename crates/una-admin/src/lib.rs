@@ -187,6 +187,19 @@ pub async fn require_admin_change(state: &AppState, viewer: &Viewer) -> Result<I
     Ok(account)
 }
 
+/// The viewer's account, if it may make the change `permission` allows: a
+/// holder of it, with two-factor where admins need it, who confirmed it's
+/// them in the last ten minutes. For admin endpoints a site may hand to
+/// roles other than `admin`, such as a module's categories.
+pub async fn require_change(state: &AppState, viewer: &Viewer, permission: &str) -> Result<Id> {
+    state.ext::<Acl>().check(&viewer.roles, permission)?;
+    require_two_factor(state, viewer).await?;
+    if !una_identity::recently_confirmed(state, viewer.session_id).await? {
+        return Err(Error::forbidden("confirmation_required"));
+    }
+    Ok(viewer.account_id)
+}
+
 /// Who may give roles: admins (`full`), or accounts a site grants
 /// `admin.assign_roles`, who can't touch the staff roles. Both need
 /// two-factor where admins do, and changes need a recent confirmation.
@@ -204,11 +217,11 @@ pub(crate) async fn require_role_assigner(
         };
         return Ok((account, true));
     }
+    if change {
+        return Ok((require_change(state, viewer, ASSIGN_ROLES).await?, false));
+    }
     acl.check(&viewer.roles, ASSIGN_ROLES)?;
     require_two_factor(state, viewer).await?;
-    if change && !una_identity::recently_confirmed(state, viewer.session_id).await? {
-        return Err(Error::forbidden("confirmation_required"));
-    }
     Ok((viewer.account_id, false))
 }
 

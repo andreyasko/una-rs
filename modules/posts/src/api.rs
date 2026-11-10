@@ -814,15 +814,15 @@ fn slug_conflict(e: sqlx::Error) -> Error {
     }
 }
 
-#[utoipa::path(post, path = "/admin/posts/categories", tag = "posts", operation_id = "createPostCategory", request_body = CategoryInput, responses((status = 201, body = Category)))]
+#[utoipa::path(post, path = "/admin/posts/categories", tag = "posts", operation_id = "createPostCategory", request_body = CategoryInput, responses((status = 201, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn create_category(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Json(input): Json<CategoryInput>,
 ) -> ApiResult<(StatusCode, Json<Category>)> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MANAGE_CATEGORIES)?;
+    let account =
+        una_admin::require_change(&state, &viewer, permissions::MANAGE_CATEGORIES).await?;
     validate_category(&input)?;
     let category = sqlx::query_as!(
         Category,
@@ -836,19 +836,20 @@ async fn create_category(
     .fetch_one(state.db().rw())
     .await
     .map_err(slug_conflict)?;
+    audit_category(&state, account, ip, "created", category.id).await?;
     Ok((StatusCode::CREATED, Json(category)))
 }
 
-#[utoipa::path(put, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "updatePostCategory", params(("id" = Id, Path)), request_body = CategoryInput, responses((status = 200, body = Category)))]
+#[utoipa::path(put, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "updatePostCategory", params(("id" = Id, Path)), request_body = CategoryInput, responses((status = 200, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn update_category(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(input): Json<CategoryInput>,
 ) -> ApiResult<Json<Category>> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MANAGE_CATEGORIES)?;
+    let account =
+        una_admin::require_change(&state, &viewer, permissions::MANAGE_CATEGORIES).await?;
     validate_category(&input)?;
     let category = sqlx::query_as!(
         Category,
@@ -863,22 +864,45 @@ async fn update_category(
     .await
     .map_err(slug_conflict)?
     .ok_or(Error::not_found("category"))?;
+    audit_category(&state, account, ip, "updated", id).await?;
     Ok(Json(category))
 }
 
 /// Deletes a category; its posts become uncategorized.
-#[utoipa::path(delete, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "deletePostCategory", params(("id" = Id, Path)), responses((status = 204)))]
+#[utoipa::path(delete, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "deletePostCategory", params(("id" = Id, Path)), responses((status = 204), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn delete_category(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MANAGE_CATEGORIES)?;
-    sqlx::query!("DELETE FROM post_categories WHERE id = $1", id.get())
+    let account =
+        una_admin::require_change(&state, &viewer, permissions::MANAGE_CATEGORIES).await?;
+    let deleted = sqlx::query!("DELETE FROM post_categories WHERE id = $1", id.get())
         .execute(state.db().rw())
         .await
         .map_err(Error::from)?;
+    if deleted.rows_affected() > 0 {
+        audit_category(&state, account, ip, "deleted", id).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Records a change to the categories in the audit log.
+async fn audit_category(
+    state: &AppState,
+    account: Id,
+    ip: ClientIp,
+    what: &str,
+    id: Id,
+) -> Result<()> {
+    una_admin::audit(
+        state,
+        account,
+        ip,
+        &format!("posts.category_{what}"),
+        &id.to_string(),
+        serde_json::json!({}),
+    )
+    .await
 }

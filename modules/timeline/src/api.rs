@@ -361,7 +361,7 @@ struct Seen {
 async fn seen(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<Seen> {
     let row = sqlx::query!(
         r#"SELECT actor_id AS "actor_id: Id", owner_id AS "owner_id: Id", object_id AS "object_id: Id",
-                  verb = 'reposted' AS "reposted!"
+                  verb = 'reposted' AS "reposted!", actor_hidden
            FROM activities WHERE id = $1"#,
         id.get()
     )
@@ -371,7 +371,9 @@ async fn seen(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<Seen> {
     let object = una_content::visible(state.db(), ctx, row.object_id)
         .await
         .map_err(|_| Error::not_found("activity"))?;
-    if let Some(me) = ctx.acting {
+    if let Some(me) = ctx.acting
+        && !row.actor_hidden
+    {
         let mut conn = state.db().ro().acquire().await?;
         if una_graph::blocked_either(&mut conn, me, row.actor_id).await? {
             return Err(Error::not_found("activity"));

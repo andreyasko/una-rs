@@ -315,10 +315,19 @@ pub(crate) async fn login(
         10 * MINUTE,
     )
     .await?;
+    // Per address and email, so one visitor guessing can't lock the owner out from
+    // elsewhere; the wider count bounds guessing from many addresses.
+    rate::hit(
+        state.db(),
+        &format!("login:email:{email_key}:{}", ip.key()),
+        10,
+        15 * MINUTE,
+    )
+    .await?;
     rate::hit(
         state.db(),
         &format!("login:email:{email_key}"),
-        10,
+        50,
         15 * MINUTE,
     )
     .await?;
@@ -425,6 +434,7 @@ pub struct TwoFactorRequest {
     responses(
         (status = 200, body = LoginResult),
         (status = 401, description = "`invalid_code` or `invalid_token`.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn verify_two_factor(
@@ -442,6 +452,14 @@ pub(crate) async fn verify_two_factor(
     };
     let kind: SessionKind =
         serde_json::from_value(challenge.data["client"].clone()).unwrap_or(SessionKind::Web);
+    // Each sign-in gets a fresh challenge, so codes are also counted per account.
+    rate::hit(
+        state.db(),
+        &format!("2fa:account:{}", challenge.account_id),
+        10,
+        HOUR,
+    )
+    .await?;
 
     if !check_second_factor(&mut tx, &state, challenge.account_id, &request.code).await? {
         let attempts = challenge.attempts + 1;

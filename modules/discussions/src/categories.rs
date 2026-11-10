@@ -9,12 +9,11 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
-use una_acl::Acl;
 use una_content::ViewerCtx;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -280,18 +279,36 @@ fn slug_conflict(e: sqlx::Error) -> Error {
     }
 }
 
+/// A transaction holding the categories, for the account that may change them.
 async fn admin_tx(
     state: &AppState,
     viewer: &Viewer,
-) -> Result<sqlx::Transaction<'static, sqlx::Postgres>> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MANAGE_CATEGORIES)?;
+) -> Result<(sqlx::Transaction<'static, sqlx::Postgres>, Id)> {
+    let account = una_admin::require_change(state, viewer, permissions::MANAGE_CATEGORIES).await?;
     let mut tx = state.db().rw().begin().await?;
     sqlx::query!("LOCK TABLE discussion_categories IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
         .await?;
-    Ok(tx)
+    Ok((tx, account))
+}
+
+/// Records a change to the categories in the audit log.
+async fn audit_category(
+    state: &AppState,
+    account: Id,
+    ip: ClientIp,
+    what: &str,
+    id: Id,
+) -> Result<()> {
+    una_admin::audit(
+        state,
+        account,
+        ip,
+        &format!("discussions.category_{what}"),
+        &id.to_string(),
+        serde_json::json!({}),
+    )
+    .await
 }
 
 #[utoipa::path(
@@ -302,10 +319,11 @@ async fn admin_tx(
 async fn create_category(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Json(input): Json<CategoryInput>,
 ) -> ApiResult<(StatusCode, Json<Category>)> {
     validate(&input)?;
-    let mut tx = admin_tx(&state, &viewer).await?;
+    let (mut tx, account) = admin_tx(&state, &viewer).await?;
     check_parent(&Tree::load(&mut tx).await?, None, input.parent_id)?;
     let category = sqlx::query_as!(
         Category,
@@ -325,6 +343,7 @@ async fn create_category(
     .await
     .map_err(slug_conflict)?;
     tx.commit().await.map_err(Error::from)?;
+    audit_category(&state, account, ip, "created", category.id).await?;
     Ok((StatusCode::CREATED, Json(category)))
 }
 
@@ -338,11 +357,12 @@ async fn create_category(
 async fn update_category(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(input): Json<CategoryInput>,
 ) -> ApiResult<Json<Category>> {
     validate(&input)?;
-    let mut tx = admin_tx(&state, &viewer).await?;
+    let (mut tx, account) = admin_tx(&state, &viewer).await?;
     let tree = Tree::load(&mut tx).await?;
     if tree.get(id).is_none() {
         return Err(Error::not_found("category").into());
@@ -369,6 +389,7 @@ async fn update_category(
     let tree = Tree::load(&mut tx).await?;
     apply_limits(&mut tx, &tree, id).await?;
     tx.commit().await.map_err(Error::from)?;
+    audit_category(&state, account, ip, "updated", id).await?;
     Ok(Json(category))
 }
 
@@ -391,10 +412,11 @@ pub struct DeleteQuery {
 async fn delete_category(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Query(query): Query<DeleteQuery>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = admin_tx(&state, &viewer).await?;
+    let (mut tx, account) = admin_tx(&state, &viewer).await?;
     let tree = Tree::load(&mut tx).await?;
     if tree.get(id).is_none() {
         return Ok(StatusCode::NO_CONTENT);
@@ -440,5 +462,6 @@ async fn delete_category(
         .await
         .map_err(Error::from)?;
     tx.commit().await.map_err(Error::from)?;
+    audit_category(&state, account, ip, "deleted", id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

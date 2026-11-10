@@ -11,9 +11,10 @@ use una_posts::PostsSettings;
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
-    TestApp::new(
+    let app = TestApp::new(
         pool,
         vec![
+            Arc::new(una_admin::AdminModule),
             Arc::new(una_graph::GraphModule),
             Arc::new(una_content::ContentModule),
             Arc::new(una_social::SocialModule),
@@ -21,7 +22,19 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_posts::PostsModule),
         ],
     )
-    .await
+    .await;
+    // Category changes are admin changes; tests' admins have no second factor.
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_admin::AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    app
 }
 
 async fn post(app: &TestApp, author: &Member, body: Value) -> Value {
@@ -397,6 +410,18 @@ async fn covers_attachments_categories_and_sorts(pool: PgPool) {
         app.member("boss").await,
     );
     app.grant(&boss, "admin").await;
+    // An admin's session changes categories only after confirming it's them.
+    assert_eq!(
+        app.post(
+            "/api/v1/admin/posts/categories",
+            &boss.auth,
+            json!({ "slug": "news", "name": "News" })
+        )
+        .await
+        .code(),
+        Some("confirmation_required")
+    );
+    app.confirm(&boss).await;
 
     let category = app
         .post(

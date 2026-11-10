@@ -172,10 +172,21 @@ impl Config {
         if self.database.url.is_empty() {
             bail!("database.url is required");
         }
-        if self.environment == Environment::Production
-            && (self.secret_key.len() < 32 || self.secret_key == DEV_SECRET)
-        {
+        let weak_secret = self.secret_key.len() < 32 || self.secret_key == DEV_SECRET;
+        if self.environment == Environment::Production && weak_secret {
             bail!("secret_key must be set to at least 32 random characters in production");
+        }
+        // The built-in key is public: it signs CSRF tokens and media URLs and seals 2FA
+        // secrets, so a server other machines can reach must not run on it.
+        if self.environment == Environment::Development
+            && weak_secret
+            && !self.http.bind.ip().is_loopback()
+        {
+            bail!(
+                "secret_key must be set to at least 32 random characters to listen on {} \
+                 (the built-in development key only serves 127.0.0.1 or [::1])",
+                self.http.bind
+            );
         }
         Ok(())
     }
@@ -236,7 +247,7 @@ impl HttpConfig {
 impl Default for HttpConfig {
     fn default() -> Self {
         Self {
-            bind: SocketAddr::from((Ipv4Addr::UNSPECIFIED, 8080)),
+            bind: SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)),
             admin_bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 9464))),
             public_url: "http://localhost:8080".into(),
             cors_origins: Vec::new(),
@@ -304,5 +315,29 @@ impl Default for WorkerConfig {
             poll_interval_ms: 1_000,
             lease_secs: 300,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_key_serves_this_machine_only() {
+        let mut config = Config::default();
+        config.validate().expect("loopback with the built-in key");
+
+        config.http.bind = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 8080));
+        assert!(config.validate().is_err());
+
+        config.secret_key = "0123456789abcdef0123456789abcdef".into();
+        config
+            .validate()
+            .expect("a public address with its own key");
+
+        // Tests bind where they like.
+        let mut tests = Config::for_tests();
+        tests.http.bind = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0));
+        tests.validate().expect("test environment");
     }
 }

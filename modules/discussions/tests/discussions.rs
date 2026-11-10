@@ -8,9 +8,10 @@ use sqlx::PgPool;
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
-    TestApp::new(
+    let app = TestApp::new(
         pool,
         vec![
+            Arc::new(una_admin::AdminModule),
             Arc::new(una_graph::GraphModule),
             Arc::new(una_content::ContentModule),
             Arc::new(una_social::SocialModule),
@@ -22,7 +23,19 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_discussions::DiscussionsModule),
         ],
     )
-    .await
+    .await;
+    // Category changes are admin changes; tests' admins have no second factor.
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_admin::AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    app
 }
 
 async fn start(app: &TestApp, who: &Member, body: Value) -> String {
@@ -550,6 +563,7 @@ async fn limited_categories_hide_their_discussions(pool: PgPool) {
         app.member("boss").await,
     );
     app.grant(&boss, "admin").await;
+    app.confirm(&boss).await;
     app.grant(&ana, "premium").await;
     let category = |body: Value| {
         let app = &app;
@@ -810,6 +824,7 @@ async fn subscribers_who_lose_access_hear_nothing(pool: PgPool) {
         app.member("boss").await,
     );
     app.grant(&boss, "admin").await;
+    app.confirm(&boss).await;
     for who in [&ana, &bob, &cyd] {
         app.grant(who, "premium").await;
     }

@@ -2420,7 +2420,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Turns two-factor off. Needs the account password. */
+        /**
+         * Turns two-factor off. Needs the account password and a code, so the
+         *     password alone never removes the second factor.
+         */
         post: operations["disableTotp"];
         delete?: never;
         options?: never;
@@ -6520,6 +6523,8 @@ export interface components {
         };
         TotpDisableRequest: {
             password: string;
+            /** @description A code from the authenticator app, or a recovery code. */
+            code: string;
         };
         TotpSetup: {
             /** @description Base32 secret, for typing into an authenticator app. */
@@ -8012,6 +8017,15 @@ export interface operations {
                     "application/json": components["schemas"]["PostCategory"];
                 };
             };
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     updatePostCategory: {
@@ -8037,6 +8051,15 @@ export interface operations {
                     "application/json": components["schemas"]["PostCategory"];
                 };
             };
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     deletePostCategory: {
@@ -8055,6 +8078,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -8888,6 +8920,15 @@ export interface operations {
             };
             /** @description `invalid_code` or `invalid_token`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12467,8 +12508,17 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `invalid_credentials`. */
+            /** @description `invalid_credentials` or `invalid_code`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12546,6 +12596,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Too many attempts. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getMyDashboard: {
@@ -12605,6 +12664,15 @@ export interface operations {
             };
             /** @description `last_admin`: no other administrator would be left. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12830,6 +12898,15 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

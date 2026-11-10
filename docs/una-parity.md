@@ -47,7 +47,7 @@ and settings, sanitized rich text, the REST API, caches), and say so here.
 
 | UNA | una-rs | State |
 |---|---|---|
-| Designer: template, logo and mark (light and dark), icons, cover, splash, injections, PWA, settings | Missing | Planned: branding settings (media ids), splash, PWA colours; no code injection |
+| Designer: template, logo and mark (light and dark), icons, cover, splash, injections, PWA, settings | Designer with logo, icon, cover, splash and app pages (`/admin/branding`) | First cut. Missing: templates and PWA colours; no code injection, on purpose |
 | Page builder: sidebar of system, custom and module pages; real-layout canvas; drag and drop; add-block modal; block and page settings modals; layout pictures | A list page and an inline editor | Planned |
 | Menu builder: menus, sets, items grids, import | One card per item | Later |
 | Polyglot: key search and overrides, email templates | Missing | Later: overrides table merged over the catalogs |

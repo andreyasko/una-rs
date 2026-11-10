@@ -10,3 +10,14 @@ pub use clock::{Clock, ManualClock, SystemClock};
 pub use cursor::{Cursor, Page, PageRequest};
 pub use error::{Error, FieldError, Result};
 pub use id::{Id, IdGenerator};
+
+/// For a field of a `PATCH` body that can be cleared: absent leaves it as it
+/// is (`None`), `null` clears it (`Some(None)`), a value sets it. Use with
+/// `#[serde(default, deserialize_with = "una_core::nullable")]`.
+pub fn nullable<'de, D, T>(d: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    <Option<T> as serde::Deserialize>::deserialize(d).map(Some)
+}

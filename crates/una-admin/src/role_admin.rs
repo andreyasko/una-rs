@@ -3,7 +3,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use una_acl::{Acl, RoleProps, StorageLimits};
 use una_core::{Error, FieldError};
@@ -251,19 +251,13 @@ pub struct RoleChanges {
     pub title: Option<String>,
     pub description: Option<String>,
     /// `null` removes the icon.
-    #[serde(default, deserialize_with = "some")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<String>)]
     pub icon: Option<Option<String>>,
     pub active: Option<bool>,
     pub position: Option<i32>,
     /// Replaces all three limits.
     pub storage: Option<StorageInput>,
-}
-
-fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> Result<Option<Option<T>>, D::Error> {
-    Option::<T>::deserialize(d).map(Some)
 }
 
 /// Changes a role's properties.

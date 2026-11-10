@@ -410,21 +410,18 @@ pub struct PhotosInstalled;
 pub struct VideosInstalled;
 pub struct FilesInstalled;
 
-/// A held item approved in the shared queue is announced, once it's
-/// published and when it isn't album media.
+/// A held item approved in the shared queue is announced unless it is album
+/// media, which its album speaks for.
 struct ItemModeration;
 
 impl una_social::ModerationHooks for ItemModeration {
     fn approved<'a>(
         &'a self,
-        state: &'a AppState,
+        _state: &'a AppState,
         conn: &'a mut sqlx::PgConnection,
         item: &'a una_content::ContentMeta,
-    ) -> BoxFuture<'a, una_core::Result<()>> {
+    ) -> BoxFuture<'a, una_core::Result<bool>> {
         Box::pin(async move {
-            if item.state != ContentState::Published {
-                return Ok(());
-            }
             let in_album = sqlx::query_scalar!(
                 r#"SELECT album_id IS NOT NULL AS "in_album!" FROM file_items WHERE id = $1"#,
                 item.id.get()
@@ -432,17 +429,7 @@ impl una_social::ModerationHooks for ItemModeration {
             .fetch_optional(&mut *conn)
             .await?
             .unwrap_or(true);
-            if in_album {
-                return Ok(());
-            }
-            let event = ItemPublished {
-                item_id: item.id,
-                author_id: item.author_id,
-                anonymous: false,
-                context_id: item.context_id,
-            };
-            una_kernel::publish(conn, state.ids(), &event).await?;
-            Ok(())
+            Ok(!in_album)
         })
     }
 }

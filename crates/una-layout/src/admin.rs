@@ -341,13 +341,6 @@ fn valid_menu_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-fn uri_conflict(e: sqlx::Error) -> Error {
-    match &e {
-        sqlx::Error::Database(db) if db.is_unique_violation() => Error::conflict("uri_taken"),
-        _ => e.into(),
-    }
-}
-
 async fn write_blocks(
     conn: &mut PgConnection,
     state: &AppState,
@@ -503,7 +496,7 @@ async fn create_page(
     )
     .execute(&mut *tx)
     .await
-    .map_err(uri_conflict)?;
+    .map_err(|e| Error::taken(e, "uri_taken"))?;
     write_blocks(&mut tx, &state, id, &input, params).await?;
     let page = load_page(&mut tx, id).await?;
     tx.commit().await.map_err(Error::from)?;
@@ -569,7 +562,7 @@ async fn update_page(
     )
     .execute(&mut *tx)
     .await
-    .map_err(uri_conflict)?;
+    .map_err(|e| Error::taken(e, "uri_taken"))?;
     if updated.rows_affected() == 0 {
         return Err(Error::not_found("page").into());
     }

@@ -187,8 +187,15 @@ impl EventAgents {
         Ok(())
     }
 
+    /// Whether an agent listens for `event_type`, or for one kind of it
+    /// (`content.item_published.post`).
     fn wants(&self, event_type: &str) -> bool {
-        self.0.load().contains(event_type)
+        let listened = self.0.load();
+        listened.contains(event_type)
+            || listened.iter().any(|l| {
+                l.strip_prefix(event_type)
+                    .is_some_and(|rest| rest.starts_with('.'))
+            })
     }
 }
 
@@ -202,10 +209,16 @@ pub(crate) async fn announce(conn: &mut sqlx::PgConnection) -> anyhow::Result<()
 const ACTOR_FIELDS: [&str; 4] = ["actor_id", "author_id", "profile_id", "by_id"];
 
 async fn on_event(state: AppState, event: AnyEvent) -> anyhow::Result<()> {
+    // An agent may name the event, or the event and the kind of item it is about.
+    let of_kind = event.event["kind"]
+        .as_str()
+        .filter(|kind| !kind.is_empty())
+        .map(|kind| format!("{}.{kind}", event.event_type));
     let agents = sqlx::query!(
         r#"SELECT id AS "id: Id", profile_id AS "profile_id: Id" FROM agents
-           WHERE active AND trigger = 'event' AND event_type = $1"#,
+           WHERE active AND trigger = 'event' AND (event_type = $1 OR event_type = $2)"#,
         event.event_type,
+        of_kind,
     )
     .fetch_all(state.db().rw())
     .await?;

@@ -309,7 +309,8 @@ pub(crate) fn is_unique_violation(e: &sqlx::Error, constraint: &str) -> bool {
     matches!(e, sqlx::Error::Database(db) if db.is_unique_violation() && db.constraint() == Some(constraint))
 }
 
-pub(crate) fn validate_email(email: &str) -> std::result::Result<String, FieldError> {
+/// A trimmed, well-formed email address, or the field error forms show.
+pub fn validate_email(email: &str) -> std::result::Result<String, FieldError> {
     let email = email.trim();
     let invalid = || FieldError::new("email", "invalid_email", "Enter a valid email address.");
     let (local, domain) = email.split_once('@').ok_or_else(invalid)?;

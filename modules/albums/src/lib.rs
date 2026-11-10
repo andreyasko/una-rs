@@ -170,10 +170,10 @@ struct AlbumModeration;
 impl una_social::ModerationHooks for AlbumModeration {
     fn approved<'a>(
         &'a self,
-        state: &'a AppState,
+        _state: &'a AppState,
         conn: &'a mut sqlx::PgConnection,
         item: &'a una_content::ContentMeta,
-    ) -> BoxFuture<'a, una_core::Result<()>> {
+    ) -> BoxFuture<'a, una_core::Result<bool>> {
         Box::pin(async move {
             sqlx::query!(
                 "UPDATE content SET moderation = 'approved', updated_at = now()
@@ -182,17 +182,7 @@ impl una_social::ModerationHooks for AlbumModeration {
             )
             .execute(&mut *conn)
             .await?;
-            if item.state != ContentState::Published {
-                return Ok(());
-            }
-            let event = ItemPublished {
-                item_id: item.id,
-                author_id: item.author_id,
-                anonymous: false,
-                context_id: item.context_id,
-            };
-            una_kernel::publish(conn, state.ids(), &event).await?;
-            Ok(())
+            Ok(true)
         })
     }
 }

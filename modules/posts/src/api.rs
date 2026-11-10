@@ -14,7 +14,7 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::events::{PostDeleted, PostPublished, PostUpdated};
+use crate::events::{PostDeleted, PostUpdated};
 use crate::view::{self, Category, Post};
 use crate::{KIND, PostsSettings, permissions};
 
@@ -24,7 +24,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(create_post))
         .routes(routes!(get_post, update_post, delete_post))
-        .routes(routes!(moderate_post))
         .routes(routes!(revisions))
         .routes(routes!(categories))
         .routes(routes!(create_category))
@@ -356,12 +355,7 @@ async fn create_post(
         publish(
             &mut tx,
             state.ids(),
-            &PostPublished {
-                post_id: id,
-                author_id: author,
-                anonymous: input.anonymous,
-                context_id: input.context_id,
-            },
+            &ItemPublished::new(KIND, id, author, input.anonymous, input.context_id),
         )
         .await?;
     }
@@ -430,26 +424,16 @@ pub struct PostChanges {
     pub summary: Option<String>,
     pub body_html: Option<String>,
     pub audience: Option<Audience>,
-    #[serde(default, with = "nullable")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<Id>)]
     pub category_id: Option<Option<Id>>,
-    #[serde(default, with = "nullable")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<Id>)]
     pub cover_media_id: Option<Option<Id>>,
     pub media_ids: Option<Vec<Id>>,
     pub comments_enabled: Option<bool>,
     pub status: Option<Status>,
     pub publish_at: Option<DateTime<Utc>>,
-}
-
-mod nullable {
-    use serde::{Deserialize, Deserializer};
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-        d: D,
-    ) -> Result<Option<Option<T>>, D::Error> {
-        Option::<T>::deserialize(d).map(Some)
-    }
 }
 
 /// Edits a post: its author, or staff with `posts.edit_any`.
@@ -610,13 +594,7 @@ async fn update_post(
         && item.moderation == Moderation::Approved
         && !held
     {
-        let event = PostPublished {
-            post_id: id,
-            author_id: item.author_id,
-            anonymous: item.anonymous,
-            context_id: item.context_id,
-        };
-        publish(&mut tx, state.ids(), &event).await?;
+        publish(&mut tx, state.ids(), &ItemPublished::of(&item)).await?;
     } else {
         publish(&mut tx, state.ids(), &PostUpdated { post_id: id }).await?;
     }
@@ -656,68 +634,6 @@ async fn delete_post(
     publish(&mut tx, state.ids(), &PostDeleted { post_id: id }).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Decision {
-    Approve,
-    Reject,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct ModerationRequest {
-    pub decision: Decision,
-}
-
-/// Approves or rejects a post awaiting review.
-#[utoipa::path(
-    post, path = "/posts/{id}/moderation", tag = "posts", operation_id = "moderatePost",
-    params(("id" = Id, Path)), request_body = ModerationRequest,
-    responses((status = 200, body = Post), (status = 403, body = Problem, content_type = "application/problem+json")),
-)]
-async fn moderate_post(
-    State(state): State<AppState>,
-    viewer: Viewer,
-    Path(id): Path<Id>,
-    Json(request): Json<ModerationRequest>,
-) -> ApiResult<Json<Post>> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MODERATE)?;
-    let maybe = MaybeViewer(Some(viewer));
-    let ctx = ViewerCtx::load(&state, &maybe).await?;
-    let item = una_content::visible(state.db(), &ctx, id).await?;
-    if item.kind != KIND {
-        return Err(Error::not_found("post").into());
-    }
-    let decision = match request.decision {
-        Decision::Approve => Moderation::Approved,
-        Decision::Reject => Moderation::Rejected,
-    };
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    sqlx::query!(
-        "UPDATE content SET moderation = $2, updated_at = now() WHERE id = $1",
-        id.get(),
-        decision as Moderation
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    if decision == Moderation::Approved
-        && item.moderation != Moderation::Approved
-        && item.state == ContentState::Published
-    {
-        let event = PostPublished {
-            post_id: id,
-            author_id: item.author_id,
-            anonymous: item.anonymous,
-            context_id: item.context_id,
-        };
-        publish(&mut tx, state.ids(), &event).await?;
-    }
-    tx.commit().await.map_err(Error::from)?;
-    Ok(Json(load_post(&state, &ctx, &maybe, id, true).await?))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -807,13 +723,6 @@ fn validate_category(input: &CategoryInput) -> Result<()> {
     }
 }
 
-fn slug_conflict(e: sqlx::Error) -> Error {
-    match &e {
-        sqlx::Error::Database(db) if db.is_unique_violation() => Error::conflict("slug_taken"),
-        _ => e.into(),
-    }
-}
-
 #[utoipa::path(post, path = "/admin/posts/categories", tag = "posts", operation_id = "createPostCategory", request_body = CategoryInput, responses((status = 201, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn create_category(
     State(state): State<AppState>,
@@ -835,7 +744,7 @@ async fn create_category(
     )
     .fetch_one(state.db().rw())
     .await
-    .map_err(slug_conflict)?;
+    .map_err(|e| Error::taken(e, "slug_taken"))?;
     audit_category(&state, account, ip, "created", category.id).await?;
     Ok((StatusCode::CREATED, Json(category)))
 }
@@ -862,7 +771,7 @@ async fn update_category(
     )
     .fetch_optional(state.db().rw())
     .await
-    .map_err(slug_conflict)?
+    .map_err(|e| Error::taken(e, "slug_taken"))?
     .ok_or(Error::not_found("category"))?;
     audit_category(&state, account, ip, "updated", id).await?;
     Ok(Json(category))

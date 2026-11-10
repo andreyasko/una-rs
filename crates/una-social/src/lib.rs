@@ -309,16 +309,33 @@ impl CommentRegistry {
 }
 
 /// Lets the module that owns a content kind act when a moderator approves
-/// one of its items through the shared moderation queue, for example to
-/// announce a post that was held.
+/// one of its items through the shared moderation queue. The queue itself
+/// announces an approved, published item (`una_content::ItemPublished`)
+/// when the kind's hooks say so; [`Announced`] is the hooks of a kind that
+/// wants nothing more. A kind without hooks isn't announced.
 pub trait ModerationHooks: Send + Sync + 'static {
-    /// In the transaction that approves `item`, which was pending.
+    /// In the transaction that approves `item`, which was pending. Answers
+    /// whether the item is announced, if it is published.
     fn approved<'a>(
         &'a self,
         state: &'a AppState,
         conn: &'a mut PgConnection,
         item: &'a una_content::ContentMeta,
-    ) -> BoxFuture<'a, Result<()>>;
+    ) -> BoxFuture<'a, Result<bool>>;
+}
+
+/// The hooks of a kind that only wants its approved items announced.
+pub struct Announced;
+
+impl ModerationHooks for Announced {
+    fn approved<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async { Ok(true) })
+    }
 }
 
 /// Moderation hooks by content kind.

@@ -60,22 +60,10 @@ pub struct NewInvite {
     pub email: Option<String>,
 }
 
+/// The address as identity accepts addresses, so an invitation can only go
+/// where an account could be made.
 fn valid_email(email: &str) -> Result<String> {
-    let email = email.trim();
-    let ok = email.len() <= 254
-        && email
-            .split_once('@')
-            .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.'))
-        && !email.contains(char::is_whitespace);
-    if ok {
-        Ok(email.to_owned())
-    } else {
-        Err(Error::invalid(
-            "email",
-            "invalid_email",
-            "Enter an email address.",
-        ))
-    }
+    una_identity::validate_email(email).map_err(|e| Error::Invalid(vec![e]))
 }
 
 fn status(

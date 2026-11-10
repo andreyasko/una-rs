@@ -247,12 +247,7 @@ async fn create_album(
     una_files::add_to_album(&mut tx, &state, &viewer, placement, &input.media_ids).await?;
     una_social::index_text(&mut tx, &state, id, author, &document(&text)).await?;
     if moderation == Moderation::Approved {
-        let event = ItemPublished {
-            item_id: id,
-            author_id: author,
-            anonymous: false,
-            context_id: input.context_id,
-        };
+        let event = ItemPublished::new(KIND, id, author, false, input.context_id);
         publish(&mut tx, state.ids(), &event).await?;
     }
     tx.commit().await.map_err(Error::from)?;

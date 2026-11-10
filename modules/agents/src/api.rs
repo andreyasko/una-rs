@@ -6,7 +6,7 @@ use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use chrono::{DateTime, Utc};
 use futures::StreamExt;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
@@ -40,12 +40,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(my_thread))
         .routes(routes!(chat))
         .routes(routes!(webhook))
-}
-
-fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> std::result::Result<Option<Option<T>>, D::Error> {
-    Option::<T>::deserialize(d).map(Some)
 }
 
 // ---------------------------------------------------------------------------
@@ -99,13 +93,13 @@ fn yes() -> bool {
 #[derive(Debug, Default, Deserialize, ToSchema)]
 pub struct ProviderChanges {
     pub name: Option<String>,
-    #[serde(default, deserialize_with = "some")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<String>)]
     pub base_url: Option<Option<String>>,
     pub model: Option<String>,
     /// A new key; an empty string removes the stored one.
     pub api_key: Option<String>,
-    #[serde(default, deserialize_with = "some")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<String>)]
     pub effort: Option<Option<String>>,
     pub max_tokens: Option<i32>,
@@ -461,10 +455,10 @@ pub struct AgentChanges {
     pub provider_id: Option<Id>,
     pub instructions: Option<String>,
     pub trigger: Option<Trigger>,
-    #[serde(default, deserialize_with = "some")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<String>)]
     pub event_type: Option<Option<String>>,
-    #[serde(default, deserialize_with = "some")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<String>)]
     pub schedule: Option<Option<String>>,
     pub tools: Option<Vec<String>>,
@@ -524,7 +518,7 @@ async fn check_agent(state: &AppState, c: &Config) -> Result<()> {
             errors.push(FieldError::new(
                 "event_type",
                 "invalid_event",
-                "Name an event, such as posts.published.",
+                "Name an event, such as content.item_published, or one kind of it: content.item_published.post.",
             ));
         }
         Trigger::Schedule

@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::events::{DiscussionDeleted, DiscussionStarted, DiscussionUpdated};
+use crate::events::{DiscussionDeleted, DiscussionUpdated};
 use crate::view::{self, Discussion, ViewerState};
 use crate::{DiscussionsSettings, KIND, categories, mark_read, permissions, subscribe};
 
@@ -282,12 +282,11 @@ async fn create_discussion(
     {
         subscribe(&mut tx, id, author).await?;
     }
-    let event = DiscussionStarted {
-        discussion_id: id,
-        author_id: author,
-        context_id: input.context_id,
-    };
-    publish(&mut tx, state.ids(), &event).await?;
+    // A held discussion is announced when a moderator approves it.
+    if moderation == Moderation::Approved {
+        let event = ItemPublished::new(KIND, id, author, false, input.context_id);
+        publish(&mut tx, state.ids(), &event).await?;
+    }
     tx.commit().await.map_err(Error::from)?;
     let discussion = load(&state, &ctx, &maybe, id, true).await?;
     Ok((StatusCode::CREATED, Json(discussion)))
@@ -316,22 +315,12 @@ async fn get_discussion(
 pub struct DiscussionChanges {
     pub title: Option<String>,
     pub body_html: Option<String>,
-    #[serde(default, with = "nullable")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<Id>)]
     pub category_id: Option<Option<Id>>,
     pub audience: Option<Audience>,
     /// Turning this off also clears a resolution.
     pub resolvable: Option<bool>,
-}
-
-mod nullable {
-    use serde::{Deserialize, Deserializer};
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-        d: D,
-    ) -> Result<Option<Option<T>>, D::Error> {
-        Option::<T>::deserialize(d).map(Some)
-    }
 }
 
 /// Edits a discussion: its author while it's unlocked, or a moderator.

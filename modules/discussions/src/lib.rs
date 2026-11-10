@@ -74,6 +74,9 @@ impl Module for DiscussionsModule {
             state
                 .ext::<Cards>()
                 .install(KIND, Arc::new(DiscussionCards));
+            state
+                .ext::<una_social::ModerationRegistry>()
+                .install(KIND, Arc::new(una_social::Announced));
             Ok(DiscussionsInstalled)
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {

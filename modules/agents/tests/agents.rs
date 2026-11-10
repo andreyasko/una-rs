@@ -331,7 +331,7 @@ async fn events_and_webhooks_set_agents_off(pool: PgPool) {
         .post(
             "/api/v1/admin/agents",
             &boss.auth,
-            json!({ "name": "Watcher", "provider_id": provider, "trigger": "event", "event_type": "posts.published", "active": true }),
+            json!({ "name": "Watcher", "provider_id": provider, "trigger": "event", "event_type": "content.item_published.post", "active": true }),
         )
         .await;
     assert_eq!(watcher.status, StatusCode::CREATED, "{}", watcher.body);
@@ -353,13 +353,13 @@ async fn events_and_webhooks_set_agents_off(pool: PgPool) {
         runs["items"][0]["input"]
             .as_str()
             .unwrap()
-            .contains("posts.published")
+            .contains("content.item_published")
     );
     let sent = claude.seen.lock().unwrap()[0].1["messages"][0]["content"][0]["text"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(sent.contains("posts.published"));
+    assert!(sent.contains("content.item_published"));
 
     // Webhooks: only with the key, and only for webhook agents.
     let hook = app

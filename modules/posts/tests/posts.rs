@@ -200,11 +200,12 @@ async fn drafts_schedules_and_publishing(pool: PgPool) {
         ["Draft", "Later"],
         "ordered by publish time"
     );
-    let events: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM outbox WHERE event_type = 'posts.published'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE event_type = 'content.item_published'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(events, 2);
 }
 
@@ -295,24 +296,25 @@ async fn moderation_edits_and_revisions(pool: PgPool) {
     assert_eq!(created["moderation"], "pending");
     let uri = format!("/api/v1/posts/{}", created["id"].as_str().unwrap());
     assert_eq!(app.get(&uri, &bob.auth).await.status, StatusCode::NOT_FOUND);
+    // Held posts are decided in the queue every kind shares.
+    let decide = format!(
+        "/api/v1/moderation/content/{}",
+        created["id"].as_str().unwrap()
+    );
     assert_eq!(
-        app.post(
-            &format!("{uri}/moderation"),
-            &ana.auth,
-            json!({ "decision": "approve" })
-        )
-        .await
-        .status,
+        app.post(&decide, &ana.auth, json!({ "decision": "approve" }))
+            .await
+            .status,
         StatusCode::FORBIDDEN
     );
     let approved = app
-        .post(
-            &format!("{uri}/moderation"),
-            &boss.auth,
-            json!({ "decision": "approve" }),
-        )
+        .post(&decide, &boss.auth, json!({ "decision": "approve" }))
         .await;
-    assert_eq!(approved.body["moderation"], "approved");
+    assert_eq!(approved.status, StatusCode::NO_CONTENT, "{}", approved.body);
+    assert_eq!(
+        app.get(&uri, &boss.auth).await.body["moderation"],
+        "approved"
+    );
     assert_eq!(app.get(&uri, &bob.auth).await.status, StatusCode::OK);
 
     assert_eq!(

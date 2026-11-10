@@ -458,12 +458,7 @@ async fn create(
         )
         .await?;
         if published && moderation == Moderation::Approved {
-            let event = ItemPublished {
-                item_id: *id,
-                author_id: author,
-                anonymous: false,
-                context_id: draft.context_id,
-            };
+            let event = ItemPublished::new(family.kind(), *id, author, false, draft.context_id);
             publish(&mut tx, state.ids(), &event).await?;
         }
     }
@@ -557,12 +552,8 @@ pub(crate) async fn video_processed(
     if event.ready {
         una_content::set_state(&mut tx, content_id, ContentState::Published).await?;
         if item.moderation == Moderation::Approved && item.album_id.is_none() {
-            let published = ItemPublished {
-                item_id: content_id,
-                author_id: item.author_id,
-                anonymous: false,
-                context_id: item.context_id,
-            };
+            let published =
+                ItemPublished::new("video", content_id, item.author_id, false, item.context_id);
             publish(&mut tx, state.ids(), &published).await?;
         }
     } else {

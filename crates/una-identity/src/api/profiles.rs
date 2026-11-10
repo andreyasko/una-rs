@@ -207,16 +207,10 @@ fn visible(state: &AppState, viewer: &MaybeViewer, profile: Option<Profile>) -> 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateProfileRequest {
     pub display_name: Option<String>,
-    #[serde(default, deserialize_with = "double_option")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<String>)]
     pub handle: Option<Option<String>>,
     pub about: Option<String>,
-}
-
-fn double_option<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(d).map(Some)
 }
 
 /// Edits a profile the account owns, or any profile with `edit_any`.

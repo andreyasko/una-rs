@@ -352,10 +352,16 @@ async fn decide(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    if decision == Moderation::Approved
-        && let Some(hooks) = state.ext::<ModerationRegistry>().hooks(&item.kind)
-    {
-        hooks.approved(&state, &mut tx, &item).await?;
+    if decision == Moderation::Approved {
+        let announce = match state.ext::<ModerationRegistry>().hooks(&item.kind) {
+            Some(hooks) => hooks.approved(&state, &mut tx, &item).await?,
+            // A kind without hooks, such as comments, isn't announced.
+            None => false,
+        };
+        if announce && item.state == ContentState::Published {
+            let event = una_content::ItemPublished::of(&item);
+            una_kernel::publish(&mut tx, state.ids(), &event).await?;
+        }
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)

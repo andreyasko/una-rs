@@ -59,6 +59,15 @@ impl Error {
         Self::Conflict { reason }
     }
 
+    /// A database error as the conflict `reason` when it is a unique
+    /// violation (a slug or address someone else has), else as it is.
+    pub fn taken(e: sqlx::Error, reason: &'static str) -> Self {
+        match &e {
+            sqlx::Error::Database(db) if db.is_unique_violation() => Self::conflict(reason),
+            _ => e.into(),
+        }
+    }
+
     /// A single-field validation error.
     pub fn invalid(
         field: impl Into<String>,

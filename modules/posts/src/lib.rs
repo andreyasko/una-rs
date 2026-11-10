@@ -31,8 +31,6 @@ use una_kernel::{
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::events::PostPublished;
-
 pub const KIND: &str = "post";
 
 pub mod permissions {
@@ -61,7 +59,7 @@ impl Module for PostsModule {
             state.ext::<Cards>().install(KIND, Arc::new(PostCards));
             state
                 .ext::<una_social::ModerationRegistry>()
-                .install(KIND, Arc::new(PostModeration));
+                .install(KIND, Arc::new(una_social::Announced));
             Ok(PostsInstalled)
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
@@ -178,33 +176,6 @@ impl Module for PostsModule {
 /// Marker extension: the card source is installed.
 pub struct PostsInstalled;
 
-/// A held post approved in the shared queue is announced as published,
-/// once it's published.
-struct PostModeration;
-
-impl una_social::ModerationHooks for PostModeration {
-    fn approved<'a>(
-        &'a self,
-        state: &'a AppState,
-        conn: &'a mut sqlx::PgConnection,
-        item: &'a una_content::ContentMeta,
-    ) -> BoxFuture<'a, una_core::Result<()>> {
-        Box::pin(async move {
-            if item.state != una_content::ContentState::Published {
-                return Ok(());
-            }
-            let event = PostPublished {
-                post_id: item.id,
-                author_id: item.author_id,
-                anonymous: item.anonymous,
-                context_id: item.context_id,
-            };
-            una_kernel::publish(conn, state.ids(), &event).await?;
-            Ok(())
-        })
-    }
-}
-
 /// Feeds show a post's title and summary.
 struct PostCards;
 
@@ -299,12 +270,13 @@ impl Job for PublishDue {
         .fetch_all(&mut *tx)
         .await?;
         for post in due.iter().filter(|p| p.moderation == "approved") {
-            let event = PostPublished {
-                post_id: Id::from_raw(post.id),
-                author_id: Id::from_raw(post.author_id),
-                anonymous: post.anonymous,
-                context_id: post.context_id.map(Id::from_raw),
-            };
+            let event = ItemPublished::new(
+                KIND,
+                Id::from_raw(post.id),
+                Id::from_raw(post.author_id),
+                post.anonymous,
+                post.context_id.map(Id::from_raw),
+            );
             publish(&mut tx, state.ids(), &event).await?;
         }
         tx.commit().await?;

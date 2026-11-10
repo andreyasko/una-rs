@@ -518,23 +518,13 @@ async fn get_conversation(
 #[serde(deny_unknown_fields)]
 pub struct ConversationChanges {
     /// The group's name; `null` or blank removes it. Its owner only.
-    #[serde(default, with = "nullable")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<String>)]
     pub title: Option<Option<String>>,
     /// The viewer's own: no notifications, still counted as unread.
     pub muted: Option<bool>,
     /// The viewer's own.
     pub starred: Option<bool>,
-}
-
-mod nullable {
-    use serde::{Deserialize, Deserializer};
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-        d: D,
-    ) -> Result<Option<Option<T>>, D::Error> {
-        Option::<T>::deserialize(d).map(Some)
-    }
 }
 
 /// Renames a group (its owner), or mutes or stars the conversation for the

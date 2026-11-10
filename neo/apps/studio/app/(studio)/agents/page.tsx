@@ -21,7 +21,7 @@ const SECTIONS = [
 
 const TRIGGERS: { value: Trigger; label: string; hint: string }[] = [
     { value: 'chat', label: 'Chat', hint: 'People chat with it on its page or in a chat block.' },
-    { value: 'event', label: 'Event', hint: 'Something on the site sets it off, such as posts.published.' },
+    { value: 'event', label: 'Event', hint: 'Something on the site sets it off, such as content.item_published (anything published) or content.item_published.post (posts only).' },
     { value: 'schedule', label: 'Schedule', hint: 'It runs on a cron schedule, six fields, seconds first.' },
     { value: 'webhook', label: 'Webhook', hint: 'Another service calls it with a key.' },
 ];
@@ -160,7 +160,7 @@ function AgentForm({ agent, providers, onDone }: { agent?: Agent; providers: Pro
                 </Field>
                 {trigger === 'event' && (
                     <Field label="Event" error={errors.event_type}>
-                        <Input value={eventType} onChange={(e) => setEventType(e.target.value)} placeholder="posts.published" />
+                        <Input value={eventType} onChange={(e) => setEventType(e.target.value)} placeholder="content.item_published.post" />
                     </Field>
                 )}
                 {trigger === 'schedule' && (

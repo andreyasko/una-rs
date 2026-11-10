@@ -272,13 +272,6 @@ fn depth_below(tree: &Tree, id: Id) -> usize {
         .unwrap_or(1)
 }
 
-fn slug_conflict(e: sqlx::Error) -> Error {
-    match &e {
-        sqlx::Error::Database(db) if db.is_unique_violation() => Error::conflict("slug_taken"),
-        _ => e.into(),
-    }
-}
-
 /// A transaction holding the categories, for the account that may change them.
 async fn admin_tx(
     state: &AppState,
@@ -341,7 +334,7 @@ async fn create_category(
     )
     .fetch_one(&mut *tx)
     .await
-    .map_err(slug_conflict)?;
+    .map_err(|e| Error::taken(e, "slug_taken"))?;
     tx.commit().await.map_err(Error::from)?;
     audit_category(&state, account, ip, "created", category.id).await?;
     Ok((StatusCode::CREATED, Json(category)))
@@ -385,7 +378,7 @@ async fn update_category(
     )
     .fetch_one(&mut *tx)
     .await
-    .map_err(slug_conflict)?;
+    .map_err(|e| Error::taken(e, "slug_taken"))?;
     let tree = Tree::load(&mut tx).await?;
     apply_limits(&mut tx, &tree, id).await?;
     tx.commit().await.map_err(Error::from)?;

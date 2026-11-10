@@ -19,6 +19,7 @@ mod docs;
 pub mod events;
 mod fanout;
 mod feeds;
+mod legacy;
 mod stream;
 mod view;
 
@@ -31,7 +32,6 @@ use serde_json::json;
 use sqlx::PgConnection;
 use una_content::{Card, CardSource, Cards, ItemPublished};
 use una_core::{FieldError, Id, IdGenerator, Result};
-use una_discussions::events::DiscussionStarted;
 use una_graph::events::{Blocked, Unfollowed};
 use una_groups::events::MemberLeft;
 use una_kernel::{
@@ -40,7 +40,6 @@ use una_kernel::{
     publish, roles,
 };
 use una_notify::Note;
-use una_posts::events::PostPublished;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
@@ -112,8 +111,24 @@ impl Module for TimelineModule {
             None,
         ));
         r.on(
+            "record_item",
+            |state: AppState, e: Envelope<ItemPublished>| async move {
+                let i = e.event;
+                let posted = Posted {
+                    object_id: i.item_id,
+                    actor_id: i.author_id,
+                    anonymous: i.anonymous,
+                    context_id: i.context_id,
+                };
+                record(&state, e.id, posted).await
+            },
+        );
+        // Posts and discussions announced themselves with their own events
+        // before 0.3. These read what an upgrade finds still queued; they go
+        // once no site runs an older version.
+        r.on(
             "record_post",
-            |state: AppState, e: Envelope<PostPublished>| async move {
+            |state: AppState, e: Envelope<legacy::PostPublished>| async move {
                 let p = e.event;
                 let posted = Posted {
                     object_id: p.post_id,
@@ -126,26 +141,13 @@ impl Module for TimelineModule {
         );
         r.on(
             "record_discussion",
-            |state: AppState, e: Envelope<DiscussionStarted>| async move {
+            |state: AppState, e: Envelope<legacy::DiscussionStarted>| async move {
                 let d = e.event;
                 let posted = Posted {
                     object_id: d.discussion_id,
                     actor_id: d.author_id,
                     anonymous: false,
                     context_id: d.context_id,
-                };
-                record(&state, e.id, posted).await
-            },
-        );
-        r.on(
-            "record_item",
-            |state: AppState, e: Envelope<ItemPublished>| async move {
-                let i = e.event;
-                let posted = Posted {
-                    object_id: i.item_id,
-                    actor_id: i.author_id,
-                    anonymous: i.anonymous,
-                    context_id: i.context_id,
                 };
                 record(&state, e.id, posted).await
             },

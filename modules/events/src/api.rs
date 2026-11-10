@@ -106,37 +106,27 @@ pub struct EventChanges {
     pub summary: Option<String>,
     pub body_html: Option<String>,
     pub starts_at: Option<DateTime<Utc>>,
-    #[serde(default, with = "nullable")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<DateTime<Utc>>)]
     pub ends_at: Option<Option<DateTime<Utc>>>,
     pub all_day: Option<bool>,
     pub timezone: Option<String>,
-    #[serde(default, with = "nullable")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<String>)]
     pub location: Option<Option<String>>,
-    #[serde(default, with = "nullable")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<String>)]
     pub online_url: Option<Option<String>>,
-    #[serde(default, with = "nullable")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<i32>)]
     pub capacity: Option<Option<i32>>,
     pub audience: Option<Audience>,
-    #[serde(default, with = "nullable")]
+    #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<Id>)]
     pub cover_media_id: Option<Option<Id>>,
     pub media_ids: Option<Vec<Id>>,
     pub comments_enabled: Option<bool>,
     pub status: Option<EventStatus>,
-}
-
-mod nullable {
-    use serde::{Deserialize, Deserializer};
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-        d: D,
-    ) -> Result<Option<Option<T>>, D::Error> {
-        Option::<T>::deserialize(d).map(Some)
-    }
 }
 
 /// An event's own fields, before they're checked.
@@ -459,12 +449,7 @@ async fn create_event(
     .map_err(Error::from)?;
     index(&mut tx, &state, id, author, &text).await?;
     if state_now == ContentState::Published && moderation == Moderation::Approved {
-        let event = ItemPublished {
-            item_id: id,
-            author_id: author,
-            anonymous: false,
-            context_id: input.context_id,
-        };
+        let event = ItemPublished::new(KIND, id, author, false, input.context_id);
         publish(&mut tx, state.ids(), &event).await?;
     }
     tx.commit().await.map_err(Error::from)?;
@@ -658,12 +643,7 @@ async fn update_event(
         && item.moderation == Moderation::Approved
         && !held
     {
-        let event = ItemPublished {
-            item_id: id,
-            author_id: item.author_id,
-            anonymous: false,
-            context_id: item.context_id,
-        };
+        let event = ItemPublished::of(&item);
         publish(&mut tx, state.ids(), &event).await?;
     } else {
         publish(&mut tx, state.ids(), &EventUpdated { event_id: id }).await?;

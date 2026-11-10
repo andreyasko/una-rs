@@ -96,8 +96,9 @@ pub fn edits_any(state: &AppState, viewer: &Viewer, spec: &KindSpec) -> bool {
 }
 
 /// Lets the item's author edit it, and whoever holds the kind's
-/// edit-any permission.
-pub fn require_edit(
+/// edit-any permission. An author editing an item in a group must still be
+/// allowed to post there ([`still_posts_in`]).
+pub async fn require_edit(
     state: &AppState,
     viewer: &Viewer,
     ctx: &ViewerCtx,
@@ -105,9 +106,22 @@ pub fn require_edit(
     item: &ContentMeta,
 ) -> Result<()> {
     if ctx.owns(item.author_id) {
-        return Ok(());
+        return still_posts_in(state, item).await;
     }
     state.ext::<Acl>().check(&viewer.roles, spec.edit_any)
+}
+
+/// For an item in a group: its author may still post there, as a member,
+/// and as an admin where only admins post. Someone who left or was banned
+/// can delete what they posted but no longer change it.
+pub async fn still_posts_in(state: &AppState, item: &ContentMeta) -> Result<()> {
+    if let Some(context) = item.context_id {
+        state
+            .ext::<Contexts>()
+            .posting_audience(state, item.author_id, context, item.audience)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Lets the item's author delete it, a moderator of the group it is in,

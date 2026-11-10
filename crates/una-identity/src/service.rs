@@ -476,10 +476,12 @@ pub async fn load_profiles_by_ids(state: &AppState, ids: &[Id]) -> Result<Vec<Pr
 /// The change topic whose detail is a profile that changed.
 pub(crate) const PROFILES_CHANGED: &str = "identity.profiles";
 
-/// Ids of every profile an account owns, groups included.
+/// Ids of every profile an account owns. Groups are left out: the account
+/// that created one keeps it in `account_id`, but owning a group is a role
+/// in its membership, which can pass to someone else.
 pub async fn owned_profile_ids(db: &Db, account_id: Id) -> Result<Vec<Id>> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT id AS "id: Id" FROM profiles WHERE account_id = $1"#,
+        r#"SELECT id AS "id: Id" FROM profiles WHERE account_id = $1 AND kind <> 'group'"#,
         account_id.get()
     )
     .fetch_all(db.rw())

@@ -325,10 +325,15 @@ impl ContextProvider for GroupContexts {
             let group = load_group(&mut conn, context)
                 .await?
                 .ok_or(Error::not_found("group"))?;
-            let role = membership(&mut conn, context, profile)
-                .await?
-                .and_then(|m| m.active_role())
-                .ok_or(Error::forbidden("not_a_member"))?;
+            let current = membership(&mut conn, context, profile).await?;
+            let Some(role) = current.and_then(|m| m.active_role()) else {
+                // Outsiders can't learn that a secret group exists.
+                let invited = current.is_some_and(|m| m.status == Status::Invited);
+                if group.visibility == Seen::Secret && !invited {
+                    return Err(Error::not_found("group"));
+                }
+                return Err(Error::forbidden("not_a_member"));
+            };
             if group.post_policy == Policy::Admins && !role.at_least(Role::Admin) {
                 return Err(Error::forbidden("admins_only"));
             }

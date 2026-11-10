@@ -312,6 +312,7 @@ async fn update_discussion(
         if !ctx.owns(item.author_id) {
             return Err(Error::forbidden("permission_denied").into());
         }
+        kind::still_posts_in(&state, &item).await?;
         if current.locked {
             return Err(Error::forbidden("discussion_locked").into());
         }

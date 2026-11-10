@@ -245,7 +245,7 @@ async fn editable(
     id: Id,
 ) -> Result<una_content::ContentMeta> {
     let item = kind::visible(state, ctx, &SPEC, id).await?;
-    kind::require_edit(state, viewer, ctx, &SPEC, &item)?;
+    kind::require_edit(state, viewer, ctx, &SPEC, &item).await?;
     Ok(item)
 }
 
@@ -362,6 +362,7 @@ async fn add_items(
     if viewer.profile_id != Some(item.author_id) {
         return Err(Error::forbidden("not_album_author").into());
     }
+    kind::still_posts_in(&state, &item).await?;
     if input.media_ids.is_empty() {
         return Err(Error::invalid("media_ids", "empty", "Choose at least one upload.").into());
     }

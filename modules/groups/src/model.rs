@@ -146,6 +146,46 @@ pub(crate) async fn membership(
     .await?)
 }
 
+/// [`membership`], locked until the transaction ends: `FOR UPDATE` for a
+/// row about to change, `FOR SHARE` for one a change depends on.
+pub(crate) async fn locked_membership(
+    conn: &mut PgConnection,
+    group: Id,
+    profile: Id,
+    lock: Lock,
+) -> Result<Option<Membership>> {
+    Ok(match lock {
+        Lock::Update => {
+            sqlx::query_as!(
+                Membership,
+                r#"SELECT role AS "role: Role", status AS "status: Status" FROM group_members
+               WHERE group_id = $1 AND profile_id = $2 FOR UPDATE"#,
+                group.get(),
+                profile.get(),
+            )
+            .fetch_optional(conn)
+            .await?
+        }
+        Lock::Share => {
+            sqlx::query_as!(
+                Membership,
+                r#"SELECT role AS "role: Role", status AS "status: Status" FROM group_members
+               WHERE group_id = $1 AND profile_id = $2 FOR SHARE"#,
+                group.get(),
+                profile.get(),
+            )
+            .fetch_optional(conn)
+            .await?
+        }
+    })
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Lock {
+    Update,
+    Share,
+}
+
 /// Who is looking at a group.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Looker {

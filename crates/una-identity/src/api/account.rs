@@ -345,7 +345,8 @@ pub(crate) async fn delete_account(
     .await
     .map_err(Error::from)?;
     sqlx::query!(
-        "UPDATE profiles SET status = 'suspended', updated_at = now() WHERE account_id = $1",
+        // A group outlives the account that created it; its owner is a member.
+        "UPDATE profiles SET status = 'suspended', updated_at = now() WHERE account_id = $1 AND kind <> 'group'",
         account.id.get(),
     )
     .execute(&mut *tx)

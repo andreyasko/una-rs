@@ -437,7 +437,7 @@ async fn update_event(
     viewer.require_profile()?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = visible_event(&state, &ctx, id).await?;
-    kind::require_edit(&state, &viewer, &ctx, &SPEC, &item)?;
+    kind::require_edit(&state, &viewer, &ctx, &SPEC, &item).await?;
     let current = view::rows(&state, &[id])
         .await?
         .pop()

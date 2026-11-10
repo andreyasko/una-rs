@@ -372,14 +372,6 @@ async fn create(
         draft.audience,
     )
     .await?;
-    let acl = state.ext::<Acl>();
-    // The quota counts items, as UNA counted entries.
-    let permission = family.permissions().create;
-    for _ in 0..draft.media.len().max(1) {
-        acl.consume(state.db(), viewer.account_id, &viewer.roles, permission)
-            .await?;
-    }
-
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let uploads = lock_uploads(&mut tx, viewer.account_id, &draft.media, draft.media_field).await?;
     if uploads.iter().any(|u| !family.accepts(u.kind)) {
@@ -389,6 +381,14 @@ async fn create(
             Family::File => "Choose files.",
         };
         return Err(Error::invalid(draft.media_field, "wrong_kind", message));
+    }
+    // The quota counts items, as UNA counted entries, once the uploads are
+    // known to be good.
+    let acl = state.ext::<Acl>();
+    let permission = family.permissions().create;
+    for _ in 0..draft.media.len().max(1) {
+        acl.consume(state.db(), viewer.account_id, &viewer.roles, permission)
+            .await?;
     }
     let ids: Vec<Id> = (0..uploads.len().max(1)).map(|_| state.new_id()).collect();
     // A description is checked once for the whole upload; titles alone
@@ -481,6 +481,16 @@ pub async fn add_to_album(
         let family = Family::for_album(upload.kind).ok_or_else(|| {
             Error::invalid("media_ids", "wrong_kind", "Albums take images and videos.")
         })?;
+        // An album's photos and videos count against their own quotas.
+        state
+            .ext::<Acl>()
+            .consume(
+                state.db(),
+                viewer.account_id,
+                &viewer.roles,
+                family.permissions().create,
+            )
+            .await?;
         let id = state.new_id();
         insert_item(
             &mut *conn,
@@ -577,7 +587,7 @@ async fn update(
     let spec = family.spec();
     let (_, ctx) = kind::viewer_ctx(state, &viewer).await?;
     let item = kind::visible(state, &ctx, &spec, id).await?;
-    kind::require_edit(state, &viewer, &ctx, &spec, &item)?;
+    kind::require_edit(state, &viewer, &ctx, &spec, &item).await?;
     let current = view::rows(state, &[id])
         .await?
         .pop()

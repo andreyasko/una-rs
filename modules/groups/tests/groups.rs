@@ -435,7 +435,8 @@ async fn invite_links_open_secret_groups(pool: PgPool) {
     );
     assert_eq!(
         join(&app, &bob, &id, json!({ "token": "forged" })).await.0,
-        StatusCode::UNAUTHORIZED
+        StatusCode::NOT_FOUND,
+        "a token that doesn't work confirms nothing"
     );
     assert_eq!(
         join(&app, &bob, &id, json!({ "token": token }))
@@ -446,7 +447,7 @@ async fn invite_links_open_secret_groups(pool: PgPool) {
     );
     assert_eq!(
         join(&app, &cyd, &id, json!({ "token": token })).await.0,
-        StatusCode::UNAUTHORIZED,
+        StatusCode::NOT_FOUND,
         "single use"
     );
     assert_eq!(
@@ -611,4 +612,187 @@ async fn deleting_a_group_removes_what_was_posted_in_it(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_outlives_the_account_that_created_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = group(&app, &ana, json!({ "display_name": "Lasting" })).await;
+    join(&app, &bob, &id, json!({})).await;
+    app.post(
+        &format!("/api/v1/groups/{id}/transfer"),
+        &ana.auth,
+        json!({ "profile_id": bob.profile_id }),
+    )
+    .await;
+    let gone = app
+        .post(
+            "/api/v1/me/delete",
+            &ana.auth,
+            json!({ "current_password": "a long passphrase" }),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    let reply = app.get(&format!("/api/v1/groups/{id}"), &bob.auth).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["viewer"]["role"], "owner");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn losing_membership_stops_editing_what_was_posted(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = group(&app, &ana, json!({ "display_name": "Edited" })).await;
+    join(&app, &bob, &id, json!({})).await;
+    let posted = post(&app, &bob, &id, "Mine").await;
+    assert_eq!(posted.status, StatusCode::CREATED, "{}", posted.body);
+    let path = format!("/api/v1/posts/{}", posted.body["id"].as_str().unwrap());
+    assert_eq!(
+        app.patch(&path, &bob.auth, json!({ "title": "Still mine" }))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    app.post(
+        &format!("/api/v1/groups/{id}/members/{}/ban", bob.profile_id),
+        &ana.auth,
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        app.patch(&path, &bob.auth, json!({ "title": "After the ban" }))
+            .await
+            .code(),
+        Some("not_a_member")
+    );
+    assert_eq!(
+        app.delete(&path, &bob.auth).await.status,
+        StatusCode::NO_CONTENT,
+        "what they posted they can still delete"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn bans_keep_their_rank_and_invitations_their_policy(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dee) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dee").await,
+    );
+    let id = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Reviewed", "join_policy": "approval" }),
+    )
+    .await;
+    for m in [&bob, &cyd] {
+        join(&app, m, &id, json!({})).await;
+        app.post(
+            &format!("/api/v1/groups/{id}/members/{}/approve", m.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    }
+    app.put(
+        &format!("/api/v1/groups/{id}/members/{}/role", cyd.profile_id),
+        &ana.auth,
+        json!({ "role": "moderator" }),
+    )
+    .await;
+
+    assert_eq!(
+        app.post(
+            &format!("/api/v1/groups/{id}/invitations"),
+            &bob.auth,
+            json!({ "profile_id": dee.profile_id }),
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN,
+        "a member's invitation would skip the approval"
+    );
+
+    let ban = format!("/api/v1/groups/{id}/members/{}/ban", dee.profile_id);
+    assert_eq!(
+        app.post(&ban, &ana.auth, json!({})).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.delete(&ban, &cyd.auth).await.code(),
+        Some("role_too_high"),
+        "a moderator can't lift the owner's ban"
+    );
+    assert_eq!(
+        app.delete(&ban, &ana.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.post(&ban, &cyd.auth, json!({})).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.delete(&ban, &cyd.auth).await.status,
+        StatusCode::NO_CONTENT,
+        "whoever banned can lift it"
+    );
+    assert_eq!(
+        app.delete(&ban, &bob.auth).await.status,
+        StatusCode::FORBIDDEN,
+        "members can't lift bans"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn outsiders_cant_tell_a_secret_group_exists(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Hidden", "visibility": "secret", "join_policy": "invite" }),
+    )
+    .await;
+    let missing = "1234567890";
+    for target in [id.as_str(), missing] {
+        assert_eq!(
+            join(&app, &bob, target, json!({ "token": "forged" })).await,
+            (StatusCode::NOT_FOUND, Some("not_found".into())),
+            "{target}"
+        );
+        assert_eq!(
+            post(&app, &bob, target, "In").await.status,
+            StatusCode::NOT_FOUND,
+            "{target}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn closing_a_group_covers_whatever_is_written_into_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = group(&app, &ana, json!({ "display_name": "Closing" })).await;
+    let posted = post(&app, &ana, &id, "Before").await;
+    let post_id: i64 = posted.body["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE groups SET visibility = 'closed' WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    // A write that worked out its audience before the group closed.
+    sqlx::query("UPDATE content SET audience = 'public' WHERE id = $1")
+        .bind(post_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let audience: String = sqlx::query_scalar("SELECT audience::text FROM content WHERE id = $1")
+        .bind(post_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(audience, "context");
 }

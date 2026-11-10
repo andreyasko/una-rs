@@ -206,9 +206,10 @@ redundant `.map_err(Error::from)?` calls.
 
 **Tests.** `guardrails.rs` and the test app that runs the real change listener
 are the best part of the repo. Against that: posts has 5 tests, agents 2 for
-2,700 lines, albums 4, invites 3. The importer's four tests return early
-without `UNA_IMPORT_SOURCE`, which CI never sets, so 4,000 lines that move a
-client's data are untested in CI.
+2,700 lines, albums 4, invites 3. Since 0.4 the importer's tests run in CI
+against a small synthetic UNA database (`crates/una-importer/tests/fixture`)
+that has rows of every kind it imports and some it should skip, files
+included, and they check that each kind imported something.
 
 ## Security
 
@@ -253,18 +254,44 @@ bytes.
 - `Strict-Transport-Security` is sent over https, and a wrong guess at an
   imported password takes as long as any other.
 
+**Closed in 0.4c, from the authorization walk** over every write in groups,
+files, albums, events and the timeline, and the sync sources:
+
+- **High.** A group's profile carried its creator's account, so deleting
+  that account suspended the group even after ownership had passed on, and
+  the creator went on "owning" it (pinning on its timeline after a ban).
+  Groups are now left out of an account's profiles and of its deletion.
+- **Medium.** Someone who left or was banned from a group could still edit,
+  publish or add to what they had posted there. Authors' edits to a group's
+  items now check that they may still post in it.
+- **Medium.** A ban could be undone by a join or approval racing it, and a
+  role taken away could still be used by a request already in flight.
+  Every membership a write depends on is now locked in that write's
+  transaction, and joining never revives a banned row.
+- **Medium.** A post written while its group became closed could stay
+  public. A trigger now settles the audience under a share lock on the group.
+- **Low.** A secret group was confirmed by a bad invite token or a post
+  into it; both now answer 404. Members could invite past an approval
+  policy; only moderators invite where joining is reviewed. A moderator
+  could lift an admin's ban; lifting takes the banner's rank. Album
+  additions skipped the photo and video quotas, and a failed upload of
+  files still spent them.
+- `yarn.lock` is in git and client builds install from it.
+
 **Open:**
 
-1. **Low.** `yarn.lock` is ignored by git, so the web clients' dependencies
-   are unpinned.
-2. **Accepted.** Sign-up answers `email_taken`, which tells whether an email
+1. **Low.** A notification already delivered keeps its object and actor
+   ids when the object later becomes hidden or the actor blocks the
+   recipient (ids only, never text). The notification stream sends no
+   tombstones.
+2. **Low.** Invitations into open groups have no quota.
+3. **Accepted.** Sign-up answers `email_taken`, which tells whether an email
    has an account; UNA does the same, and hiding it costs honest users more
    than it costs an attacker.
 
-Not verified: a line-by-line authorization walk of every write in groups
-members, files, events and timeline updates, and each sync source's
-tombstones. All 165 mutating handlers take a viewer except twelve that are
-public by design.
+The timeline and conversation sync sources re-check what a viewer holds on
+every round and tombstone the rest. All mutating handlers take a viewer
+except the few that are public by design.
 
 ## Performance and operations
 

@@ -346,7 +346,7 @@ pub(crate) async fn live_dashboard(state: AppState, shutdown: tokio_util::sync::
 
 async fn load_dashboard(state: &AppState) -> una_core::Result<Dashboard> {
     let db = state.db().ro();
-    let week_ago = Id::min_at((Utc::now() - Duration::days(7)).timestamp_millis());
+    let week_ago = Id::min_at((state.clock().now() - Duration::days(7)).timestamp_millis());
     let row = sqlx::query!(
         r#"SELECT
              (SELECT CASE WHEN reltuples > 100000 THEN reltuples::bigint

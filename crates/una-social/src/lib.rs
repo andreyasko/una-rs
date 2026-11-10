@@ -93,11 +93,11 @@ impl Module for SocialModule {
                 Ok(())
             },
         );
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             state
                 .ext::<una_identity::SignupChecks>()
                 .install(Arc::new(spam::SpamSignupCheck));
-            Ok(SpamSignupInstalled)
+            Ok(())
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
             key,
@@ -194,9 +194,6 @@ impl Module for SocialModule {
         r.translations("en", include_str!("../i18n/en.json"));
     }
 }
-
-/// Marker extension: the spam check's sign-up rules are installed.
-struct SpamSignupInstalled;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]

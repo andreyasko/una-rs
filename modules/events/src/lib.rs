@@ -70,12 +70,12 @@ impl Module for EventsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<EventsSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(EventCards));
             state
                 .ext::<una_social::ModerationRegistry>()
                 .install(KIND, Arc::new(una_social::Announced));
-            Ok(EventsInstalled)
+            Ok(())
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
             key,
@@ -188,9 +188,6 @@ impl Module for EventsModule {
         dashboard::install(r);
     }
 }
-
-/// Marker extension: the card source is installed.
-pub struct EventsInstalled;
 
 /// Feeds show an event's title and summary.
 struct EventCards;

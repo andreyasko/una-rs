@@ -53,12 +53,12 @@ impl Module for InvitesModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<InvitesSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             state.ext::<SignupChecks>().install(Arc::new(InviteCheck));
             if let Some(topics) = state.try_ext::<una_realtime::Topics>() {
                 topics.install_for("queue.invites", permissions::MANAGE);
             }
-            Ok(InvitesInstalled)
+            Ok(())
         });
         r.permission(PermissionSpec {
             key: permissions::INVITE,
@@ -125,9 +125,6 @@ impl Module for InvitesModule {
         r.translations("en", include_str!("../i18n/en.json"));
     }
 }
-
-/// Marker extension: the sign-up check is installed.
-pub struct InvitesInstalled;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default)]

@@ -78,7 +78,7 @@ impl Module for DiscussionsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<DiscussionsSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             state
                 .ext::<CommentRegistry>()
                 .install(KIND, Arc::new(Replies));
@@ -99,7 +99,7 @@ impl Module for DiscussionsModule {
                     path: "/discussions",
                 },
             );
-            Ok(DiscussionsInstalled)
+            Ok(())
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
             key,
@@ -204,9 +204,6 @@ impl Module for DiscussionsModule {
         r.translations("en", include_str!("../i18n/en.json"));
     }
 }
-
-/// Marker extension: the comment hooks and card source are installed.
-pub struct DiscussionsInstalled;
 
 /// Feeds show a discussion's title and the start of its body.
 struct DiscussionCards;

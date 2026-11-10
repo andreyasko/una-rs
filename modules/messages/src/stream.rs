@@ -22,9 +22,6 @@ const CONVERSATION: &str = "conversation";
 
 pub(crate) struct ConversationsSync;
 
-/// Proof the source was installed, kept as the extension.
-pub(crate) struct Installed;
-
 #[derive(Debug, Serialize, Deserialize)]
 struct ConversationsCursor {
     /// The snapshot (`pg_snapshot` text) rows were last read with.

@@ -325,7 +325,7 @@ impl Registrar<'_> {
             .registry
             .extensions
             .iter()
-            .any(|e| e.type_id == init.type_id)
+            .any(|e| e.type_id.is_some() && e.type_id == init.type_id)
         {
             self.registry
                 .errors
@@ -333,6 +333,20 @@ impl Registrar<'_> {
             return;
         }
         self.registry.extensions.push(init);
+    }
+
+    /// Runs `init` once at startup, in registration order among the
+    /// extensions: for putting this module's pieces into the registries
+    /// other modules provide (a card source, moderation hooks, a dashboard
+    /// tile, a sync source).
+    pub fn install<F, Fut>(&mut self, init: F)
+    where
+        F: FnOnce(AppState) -> Fut + Send + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        self.registry
+            .extensions
+            .push(ExtensionInit::install(self.module, init));
     }
 
     /// Runs `hook` on every node when `una_kernel::notify(conn, topic)` is

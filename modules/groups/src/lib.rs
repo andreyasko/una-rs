@@ -58,9 +58,9 @@ impl Module for GroupsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<GroupsSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             state.ext::<Contexts>().install(Arc::new(GroupContexts));
-            Ok(GroupsInstalled)
+            Ok(())
         });
         r.permission(PermissionSpec {
             key: permissions::CREATE,
@@ -182,9 +182,6 @@ impl Module for GroupsModule {
         dashboard::install(r);
     }
 }
-
-/// Marker extension: the context provider is installed.
-pub struct GroupsInstalled;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]

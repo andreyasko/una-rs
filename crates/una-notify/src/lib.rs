@@ -40,11 +40,11 @@ impl Module for NotifyModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             state
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::NotificationsSync));
-            Ok(stream::Installed)
+            Ok(())
         });
         r.on(
             "followed",

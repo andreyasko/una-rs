@@ -65,7 +65,7 @@ impl Module for PostsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<PostsSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(PostCards));
             state
                 .ext::<una_social::ModerationRegistry>()
@@ -81,7 +81,7 @@ impl Module for PostsModule {
                     path: "/posts",
                 },
             );
-            Ok(PostsInstalled)
+            Ok(())
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
             key,
@@ -192,9 +192,6 @@ impl Module for PostsModule {
         r.translations("en", include_str!("../i18n/en.json"));
     }
 }
-
-/// Marker extension: the card source is installed.
-pub struct PostsInstalled;
 
 /// Feeds show a post's title and summary.
 struct PostCards;

@@ -9,9 +9,6 @@ use una_kernel::{AppState, Registrar};
 
 struct Tiles;
 
-/// Marks the tiles installed (an extension per module).
-pub(crate) struct DashboardInstalled;
-
 impl DashboardSource for Tiles {
     fn module(&self) -> &'static str {
         "groups"
@@ -41,8 +38,8 @@ impl DashboardSource for Tiles {
 }
 
 pub(crate) fn install(r: &mut Registrar<'_>) {
-    r.extension(|state: AppState| async move {
+    r.install(|state: AppState| async move {
         state.ext::<DashboardSources>().install(Arc::new(Tiles));
-        Ok(DashboardInstalled)
+        Ok(())
     });
 }

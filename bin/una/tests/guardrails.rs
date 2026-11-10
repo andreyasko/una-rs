@@ -396,6 +396,61 @@ fn every_list_route_has_a_budget() {
     );
 }
 
+/// GET routes that answer a bare array, each with what bounds it. A list
+/// that grows with a site's people or content is a `Page<T>` with a cursor
+/// and a query budget instead; an array is for a set the site's setup
+/// fixes, or one capped where its handler reads it.
+const SHORT_LISTS: &[(&str, &str)] = &[
+    ("getMyDashboard", "a tile per enabled module"),
+    ("listAgentProviders", "set up by admins"),
+    ("listAgentTools", "compiled in"),
+    ("listAgents", "set up by admins"),
+    ("listBlockTypes", "compiled in"),
+    ("listChatAgents", "set up by admins; at most 100"),
+    ("listDiscussionCategories", "set up by admins"),
+    ("listDiscussionParticipants", "the 20 most active"),
+    ("listForms", "compiled in"),
+    ("listMenus", "set up by admins"),
+    ("listModules", "compiled in"),
+    ("listMyGroups", "capped at 500; to become a page"),
+    ("listPages", "set up by admins"),
+    ("listPermissions", "compiled in"),
+    ("listPostCategories", "set up by admins"),
+    ("listPostRevisions", "capped at 200; to become a page"),
+    ("listReactionKinds", "a setting"),
+    ("listRoles", "set up by admins"),
+    ("listSessions", "one account's devices"),
+    ("listSettings", "compiled in"),
+    ("searchProfiles", "suggestions; `limit` caps it"),
+];
+
+#[test]
+fn every_bare_array_route_is_a_known_short_list() {
+    let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
+    let doc = serde_json::to_value(doc).unwrap();
+    let mut arrays = BTreeSet::new();
+    for (_, item) in doc["paths"].as_object().unwrap() {
+        let Some(get) = item.get("get") else { continue };
+        let schema = &get["responses"]["200"]["content"]["application/json"]["schema"];
+        if schema["type"] == "array" {
+            arrays.insert(get["operationId"].as_str().unwrap().to_owned());
+        }
+    }
+    let known: BTreeSet<String> = SHORT_LISTS.iter().map(|(op, _)| (*op).to_owned()).collect();
+    let unknown: Vec<_> = arrays.difference(&known).collect();
+    let stale: Vec<_> = known.difference(&arrays).collect();
+    assert!(
+        unknown.is_empty(),
+        "routes answering a bare array: {unknown:?}. A list that can grow takes `PageRequest` and \
+         answers `Page<T>`; a short fixed one goes in SHORT_LISTS in bin/una/tests/guardrails.rs \
+         with what bounds it."
+    );
+    assert!(
+        stale.is_empty(),
+        "SHORT_LISTS names routes that no longer answer an array: {stale:?}"
+    );
+}
+
 fn jpeg(shade: u8) -> Vec<u8> {
     let image = image::RgbImage::from_pixel(16, 12, image::Rgb([shade, 100, 50]));
     let mut bytes = Vec::new();

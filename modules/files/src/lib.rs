@@ -324,9 +324,9 @@ impl Module for PhotosModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<PhotosSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             install(&state, Family::Photo);
-            Ok(PhotosInstalled)
+            Ok(())
         });
         register(
             Family::Photo,
@@ -358,9 +358,9 @@ impl Module for VideosModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<VideosSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             install(&state, Family::Video);
-            Ok(VideosInstalled)
+            Ok(())
         });
         register(
             Family::Video,
@@ -399,9 +399,9 @@ impl Module for FilesModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<FilesSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             install(&state, Family::File);
-            Ok(FilesInstalled)
+            Ok(())
         });
         register(
             Family::File,
@@ -418,11 +418,6 @@ impl Module for FilesModule {
         r.translations("en", include_str!("../i18n/files.en.json"));
     }
 }
-
-/// Marker extensions: each family's card source is installed.
-pub struct PhotosInstalled;
-pub struct VideosInstalled;
-pub struct FilesInstalled;
 
 /// A held item approved in the shared queue is announced unless it is album
 /// media, which its album speaks for.

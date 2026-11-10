@@ -67,12 +67,12 @@ impl Module for AlbumsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<AlbumsSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(AlbumCards));
             state
                 .ext::<una_social::ModerationRegistry>()
                 .install(KIND, Arc::new(AlbumModeration));
-            Ok(AlbumsInstalled)
+            Ok(())
         });
         let permission = |key, description, granted_to, quota| PermissionSpec {
             key,
@@ -170,9 +170,6 @@ impl Module for AlbumsModule {
         r.translations("en", include_str!("../i18n/en.json"));
     }
 }
-
-/// Marker extension: the card source is installed.
-pub struct AlbumsInstalled;
 
 /// An album approved in the shared queue is announced, and its media,
 /// held with it, are approved too.

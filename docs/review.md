@@ -35,7 +35,7 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.2** (Phase 0).
+Now at **0.3, in progress** (Phase 1): parts a to c are verified and deployed; the rest of the phase is listed under Plan.
 
 | Aspect | Score | One line |
 |---|---|---|
@@ -43,13 +43,13 @@ Now at **0.2** (Phase 0).
 | Parity: what NEO client sites run | 5/10 | About 55%; profile fields, email and push, payments missing |
 | Parity: full 95-module catalogue | 2/10 | About 20%; much of the rest is legacy or not planned |
 | Structure | 7/10 | Clean crate graph, one kernel; no service layer, some god files |
-| No duplicated systems | 5/10 | Content kinds are copy-paste; the permission drift is fixed |
+| No duplicated systems | 6/10 | One published event and shared helpers; content kinds still mostly copies |
 | Code hygiene | 7.5/10 | No unwraps, TODOs or narrating comments in production code |
-| Tests | 6.5/10 | Excellent guardrails; thin scenario tests; importer untested in CI |
-| Security | 8.5/10 | Phase 0 closed the leak, the dev default and the throttling gaps; low findings remain |
+| Tests | 7/10 | Excellent guardrails, now over foreign keys too; thin scenario tests; importer untested in CI |
+| Security | 9/10 | Every finding closed but the unpinned web dependencies; the authorization walk is still to do |
 | Performance: reads | 7.5/10 | Keyset everywhere, fixed query budgets, prebuilt documents |
-| Performance: writes and fan-out | 5.5/10 | Unbatched fan-out and trims, one job queue for everything |
-| Scale readiness | 4.5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
+| Performance: writes and fan-out | 7/10 | Batched fan-out and trims, a lane for heavy jobs, indexed deletes; not yet measured at scale |
+| Scale readiness | 5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
 | Operability | 5/10 | Six metrics, no tracing, no load shedding, no backup or migration policy |
 | API design | 7/10 | Consistent and typed; headers, auth and error codes absent from the spec |
 | Multi-client readiness | 4/10 | TypeScript works; Swift and Kotlin would hit untyped blobs and unions |
@@ -63,31 +63,32 @@ shipped to client projects today.
 
 ### History
 
-| Aspect | 0.1 | 0.2 |
-|---|---|---|
-| Parity: stock UNA install | 7 | 7 |
-| Parity: what NEO client sites run | 5 | 5 |
-| Parity: full catalogue | 2 | 2 |
-| Structure | 7 | 7 |
-| No duplicated systems | 4.5 | 5 |
-| Code hygiene | 7.5 | 7.5 |
-| Tests | 6.5 | 6.5 |
-| Security | 7.5 | 8.5 |
-| Performance: reads | 7.5 | 7.5 |
-| Performance: writes and fan-out | 5.5 | 5.5 |
-| Scale readiness | 4.5 | 4.5 |
-| Operability | 5 | 5 |
-| API design | 7 | 7 |
-| Multi-client readiness | 4 | 4 |
-| NEO adapter | 5 | 5 |
-| Release and versioning | 2 | 2 |
-| Client-project extensibility | 3 | 3 |
-| CI/CD | 5 | 5 |
+| Aspect | 0.1 | 0.2 | 0.3 so far |
+|---|---|---|---|
+| Parity: stock UNA install | 7 | 7 | 7 |
+| Parity: what NEO client sites run | 5 | 5 | 5 |
+| Parity: full catalogue | 2 | 2 | 2 |
+| Structure | 7 | 7 | 7 |
+| No duplicated systems | 4.5 | 5 | 6 |
+| Code hygiene | 7.5 | 7.5 | 7.5 |
+| Tests | 6.5 | 6.5 | 7 |
+| Security | 7.5 | 8.5 | 9 |
+| Performance: reads | 7.5 | 7.5 | 7.5 |
+| Performance: writes and fan-out | 5.5 | 5.5 | 7 |
+| Scale readiness | 4.5 | 4.5 | 5 |
+| Operability | 5 | 5 | 5 |
+| API design | 7 | 7 | 7 |
+| Multi-client readiness | 4 | 4 | 4 |
+| NEO adapter | 5 | 5 | 5 |
+| Release and versioning | 2 | 2 | 2 |
+| Client-project extensibility | 3 | 3 | 3 |
+| CI/CD | 5 | 5 | 5 |
 
 | Version | Date | What changed |
 |---|---|---|
 | 0.1 | 10 Nov 2026 | Baseline review |
 | 0.2 | 10 Nov 2026 | Phase 0: the guest page cache leak, the development secret on public addresses, anonymous authors behind blocks, limits on password and two-factor guessing, step-up and audit for category changes, the moderation bypass by permission, the agents access check, stale docs |
+| 0.3 a to c | 10 Nov 2026 | The low security findings; fan-out and trims in batches, a lane for heavy jobs, video through disk, indexes for every deleted row's foreign keys; one published event with approvals announced by the shared queue; shared helpers in `una-core` |
 
 ### What 10 means
 
@@ -161,16 +162,18 @@ code and comments that explain why. This is not slop.
   481 lines with `posts/api.rs`, and `albums/browse.rs` 109 of 159 with
   `posts/browse.rs`. `modules/files` already drives three kinds from one
   `Family`, so the shared layer is proven possible.
-- **Helpers copied per module.** `resolve_audience` five times (posts,
+- **Helpers copied per module (partly closed in 0.3c).** The nullable
+  `PATCH` field helper, the unique-violation mapping and email validation
+  now have one copy each. Still open: `resolve_audience` five times (posts,
   events, files, albums, discussions); the delete handler's group-moderator
   block four times; the sorted keyset builder four times; `dashboard.rs` four
   times; the double-option deserializer six times; email validation twice.
-- **Three "published" events.** `PostPublished`, `DiscussionStarted` and the
-  generic `ItemPublished`, with three near-identical timeline subscribers
-  (`modules/timeline/src/lib.rs:114-152`). This is also why timeline depends
-  on posts and discussions.
-- **Two moderation paths for posts.** `POST /posts/{id}/moderation` beside the
-  shared `POST /moderation/content/{id}`.
+- **Three "published" events (closed in 0.3c).** Every kind now announces
+  itself with `una_content::ItemPublished`, which carries the kind; the
+  timeline no longer depends on the posts and discussions crates.
+- **Two moderation paths for posts (closed in 0.3c).** Posts are decided in
+  the shared queue, which announces an approved item itself. Held
+  discussions, never announced before, now are.
 - **Registration by marker structs.** `Registrar` has no hook for card
   sources, sync sources, moderation hooks, dashboard tiles or contexts, so
   sixteen modules install them inside an `r.extension` closure that returns a
@@ -234,18 +237,25 @@ bytes.
 - A warning is logged when requests carry `X-Forwarded-For` and
   `trusted_proxy_hops` is 0.
 
+**Closed in 0.3a:**
+
+- Recovery codes are 80 bits.
+- Idempotency keys are recorded and replayed for live sessions only.
+- An agent provider's address is held to the public internet unless the
+  site's configuration allows private networks; the address guard is shared
+  with link previews (`una_kernel::outbound`).
+- A WebSocket reads its viewer again at every ping, so roles taken away stop
+  applying, and closes after two failed checks.
+- `Strict-Transport-Security` is sent over https, and a wrong guess at an
+  imported password takes as long as any other.
+
 **Open:**
 
-1. **Low.** Recovery codes are 40 bits and unsalted.
-2. **Low.** The idempotency store accepts any bearer string, so guests can
-   create rows and a revoked session can replay its stored answers for a day.
-3. **Low.** The agent provider URL isn't checked against internal hosts.
-4. **Low.** A WebSocket keeps its roles from connect time and stays open if
-   the session check fails.
-5. **Low.** `yarn.lock` is ignored by git, so the web clients' dependencies
+1. **Low.** `yarn.lock` is ignored by git, so the web clients' dependencies
    are unpinned.
-6. **Low.** No HSTS header; sign-in timing and `email_taken` tell whether an
-   email has an account.
+2. **Accepted.** Sign-up answers `email_taken`, which tells whether an email
+   has an account; UNA does the same, and hiding it costs honest users more
+   than it costs an attacker.
 
 Not verified: a line-by-line authorization walk of every write in groups
 members, files, events and timeline updates, and each sync source's
@@ -263,21 +273,24 @@ caches need no hand invalidation. The measured targets are met.
 The plan's scale is 1M and 50M. The k6 write scenarios have no recorded
 results. The 10k requests a second target is met only by the guest page cache.
 
-**What will break at scale, from the code:**
+**Closed in 0.3b:**
 
-- `TrimInboxes` is one `DELETE FROM feed_inbox WHERE activity_id < $1`
-  (`modules/timeline/src/lib.rs:543`) under a 15-second statement timeout. It
-  will time out, fail its retries, and inboxes will grow without bound. The
-  notification prune has the same shape and no index on `read_at`.
-- Follower fan-out is one `INSERT … SELECT` of up to 10,000 rows in one
-  transaction with every id returned to memory
-  (`modules/timeline/src/fanout.rs:69-79`). The plan's skip of inactive
-  accounts isn't implemented.
-- One job queue with sixteen slots serves video transcodes, image decodes,
-  fan-out and notifications. A video job holds the whole file in memory.
-- Foreign keys without usable indexes (`reactions.profile_id`,
-  `notifications.actor_id`, `media.owner_id`), so deleting a group or profile
-  cascades through sequential scans, synchronously.
+- The inbox trim and the notification prunes delete 5,000 rows a statement
+  for a bounded time; an index on `read_at` backs the prune.
+- Follower and group fan-out write a batch of inbox rows per transaction
+  (1,000 by default), and a retry writes only what is missing.
+- Heavy jobs (video and image processing) take at most two of a worker's
+  sixteen slots; a video goes to disk and back in chunks.
+- Every foreign key to a row that can be deleted has an index leading on its
+  column, and a guardrail test holds new tables to that.
+
+**What will still break at scale, from the code:**
+
+- Fan-out doesn't skip inactive accounts, as the plan intended.
+- Deleting a group still runs in the request; it is index-driven now, but a
+  very large group needs a tombstone state and a background job.
+- `publish` and job enqueue still call `pg_notify` at every commit, and
+  reactions to one item serialize on its counters row.
 - "PgBouncer-compatible" doesn't hold: LISTEN and the cron leader's advisory
   lock need a direct connection, and nothing provides one separately.
 - `node_id` is set by hand; two nodes with the same id collide on ids.
@@ -377,24 +390,34 @@ log; moved the moderation bypass to a permission; fixed the agents access
 check; brought README, `EXPECTED_DIFFS.md` and `una-parity.md` up to date.
 The low security findings left open move to Phase 1.
 
-### Phase 1: one way to do each thing (two to three weeks)
+### Phase 1: one way to do each thing — 0.3, in progress
 
-- **Content-kind layer:** audience, create and update, delete authorization,
-  moderation, attachments, sorted browse and hydration in one place; port
-  posts, events, albums and discussions onto it as files already is.
-- **Typed installs on `Registrar`** for card sources, sync sources, moderation
-  hooks, dashboard tiles and contexts; delete the sixteen marker structs.
-- **One published event.** Collapse into `ItemPublished`; timeline stops
-  depending on posts and discussions. Remove the posts-only moderation route.
-- **Every list is a page.** Convert the 21 array lists, or make the guardrail
-  fail on array responses.
-- **Service functions** pulled out of the long handlers; split the three god
-  files; move the shared helpers into core.
+Done and deployed:
+
+- **The low security findings** (0.3a).
+- **Write path** (0.3b): batched trims and fan-out, a lane for heavy jobs,
+  video through disk, foreign-key indexes with a guardrail.
+- **One published event** (0.3c); the posts-only moderation route is gone;
+  shared helpers moved into `una-core` and identity.
+
+Written, being verified:
+
+- **Content-kind layer, part 1** (0.3d): `una_social::kind` holds the audience,
+  visibility, edit, delete, new-item moderation and edit-check rules and the
+  dashboard tile; posts, events, albums, files, discussions and feed posts
+  call it.
+- **An `install` hook on `Registrar`** (0.3e) in place of sixteen marker
+  structs, and a guardrail that every bare-array route is a known short list.
+
+Still to do in 0.3:
+
+- **Content-kind layer, part 2:** attachments, sorted browse and hydration.
+- **Lists:** make `listMyGroups` and `listPostRevisions` pages.
+- **Service functions** pulled out of the long handlers; split the three
+  large files.
 - **Importer in CI** against a small UNA fixture database.
-- **The low security findings** still open above.
-- **Write path:** batch the inbox trim and notification prune (or partition
-  the inbox by time), chunk fan-out, add job lanes, stream video to disk, add
-  the missing foreign-key indexes, move group and profile deletion to a job.
+- **Left from the write path:** a tombstone state and a job for deleting
+  groups; skipping inactive accounts in fan-out; `yarn.lock` in git.
 
 ### Phase 2: the contract is the product (two to three weeks)
 

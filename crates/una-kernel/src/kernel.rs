@@ -102,7 +102,9 @@ impl Kernel {
             let value = (extension.init)(state.clone())
                 .await
                 .with_context(|| format!("initializing {}", extension.type_name))?;
-            state.extensions().insert(extension.type_id, value);
+            if let Some(type_id) = extension.type_id {
+                state.extensions().insert(type_id, value);
+            }
         }
 
         Ok(Self {

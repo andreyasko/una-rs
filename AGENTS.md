@@ -23,6 +23,18 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
 - **IDs** are `una_core::Id`: time-ordered, generated with `state.new_id()`, sent as JSON strings.
 - **No HTML in JSON** except sanitized rich text in fields named `*_html`.
 
+## One way to do each thing
+
+Before writing a helper, look for the one that exists. These are the shared pieces a new module uses rather than copies:
+
+- **Content kinds.** A module describes its kind once as a `una_social::kind::KindSpec` and calls `una_social::kind` for the audience an item may have (`resolve_audience`), whether the viewer may see, edit or delete it (`visible`, `require_edit`, `require_delete`), the moderation a new item starts with (`check_new`), the spam check on an edit (`check_edit`) and its dashboard tile (`install_authored_tile`).
+- **Publishing.** Every kind announces an item with `una_content::ItemPublished` (it carries the kind); there are no per-module "published" events. A kind whose held items should be announced when a moderator approves them registers `una_social::Announced`, or its own `ModerationHooks` when it has more to do.
+- **Installing into registries.** Cards, moderation hooks, sync sources, dashboard tiles and the like are installed in `Registrar::install`, not in an extension that returns a marker type.
+- **Admin changes.** Admins' changes call `una_admin::require_admin_change`; a change a site may hand to another role (a module's categories) calls `una_admin::require_change` with its permission. Both are audited with `una_admin::audit`.
+- **Requests.** A field of a `PATCH` body that can be cleared uses `#[serde(default, deserialize_with = "una_core::nullable")]`. A unique violation becomes a conflict with `Error::taken(e, "slug_taken")`. Email addresses are checked with `una_identity::validate_email`.
+- **Jobs.** A job that deletes or rewrites old rows does it with `una_kernel::jobs::in_batches`. A job that holds a lot of memory or CPU sets `Job::HEAVY`.
+- **Calling out.** An address someone else supplied (a link, an endpoint an admin typed) is resolved with `una_kernel::outbound::addrs` and the connection is tied to what it returned.
+
 ## Performance rules, and the tests that hold them
 
 una-rs is meant to stay fast as modules are added. These rules are enforced by tests and by checks at startup, so a new feature that breaks one fails CI rather than slowing production. Don't weaken a guardrail to make a feature pass; change the feature.
@@ -33,6 +45,8 @@ una-rs is meant to stay fast as modules are added. These rules are enforced by t
 - **Tests run like servers.** `TestApp` turns the caches on with production lifetimes and runs the change listener; each request first waits until the listener has applied every committed change (`TestApp::sync`). A write that leaves a cache stale therefore fails its own module's read-after-write tests. After changing the database with SQL in a test, call `app.sync()`.
 - **Every job and event handler is idempotent.** `run_pending` in tests delivers every job twice, and fails if the second run fails. A duplicate side effect, such as a second email or notification, fails the test that counts it. Deduplicate with `Envelope::id`, a unique key or a recorded delivery (see `mail_deliveries`).
 - **Names are namespaced.** Job kinds, cron entries and permissions start with `<module>.`; registration fails otherwise.
+- **Foreign keys are indexed.** A key to a row that can be deleted needs an index leading on its column (full, or `WHERE <column> IS NOT NULL`), or deleting the row reads the whole referencing table. `foreign_keys_to_deleted_rows_are_indexed` in the guardrails fails for a new table until it has one or an entry saying why not.
+- **Arrays are for short, fixed sets.** A GET route that answers a bare array must be listed in `SHORT_LISTS` in the guardrails with what bounds it; a list that grows with people or content is a `Page<T>`.
 - **Listeners have their own connection.** `LISTEN` uses `Db::listener_pool()`, never the shared pools.
 - **Measure what you change.** Performance work records before-and-after numbers in `load/results.md` (method in `load/README.md`).
 

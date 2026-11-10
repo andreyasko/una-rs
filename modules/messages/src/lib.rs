@@ -74,11 +74,11 @@ impl Module for MessagesModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<MessagesSettings>();
-        r.extension(|state: AppState| async move {
+        r.install(|state: AppState| async move {
             state
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::ConversationsSync));
-            Ok(stream::Installed)
+            Ok(())
         });
         r.permission(PermissionSpec {
             key: permissions::SEND,

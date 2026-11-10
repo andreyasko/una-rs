@@ -22,9 +22,6 @@ const NOTIFICATION: &str = "notification";
 
 pub(crate) struct NotificationsSync;
 
-/// Proof the source was installed, kept as the extension.
-pub(crate) struct Installed;
-
 #[derive(Debug, Serialize, Deserialize)]
 struct NotificationsCursor {
     /// The snapshot (`pg_snapshot` text) rows were last read with.

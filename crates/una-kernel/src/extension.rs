@@ -25,7 +25,9 @@ pub(crate) type ChangeHook =
     Arc<dyn Fn(AppState, Option<String>) -> BoxFuture<'static, anyhow::Result<()>> + Send + Sync>;
 
 pub(crate) struct ExtensionInit {
-    pub(crate) type_id: TypeId,
+    /// The type the value is stored under; `None` for an initializer that
+    /// only installs things and provides nothing.
+    pub(crate) type_id: Option<TypeId>,
     pub(crate) type_name: &'static str,
     pub(crate) init: Init,
 }
@@ -38,10 +40,30 @@ impl ExtensionInit {
         Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
     {
         Self {
-            type_id: TypeId::of::<T>(),
+            type_id: Some(TypeId::of::<T>()),
             type_name: std::any::type_name::<T>(),
             init: Box::new(move |state| {
                 Box::pin(async move { Ok(Arc::new(init(state).await?) as Erased) })
+            }),
+        }
+    }
+}
+
+impl ExtensionInit {
+    /// An initializer run for what it does, named after its module.
+    pub(crate) fn install<F, Fut>(module: &'static str, init: F) -> Self
+    where
+        F: FnOnce(AppState) -> Fut + Send + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        Self {
+            type_id: None,
+            type_name: module,
+            init: Box::new(move |state| {
+                Box::pin(async move {
+                    init(state).await?;
+                    Ok(Arc::new(()) as Erased)
+                })
             }),
         }
     }

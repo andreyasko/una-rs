@@ -269,7 +269,7 @@ struct ListKey {
 /// (`content c JOIN content_stats s ON s.content_id = c.id WHERE c.kind =
 /// 'post' AND c.state = 'published'`). The caller pushes its conditions,
 /// each starting with ` AND `, then hands the query to [`page_ids`].
-pub fn select_keys(source: &str, id: &str, key: SortKey) -> QueryBuilder<'static, Postgres> {
+pub fn select_keys(source: &str, id: &str, key: SortKey) -> QueryBuilder<Postgres> {
     let (t, n) = match key {
         SortKey::Time(column) => (column, "NULL::bigint"),
         SortKey::Count(column) => ("NULL::timestamptz", column),
@@ -284,7 +284,7 @@ pub fn select_keys(source: &str, id: &str, key: SortKey) -> QueryBuilder<'static
 /// A cursor made for another sort fails with `invalid_cursor`.
 pub async fn page_ids(
     state: &AppState,
-    mut sql: QueryBuilder<'_, Postgres>,
+    mut sql: QueryBuilder<Postgres>,
     id: &str,
     key: SortKey,
     request: &PageRequest,
@@ -328,7 +328,7 @@ pub async fn list_ids(
     source: &str,
     key: SortKey,
     request: &PageRequest,
-    filter: impl FnOnce(&mut QueryBuilder<'static, Postgres>),
+    filter: impl FnOnce(&mut QueryBuilder<Postgres>),
 ) -> Result<Page<Id>> {
     let mut sql = select_keys(source, "c.id", key);
     sql.push(" AND ");

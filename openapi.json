@@ -6753,7 +6753,7 @@
         "tags": [
           "groups"
         ],
-        "summary": "Invites a person or organization. Any member may invite, except in\ninvite-only groups, where moderators and above do. Inviting someone who\nasked to join, as a moderator, lets them in.",
+        "summary": "Invites a person or organization. Any member may invite into an open\ngroup; where joining needs approval or an invitation, moderators and\nabove do. Inviting someone who asked to join, as a moderator, lets them in.",
         "operationId": "inviteToGroup",
         "parameters": [
           {
@@ -7035,6 +7035,7 @@
         "tags": [
           "groups"
         ],
+        "summary": "Lifts a ban. It takes at least the role of whoever placed it.",
         "operationId": "unbanMember",
         "parameters": [
           {
@@ -7055,7 +7056,17 @@
           }
         ],
         "responses": {
-          "204": {}
+          "204": {},
+          "403": {
+            "description": "`role_too_high`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
         }
       }
     },

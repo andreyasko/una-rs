@@ -1974,9 +1974,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Invites a person or organization. Any member may invite, except in
-         *     invite-only groups, where moderators and above do. Inviting someone who
-         *     asked to join, as a moderator, lets them in.
+         * Invites a person or organization. Any member may invite into an open
+         *     group; where joining needs approval or an invitation, moderators and
+         *     above do. Inviting someone who asked to join, as a moderator, lets them in.
          */
         post: operations["inviteToGroup"];
         delete?: never;
@@ -2083,6 +2083,7 @@ export interface paths {
         put?: never;
         /** Bans a profile from the group; it can't rejoin or be invited until unbanned. */
         post: operations["banMember"];
+        /** Lifts a ban. It takes at least the role of whoever placed it. */
         delete: operations["unbanMember"];
         options?: never;
         head?: never;
@@ -11822,6 +11823,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `role_too_high`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };

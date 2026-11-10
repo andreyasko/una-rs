@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\" FROM profiles WHERE account_id = $1",
+  "query": "SELECT id AS \"id: Id\" FROM profiles WHERE account_id = $1 AND kind <> 'group'",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "f9c67f09b2f66885ab9aef86847f4bd18867c6f64165990b7e1beb07f8095078"
+  "hash": "6845bdd1102175d1da06c8d392536cfa2aec2e511ab255e7528ecd3afecbcb42"
 }

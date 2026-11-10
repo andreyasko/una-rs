@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO account_storage (account_id) VALUES ($1)\n             ON CONFLICT (account_id) DO UPDATE SET account_id = EXCLUDED.account_id\n             RETURNING bytes, files",
+  "query": "INSERT INTO account_storage (account_id) VALUES ($1)\n         ON CONFLICT (account_id) DO UPDATE SET account_id = EXCLUDED.account_id\n         RETURNING bytes, files",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "36e836b93c896e57290b1630743996c894c18152aa088f62342ddfd8541b9eb7"
+  "hash": "cbe5d883b6368c9beafc0ac0cc563fbdec4cce0010b20481253efa7a7db5d275"
 }

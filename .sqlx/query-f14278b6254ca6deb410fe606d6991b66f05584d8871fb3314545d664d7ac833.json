@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state, expires_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(hours => $10))",
+  "query": "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state,\n                            content_id, position, created_at, expires_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, now()),\n                 now() + make_interval(hours => $13))",
   "describe": {
     "columns": [],
     "parameters": {
@@ -37,10 +37,13 @@
             }
           }
         },
+        "Int8",
+        "Int2",
+        "Timestamptz",
         "Int4"
       ]
     },
     "nullable": []
   },
-  "hash": "bc196a0ca0c33d74b7770b47a970f2ffab99ec893d982ef97c2f62a735483eee"
+  "hash": "f14278b6254ca6deb410fe606d6991b66f05584d8871fb3314545d664d7ac833"
 }

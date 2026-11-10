@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO group_members (group_id, profile_id, role, status, banned_by_role) VALUES ($1, $2, 'member', 'banned', $3)\n         ON CONFLICT (group_id, profile_id) DO UPDATE\n         SET role = 'member', status = 'banned', banned_by_role = $3, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "group_role",
+            "kind": {
+              "Enum": [
+                "owner",
+                "admin",
+                "moderator",
+                "member"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db38ce0462da74c9476ee128ba324ffbe10c4624636218abf8be87a118c95c4c"
+}

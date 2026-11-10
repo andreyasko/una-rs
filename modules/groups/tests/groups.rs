@@ -570,3 +570,45 @@ async fn posting_into_groups(pool: PgPool) {
         StatusCode::FORBIDDEN
     );
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn deleting_a_group_removes_what_was_posted_in_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = group(&app, &ana, json!({ "display_name": "Readers" })).await;
+    join(&app, &bob, &id, json!({})).await;
+    let posted = post(&app, &bob, &id, "Hello").await.body;
+    let post_uri = format!("/api/v1/posts/{}", posted["id"].as_str().unwrap());
+    let uri = format!("/api/v1/groups/{id}");
+
+    // Its owner or staff only.
+    assert_eq!(
+        app.delete(&uri, &bob.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.delete(&uri, &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.delete(&uri, &ana.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    // Gone at once, before anything in it is removed.
+    assert_eq!(app.get(&uri, &ana.auth).await.status, StatusCode::NOT_FOUND);
+
+    app.kernel.run_pending().await.unwrap();
+    app.sync().await;
+    assert_eq!(
+        app.get(&post_uri, &bob.auth).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let left = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM profiles WHERE id = $1"#,
+        id.parse::<i64>().unwrap()
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}

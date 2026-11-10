@@ -10,7 +10,7 @@ use una_content::{ViewerCtx, push_visible};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
-use una_kernel::{AppState, publish};
+use una_kernel::{AppState, Enqueue, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -388,7 +388,9 @@ async fn update_group(
     Ok(Json(to_group(row, membership)))
 }
 
-/// Deletes a group with everything posted in it: its owner, or staff.
+/// Deletes a group with everything posted in it: its owner, or staff. The
+/// group is gone at once; what was posted in it is removed in the
+/// background.
 #[utoipa::path(delete, path = "/groups/{id}", tag = "groups", operation_id = "deleteGroup", params(("id" = Id, Path)), responses((status = 204), (status = 403, body = Problem, content_type = "application/problem+json")))]
 async fn delete_group(
     State(state): State<AppState>,
@@ -402,13 +404,19 @@ async fn delete_group(
     if !(owner || looker.staff) {
         return Err(Error::forbidden("permission_denied").into());
     }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
-        "DELETE FROM profiles WHERE id = $1 AND kind = 'group'",
+        "UPDATE profiles SET status = 'deleted' WHERE id = $1 AND kind = 'group'",
         id.get()
     )
-    .execute(state.db().rw())
+    .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    Enqueue::new(&crate::DeleteGroup { group_id: id })?
+        .send(&mut tx, state.ids())
+        .await
+        .map_err(Error::from)?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

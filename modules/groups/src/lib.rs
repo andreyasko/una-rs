@@ -26,8 +26,8 @@ use serde_json::json;
 use una_content::{Audience, ContextProvider, Contexts, Membership};
 use una_core::{Error, FieldError, Id, Result};
 use una_kernel::{
-    AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemParams, Manifest, Module,
-    PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
+    AppState, BlockSpec, Enqueue, Envelope, FieldHint, FormMethod, FormSpec, ItemParams, Job,
+    Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
 };
 use una_notify::Note;
 use utoipa::ToSchema;
@@ -44,6 +44,65 @@ pub mod permissions {
     pub const MANAGE_ANY: &str = "groups.manage_any";
 }
 
+/// Rows of a deleted group's content removed per statement.
+const DELETE_BATCH: i64 = 500;
+const DELETE_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Removes a deleted group: what was posted in it, a batch at a time, then
+/// the group. One that runs out of time queues itself again.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct DeleteGroup {
+    pub(crate) group_id: Id,
+}
+
+impl Job for DeleteGroup {
+    const KIND: &'static str = "groups.delete";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let group = self.group_id.get();
+        let doomed = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM profiles
+                              WHERE id = $1 AND kind = 'group' AND status = 'deleted') AS "doomed!""#,
+            group,
+        )
+        .fetch_one(state.db().rw())
+        .await?;
+        if !doomed {
+            return Ok(());
+        }
+        una_kernel::jobs::in_batches(DELETE_BATCH as u64, DELETE_BUDGET, || async {
+            let done = sqlx::query!(
+                "DELETE FROM content WHERE id IN (SELECT id FROM content WHERE context_id = $1 LIMIT $2)",
+                group,
+                DELETE_BATCH,
+            )
+            .execute(state.db().rw())
+            .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
+        let mut tx = state.db().rw().begin().await?;
+        let left = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM content WHERE context_id = $1) AS "left!""#,
+            group,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if left {
+            Enqueue::new(&self)?.send(&mut tx, state.ids()).await?;
+        } else {
+            sqlx::query!(
+                "DELETE FROM profiles WHERE id = $1 AND kind = 'group' AND status = 'deleted'",
+                group,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
 pub struct GroupsModule;
 
 impl Module for GroupsModule {
@@ -58,6 +117,7 @@ impl Module for GroupsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<GroupsSettings>();
+        r.job::<DeleteGroup>();
         r.install(|state: AppState| async move {
             state.ext::<Contexts>().install(Arc::new(GroupContexts));
             Ok(())

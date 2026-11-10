@@ -26,6 +26,8 @@ pub enum ProfileStatus {
     Active,
     Pending,
     Suspended,
+    /// Being deleted: gone for everyone while a job removes what it owns.
+    Deleted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]

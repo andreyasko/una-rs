@@ -15,8 +15,8 @@ use una_acl::Acl;
 use una_content::ViewerCtx;
 use una_core::{Error, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem, Query};
 use una_kernel::AppState;
+use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -285,10 +285,12 @@ async fn storage_used(state: &AppState, account: Id) -> Result<StorageUsed> {
     )
     .fetch_optional(state.db().rw())
     .await?;
-    Ok(row.map_or(StorageUsed { bytes: 0, files: 0 }, |r| StorageUsed {
-        bytes: r.bytes,
-        files: r.files,
-    }))
+    Ok(
+        row.map_or(StorageUsed { bytes: 0, files: 0 }, |r| StorageUsed {
+            bytes: r.bytes,
+            files: r.files,
+        }),
+    )
 }
 
 /// The first bytes of the file, enough to tell its type.
@@ -417,8 +419,10 @@ async fn fits(
     )
     .fetch_one(conn)
     .await?;
-    Ok(!(quota.bytes.is_some_and(|max| now.bytes + size as i64 > max)
-        || quota.files.is_some_and(|max| now.files + 1 > max)))
+    Ok(
+        !(quota.bytes.is_some_and(|max| now.bytes + size as i64 > max)
+            || quota.files.is_some_and(|max| now.files + 1 > max)),
+    )
 }
 
 async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<MediaRow> {

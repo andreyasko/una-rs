@@ -530,7 +530,11 @@ impl Job for RankHot {
     }
 }
 
-/// Drops inbox rows older than home feeds reach.
+/// Inbox rows dropped per statement, and how long one trim keeps going.
+const TRIM_BATCH: i64 = 5_000;
+const TRIM_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Drops inbox rows older than home feeds reach, a batch at a time.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct TrimInboxes;
 
@@ -539,11 +543,17 @@ impl Job for TrimInboxes {
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         let horizon = feeds::horizon(&state);
-        sqlx::query!(
-            "DELETE FROM feed_inbox WHERE activity_id < $1",
-            horizon.get()
-        )
-        .execute(state.db().rw())
+        una_kernel::jobs::in_batches(TRIM_BATCH as u64, TRIM_BUDGET, || async {
+            let done = sqlx::query!(
+                "DELETE FROM feed_inbox WHERE (profile_id, activity_id) IN (
+                     SELECT profile_id, activity_id FROM feed_inbox WHERE activity_id < $1 LIMIT $2)",
+                horizon.get(),
+                TRIM_BATCH,
+            )
+            .execute(state.db().rw())
+            .await?;
+            Ok(done.rows_affected())
+        })
         .await?;
         Ok(())
     }

@@ -94,6 +94,7 @@ where
     let f = Arc::new(f);
     JobEntry {
         max_attempts: SUBSCRIBER_MAX_ATTEMPTS,
+        heavy: false,
         handler: Arc::new(move |state, payload| {
             let f = f.clone();
             Box::pin(async move {

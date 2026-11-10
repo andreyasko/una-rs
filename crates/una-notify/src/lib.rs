@@ -459,6 +459,9 @@ async fn mark_read(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Rows dropped per statement when old notifications are pruned.
+const PRUNE_BATCH: i64 = 5_000;
+
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct PruneDeliveries;
 
@@ -466,14 +469,30 @@ impl Job for PruneDeliveries {
     const KIND: &'static str = "notify.prune_deliveries";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        sqlx::query!(
-            "DELETE FROM notification_deliveries WHERE created_at < now() - interval '30 days'"
-        )
-        .execute(state.db().rw())
-        .await?;
-        sqlx::query!("DELETE FROM notifications WHERE read_at < now() - interval '180 days'")
+        let budget = std::time::Duration::from_secs(60);
+        una_kernel::jobs::in_batches(PRUNE_BATCH as u64, budget, || async {
+            let done = sqlx::query!(
+                "DELETE FROM notification_deliveries WHERE (event_id, recipient_id) IN (
+                     SELECT event_id, recipient_id FROM notification_deliveries
+                     WHERE created_at < now() - interval '30 days' LIMIT $1)",
+                PRUNE_BATCH,
+            )
             .execute(state.db().rw())
             .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
+        una_kernel::jobs::in_batches(PRUNE_BATCH as u64, budget, || async {
+            let done = sqlx::query!(
+                "DELETE FROM notifications WHERE id IN (
+                     SELECT id FROM notifications WHERE read_at < now() - interval '180 days' LIMIT $1)",
+                PRUNE_BATCH,
+            )
+            .execute(state.db().rw())
+            .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
         Ok(())
     }
 }

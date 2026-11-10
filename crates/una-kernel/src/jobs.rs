@@ -40,6 +40,10 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
     /// Unique, stable name, prefixed with the module name: `posts.publish_scheduled`.
     const KIND: &'static str;
     const MAX_ATTEMPTS: i32 = 10;
+    /// A job that holds a lot of memory or CPU for a long time, such as a
+    /// video transcode. A worker runs at most `worker.heavy_concurrency` of
+    /// these at once, so they can't crowd out the quick jobs behind them.
+    const HEAVY: bool = false;
 
     fn run(self, state: AppState) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
@@ -53,6 +57,27 @@ pub enum JobStatus {
     Dead,
 }
 
+/// Runs `batch` again and again until it reports fewer than `size` rows or
+/// `budget` has passed, and returns the rows it handled. For jobs that
+/// delete or rewrite old rows: many short statements instead of one that
+/// holds its locks and snapshot for as long as the table is big. What's
+/// left waits for the job's next run.
+pub async fn in_batches<F, Fut>(size: u64, budget: Duration, mut batch: F) -> anyhow::Result<u64>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = sqlx::Result<u64>>,
+{
+    let started = Instant::now();
+    let mut total = 0;
+    loop {
+        let rows = batch().await?;
+        total += rows;
+        if rows < size || started.elapsed() >= budget {
+            return Ok(total);
+        }
+    }
+}
+
 pub(crate) type Handler =
     Arc<dyn Fn(AppState, Value) -> BoxFuture<'static, anyhow::Result<()>> + Send + Sync>;
 
@@ -60,12 +85,14 @@ pub(crate) type Handler =
 pub(crate) struct JobEntry {
     pub(crate) handler: Handler,
     pub(crate) max_attempts: i32,
+    pub(crate) heavy: bool,
 }
 
 impl JobEntry {
     pub(crate) fn of<J: Job>() -> Self {
         Self {
             max_attempts: J::MAX_ATTEMPTS,
+            heavy: J::HEAVY,
             handler: Arc::new(|state, payload| {
                 Box::pin(async move {
                     let job: J = serde_json::from_value(payload).context("decoding job payload")?;
@@ -160,6 +187,14 @@ struct Claimed {
     attempts: i32,
 }
 
+/// Which jobs a claim takes.
+#[derive(Clone, Copy)]
+enum Lane {
+    Any,
+    Heavy,
+    Light,
+}
+
 /// Runs jobs until `shutdown`, at most `worker.concurrency` at a time.
 pub(crate) struct Worker {
     pub(crate) state: AppState,
@@ -168,6 +203,13 @@ pub(crate) struct Worker {
     pub(crate) worker_id: String,
     /// See `KernelOptions::redeliver`; only `run_ready` honours it.
     pub(crate) redeliver: bool,
+    /// The kinds that are [`Job::HEAVY`].
+    heavy: Vec<String>,
+}
+
+/// One if the job that just finished was a heavy one.
+fn heavy_done(done: Option<Result<bool, tokio::task::JoinError>>) -> usize {
+    usize::from(matches!(done, Some(Ok(true))))
 }
 
 impl Worker {
@@ -177,24 +219,33 @@ impl Worker {
         wake: Arc<Notify>,
     ) -> Self {
         let worker_id = format!("node{}-pid{}", state.config().node_id, std::process::id());
+        let heavy = jobs
+            .iter()
+            .filter(|(_, entry)| entry.heavy)
+            .map(|(kind, _)| kind.clone())
+            .collect();
         Self {
             state,
             jobs,
             wake,
             worker_id,
             redeliver: false,
+            heavy,
         }
     }
 
     pub(crate) async fn run(self, shutdown: CancellationToken) {
         let config = self.state.config().worker.clone();
         let poll = Duration::from_millis(config.poll_interval_ms);
-        let mut running = JoinSet::new();
+        let mut running: JoinSet<bool> = JoinSet::new();
+        let mut heavy_running = 0usize;
         let mut next_reap = Instant::now();
         info!(worker = %self.worker_id, concurrency = config.concurrency, "job worker started");
 
         while !shutdown.is_cancelled() {
-            while running.try_join_next().is_some() {}
+            while let Some(done) = running.try_join_next() {
+                heavy_running -= heavy_done(Some(done));
+            }
             if Instant::now() >= next_reap {
                 if let Err(e) = reap(self.state.db()).await {
                     warn!(error = %e, "failed to requeue expired job leases");
@@ -205,13 +256,18 @@ impl Worker {
             let free = config.concurrency.saturating_sub(running.len());
             if free == 0 {
                 tokio::select! {
-                    _ = running.join_next() => {}
+                    done = running.join_next() => heavy_running -= heavy_done(done),
                     () = shutdown.cancelled() => break,
                 }
                 continue;
             }
 
-            let claimed = match self.claim(free).await {
+            // Heavy jobs take their own few slots; the rest go to the others.
+            let heavy_free = config
+                .heavy_concurrency
+                .saturating_sub(heavy_running)
+                .min(free);
+            let claimed = match self.claim_lanes(free, heavy_free).await {
                 Ok(claimed) => claimed,
                 Err(e) => {
                     warn!(error = %e, "failed to claim jobs");
@@ -224,18 +280,24 @@ impl Worker {
             };
             let got = claimed.len();
             for job in claimed {
-                running.spawn(execute(
+                let heavy = self.heavy.contains(&job.kind);
+                heavy_running += usize::from(heavy);
+                let run = execute(
                     self.state.clone(),
                     self.jobs.clone(),
                     self.worker_id.clone(),
                     job,
-                ));
+                );
+                running.spawn(async move {
+                    run.await;
+                    heavy
+                });
             }
             if got < free {
                 tokio::select! {
                     () = self.wake.notified() => {}
                     () = tokio::time::sleep(poll) => {}
-                    Some(_) = running.join_next(), if !running.is_empty() => {}
+                    done = running.join_next(), if !running.is_empty() => heavy_running -= heavy_done(done),
                     () = shutdown.cancelled() => break,
                 }
             }
@@ -248,9 +310,23 @@ impl Worker {
         }
     }
 
+    /// Claims up to `free` jobs, at most `heavy_free` of them heavy ones.
+    async fn claim_lanes(&self, free: usize, heavy_free: usize) -> sqlx::Result<Vec<Claimed>> {
+        let mut claimed = if heavy_free > 0 && !self.heavy.is_empty() {
+            self.claim(heavy_free, Lane::Heavy).await?
+        } else {
+            Vec::new()
+        };
+        let rest = free - claimed.len();
+        if rest > 0 {
+            claimed.extend(self.claim(rest, Lane::Light).await?);
+        }
+        Ok(claimed)
+    }
+
     /// Claims and runs ready jobs one after another. Returns how many ran.
     pub(crate) async fn run_ready(&self, limit: usize) -> anyhow::Result<usize> {
-        let mut claimed = self.claim(limit).await?;
+        let mut claimed = self.claim(limit, Lane::Any).await?;
         // In queue order, so tests and tools see a deterministic sequence.
         claimed.sort_by_key(|job| job.id);
         let count = claimed.len();
@@ -278,8 +354,14 @@ impl Worker {
         Ok(count)
     }
 
-    async fn claim(&self, limit: usize) -> sqlx::Result<Vec<Claimed>> {
+    async fn claim(&self, limit: usize, lane: Lane) -> sqlx::Result<Vec<Claimed>> {
         let lease = self.state.config().worker.lease_secs as f64;
+        // NULL takes any kind; true only the heavy kinds, false only the others.
+        let heavy = match lane {
+            Lane::Any => None,
+            Lane::Heavy => Some(true),
+            Lane::Light => Some(false),
+        };
         sqlx::query_as!(
             Claimed,
             r#"UPDATE jobs
@@ -288,6 +370,7 @@ impl Worker {
                WHERE id IN (
                    SELECT id FROM jobs
                    WHERE status = 'queued' AND run_at <= now()
+                     AND ($4::boolean IS NULL OR (kind = ANY($5)) = $4)
                    ORDER BY run_at, id
                    LIMIT $3
                    FOR UPDATE SKIP LOCKED
@@ -296,6 +379,8 @@ impl Worker {
             self.worker_id,
             lease,
             limit as i64,
+            heavy,
+            &self.heavy,
         )
         .fetch_all(self.state.db().rw())
         .await

@@ -13,7 +13,11 @@ use una_kernel::{Job, Roles};
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
-    TestApp::new(
+    app_with(pool, |_| {}).await
+}
+
+async fn app_with(pool: &PgPool, configure: impl FnOnce(&mut una_kernel::Config)) -> TestApp {
+    TestApp::with_config(
         pool,
         vec![
             Arc::new(una_graph::GraphModule),
@@ -27,6 +31,7 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_discussions::DiscussionsModule),
             Arc::new(una_timeline::TimelineModule),
         ],
+        configure,
     )
     .await
 }
@@ -826,4 +831,35 @@ async fn followers_hear_about_new_activity(pool: PgPool) {
     );
     shutdown.cancel();
     while tasks.join_next().await.is_some() {}
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn fan_out_goes_in_batches(pool: PgPool) {
+    // Two inbox rows a transaction, so five followers take three.
+    let app = app_with(&pool, |config| {
+        config
+            .sections
+            .insert("timeline".into(), json!({ "fan_out_batch": 2 }));
+    })
+    .await;
+    let ana = app.member("ana").await;
+    let mut followers = Vec::new();
+    for name in ["bob", "cyd", "dan", "eve", "fay"] {
+        let member = app.member(name).await;
+        follow(&app, &member, &ana).await;
+        followers.push(member);
+    }
+    say(&app, &ana, text("Hello all")).await;
+    for member in &followers {
+        assert_eq!(
+            feed(&app, &member.auth, "feeds/home").await,
+            strings(&["posted:Hello all"]),
+        );
+    }
+    // Once each, however often the job is delivered (run_pending runs it twice).
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM feed_inbox")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 6);
 }

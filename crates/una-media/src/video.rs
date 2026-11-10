@@ -12,9 +12,12 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
+use futures::TryStreamExt;
 use object_store::ObjectStoreExt;
+use object_store::buffered::BufWriter;
 use object_store::path::Path as StorePath;
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use una_core::Id;
 use una_kernel::{AppState, Job};
@@ -33,6 +36,7 @@ pub(crate) struct ProcessVideo {
 impl Job for ProcessVideo {
     const KIND: &'static str = "media.process_video";
     const MAX_ATTEMPTS: i32 = 2;
+    const HEAVY: bool = true;
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         let Some(row) = sqlx::query!(
@@ -54,14 +58,18 @@ impl Job for ProcessVideo {
         }
         let dir = tempfile::tempdir()?;
         let input = dir.path().join("input");
-        let original = storage
+        // Straight to disk and back: a video is never held in memory whole.
+        let mut original = storage
             .store
             .get(&StorePath::from(row.storage_key.as_str()))
             .await?
-            .bytes()
-            .await?;
-        tokio::fs::write(&input, &original).await?;
-        drop(original);
+            .into_stream();
+        let mut file = tokio::fs::File::create(&input).await?;
+        while let Some(chunk) = original.try_next().await? {
+            file.write_all(&chunk).await?;
+        }
+        file.flush().await?;
+        drop(file);
 
         let timeout = Duration::from_secs(config.video_timeout_secs);
         let result = tokio::time::timeout(
@@ -97,13 +105,9 @@ impl Job for ProcessVideo {
                 .context("poster task failed")?;
         let mut variants = BTreeMap::new();
         let mp4_key = format!("m/{}/video.mp4", self.media_id);
-        storage
-            .store
-            .put(
-                &StorePath::from(mp4_key.as_str()),
-                tokio::fs::read(&done.mp4).await?.into(),
-            )
-            .await?;
+        let mut upload = BufWriter::new(storage.store.clone(), StorePath::from(mp4_key.as_str()));
+        tokio::io::copy(&mut tokio::fs::File::open(&done.mp4).await?, &mut upload).await?;
+        upload.shutdown().await?;
         variants.insert(
             "mp4".to_owned(),
             StoredVariant {

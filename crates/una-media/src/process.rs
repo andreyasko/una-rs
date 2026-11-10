@@ -30,6 +30,7 @@ pub(crate) struct ProcessImage {
 impl Job for ProcessImage {
     const KIND: &'static str = "media.process_image";
     const MAX_ATTEMPTS: i32 = 3;
+    const HEAVY: bool = true;
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         let Some(row) = sqlx::query!(

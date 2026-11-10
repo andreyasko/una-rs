@@ -12,8 +12,21 @@ use una_kernel::AppState;
 
 use crate::TimelineSettings;
 
-/// Members inserted per query when fanning out to a group.
-const BATCH: i64 = 1_000;
+/// The `[timeline]` configuration section.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(default)]
+struct TimelineConfig {
+    /// Inbox rows written per transaction when fanning out.
+    fan_out_batch: u32,
+}
+
+impl Default for TimelineConfig {
+    fn default() -> Self {
+        Self {
+            fan_out_batch: 1_000,
+        }
+    }
+}
 
 pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()> {
     let Some(a) = sqlx::query!(
@@ -28,15 +41,19 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
         return Ok(());
     };
     let limit = i64::from(state.settings().get::<TimelineSettings>().fan_out_limit);
+    let config: TimelineConfig = state.config().section("timeline")?;
+    let batch = i64::from(config.fan_out_batch.clamp(1, 10_000));
     // Read the group's members before the transaction: holding a
     // connection while waiting for another can stall a busy pool.
     let members = match a.context_id.filter(|_| a.audience != Audience::Private) {
-        Some(context) => Some(group_members(state, context, limit).await?),
+        Some(context) => Some(group_members(state, context, limit, batch).await?),
         None => None,
     };
 
+    // The author's own row and the choice between writing and reading on
+    // demand go first, in one short transaction.
     let mut tx = state.db().rw().begin().await?;
-    let mut reached: Vec<Id> = sqlx::query_scalar!(
+    let reached: Vec<Id> = sqlx::query_scalar!(
         r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
            VALUES ($1, $2, $1, $3, 'self') ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
         a.actor_id.get(),
@@ -48,7 +65,7 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
 
     // Private items stay with their author; members-only items go to the
     // group, not to followers outside it.
-    let to_followers =
+    let mut to_followers =
         !a.actor_hidden && !matches!(a.audience, Audience::Private | Audience::Context);
     if to_followers {
         let followers = sqlx::query_scalar!(
@@ -64,23 +81,10 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
             )
             .execute(&mut *tx)
             .await?;
-        } else {
-            reached.extend(
-                sqlx::query_scalar!(
-                    r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
-                       SELECT f.follower_id, $1, $2, $3, 'followed' FROM follows f WHERE f.followee_id = $2
-                       ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
-                    activity.get(),
-                    a.actor_id.get(),
-                    a.context_id.map(Id::get),
-                )
-                .fetch_all(&mut *tx)
-                .await?,
-            );
+            to_followers = false;
         }
     }
-
-    match (a.context_id, members) {
+    let members = match (a.context_id, members) {
         (Some(_), Some(None)) => {
             sqlx::query!(
                 "UPDATE activities SET pull_context = true WHERE id = $1",
@@ -88,32 +92,83 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
             )
             .execute(&mut *tx)
             .await?;
+            None
         }
-        (Some(context), Some(Some(members))) => {
-            for chunk in members.chunks(BATCH as usize) {
-                let raw: Vec<i64> = chunk.iter().map(|m| m.get()).collect();
-                reached.extend(
-                    sqlx::query_scalar!(
-                        r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
-                           SELECT m, $2, $3, $4, 'context' FROM unnest($1::bigint[]) m
-                           ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
-                        &raw,
-                        activity.get(),
-                        a.actor_id.get(),
-                        context.get(),
-                    )
-                    .fetch_all(&mut *tx)
-                    .await?,
-                );
+        (Some(context), Some(Some(members))) => Some((context, members)),
+        _ => None,
+    };
+    hint(&mut *tx, &reached).await?;
+    tx.commit().await?;
+
+    // Then the inboxes, a batch per transaction: no statement writes more
+    // than a batch of rows, and a retry writes only what is still missing.
+    if to_followers {
+        let mut after: Option<(chrono::DateTime<chrono::Utc>, i64)> = None;
+        loop {
+            let mut tx = state.db().rw().begin().await?;
+            let page = sqlx::query!(
+                r#"WITH batch AS (
+                       SELECT follower_id, created_at FROM follows
+                       WHERE followee_id = $2
+                         AND ($4::timestamptz IS NULL OR (created_at, follower_id) < ($4, $5))
+                       ORDER BY created_at DESC, follower_id DESC LIMIT $6
+                   ), added AS (
+                       INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+                       SELECT follower_id, $1, $2, $3, 'followed' FROM batch
+                       ON CONFLICT DO NOTHING RETURNING profile_id
+                   )
+                   SELECT (SELECT count(*) FROM batch) AS "seen!",
+                          (SELECT created_at FROM batch ORDER BY created_at, follower_id LIMIT 1) AS last_at,
+                          (SELECT follower_id FROM batch ORDER BY created_at, follower_id LIMIT 1) AS last_id,
+                          ARRAY(SELECT profile_id FROM added) AS "reached!""#,
+                activity.get(),
+                a.actor_id.get(),
+                a.context_id.map(Id::get),
+                after.map(|(at, _)| at),
+                after.map(|(_, id)| id),
+                batch,
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            let reached: Vec<Id> = page.reached.into_iter().map(Id::from_raw).collect();
+            hint(&mut *tx, &reached).await?;
+            tx.commit().await?;
+            after = page.last_at.zip(page.last_id);
+            if page.seen < batch || after.is_none() {
+                break;
             }
         }
-        _ => {}
     }
 
-    // A hint without the activity: an inbox row doesn't mean the
-    // recipient may see it, so clients refetch the feed.
-    una_realtime::publish_many(&mut tx, &reached, "feed.new", json!({ "feed": "home" })).await?;
-    tx.commit().await?;
+    if let Some((context, members)) = members {
+        for chunk in members.chunks(batch as usize) {
+            let raw: Vec<i64> = chunk.iter().map(|m| m.get()).collect();
+            let mut tx = state.db().rw().begin().await?;
+            let reached = sqlx::query_scalar!(
+                r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+                   SELECT m, $2, $3, $4, 'context' FROM unnest($1::bigint[]) m
+                   ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
+                &raw,
+                activity.get(),
+                a.actor_id.get(),
+                context.get(),
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            hint(&mut *tx, &reached).await?;
+            tx.commit().await?;
+        }
+    }
+    Ok(())
+}
+
+/// Tells the reached profiles their home feed has something new. A hint
+/// without the activity: an inbox row doesn't mean the recipient may see
+/// it, so clients refetch the feed.
+async fn hint(tx: &mut sqlx::PgConnection, reached: &[Id]) -> anyhow::Result<()> {
+    if !reached.is_empty() {
+        una_realtime::publish_many(tx, reached, "feed.new", json!({ "feed": "home" })).await?;
+    }
     Ok(())
 }
 
@@ -123,6 +178,7 @@ async fn group_members(
     state: &AppState,
     context: Id,
     limit: i64,
+    batch: i64,
 ) -> anyhow::Result<Option<Vec<Id>>> {
     let contexts = state.ext::<Contexts>();
     if contexts.member_count(state, context).await? > limit {
@@ -131,11 +187,11 @@ async fn group_members(
     let mut all = Vec::new();
     let mut after = Id::from_raw(0);
     loop {
-        let page = contexts.members(state, context, after, BATCH).await?;
+        let page = contexts.members(state, context, after, batch).await?;
         let Some(last) = page.last().copied() else {
             break;
         };
-        let full = page.len() as i64 == BATCH;
+        let full = page.len() as i64 == batch;
         all.extend(page);
         if !full || all.len() as i64 > limit {
             break;

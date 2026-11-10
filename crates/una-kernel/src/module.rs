@@ -237,6 +237,7 @@ impl Registrar<'_> {
         let f = Arc::new(f);
         let entry = JobEntry {
             max_attempts: crate::events::SUBSCRIBER_MAX_ATTEMPTS,
+            heavy: false,
             handler: Arc::new(move |state, payload| {
                 let f = f.clone();
                 Box::pin(async move {

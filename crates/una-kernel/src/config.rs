@@ -169,6 +169,9 @@ impl Config {
         if self.worker.concurrency == 0 {
             bail!("worker.concurrency must be at least 1");
         }
+        if self.worker.heavy_concurrency == 0 {
+            bail!("worker.heavy_concurrency must be at least 1");
+        }
         if self.database.url.is_empty() {
             bail!("database.url is required");
         }
@@ -301,6 +304,8 @@ impl Default for TelemetryConfig {
 pub struct WorkerConfig {
     /// Jobs run concurrently by one worker process.
     pub concurrency: usize,
+    /// How many of those may be heavy jobs (video and image processing).
+    pub heavy_concurrency: usize,
     /// Fallback polling interval; new work normally wakes the worker at once.
     pub poll_interval_ms: u64,
     /// How long a claimed job is reserved before another worker may retry it.
@@ -312,6 +317,7 @@ impl Default for WorkerConfig {
     fn default() -> Self {
         Self {
             concurrency: 16,
+            heavy_concurrency: 2,
             poll_interval_ms: 1_000,
             lease_secs: 300,
         }

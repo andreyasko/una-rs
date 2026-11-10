@@ -47,6 +47,29 @@ impl Job for Panics {
     }
 }
 
+/// How many `Slow` jobs are running, and the most that ran at once.
+static SLOW_RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static SLOW_MOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[derive(Serialize, Deserialize)]
+struct Slow {
+    entry: String,
+}
+
+impl Job for Slow {
+    const KIND: &'static str = "test.slow";
+    const HEAVY: bool = true;
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        use std::sync::atomic::Ordering;
+        let now = SLOW_RUNNING.fetch_add(1, Ordering::SeqCst) + 1;
+        SLOW_MOST.fetch_max(now, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        SLOW_RUNNING.fetch_sub(1, Ordering::SeqCst);
+        common::log(&state, self.entry).await
+    }
+}
+
 struct TestModule;
 
 impl Module for TestModule {
@@ -63,6 +86,7 @@ impl Module for TestModule {
         r.job::<Record>();
         r.job::<AlwaysFails>();
         r.job::<Panics>();
+        r.job::<Slow>();
     }
 }
 
@@ -255,4 +279,64 @@ async fn background_worker_runs_new_and_orphaned_jobs(pool: PgPool) {
         "worker didn't run both jobs: {:?}",
         common::entries(&pool).await
     );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn heavy_jobs_keep_to_their_lane(pool: PgPool) {
+    common::create_log(&pool).await;
+    let kernel = common::kernel(&pool, vec![Arc::new(TestModule)]).await;
+    let mut conn = pool.acquire().await.unwrap();
+    // Five heavy jobs queued ahead of a quick one.
+    for n in 0..5 {
+        Enqueue::new(&Slow {
+            entry: format!("slow-{n}"),
+        })
+        .unwrap()
+        .send(&mut conn, kernel.state().ids())
+        .await
+        .unwrap();
+    }
+    record("quick")
+        .send(&mut conn, kernel.state().ids())
+        .await
+        .unwrap();
+
+    let shutdown = CancellationToken::new();
+    let mut tasks = kernel.spawn(Roles { worker: true }, shutdown.clone());
+    // The quick job doesn't wait behind them.
+    let quick = common::eventually(Duration::from_secs(5), || async {
+        common::entries(&pool).await.contains(&"quick".to_owned())
+    })
+    .await;
+    let then = common::entries(&pool).await;
+    assert!(quick && then.len() < 6, "the quick job waited: {then:?}");
+    let done = common::eventually(Duration::from_secs(15), || async {
+        common::entries(&pool).await.len() == 6
+    })
+    .await;
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+    let entries = common::entries(&pool).await;
+    assert!(done, "not every job ran: {entries:?}");
+    // Two at a time (`worker.heavy_concurrency`), though sixteen slots were free.
+    assert_eq!(SLOW_MOST.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn batches_run_until_one_comes_back_short() {
+    let mut left = 2_500u64;
+    let handled = una_kernel::jobs::in_batches(1_000, Duration::from_secs(60), || {
+        let rows = left.min(1_000);
+        left -= rows;
+        async move { Ok(rows) }
+    })
+    .await
+    .unwrap();
+    assert_eq!(handled, 2_500);
+
+    // Out of time, it stops with work left for the next run.
+    let handled = una_kernel::jobs::in_batches(10, Duration::ZERO, || async { Ok(10) })
+        .await
+        .unwrap();
+    assert_eq!(handled, 10);
 }

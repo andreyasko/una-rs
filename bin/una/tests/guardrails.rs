@@ -1008,3 +1008,54 @@ async fn kept_cards_have_the_triggers_that_keep_them_current(pool: PgPool) {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Foreign keys that may go without an index, each with its reason.
+const UNINDEXED_FOREIGN_KEYS: &[(&str, &str)] = &[
+    // A handful of rows.
+    ("menu_items.parent_id", "menus are small"),
+    ("pages.submenu", "pages are few"),
+    ("site_images.media_id", "one row per branding slot"),
+    ("agents.profile_id", "agents are few"),
+    ("agents.provider_id", "agents are few"),
+    // Set only on direct conversations, which `conversations_direct` leads with.
+    (
+        "conversations.direct_low",
+        "covered by conversations_direct",
+    ),
+];
+
+/// Deleting a row checks every foreign key that points at it, and without
+/// an index leading on the referencing column that check reads the whole
+/// referencing table. Accounts are closed, never deleted, so keys to them
+/// are exempt.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
+    let missing: Vec<String> = sqlx::query_scalar(
+        "SELECT c.conrelid::regclass::text || '.' || a.attname
+         FROM pg_constraint c
+         JOIN pg_class t ON t.oid = c.conrelid
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+         WHERE c.contype = 'f' AND array_length(c.conkey, 1) = 1
+           AND t.relnamespace = 'public'::regnamespace AND NOT t.relispartition
+           AND c.confrelid <> 'accounts'::regclass
+           AND NOT EXISTS (
+               SELECT 1 FROM pg_index i
+               WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1]
+                 AND (i.indpred IS NULL
+                      OR pg_get_expr(i.indpred, i.indrelid) = '(' || a.attname || ' IS NOT NULL)'))
+         ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let missing: Vec<String> = missing
+        .into_iter()
+        .filter(|key| !UNINDEXED_FOREIGN_KEYS.iter().any(|(k, _)| k == key))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "these foreign keys need an index leading on their column (full, or `WHERE <column> IS NOT NULL`), \
+         or an entry in UNINDEXED_FOREIGN_KEYS saying why not:\n{}",
+        missing.join("\n")
+    );
+}

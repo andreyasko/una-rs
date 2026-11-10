@@ -685,49 +685,110 @@ pub async fn import_file(
     let Some((kind, mime)) = sniff(bytes) else {
         return Ok(None);
     };
-    let key = format!("m/{}/original", file.id);
+    let key = storage_key(file.id);
     put_object(state, &key, bytes.to_vec()).await?;
-    let processing = matches!(kind, MediaKind::Image | MediaKind::Video);
-    let name: String = file
-        .original_name
+    let name = file_name(file.original_name);
+    record(
+        conn,
+        state,
+        &NewMedia {
+            id: file.id,
+            account_id: file.account_id,
+            owner_id: file.owner_id,
+            kind,
+            mime,
+            size: bytes.len() as i64,
+            original_name: &name,
+            storage_key: &key,
+            content_id: Some(file.content_id),
+            position: file.position,
+            created_at: file.created_at,
+            expires_in_hours: None,
+        },
+    )
+    .await?;
+    Ok(Some(kind))
+}
+
+/// Where a media item's original is stored.
+pub(crate) fn storage_key(id: Id) -> String {
+    format!("m/{id}/original")
+}
+
+/// A file name as uploaded, without any path, control characters or more
+/// than 255 characters.
+pub(crate) fn file_name(name: &str) -> String {
+    name.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
         .chars()
         .filter(|c| !c.is_control())
         .take(255)
-        .collect();
+        .collect()
+}
+
+/// A media row for a file already stored at `storage_key`.
+pub(crate) struct NewMedia<'a> {
+    pub id: Id,
+    pub account_id: Id,
+    pub owner_id: Id,
+    pub kind: MediaKind,
+    pub mime: &'a str,
+    pub size: i64,
+    pub original_name: &'a str,
+    pub storage_key: &'a str,
+    /// The item it belongs to; `None` for an upload not attached yet.
+    pub content_id: Option<Id>,
+    pub position: i16,
+    pub created_at: Option<chrono::DateTime<Utc>>,
+    /// How long an unattached upload is kept.
+    pub expires_in_hours: Option<i32>,
+}
+
+/// Writes the media row and queues the processing its kind needs, in the
+/// caller's transaction.
+pub(crate) async fn record(
+    conn: &mut PgConnection,
+    state: &AppState,
+    media: &NewMedia<'_>,
+) -> Result<()> {
+    let processing = matches!(media.kind, MediaKind::Image | MediaKind::Video);
     sqlx::query!(
         "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state,
-                            content_id, position, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, now()))",
-        file.id.get(),
-        file.account_id.get(),
-        file.owner_id.get(),
-        kind as MediaKind,
-        mime,
-        bytes.len() as i64,
-        name,
-        key,
+                            content_id, position, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, now()),
+                 now() + make_interval(hours => $13))",
+        media.id.get(),
+        media.account_id.get(),
+        media.owner_id.get(),
+        media.kind as MediaKind,
+        media.mime,
+        media.size,
+        media.original_name,
+        media.storage_key,
         if processing { MediaState::Processing } else { MediaState::Ready } as MediaState,
-        file.content_id.get(),
-        file.position,
-        file.created_at,
+        media.content_id.map(Id::get),
+        media.position,
+        media.created_at,
+        media.expires_in_hours,
     )
     .execute(&mut *conn)
     .await?;
-    let job = match kind {
+    let job = match media.kind {
         MediaKind::Image => Some(una_kernel::Enqueue::new(&process::ProcessImage {
-            media_id: file.id,
+            media_id: media.id,
         })?),
         MediaKind::Video => Some(una_kernel::Enqueue::new(&video::ProcessVideo {
-            media_id: file.id,
+            media_id: media.id,
         })?),
-        _ => None,
+        MediaKind::Audio | MediaKind::File => None,
     };
     if let Some(job) = job {
         job.send(&mut *conn, state.ids())
             .await
             .map_err(Error::from)?;
     }
-    Ok(Some(kind))
+    Ok(())
 }
 
 /// Stores an object that isn't an upload (a link preview's image), under a

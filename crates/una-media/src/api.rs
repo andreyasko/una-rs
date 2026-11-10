@@ -16,14 +16,15 @@ use una_content::ViewerCtx;
 use una_core::{Error, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem, Query};
-use una_kernel::{AppState, Enqueue};
+use una_kernel::AppState;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::process::ProcessImage;
-use crate::video::ProcessVideo;
-use crate::{MediaKind, MediaSettings, MediaState, Storage, UPLOAD, classify};
+use crate::{
+    MediaKind, MediaSettings, MediaState, NewMedia, Storage, UPLOAD, classify, file_name, record,
+    sniff, storage_key,
+};
 
 const SNIFF_BYTES: usize = 8 * 1024;
 
@@ -166,16 +167,6 @@ pub(crate) async fn load_rows_by_ids(state: &AppState, ids: &[i64]) -> Result<Ve
     .await?)
 }
 
-fn sanitize_name(name: &str) -> String {
-    name.rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(255)
-        .collect()
-}
-
 fn bad_body(detail: String) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "invalid_body").with_detail(detail)
 }
@@ -211,20 +202,14 @@ async fn upload(
     // The roles' storage limits: refuse before reading a byte when the
     // account is already full, and cap this file at what's left.
     let quota = acl.storage_limits(&viewer.roles);
-    let stored = sqlx::query!(
-        "SELECT bytes, files FROM account_storage WHERE account_id = $1",
-        viewer.account_id.get(),
-    )
-    .fetch_optional(state.db().rw())
-    .await
-    .map_err(Error::from)?
-    .map_or((0, 0), |r| (r.bytes, r.files));
-    if quota.files.is_some_and(|max| stored.1 >= max)
-        || quota.bytes.is_some_and(|max| stored.0 >= max)
+    let used = storage_used(&state, viewer.account_id).await?;
+    if quota.files.is_some_and(|max| used.files >= max)
+        || quota.bytes.is_some_and(|max| used.bytes >= max)
     {
         return Err(Error::forbidden("storage_full").into());
     }
     let mut multipart = multipart.map_err(|e| bad_body(e.body_text()))?;
+    // The field named `file`; the rest are skipped.
     let mut field = loop {
         match multipart
             .next_field()
@@ -243,8 +228,71 @@ async fn upload(
             }
         }
     };
-    let original_name = field.file_name().map(sanitize_name).unwrap_or_default();
+    let original_name = field.file_name().map(file_name).unwrap_or_default();
+    let head = read_head(&mut field).await?;
+    let unsupported = || ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_type");
+    let (kind, mime) = sniff(&head).ok_or_else(unsupported)?;
+    let settings = state.settings().get::<MediaSettings>();
+    let limit = SizeLimit::new(&settings, kind, &quota, used.bytes);
 
+    let id = state.new_id();
+    let key = storage_key(id);
+    let storage = state.ext::<Storage>();
+    let size = store(&storage, &key, head, field, &limit).await?;
+
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if !fits(&mut tx, viewer.account_id, &quota, size).await? {
+        drop(tx);
+        let _ = storage.store.delete(&StorePath::from(key.as_str())).await;
+        return Err(Error::forbidden("storage_full").into());
+    }
+    record(
+        &mut tx,
+        &state,
+        &NewMedia {
+            id,
+            account_id: viewer.account_id,
+            owner_id: owner,
+            kind,
+            mime,
+            size: size as i64,
+            original_name: &original_name,
+            storage_key: &key,
+            content_id: None,
+            position: 0,
+            created_at: None,
+            expires_in_hours: Some(settings.unattached_hours as i32),
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+
+    let row = load_row(&state, id)
+        .await?
+        .ok_or(Error::not_found("media"))?;
+    Ok((StatusCode::CREATED, Json(to_media(&storage, row))))
+}
+
+struct StorageUsed {
+    bytes: i64,
+    files: i32,
+}
+
+async fn storage_used(state: &AppState, account: Id) -> Result<StorageUsed> {
+    let row = sqlx::query!(
+        "SELECT bytes, files FROM account_storage WHERE account_id = $1",
+        account.get(),
+    )
+    .fetch_optional(state.db().rw())
+    .await?;
+    Ok(row.map_or(StorageUsed { bytes: 0, files: 0 }, |r| StorageUsed {
+        bytes: r.bytes,
+        files: r.files,
+    }))
+}
+
+/// The first bytes of the file, enough to tell its type.
+async fn read_head(field: &mut axum::extract::multipart::Field<'_>) -> ApiResult<BytesMut> {
     let mut head = BytesMut::new();
     while head.len() < SNIFF_BYTES {
         match field.chunk().await.map_err(|e| bad_body(e.body_text()))? {
@@ -252,133 +300,125 @@ async fn upload(
             None => break,
         }
     }
-    let unsupported = || ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_type");
-    let mime = infer::get(&head)
-        .map(|t| t.mime_type())
-        .ok_or_else(unsupported)?;
-    let kind = classify(mime).ok_or_else(unsupported)?;
-    let settings = state.settings().get::<MediaSettings>();
-    let limit_mb = match kind {
-        MediaKind::Image => settings.max_image_mb,
-        MediaKind::Video => settings.max_video_mb,
-        MediaKind::Audio => settings.max_audio_mb,
-        MediaKind::File => settings.max_file_mb,
-    };
-    let left = quota.bytes.map(|max| (max - stored.0).max(0) as u64);
-    let limit = [
-        Some(u64::from(limit_mb) * 1024 * 1024),
-        quota.max_file_bytes.map(|b| b as u64),
-        left,
-    ]
-    .into_iter()
-    .flatten()
-    .min()
-    .unwrap_or(u64::MAX);
-    let too_large = || {
-        let code = if left == Some(limit) {
+    Ok(head)
+}
+
+/// The most a file may hold: the site's limit for its kind, the roles' limit
+/// per file, and what's left of the account's storage.
+struct SizeLimit {
+    bytes: u64,
+    /// Whether what's left of the account's storage is the limit.
+    by_storage: bool,
+}
+
+impl SizeLimit {
+    fn new(
+        settings: &MediaSettings,
+        kind: MediaKind,
+        quota: &una_acl::StorageLimits,
+        used: i64,
+    ) -> Self {
+        let limit_mb = match kind {
+            MediaKind::Image => settings.max_image_mb,
+            MediaKind::Video => settings.max_video_mb,
+            MediaKind::Audio => settings.max_audio_mb,
+            MediaKind::File => settings.max_file_mb,
+        };
+        let left = quota.bytes.map(|max| (max - used).max(0) as u64);
+        let bytes = [
+            Some(u64::from(limit_mb) * 1024 * 1024),
+            quota.max_file_bytes.map(|b| b as u64),
+            left,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(u64::MAX);
+        Self {
+            bytes,
+            by_storage: left == Some(bytes),
+        }
+    }
+
+    fn exceeded(&self) -> ApiError {
+        let code = if self.by_storage {
             "storage_full"
         } else {
             "too_large"
         };
-        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, code)
-            .with_detail(format!("The limit is {} MB.", limit.div_ceil(1024 * 1024)))
-    };
+        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, code).with_detail(format!(
+            "The limit is {} MB.",
+            self.bytes.div_ceil(1024 * 1024)
+        ))
+    }
+}
 
-    let id = state.new_id();
-    let key = format!("m/{id}/original");
-    let storage = state.ext::<Storage>();
+/// Streams the file to storage at `key` and answers its size. Nothing is
+/// left stored when it fails or goes over `limit`.
+async fn store(
+    storage: &Storage,
+    key: &str,
+    head: BytesMut,
+    mut field: axum::extract::multipart::Field<'_>,
+    limit: &SizeLimit,
+) -> ApiResult<u64> {
+    let mut size = head.len() as u64;
+    if size > limit.bytes {
+        return Err(limit.exceeded());
+    }
     let target = storage
         .store
-        .put_multipart(&StorePath::from(key.as_str()))
+        .put_multipart(&StorePath::from(key))
         .await
         .map_err(anyhow::Error::from)?;
     let mut writer = WriteMultipart::new(target);
-    let mut size = head.len() as u64;
-    let mut failure = None;
-    if size > limit {
-        failure = Some(too_large());
-    } else {
-        writer.write(&head);
-        loop {
-            match field.chunk().await {
-                Ok(Some(chunk)) => {
-                    size += chunk.len() as u64;
-                    if size > limit {
-                        failure = Some(too_large());
-                        break;
-                    }
-                    writer.write(&chunk);
-                    writer
-                        .wait_for_capacity(8)
-                        .await
-                        .map_err(anyhow::Error::from)?;
+    writer.write(&head);
+    let failure = loop {
+        match field.chunk().await {
+            Ok(Some(chunk)) => {
+                size += chunk.len() as u64;
+                if size > limit.bytes {
+                    break Some(limit.exceeded());
                 }
-                Ok(None) => break,
-                Err(e) => {
-                    failure = Some(bad_body(e.body_text()));
-                    break;
-                }
+                writer.write(&chunk);
+                writer
+                    .wait_for_capacity(8)
+                    .await
+                    .map_err(anyhow::Error::from)?;
             }
+            Ok(None) => break None,
+            Err(e) => break Some(bad_body(e.body_text())),
         }
-    }
+    };
     if let Some(failure) = failure {
         let _ = writer.abort().await;
         return Err(failure);
     }
     writer.finish().await.map_err(anyhow::Error::from)?;
+    Ok(size)
+}
 
-    let processing = matches!(kind, MediaKind::Image | MediaKind::Video);
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    // Concurrent uploads by the same account are checked against each other.
-    if quota.bytes.is_some() || quota.files.is_some() {
-        let now = sqlx::query!(
-            "INSERT INTO account_storage (account_id) VALUES ($1)
-             ON CONFLICT (account_id) DO UPDATE SET account_id = EXCLUDED.account_id
-             RETURNING bytes, files",
-            viewer.account_id.get(),
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(Error::from)?;
-        let over = quota.bytes.is_some_and(|max| now.bytes + size as i64 > max)
-            || quota.files.is_some_and(|max| now.files + 1 > max);
-        if over {
-            drop(tx);
-            let _ = storage.store.delete(&StorePath::from(key.as_str())).await;
-            return Err(Error::forbidden("storage_full").into());
-        }
+/// Whether a file of `size` still fits the account's storage, checked
+/// against concurrent uploads by the same account.
+async fn fits(
+    conn: &mut sqlx::PgConnection,
+    account: Id,
+    quota: &una_acl::StorageLimits,
+    size: u64,
+) -> Result<bool> {
+    if quota.bytes.is_none() && quota.files.is_none() {
+        return Ok(true);
     }
-    sqlx::query!(
-        "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(hours => $10))",
-        id.get(),
-        viewer.account_id.get(),
-        owner.get(),
-        kind as MediaKind,
-        mime,
-        size as i64,
-        original_name,
-        key,
-        if processing { MediaState::Processing } else { MediaState::Ready } as MediaState,
-        settings.unattached_hours as i32,
+    let now = sqlx::query!(
+        "INSERT INTO account_storage (account_id) VALUES ($1)
+         ON CONFLICT (account_id) DO UPDATE SET account_id = EXCLUDED.account_id
+         RETURNING bytes, files",
+        account.get(),
     )
-    .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    let job = match kind {
-        MediaKind::Image => Some(Enqueue::new(&ProcessImage { media_id: id })?),
-        MediaKind::Video => Some(Enqueue::new(&ProcessVideo { media_id: id })?),
-        _ => None,
-    };
-    if let Some(job) = job {
-        job.send(&mut tx, state.ids()).await.map_err(Error::from)?;
-    }
-    tx.commit().await.map_err(Error::from)?;
-
-    let row = load_row(&state, id)
-        .await?
-        .ok_or(Error::not_found("media"))?;
-    Ok((StatusCode::CREATED, Json(to_media(&storage, row))))
+    .fetch_one(conn)
+    .await?;
+    Ok(!(quota.bytes.is_some_and(|max| now.bytes + size as i64 > max)
+        || quota.files.is_some_and(|max| now.files + 1 > max)))
 }
 
 async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<MediaRow> {

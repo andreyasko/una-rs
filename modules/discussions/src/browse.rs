@@ -3,7 +3,6 @@
 //! every query, so pages are always full.
 
 use axum::extract::State;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, QueryBuilder};
 use una_content::{ViewerCtx, push_visible};
@@ -11,6 +10,7 @@ use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Problem, Query};
+use una_social::kind::{self, SortKey};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -89,28 +89,14 @@ pub struct ListBlock {
     pub limit: Option<u32>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct Cursor {
-    t: Option<DateTime<Utc>>,
-    n: Option<i64>,
-    id: Id,
-}
-
-#[derive(sqlx::FromRow)]
-struct Key {
-    id: i64,
-    t: Option<DateTime<Utc>>,
-    n: Option<i64>,
-}
-
 /// Columns for the sort: a time or a count, never both.
-fn sort_columns(sort: Sort) -> (Option<&'static str>, Option<&'static str>) {
+fn sort_key(sort: Sort) -> SortKey {
     match sort {
-        Sort::Activity => (Some("d.last_activity_at"), None),
-        Sort::Recent => (Some("c.published_at"), None),
-        Sort::Featured => (Some("c.featured_at"), None),
-        Sort::Top => (None, Some("s.reactions::bigint")),
-        Sort::Popular => (None, Some("s.views")),
+        Sort::Activity => SortKey::Time("d.last_activity_at"),
+        Sort::Recent => SortKey::Time("c.published_at"),
+        Sort::Featured => SortKey::Time("c.featured_at"),
+        Sort::Top => SortKey::Count("s.reactions::bigint"),
+        Sort::Popular => SortKey::Count("s.views"),
     }
 }
 
@@ -176,8 +162,9 @@ fn push_unread(sql: &mut QueryBuilder<Postgres>, me: Option<i64>) {
         .push("))");
 }
 
-const FROM: &str = " FROM discussions d JOIN content c ON c.id = d.id \
-                    JOIN content_stats s ON s.content_id = d.id WHERE ";
+/// The tables a listing reads, up to where `push_filters` goes on.
+const SOURCE: &str = "discussions d JOIN content c ON c.id = d.id \
+                      JOIN content_stats s ON s.content_id = d.id WHERE ";
 
 /// Discussions the viewer may see. With the default listing (no filter,
 /// sorted by activity or recency) the first page starts with the pinned
@@ -203,7 +190,6 @@ async fn list_discussions(
         cursor: query.cursor.clone(),
         limit: query.limit,
     };
-    let after: Option<Cursor> = request.after()?;
     let categories = match query.category {
         Some(category) => {
             let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
@@ -216,9 +202,9 @@ async fn list_discussions(
     let pin_first = query.filter.is_none() && matches!(query.sort, Sort::Activity | Sort::Recent);
 
     let mut pinned: Vec<Id> = Vec::new();
-    if pin_first && after.is_none() {
+    if pin_first && request.cursor.is_none() {
         let max = state.settings().get::<DiscussionsSettings>().max_pinned;
-        let mut sql = QueryBuilder::new(format!("SELECT d.id{FROM}"));
+        let mut sql = QueryBuilder::new(format!("SELECT d.id FROM {SOURCE}"));
         push_filters(&mut sql, &ctx, &query, categories.as_deref());
         sql.push(" AND d.pinned_at IS NOT NULL ORDER BY d.pinned_at DESC, d.id DESC LIMIT ")
             .push_bind(i64::from(max));
@@ -230,49 +216,14 @@ async fn list_discussions(
         pinned = ids.into_iter().map(Id::from_raw).collect();
     }
 
-    let (time_column, count_column) = sort_columns(query.sort);
-    let key = time_column.or(count_column).unwrap_or("d.last_activity_at");
-    let mut sql = QueryBuilder::new(format!(
-        "SELECT d.id, {} AS t, {} AS n{FROM}",
-        time_column.unwrap_or("NULL::timestamptz"),
-        count_column.unwrap_or("NULL::bigint"),
-    ));
+    let key = sort_key(query.sort);
+    let mut sql = kind::select_keys(SOURCE, "d.id", key);
     push_filters(&mut sql, &ctx, &query, categories.as_deref());
     if pin_first {
         sql.push(" AND d.pinned_at IS NULL");
     }
-    if let Some(cursor) = after {
-        sql.push(format!(" AND ({key}, d.id) < ("));
-        match (cursor.t, cursor.n) {
-            (Some(t), _) if time_column.is_some() => sql.push_bind(t),
-            (_, Some(n)) if count_column.is_some() => sql.push_bind(n),
-            _ => {
-                return Err(Error::invalid(
-                    "cursor",
-                    "invalid_cursor",
-                    "The cursor doesn't match the sort.",
-                )
-                .into());
-            }
-        };
-        sql.push(", ").push_bind(cursor.id.get()).push(")");
-    }
-    sql.push(format!(" ORDER BY {key} DESC, d.id DESC LIMIT "))
-        .push_bind(request.fetch_limit());
-    let keys: Vec<Key> = sql
-        .build_query_as()
-        .fetch_all(state.db().ro())
-        .await
-        .map_err(Error::from)?;
-    let page = Page::from_overfetch(keys, request.limit(), |k: &Key| Cursor {
-        t: k.t,
-        n: k.n,
-        id: Id::from_raw(k.id),
-    });
-    let ids: Vec<Id> = pinned
-        .into_iter()
-        .chain(page.items.iter().map(|k| Id::from_raw(k.id)))
-        .collect();
+    let page = kind::page_ids(&state, sql, "d.id", key, &request).await?;
+    let ids: Vec<Id> = pinned.into_iter().chain(page.items).collect();
     let rows = view::rows(&state, &ids).await?;
     let items = view::hydrate(&state, &ctx, &viewer, rows, false).await?;
     Ok(Json(Page {

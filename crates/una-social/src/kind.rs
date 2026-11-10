@@ -9,10 +9,12 @@
 
 use std::net::IpAddr;
 
-use sqlx::PgConnection;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{PgConnection, Postgres, QueryBuilder};
 use una_acl::Acl;
 use una_content::{Audience, ContentMeta, Contexts, Moderation, ViewerCtx};
-use una_core::{Error, Id, Result};
+use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 
@@ -229,4 +231,108 @@ pub fn install_authored_tile(state: &AppState, tile: AuthoredTile) {
     state
         .ext::<una_identity::DashboardSources>()
         .install(std::sync::Arc::new(tile));
+}
+
+/// What a listing is ordered by, highest first, the id breaking ties: a
+/// time column (`c.published_at`) or a count (`s.views`).
+#[derive(Debug, Clone, Copy)]
+pub enum SortKey {
+    Time(&'static str),
+    Count(&'static str),
+}
+
+impl SortKey {
+    fn column(self) -> &'static str {
+        match self {
+            Self::Time(column) | Self::Count(column) => column,
+        }
+    }
+}
+
+/// Where a listing's next page starts: the sort value and the id.
+#[derive(Debug, Serialize, Deserialize)]
+struct ListCursor {
+    t: Option<DateTime<Utc>>,
+    n: Option<i64>,
+    id: Id,
+}
+
+#[derive(sqlx::FromRow)]
+struct ListKey {
+    id: i64,
+    t: Option<DateTime<Utc>>,
+    n: Option<i64>,
+}
+
+/// Starts a listing's query: the id and sort value of each row of `source`,
+/// which names the tables and ends where conditions go on
+/// (`content c JOIN content_stats s ON s.content_id = c.id WHERE c.kind =
+/// 'post' AND c.state = 'published'`). The caller pushes its conditions,
+/// each starting with ` AND `, then hands the query to [`page_ids`].
+pub fn select_keys(source: &str, id: &str, key: SortKey) -> QueryBuilder<'static, Postgres> {
+    let (t, n) = match key {
+        SortKey::Time(column) => (column, "NULL::bigint"),
+        SortKey::Count(column) => ("NULL::timestamptz", column),
+    };
+    QueryBuilder::new(format!(
+        "SELECT {id} AS id, {t} AS t, {n} AS n FROM {source}"
+    ))
+}
+
+/// Finishes a listing started with [`select_keys`]: continues after the
+/// request's cursor, orders by `key` then `id`, and reads one page of ids.
+/// A cursor made for another sort fails with `invalid_cursor`.
+pub async fn page_ids(
+    state: &AppState,
+    mut sql: QueryBuilder<'_, Postgres>,
+    id: &str,
+    key: SortKey,
+    request: &PageRequest,
+) -> Result<Page<Id>> {
+    let column = key.column();
+    if let Some(cursor) = request.after::<ListCursor>()? {
+        sql.push(format!(" AND ({column}, {id}) < ("));
+        match (key, cursor.t, cursor.n) {
+            (SortKey::Time(_), Some(t), _) => sql.push_bind(t),
+            (SortKey::Count(_), _, Some(n)) => sql.push_bind(n),
+            _ => {
+                return Err(Error::invalid(
+                    "cursor",
+                    "invalid_cursor",
+                    "The cursor doesn't match the sort.",
+                ));
+            }
+        };
+        sql.push(", ").push_bind(cursor.id.get()).push(")");
+    }
+    sql.push(format!(" ORDER BY {column} DESC, {id} DESC LIMIT "))
+        .push_bind(request.fetch_limit());
+    let keys: Vec<ListKey> = sql.build_query_as().fetch_all(state.db().ro()).await?;
+    let page = Page::from_overfetch(keys, request.limit(), |k: &ListKey| ListCursor {
+        t: k.t,
+        n: k.n,
+        id: Id::from_raw(k.id),
+    });
+    Ok(Page {
+        items: page.items.iter().map(|k| Id::from_raw(k.id)).collect(),
+        next_cursor: page.next_cursor,
+    })
+}
+
+/// A page of the ids of the items of `source` the viewer may see (its
+/// `content` row aliased `c`), in `key` order. `filter` pushes the listing's
+/// own conditions, each starting with ` AND `.
+pub async fn list_ids(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    source: &str,
+    key: SortKey,
+    request: &PageRequest,
+    filter: impl FnOnce(&mut QueryBuilder<'static, Postgres>),
+) -> Result<Page<Id>> {
+    let mut sql = select_keys(source, "c.id", key);
+    sql.push(" AND ");
+    una_content::push_visible(&mut sql, "c", ctx);
+    filter(&mut sql);
+    page_ids(state, sql, "c.id", key, request).await
 }

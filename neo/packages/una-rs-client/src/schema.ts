@@ -1932,7 +1932,11 @@ export interface paths {
         get: operations["getGroup"];
         put?: never;
         post?: never;
-        /** Deletes a group with everything posted in it: its owner, or staff. */
+        /**
+         * Deletes a group with everything posted in it: its owner, or staff. The
+         *     group is gone at once; what was posted in it is removed in the
+         *     background.
+         */
         delete: operations["deleteGroup"];
         options?: never;
         head?: never;
@@ -6056,7 +6060,7 @@ export interface components {
         /** @enum {string} */
         ProfileKind: "person" | "organization" | "group";
         /** @enum {string} */
-        ProfileStatus: "active" | "pending" | "suspended";
+        ProfileStatus: "active" | "pending" | "suspended" | "deleted";
         ProviderChanges: {
             name?: string | null;
             base_url?: string | null;

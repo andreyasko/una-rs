@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM profiles WHERE id = $1 AND kind = 'group' AND status = 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4375a4abdd26689d101074a59ec53196e748d98533d0024dcca05a634b83cdc8"
+}

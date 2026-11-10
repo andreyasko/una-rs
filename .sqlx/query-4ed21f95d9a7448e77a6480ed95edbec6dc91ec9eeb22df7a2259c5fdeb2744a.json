@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM profiles\n                              WHERE id = $1 AND kind = 'group' AND status = 'deleted') AS \"doomed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "doomed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4ed21f95d9a7448e77a6480ed95edbec6dc91ec9eeb22df7a2259c5fdeb2744a"
+}

@@ -6624,7 +6624,7 @@
         "tags": [
           "groups"
         ],
-        "summary": "Deletes a group with everything posted in it: its owner, or staff.",
+        "summary": "Deletes a group with everything posted in it: its owner, or staff. The\ngroup is gone at once; what was posted in it is removed in the\nbackground.",
         "operationId": "deleteGroup",
         "parameters": [
           {
@@ -20087,7 +20087,8 @@
         "enum": [
           "active",
           "pending",
-          "suspended"
+          "suspended",
+          "deleted"
         ]
       },
       "ProviderChanges": {

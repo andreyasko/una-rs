@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM content WHERE id IN (SELECT id FROM content WHERE context_id = $1 LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "89590ddde928fce84ac3fb00c498298d7a02c8e71a4b8a8c290771875bab362a"
+}

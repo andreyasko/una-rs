@@ -85,7 +85,8 @@
               "Enum": [
                 "active",
                 "pending",
-                "suspended"
+                "suspended",
+                "deleted"
               ]
             }
           }

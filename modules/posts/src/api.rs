@@ -393,7 +393,7 @@ async fn update_post(
     let editor = viewer.require_profile()?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = kind::visible(&state, &ctx, &SPEC, id).await?;
-    kind::require_edit(&state, &viewer, &ctx, &SPEC, &item)?;
+    kind::require_edit(&state, &viewer, &ctx, &SPEC, &item).await?;
     let current = view::rows(&state, &[id])
         .await?
         .pop()

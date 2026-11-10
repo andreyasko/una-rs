@@ -256,6 +256,7 @@ async fn update_feed_post(
     if !ctx.owns(item.author_id) {
         return Err(Error::not_found("feed_post").into());
     }
+    una_social::kind::still_posts_in(&state, &item).await?;
     let has_media = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM media WHERE content_id = $1)
                   OR EXISTS (SELECT 1 FROM polls WHERE content_id = $1) AS "e!""#,

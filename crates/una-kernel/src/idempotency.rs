@@ -2,7 +2,8 @@
 //! connection gets the first answer again instead of running it twice.
 //!
 //! Signed-in requests that change something and carry the header are
-//! recorded by session and key before they run. A repeat with the same key
+//! recorded by session and key before they run; a credential that isn't a
+//! live session ([`SessionCheck`]) records and replays nothing. A repeat with the same key
 //! replays the stored answer (with `Idempotent-Replayed: true`); one still
 //! running answers 409 `idempotency_in_progress`; one with a different
 //! method, path or body answers 422 `idempotency_key_reused`. Server errors,
@@ -18,15 +19,33 @@ use axum::extract::{Request, State};
 use axum::http::header::{
     AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, ETAG, LOCATION, SET_COOKIE,
 };
-use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::http::{ApiError, SESSION_COOKIE};
 use crate::jobs::Job;
 use crate::state::AppState;
+
+/// Says whether a request's credential is a live session. The module that
+/// owns sessions installs it; without one every credential counts, as in a
+/// server with no accounts.
+pub struct SessionCheck(Box<dyn Fn(AppState, HeaderMap) -> BoxFuture<'static, bool> + Send + Sync>);
+
+impl SessionCheck {
+    pub fn new<F, Fut>(check: F) -> Self
+    where
+        F: Fn(AppState, HeaderMap) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = bool> + Send + 'static,
+    {
+        Self(Box::new(move |state, headers| {
+            Box::pin(check(state, headers))
+        }))
+    }
+}
 
 pub const HEADER: HeaderName = HeaderName::from_static("idempotency-key");
 const REPLAYED: HeaderName = HeaderName::from_static("idempotent-replayed");
@@ -56,6 +75,12 @@ pub(crate) async fn check(State(state): State<AppState>, request: Request, next:
     let Some(scope) = credential(request.headers()) else {
         return next.run(request).await;
     };
+    // A guessed or signed-out credential records nothing and replays nothing.
+    if let Some(check) = state.try_ext::<SessionCheck>()
+        && !(check.0)(state.clone(), request.headers().clone()).await
+    {
+        return next.run(request).await;
+    }
     // Sign-in and session answers carry credentials, which aren't stored.
     if request.uri().path().starts_with("/api/v1/auth/") {
         return next.run(request).await;

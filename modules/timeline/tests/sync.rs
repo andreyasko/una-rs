@@ -369,6 +369,41 @@ async fn a_retried_create_is_answered_once(pool: PgPool) {
     assert_eq!(theirs.status, StatusCode::CREATED);
     assert_ne!(theirs.body["id"], first.body["id"]);
 
+    // A made-up credential records nothing.
+    let kept = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM idempotency_keys")
+            .fetch_one(app.state().db().rw())
+            .await
+            .unwrap()
+    };
+    let before = kept().await;
+    let (guess, _) = app
+        .call_with(
+            Method::POST,
+            "/api/v1/feed-posts",
+            &Auth::Bearer("not-a-session".into()),
+            Some(json!({ "body_html": "<p>x</p>" })),
+            &[("idempotency-key", "k-9")],
+        )
+        .await;
+    assert_eq!(guess.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(kept().await, before);
+
+    // A signed-out session gets no stored answer back.
+    let out = app.post("/api/v1/auth/logout", &bob.auth, json!({})).await;
+    assert_eq!(out.status, StatusCode::NO_CONTENT);
+    let (replay, headers) = app
+        .call_with(
+            Method::POST,
+            "/api/v1/feed-posts",
+            &bob.auth,
+            Some(json!({ "body_html": "<p>Once</p>" })),
+            &[("idempotency-key", "k-1")],
+        )
+        .await;
+    assert_eq!(replay.status, StatusCode::UNAUTHORIZED);
+    assert!(headers.get("idempotent-replayed").is_none());
+
     let (invalid, _) = post(json!({ "body_html": "<p>x</p>" }), "has space").await;
     assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
     assert_eq!(invalid.body["code"], "invalid_idempotency_key");

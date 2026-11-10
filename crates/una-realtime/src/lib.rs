@@ -625,7 +625,7 @@ impl Due {
     }
 }
 
-async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
+async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
     let Some(profile) = viewer.profile_id else {
         return;
     };
@@ -637,6 +637,7 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
     let mut due = Due::default();
     let mut rewatch = false;
     let mut topics: HashSet<String> = HashSet::new();
+    let mut unchecked = 0;
     loop {
         let wake = due.at;
         let outgoing: Option<String> = tokio::select! {
@@ -765,10 +766,20 @@ async fn session(state: AppState, viewer: Viewer, mut socket: WebSocket) {
                 }
             },
             _ = ping.tick() => {
-                // A signed-out or suspended session stops receiving.
-                if !una_identity::session_live(&state, viewer.session_id).await.unwrap_or(true) {
-                    let _ = socket.send(Message::Close(None)).await;
-                    break;
+                // A signed-out or suspended session stops receiving, and the
+                // viewer's roles and profile are read again: they can change
+                // while the connection stays open. One failed check is let
+                // pass; a second in a row closes, so the client reconnects.
+                match una_identity::viewer_for_session(&state, viewer.session_id).await {
+                    Ok(Some(now)) if now.profile_id == viewer.profile_id => {
+                        viewer = now;
+                        unchecked = 0;
+                    }
+                    Err(_) if unchecked == 0 => unchecked = 1,
+                    _ => {
+                        let _ = socket.send(Message::Close(None)).await;
+                        break;
+                    }
                 }
                 // Permissions can be taken away while a topic stays open.
                 let mut lost = Vec::new();

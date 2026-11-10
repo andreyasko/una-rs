@@ -582,8 +582,9 @@ pub(crate) async fn confirm_totp(
     .map_err(Error::from)?;
     let mut codes = Vec::with_capacity(RECOVERY_CODES);
     for _ in 0..RECOVERY_CODES {
+        // 80 random bits: beyond guessing even from a copy of the hashes.
         let raw = BASE32_NOPAD
-            .encode(&crypto::random_bytes::<5>()?)
+            .encode(&crypto::random_bytes::<10>()?)
             .to_ascii_lowercase();
         sqlx::query!(
             "INSERT INTO recovery_codes (account_id, code_hash) VALUES ($1, $2)",
@@ -593,7 +594,13 @@ pub(crate) async fn confirm_totp(
         .execute(&mut *tx)
         .await
         .map_err(Error::from)?;
-        codes.push(format!("{}-{}", &raw[..4], &raw[4..]));
+        codes.push(format!(
+            "{}-{}-{}-{}",
+            &raw[..4],
+            &raw[4..8],
+            &raw[8..12],
+            &raw[12..]
+        ));
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(RecoveryCodes { codes }))

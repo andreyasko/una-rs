@@ -61,9 +61,12 @@ pub(crate) async fn verify_password(
 ) -> PasswordCheck {
     let result = tokio::task::spawn_blocking(move || match stored {
         Some(stored) if stored.starts_with(LEGACY_PREFIX) => {
+            // UNA's hash is fast; the dummy keeps a wrong guess as slow as
+            // any other, so timing doesn't tell imported accounts apart.
             if verify_legacy(&password, &stored) {
                 PasswordCheck::ValidNeedsRehash
             } else {
+                let _ = Argon2::default().verify_password(password.as_bytes(), dummy.as_str());
                 PasswordCheck::Invalid
             }
         }

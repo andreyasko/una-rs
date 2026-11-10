@@ -54,13 +54,7 @@ impl Module for AgentsModule {
                 period_secs: 3600,
             }),
         });
-        r.extension(|_state: AppState| async move {
-            let client = reqwest::Client::builder()
-                .connect_timeout(std::time::Duration::from_secs(10))
-                .user_agent("una-agents")
-                .build()?;
-            Ok(Http(client))
-        });
+        r.extension(|_state: AppState| async move { Ok(Http(Http::builder().build()?)) });
         r.extension(|state: AppState| async move {
             if let Some(topics) = state.try_ext::<una_realtime::Topics>() {
                 let admins: una_realtime::Authorize =
@@ -99,8 +93,53 @@ impl Module for AgentsModule {
     }
 }
 
+/// The `[agents]` configuration section.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct AgentsConfig {
+    /// Let providers' base URLs name this machine or a private network, for
+    /// a model server run beside the site. Off, an address an admin types is
+    /// held to the public internet, like any URL the server is asked to call.
+    pub(crate) allow_private_networks: bool,
+}
+
 /// The HTTP client agents call providers with.
 pub(crate) struct Http(pub(crate) reqwest::Client);
+
+impl Http {
+    fn builder() -> reqwest::ClientBuilder {
+        reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .user_agent("una-agents")
+    }
+
+    /// The client for a provider. One with its own base URL gets a client
+    /// tied to the addresses that URL resolved to, all public unless the
+    /// configuration allows private networks, and follows no redirects.
+    pub(crate) async fn for_provider(
+        &self,
+        state: &AppState,
+        base_url: Option<&str>,
+    ) -> anyhow::Result<reqwest::Client> {
+        let Some(base_url) = base_url else {
+            return Ok(self.0.clone());
+        };
+        let config: AgentsConfig = state.config().section("agents")?;
+        if config.allow_private_networks {
+            return Ok(self.0.clone());
+        }
+        let url = reqwest::Url::parse(base_url)?;
+        let host = url.host_str().ok_or_else(|| anyhow::anyhow!("no host"))?;
+        let port = url
+            .port_or_known_default()
+            .ok_or_else(|| anyhow::anyhow!("no port"))?;
+        let addrs = una_kernel::outbound::addrs(host, port, false).await?;
+        Ok(Self::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .resolve_to_addrs(host, &addrs)
+            .build()?)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]

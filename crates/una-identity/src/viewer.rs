@@ -107,8 +107,17 @@ pub(crate) struct SessionRow {
     pub(crate) valid_until: DateTime<Utc>,
 }
 
-async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<Viewer>, ApiError> {
-    let (token, kind) = match parts.headers.get(AUTHORIZATION) {
+/// The session a request presents, by bearer token or else by cookie.
+enum Presented {
+    /// No credential at all.
+    Nothing,
+    /// A credential that isn't a live session of its kind.
+    Unknown(SessionKind),
+    Session(SessionRow, Vec<u8>),
+}
+
+async fn presented(headers: &HeaderMap, state: &AppState) -> Result<Presented> {
+    let (token, kind) = match headers.get(AUTHORIZATION) {
         Some(header) => {
             let token = header
                 .to_str()
@@ -119,9 +128,9 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
                 .ok_or(Error::unauthenticated_because("invalid_token"))?;
             (token.to_owned(), SessionKind::Native)
         }
-        None => match cookie(&parts.headers, SESSION_COOKIE) {
+        None => match cookie(headers, SESSION_COOKIE) {
             Some(token) => (token, SessionKind::Web),
-            None => return Ok(None),
+            None => return Ok(Presented::Nothing),
         },
     };
 
@@ -131,7 +140,7 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
         Some(row) => Some(row),
         None => {
             let generation = identity.sessions.generation();
-            let row = lookup(state, &token_hash).await?;
+            let row = lookup(state, &token_hash, None).await?;
             if let Some(row) = &row {
                 identity
                     .sessions
@@ -141,13 +150,29 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
         }
     }
     .filter(|row| row.kind == kind);
-    let Some(row) = row else {
-        return match kind {
-            // A stale cookie just means a signed-out browser.
-            SessionKind::Web => Ok(None),
-            SessionKind::Native => Err(Error::unauthenticated_because("invalid_token").into()),
-        };
+    Ok(match row {
+        Some(row) => Presented::Session(row, token_hash),
+        None => Presented::Unknown(kind),
+    })
+}
+
+/// Whether a request's credential is a live session, for layers that run
+/// before the handler and act only for signed-in requests.
+pub(crate) async fn live_credential(state: &AppState, headers: &HeaderMap) -> bool {
+    matches!(presented(headers, state).await, Ok(Presented::Session(..)))
+}
+
+async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<Viewer>, ApiError> {
+    let (row, token_hash) = match presented(&parts.headers, state).await? {
+        Presented::Session(row, token_hash) => (row, token_hash),
+        // A stale cookie just means a signed-out browser.
+        Presented::Nothing | Presented::Unknown(SessionKind::Web) => return Ok(None),
+        Presented::Unknown(SessionKind::Native) => {
+            return Err(Error::unauthenticated_because("invalid_token").into());
+        }
     };
+    let identity = state.ext::<Identity>();
+    let kind = row.kind;
 
     if kind == SessionKind::Web && !parts.method.is_safe() {
         let presented = parts
@@ -173,6 +198,10 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
         identity.sessions.touched(&token_hash, Utc::now());
     }
 
+    Ok(Some(viewer_of(row, &settings)))
+}
+
+fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
     let roles = Standing {
         signed_in: true,
         account_suspended: row.account_status != AccountStatus::Active,
@@ -183,8 +212,7 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
         assigned: row.roles,
     }
     .roles();
-
-    Ok(Some(Viewer {
+    Viewer {
         account_id: row.account_id,
         session_id: row.id,
         session_kind: row.kind,
@@ -192,20 +220,18 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
         roles,
         locale: row.locale,
         email_verified: row.email_verified,
-    }))
+    }
 }
 
-/// Whether a session is still signed in: not revoked, not expired. For
-/// connections that outlive the request that opened them.
-pub async fn session_live(state: &AppState, session: Id) -> Result<bool> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id
-                          WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
-                            AND a.status = 'active') AS "live!""#,
-        session.get(),
-    )
-    .fetch_one(state.db().rw())
-    .await?)
+/// The viewer a session is now, or `None` once it is signed out, expired or
+/// its account isn't active. For connections that outlive the request that
+/// opened them: roles and the active profile can change meanwhile.
+pub async fn viewer_for_session(state: &AppState, session: Id) -> Result<Option<Viewer>> {
+    let settings = state.settings().get::<IdentitySettings>();
+    Ok(lookup(state, &[], Some(session))
+        .await?
+        .filter(|row| row.account_status == AccountStatus::Active)
+        .map(|row| viewer_of(row, &settings)))
 }
 
 /// The roles a request acting as `profile` would have, for decisions made
@@ -240,7 +266,8 @@ pub async fn profile_roles(state: &AppState, profile: Id) -> Result<RoleSet> {
     .roles())
 }
 
-async fn lookup(state: &AppState, token_hash: &[u8]) -> Result<Option<SessionRow>> {
+/// A live session by its token's hash, or by its id (an empty hash matches none).
+async fn lookup(state: &AppState, token_hash: &[u8], id: Option<Id>) -> Result<Option<SessionRow>> {
     Ok(sqlx::query_as!(
         SessionRow,
         r#"SELECT s.id AS "id: Id", s.account_id AS "account_id: Id", s.kind AS "kind: SessionKind",
@@ -257,8 +284,9 @@ async fn lookup(state: &AppState, token_hash: &[u8]) -> Result<Option<SessionRow
            FROM sessions s
            JOIN accounts a ON a.id = s.account_id
            LEFT JOIN profiles p ON p.id = s.active_profile_id
-           WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()"#,
+           WHERE (s.token_hash = $1 OR s.id = $2) AND s.revoked_at IS NULL AND s.expires_at > now()"#,
         token_hash,
+        id.map(Id::get),
     )
     .fetch_optional(state.db().rw())
     .await?)

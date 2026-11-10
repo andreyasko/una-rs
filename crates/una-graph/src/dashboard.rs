@@ -46,7 +46,7 @@ impl DashboardSource for Tiles {
                 DashboardTile {
                     key: "followers".into(),
                     title_key: "dashboard.followers".into(),
-                    icon: "user-plus".into(),
+                    icon: "rss".into(),
                     path: format!("/profiles/{profile}"),
                     count: followers,
                 },

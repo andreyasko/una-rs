@@ -491,7 +491,7 @@ async fn listed_site(host: &str, zones: &[String]) -> Option<String> {
 /// The first of `zones` listing a public IPv4 address.
 async fn listed_ip(ip: IpAddr, zones: &[String]) -> Option<String> {
     let IpAddr::V4(v4) = ip else { return None };
-    if !crate::fetch::is_public(ip) {
+    if !una_kernel::outbound::is_public(ip) {
         return None;
     }
     let [a, b, c, d] = v4.octets();

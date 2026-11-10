@@ -12,7 +12,8 @@ use axum::body::{Body, HttpBody};
 use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::http::header::{
     AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, COOKIE, ETAG, IF_NONE_MATCH, ORIGIN,
-    REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, VARY, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+    REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, STRICT_TRANSPORT_SECURITY, VARY,
+    X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
@@ -71,6 +72,13 @@ pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppSt
             REFERRER_POLICY,
             HeaderValue::from_static("no-referrer"),
         ))
+        // Over https, browsers are told to never come back over http.
+        .option_layer(http.secure_cookies().then(|| {
+            SetResponseHeaderLayer::if_not_present(
+                STRICT_TRANSPORT_SECURITY,
+                HeaderValue::from_static("max-age=31536000"),
+            )
+        }))
         .option_layer(cors(http))
         .layer(CompressionLayer::new())
         .layer(TimeoutLayer::with_status_code(

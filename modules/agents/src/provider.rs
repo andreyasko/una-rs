@@ -526,11 +526,27 @@ fn find_event_end(buffer: &[u8]) -> Option<(usize, usize)> {
     })
 }
 
-/// Whether a provider's base URL is one a client can call.
-pub(crate) fn check_url(url: &str) -> anyhow::Result<()> {
+/// Whether a provider's base URL is one a client can call. Unless private
+/// networks are allowed, an address literal or `localhost` must be public;
+/// names are checked when they're resolved, before each call.
+pub(crate) fn check_url(url: &str, allow_private: bool) -> anyhow::Result<()> {
     let parsed = reqwest::Url::parse(url).map_err(|_| anyhow!("not a URL"))?;
     if !matches!(parsed.scheme(), "http" | "https") {
         bail!("use http or https");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        bail!("credentials in the URL");
+    }
+    let host = parsed.host_str().ok_or_else(|| anyhow!("no host"))?;
+    let private = match host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
+        Ok(ip) => !una_kernel::outbound::is_public(ip),
+        Err(_) => {
+            let name = host.trim_end_matches('.').to_ascii_lowercase();
+            name == "localhost" || name.ends_with(".localhost")
+        }
+    };
+    if private && !allow_private {
+        bail!("not a public address");
     }
     Ok(())
 }
@@ -538,6 +554,25 @@ pub(crate) fn check_url(url: &str) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base_urls_stay_on_the_public_internet() {
+        for url in [
+            "http://localhost:11434",
+            "http://127.0.0.1:8000/v1",
+            "http://[::1]/",
+            "http://10.0.0.5/",
+            "http://169.254.169.254/latest/meta-data",
+            "http://api.localhost/",
+            "https://user:pw@example.com/",
+            "ftp://example.com/",
+        ] {
+            assert!(check_url(url, false).is_err(), "{url}");
+        }
+        assert!(check_url("https://api.example.com/v1", false).is_ok());
+        // A site may run its model server beside it.
+        assert!(check_url("http://localhost:11434", true).is_ok());
+    }
 
     #[test]
     fn events_split_across_chunks() {

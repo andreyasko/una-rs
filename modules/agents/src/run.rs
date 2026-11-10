@@ -208,8 +208,11 @@ async fn steps(
     input: &str,
     progress: Option<mpsc::Sender<Progress>>,
 ) -> anyhow::Result<Done> {
-    let http = state.ext::<Http>().0.clone();
     let provider = &agent.provider;
+    let http = state
+        .ext::<Http>()
+        .for_provider(state, provider.base_url.as_deref())
+        .await?;
     let system = system_prompt(state, agent);
     let tool_defs: Vec<_> = tools::catalog()
         .into_iter()

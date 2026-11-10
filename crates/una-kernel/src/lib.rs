@@ -23,6 +23,7 @@ mod kernel;
 pub mod layout;
 mod listener;
 pub mod module;
+pub mod outbound;
 pub mod permission;
 pub mod rate;
 pub mod settings;
@@ -34,6 +35,7 @@ pub use cache::IdCache;
 pub use config::{CacheConfig, Config, Environment};
 pub use events::{AnyEvent, DomainEvent, Envelope, publish};
 pub use extension::{notify, notify_detail};
+pub use idempotency::SessionCheck;
 pub use jobs::{Enqueue, Job, JobStatus};
 pub use kernel::{Kernel, KernelOptions, Roles};
 pub use layout::{

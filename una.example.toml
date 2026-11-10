@@ -54,3 +54,12 @@ items_seconds = 60             # feed cards, items' media and links, profiles
 transport = "log"              # log | smtp | capture
 # smtp_url = "smtp://localhost:51025"   # the compose Mailpit; UI at http://localhost:58025
 from = "UNA <no-reply@localhost>"
+
+[link_previews]
+# fetch = true                   # read the pages people link to
+# allow_private_networks = false # only for closed installations: lets members make the server fetch internal URLs
+
+[agents]
+# A provider's base URL is held to the public internet, like any address the
+# server is asked to call. Turn this on for a model server beside the site.
+# allow_private_networks = false

@@ -70,7 +70,7 @@ export default function SecurityPage() {
                     <Card className="space-y-3">
                         <h2 className="font-medium">Recovery codes</h2>
                         <p className="text-sm text-muted">Each works once in place of a code from your app. Save them somewhere safe now: they won’t be shown again.</p>
-                        <ul className="grid grid-cols-2 gap-2 font-mono text-sm sm:grid-cols-4">
+                        <ul className="grid grid-cols-1 gap-2 font-mono text-sm sm:grid-cols-2">
                             {codes.map((c) => (
                                 <li key={c} className="rounded border border-line px-2 py-1 text-center">{c}</li>
                             ))}

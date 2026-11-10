@@ -149,6 +149,10 @@ impl TestApp {
         config
             .sections
             .insert("mail".into(), json!({ "transport": "capture" }));
+        // Tests that run agents serve their model provider on this machine.
+        config
+            .sections
+            .insert("agents".into(), json!({ "allow_private_networks": true }));
         config.http.app_url = Some("https://app.example".into());
         let media_dir = std::env::temp_dir().join(format!("una-test-media-{}", rand_suffix()));
         config.sections.insert(

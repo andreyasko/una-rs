@@ -113,6 +113,7 @@ pub struct ProviderChanges {
 }
 
 fn check_provider(
+    state: &AppState,
     name: &str,
     base_url: Option<&str>,
     model: &str,
@@ -127,13 +128,18 @@ fn check_provider(
             "Use 1 to 100 characters.",
         ));
     }
+    let allow_private = state
+        .config()
+        .section::<crate::AgentsConfig>("agents")
+        .map(|c| c.allow_private_networks)
+        .unwrap_or(false);
     if let Some(url) = base_url
-        && check_url(url).is_err()
+        && check_url(url, allow_private).is_err()
     {
         errors.push(FieldError::new(
             "base_url",
             "invalid_url",
-            "Use an http or https URL.",
+            "Use an http or https URL on the public internet.",
         ));
     }
     if model.trim().is_empty() || model.chars().count() > 100 {
@@ -208,6 +214,7 @@ async fn create_provider(
 ) -> ApiResult<(StatusCode, Json<ProviderInfo>)> {
     let by = require_admin_change(&state, &viewer).await?;
     check_provider(
+        &state,
         &input.name,
         input.base_url.as_deref(),
         &input.model,
@@ -267,6 +274,7 @@ async fn update_provider(
     let effort = changes.effort.clone().unwrap_or(current.effort);
     let max_tokens = changes.max_tokens.unwrap_or(current.max_tokens);
     check_provider(
+        &state,
         &name,
         base_url.as_deref(),
         &model,

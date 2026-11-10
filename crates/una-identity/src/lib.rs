@@ -49,7 +49,7 @@ pub use service_accounts::{
     rename_service_profile, seal_secret,
 };
 pub use signup::{SignupAttempt, SignupCheck, SignupChecks};
-pub use viewer::{MaybeViewer, Viewer, profile_roles, session_live};
+pub use viewer::{MaybeViewer, Viewer, profile_roles, viewer_for_session};
 
 pub mod permissions {
     pub const PROFILES_CREATE: &str = "identity.profiles.create";
@@ -74,6 +74,12 @@ impl Module for IdentityModule {
         r.settings::<IdentitySettings>();
         r.settings::<OAuthSettings>();
         r.extension(|state: AppState| async move { Identity::new(&state).await });
+        // Idempotency keys are recorded and replayed for live sessions only.
+        r.extension(|_state: AppState| async {
+            Ok(una_kernel::SessionCheck::new(|state, headers| async move {
+                viewer::live_credential(&state, &headers).await
+            }))
+        });
         r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
         r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });
         r.on_change_detail(

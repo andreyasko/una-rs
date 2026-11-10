@@ -41,5 +41,22 @@ services:
       - "51025:1025"
       - "58025:8025"
 
+  # The synthetic UNA database the importer tests read
+  # (crates/una-importer/tests/fixture). Nothing is kept between runs.
+  mariadb:
+    image: mariadb:12
+    environment:
+      MARIADB_USER: una
+      MARIADB_PASSWORD: una
+      MARIADB_DATABASE: una
+      MARIADB_ROOT_PASSWORD: root
+    ports:
+      - "53306:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
 volumes:
   pgdata:

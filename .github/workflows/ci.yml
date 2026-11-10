@@ -25,6 +25,18 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U una -d una"
           --health-interval 2s --health-timeout 3s --health-retries 30
+      # A small synthetic UNA database the importer tests read.
+      mariadb:
+        image: mariadb:12
+        env:
+          MARIADB_USER: una
+          MARIADB_PASSWORD: una
+          MARIADB_DATABASE: una
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - name: Install the pinned toolchain
@@ -40,7 +52,16 @@ jobs:
         run: sqlx migrate run
       - name: Query data is current
         run: SQLX_OFFLINE=false cargo sqlx prepare --workspace --check -- --all-targets
+      - name: Load the UNA fixture
+        run: |
+          for f in schema seed; do
+            docker exec -i ${{ job.services.mariadb.id }} mariadb -uuna -puna una < crates/una-importer/tests/fixture/$f.sql
+          done
       - name: Test
+        env:
+          UNA_IMPORT_SOURCE: mysql://una:una@localhost:3306/una
+          UNA_IMPORT_FIXTURE: "1"
+          UNA_IMPORT_FILES: ${{ github.workspace }}/crates/una-importer/tests/fixture/storage
         run: cargo test --workspace --locked
       - name: OpenAPI document is current
         run: |

@@ -225,6 +225,10 @@ async fn feed_post(import: &mut Import<'_>, row: &sqlx::mysql::MySqlRow) -> anyh
         .await?;
         if inserted.is_some() {
             import.new_activities.push(activity);
+            import
+                .report
+                .counts(Entity::FeedPostActivity.name())
+                .imported += 1;
         }
         import.remember(Entity::FeedPostActivity, legacy, activity);
     }

@@ -58,6 +58,34 @@ async fn every_row_is_imported_or_explained(pool: PgPool) {
     };
     let app = app(&pool).await;
     let report = import(&app, &source, false).await;
+    eprintln!("{report}");
+    if std::env::var("UNA_IMPORT_FIXTURE").as_deref() == Ok("1") {
+        // tests/fixture has rows for everything but these: it has no
+        // invitations module.
+        let mut empty = vec!["invite", "invite_request"];
+        if std::env::var_os("UNA_IMPORT_FILES").is_none() {
+            // Without storage/ the uploaded files, and so their items, are
+            // skipped. The video is an embed and needs no file.
+            empty.extend([
+                "photo",
+                "file",
+                "album_media",
+                "photo_activity",
+                "file_activity",
+                "photo_comment",
+                "file_comment",
+                "album_media_comment",
+            ]);
+        }
+        for (name, counts) in &report.entities {
+            if empty.contains(name) {
+                assert_eq!(counts.imported, 0, "{name} should be empty: {counts:?}");
+            } else {
+                assert!(counts.imported > 0, "{name} imported nothing: {counts:?}");
+            }
+        }
+        assert!(!report.skipped_events.is_empty(), "{report}");
+    }
     for (name, counts) in &report.entities {
         if counts.source_total == 0 {
             continue;

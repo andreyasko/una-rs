@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notification_deliveries WHERE (event_id, recipient_id) IN (\n                     SELECT event_id, recipient_id FROM notification_deliveries\n                     WHERE created_at < now() - interval '30 days' LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b886bc34ba82cc4876a6095cab20f8afe3006ca3e9705f70cdece12029668c9"
+}

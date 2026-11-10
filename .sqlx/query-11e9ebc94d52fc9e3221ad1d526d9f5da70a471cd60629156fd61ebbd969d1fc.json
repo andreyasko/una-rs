@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications WHERE id IN (\n                     SELECT id FROM notifications WHERE read_at < now() - interval '180 days' LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "11e9ebc94d52fc9e3221ad1d526d9f5da70a471cd60629156fd61ebbd969d1fc"
+}

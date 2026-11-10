@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)\n                       SELECT f.follower_id, $1, $2, $3, 'followed' FROM follows f WHERE f.followee_id = $2\n                       ON CONFLICT DO NOTHING RETURNING profile_id AS \"id: Id\"",
+  "query": "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)\n                   SELECT m, $2, $3, $4, 'context' FROM unnest($1::bigint[]) m\n                   ON CONFLICT DO NOTHING RETURNING profile_id AS \"id: Id\"",
   "describe": {
     "columns": [
       {
@@ -17,6 +17,7 @@
     ],
     "parameters": {
       "Left": [
+        "Int8Array",
         "Int8",
         "Int8",
         "Int8"
@@ -26,5 +27,5 @@
       false
     ]
   },
-  "hash": "d9158518caf54e9da9640e6107a1fa70cb512e52eb3f03e8c8751b8e0ffbbe49"
+  "hash": "6db4bf49df63a4e0bdc1f008ac95ad6dff70e0fb0b1e8555d042e577867a7adb"
 }

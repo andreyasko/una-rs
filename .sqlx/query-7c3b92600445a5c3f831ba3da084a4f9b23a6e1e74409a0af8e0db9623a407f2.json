@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", profile_id AS \"profile_id: Id\" FROM agents\n           WHERE active AND trigger = 'event' AND event_type = $1",
+  "query": "SELECT id AS \"id: Id\", profile_id AS \"profile_id: Id\" FROM agents\n           WHERE active AND trigger = 'event' AND (event_type = $1 OR event_type = $2)",
   "describe": {
     "columns": [
       {
@@ -28,6 +28,7 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Text"
       ]
     },
@@ -36,5 +37,5 @@
       false
     ]
   },
-  "hash": "791062119cb2b1edcded4d343bbcf7af5901259954adc8cf240a7959012b1da0"
+  "hash": "7c3b92600445a5c3f831ba3da084a4f9b23a6e1e74409a0af8e0db9623a407f2"
 }

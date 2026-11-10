@@ -97,7 +97,7 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
         (Some(context), Some(Some(members))) => Some((context, members)),
         _ => None,
     };
-    hint(&mut *tx, &reached).await?;
+    hint(&mut tx, &reached).await?;
     tx.commit().await?;
 
     // Then the inboxes, a batch per transaction: no statement writes more
@@ -131,7 +131,7 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
             .fetch_one(&mut *tx)
             .await?;
             let reached: Vec<Id> = page.reached.into_iter().map(Id::from_raw).collect();
-            hint(&mut *tx, &reached).await?;
+            hint(&mut tx, &reached).await?;
             tx.commit().await?;
             after = page.last_at.zip(page.last_id);
             if page.seen < batch || after.is_none() {
@@ -155,7 +155,7 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
             )
             .fetch_all(&mut *tx)
             .await?;
-            hint(&mut *tx, &reached).await?;
+            hint(&mut tx, &reached).await?;
             tx.commit().await?;
         }
     }

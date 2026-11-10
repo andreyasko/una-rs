@@ -3082,23 +3082,6 @@ export interface paths {
         patch: operations["updatePost"];
         trace?: never;
     };
-    "/api/v1/posts/{id}/moderation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Approves or rejects a post awaiting review. */
-        post: operations["moderatePost"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/posts/{id}/revisions": {
         parameters: {
             query?: never;
@@ -4160,8 +4143,6 @@ export interface components {
         DecideInvitationRequest: {
             decision: components["schemas"]["InvitationRequestDecision"];
         };
-        /** @enum {string} */
-        Decision: "approve" | "reject";
         DecisionRequest: {
             decision: components["schemas"]["ModerationDecision"];
         };
@@ -4873,9 +4854,6 @@ export interface components {
         Moderation: "approved" | "pending" | "rejected";
         /** @enum {string} */
         ModerationDecision: "approve" | "reject";
-        ModerationRequest: {
-            decision: components["schemas"]["Decision"];
-        };
         ModuleInfo: {
             name: string;
             version: string;
@@ -13922,39 +13900,6 @@ export interface operations {
             };
             /** @description `already_published`. */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    moderatePost: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ModerationRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Post"];
-                };
-            };
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };

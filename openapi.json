@@ -9858,55 +9858,6 @@
         }
       }
     },
-    "/api/v1/posts/{id}/moderation": {
-      "post": {
-        "tags": [
-          "posts"
-        ],
-        "summary": "Approves or rejects a post awaiting review.",
-        "operationId": "moderatePost",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ModerationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Post"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/posts/{id}/revisions": {
       "get": {
         "tags": [
@@ -13257,13 +13208,6 @@
           }
         }
       },
-      "Decision": {
-        "type": "string",
-        "enum": [
-          "approve",
-          "reject"
-        ]
-      },
       "DecisionRequest": {
         "type": "object",
         "required": [
@@ -15849,17 +15793,6 @@
           "approve",
           "reject"
         ]
-      },
-      "ModerationRequest": {
-        "type": "object",
-        "required": [
-          "decision"
-        ],
-        "properties": {
-          "decision": {
-            "$ref": "#/components/schemas/Decision"
-          }
-        }
       },
       "ModuleInfo": {
         "type": "object",

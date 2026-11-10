@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE jobs\n               SET status = 'running', attempts = attempts + 1, locked_by = $1,\n                   locked_until = now() + make_interval(secs => $2), updated_at = now()\n               WHERE id IN (\n                   SELECT id FROM jobs\n                   WHERE status = 'queued' AND run_at <= now()\n                   ORDER BY run_at, id\n                   LIMIT $3\n                   FOR UPDATE SKIP LOCKED\n               )\n               RETURNING id AS \"id: Id\", kind, payload, attempts",
+  "query": "UPDATE jobs\n               SET status = 'running', attempts = attempts + 1, locked_by = $1,\n                   locked_until = now() + make_interval(secs => $2), updated_at = now()\n               WHERE id IN (\n                   SELECT id FROM jobs\n                   WHERE status = 'queued' AND run_at <= now()\n                     AND ($4::boolean IS NULL OR (kind = ANY($5)) = $4)\n                   ORDER BY run_at, id\n                   LIMIT $3\n                   FOR UPDATE SKIP LOCKED\n               )\n               RETURNING id AS \"id: Id\", kind, payload, attempts",
   "describe": {
     "columns": [
       {
@@ -52,7 +52,9 @@
       "Left": [
         "Text",
         "Float8",
-        "Int8"
+        "Int8",
+        "Bool",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -62,5 +64,5 @@
       false
     ]
   },
-  "hash": "07a36ee9ddfa57c09183c29d9583e5c025ad41d13a9ed4fb99789eaa817b6a4f"
+  "hash": "b0c37f78c777b7e04dc25b23e733a436e6513058cf24eb2f92f57c9a514b0f28"
 }

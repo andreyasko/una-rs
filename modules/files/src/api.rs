@@ -575,7 +575,7 @@ async fn update(
     changes: FileItemChanges,
 ) -> Result<FileItem> {
     let spec = family.spec();
-    let (maybe, ctx) = kind::viewer_ctx(state, &viewer).await?;
+    let (_, ctx) = kind::viewer_ctx(state, &viewer).await?;
     let item = kind::visible(state, &ctx, &spec, id).await?;
     kind::require_edit(state, &viewer, &ctx, &spec, &item)?;
     let current = view::rows(state, &[id])

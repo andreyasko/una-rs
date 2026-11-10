@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"count!\" FROM content WHERE author_id = $1 AND kind = 'post' AND state = 'published'",
+  "query": "SELECT count(*) AS \"count!\" FROM content\n                   WHERE author_id = $1 AND kind = $2 AND state = 'published'",
   "describe": {
     "columns": [
       {
@@ -12,12 +12,13 @@
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "8d1e2a6e34dcfe4b965e0960350566f0b1035657a3da224cafe08a4d36581a06"
+  "hash": "0e148b729d4ed09fc1dfa1e4d0448387377f9506e57512394b30cdbc92e9b661"
 }

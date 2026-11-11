@@ -35,20 +35,20 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.3** (Phase 1, first half). The second half of the phase is 0.4, listed under Plan.
+Now at **0.4**: Phase 1 is done. Phase 2, the API contract, is next.
 
 | Aspect | Score | One line |
 |---|---|---|
 | Parity: stock UNA install | 7/10 | The fourteen stock modules are mostly there |
 | Parity: what NEO client sites run | 5/10 | About 55%; profile fields, email and push, payments missing |
 | Parity: full 95-module catalogue | 2/10 | About 20%; much of the rest is legacy or not planned |
-| Structure | 7.5/10 | Clean crate graph, one kernel, modules no longer depend on each other for events; no service layer, some god files |
-| No duplicated systems | 7/10 | Kinds share their rules, listing, published event and helpers; hydration and attachments are still copies |
+| Structure | 8/10 | Clean crate graph, one kernel, files split by concern, the long handlers over service functions; services not yet shared with jobs |
+| No duplicated systems | 8/10 | Kinds share their rules, listing, page loader, attachments, published event and helpers |
 | Code hygiene | 7.5/10 | No unwraps, TODOs or narrating comments in production code |
-| Tests | 7/10 | Excellent guardrails, now over foreign keys too; thin scenario tests; importer untested in CI |
-| Security | 9/10 | Every finding closed but the unpinned web dependencies; the authorization walk is still to do |
+| Tests | 7.5/10 | Excellent guardrails; the importer runs in CI against a UNA fixture; scenario tests still thin in places |
+| Security | 9.5/10 | The authorization walk is done and its findings closed; two low items open; no outside review yet |
 | Performance: reads | 7.5/10 | Keyset everywhere, fixed query budgets, prebuilt documents |
-| Performance: writes and fan-out | 7/10 | Batched fan-out and trims, a lane for heavy jobs, indexed deletes; not yet measured at scale |
+| Performance: writes and fan-out | 7.5/10 | Batched fan-out that skips accounts away, trims, a lane for heavy jobs, indexed deletes; not yet measured at scale |
 | Scale readiness | 5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
 | Operability | 5/10 | Six metrics, no tracing, no load shedding, no backup or migration policy |
 | API design | 7/10 | Consistent and typed; headers, auth and error codes absent from the spec |
@@ -56,39 +56,40 @@ Now at **0.3** (Phase 1, first half). The second half of the phase is 0.4, liste
 | NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
 | Release and versioning | 2.5/10 | Tagged since 0.2 with this file as the record; no changelog, nothing published |
 | Client-project extensibility | 3/10 | Adding a module means forking the monorepo |
-| CI/CD | 5/10 | Strong Rust gates; nothing runs for `neo/`; no release or deploy |
+| CI/CD | 5.5/10 | Strong Rust gates with the importer; client builds from a lockfile; nothing runs for `neo/`; no release |
 
 Overall: about 7/10 as a codebase, about 3.5/10 as a successor that can be
 shipped to client projects today.
 
 ### History
 
-| Aspect | 0.1 | 0.2 | 0.3 |
-|---|---|---|---|
-| Parity: stock UNA install | 7 | 7 | 7 |
-| Parity: what NEO client sites run | 5 | 5 | 5 |
-| Parity: full catalogue | 2 | 2 | 2 |
-| Structure | 7 | 7 | 7.5 |
-| No duplicated systems | 4.5 | 5 | 7 |
-| Code hygiene | 7.5 | 7.5 | 7.5 |
-| Tests | 6.5 | 6.5 | 7 |
-| Security | 7.5 | 8.5 | 9 |
-| Performance: reads | 7.5 | 7.5 | 7.5 |
-| Performance: writes and fan-out | 5.5 | 5.5 | 7 |
-| Scale readiness | 4.5 | 4.5 | 5 |
-| Operability | 5 | 5 | 5 |
-| API design | 7 | 7 | 7 |
-| Multi-client readiness | 4 | 4 | 4 |
-| NEO adapter | 5 | 5 | 5 |
-| Release and versioning | 2 | 2 | 2.5 |
-| Client-project extensibility | 3 | 3 | 3 |
-| CI/CD | 5 | 5 | 5 |
+| Aspect | 0.1 | 0.2 | 0.3 | 0.4 |
+|---|---|---|---|---|
+| Parity: stock UNA install | 7 | 7 | 7 | 7 |
+| Parity: what NEO client sites run | 5 | 5 | 5 | 5 |
+| Parity: full catalogue | 2 | 2 | 2 | 2 |
+| Structure | 7 | 7 | 7.5 | 8 |
+| No duplicated systems | 4.5 | 5 | 7 | 8 |
+| Code hygiene | 7.5 | 7.5 | 7.5 | 7.5 |
+| Tests | 6.5 | 6.5 | 7 | 7.5 |
+| Security | 7.5 | 8.5 | 9 | 9.5 |
+| Performance: reads | 7.5 | 7.5 | 7.5 | 7.5 |
+| Performance: writes and fan-out | 5.5 | 5.5 | 7 | 7.5 |
+| Scale readiness | 4.5 | 4.5 | 5 | 5 |
+| Operability | 5 | 5 | 5 | 5 |
+| API design | 7 | 7 | 7 | 7 |
+| Multi-client readiness | 4 | 4 | 4 | 4 |
+| NEO adapter | 5 | 5 | 5 | 5 |
+| Release and versioning | 2 | 2 | 2.5 | 2.5 |
+| Client-project extensibility | 3 | 3 | 3 | 3 |
+| CI/CD | 5 | 5 | 5 | 5.5 |
 
 | Version | Date | What changed |
 |---|---|---|
 | 0.1 | 10 Nov 2026 | Baseline review |
 | 0.2 | 10 Nov 2026 | Phase 0: the guest page cache leak, the development secret on public addresses, anonymous authors behind blocks, limits on password and two-factor guessing, step-up and audit for category changes, the moderation bypass by permission, the agents access check, stale docs |
 | 0.3 | 10 Nov 2026 | The low security findings; fan-out and trims in batches, a lane for heavy jobs, video through disk, indexes for every deleted row's foreign keys; one published event with approvals announced by the shared queue; the rules, listing and dashboard tile every content kind shares (`una_social::kind`); an `install` hook in place of marker types; guardrails for foreign-key indexes and bare-array routes; shared helpers in `una-core` |
+| 0.4 | 11 Nov 2026 | The second half of the content-kind layer (`kind::load`, shared attachments, `announce`, `set_shared`); files split by concern; service functions under the media, comment, conversation, sign-up and post and event update handlers; a tombstone and batched deletion for groups; the importer tested in CI against a UNA fixture; `yarn.lock` in git; the authorization walk (one high, four medium, five low closed); fan-out skips accounts away for `dormant_days` and rebuilds their home feed when they return |
 
 ### What 10 means
 
@@ -197,9 +198,10 @@ code and comments that explain why. This is not slop.
 - Checked and left: events send `blog-post` to the spam check, which is the
   closest type Akismet has for a titled rich-text item.
 
-**Other structure points:** handlers hold validation, SQL and publishing in
-one place (several are 160 lines), so there is no service layer to reuse from
-jobs or other modules. `una-content`, the agents API and `una-realtime`,
+**Other structure points:** the long handlers (media uploads, comments,
+starting a conversation, sign-up, post and event edits) are flows over small
+service functions since 0.4; those functions are crate-private, so jobs and
+other modules don't call them yet. `una-content`, the agents API and `una-realtime`,
 which each held three or four concerns in one file, are split by concern
 (0.4b). There are 478
 redundant `.map_err(Error::from)?` calls.
@@ -421,7 +423,7 @@ log; moved the moderation bypass to a permission; fixed the agents access
 check; brought README, `EXPECTED_DIFFS.md` and `una-parity.md` up to date.
 The low security findings left open move to Phase 1.
 
-### Phase 1: one way to do each thing — 0.3 done, 0.4 next
+### Phase 1: one way to do each thing — done in 0.3 and 0.4
 
 Done in 0.3:
 
@@ -442,14 +444,16 @@ Done in 0.3:
   attachment and cover rule, one announcement and shared-field save.
 - **Split the three large files (done in 0.4b).** Service functions out of
   the long handlers: begun with media, where uploads and imports now share
-  one `record` and the upload handler is a flow of small steps. Comments,
-  conversations, sign-up and the content kinds' updates are next.
+  one `record` and the upload handler is a flow of small steps; then
+  comments, conversations, sign-up and post and event edits.
 - **Importer in CI (done):** a synthetic UNA fixture in MariaDB, loaded in
   CI and by the compose file.
 - **Left from the write path:** a tombstone state and a job for deleting
   groups (done in 0.4b: a deleted group's content goes in batches, then the
-  group); `yarn.lock` in git (done). Still to do: skipping inactive
-  accounts in fan-out, with their inbox rebuilt when they return.
+  group); `yarn.lock` in git (done). Skipping inactive accounts (done):
+  accounts carry `active_at`, fan-out leaves out those away longer than
+  `identity.dormant_days` (30), and `identity.account_returned` refills
+  their home feeds from what they missed, up to the inbox horizon.
 - **Found on the way (fixed):** the Studio dashboard counted "this week" by
   the wall clock rather than the server's clock, so its test failed once the
   test clock fell more than a week behind.

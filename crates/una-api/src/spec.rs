@@ -18,7 +18,7 @@ use crate::problem_codes::PROBLEM_CODES;
 
 /// The finished document: [`complete`], then what's simpler to say in JSON.
 pub(crate) fn finish(doc: OpenApi) -> Value {
-    let mut doc = serde_json::to_value(complete(doc)).expect("the API document serializes");
+    let mut doc = serde_json::to_value(complete(doc)).unwrap_or_default();
     versioned(&mut doc);
     headers(&mut doc);
     nullable(&mut doc);
@@ -293,13 +293,12 @@ fn nullable(value: &mut Value) {
                     json!([Value::Object(inner), { "type": "null" }]),
                 );
                 *object = outer;
-            } else if let Some(Value::Array(branches)) = object.get_mut("oneOf") {
-                if let Some(at) = branches.iter().position(|b| b["type"] == "null")
-                    && at + 1 != branches.len()
-                {
-                    let null = branches.remove(at);
-                    branches.push(null);
-                }
+            } else if let Some(Value::Array(branches)) = object.get_mut("oneOf")
+                && let Some(at) = branches.iter().position(|b| b["type"] == "null")
+                && at + 1 != branches.len()
+            {
+                let null = branches.remove(at);
+                branches.push(null);
             }
         }
         Value::Array(items) => items.iter_mut().for_each(nullable),

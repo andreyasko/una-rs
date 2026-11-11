@@ -35,7 +35,7 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.4**: Phase 1 is done. Phase 2, the API contract, is next.
+Now at **0.4**: Phase 1 is done. Phase 2, the API contract, is under way (0.5a done).
 
 | Aspect | Score | One line |
 |---|---|---|
@@ -343,11 +343,16 @@ shape, one page shape, ids as strings, 39 enums, no free-form
 
 **What stops it being a platform:**
 
-- **The spec leaves out what clients need most.** No security schemes, no
-  `servers`, no header parameters (`Idempotency-Key`, `If-None-Match`,
-  `X-CSRF-Token`, `Retry-After` all exist in code). Problem codes are prose in
-  85 responses, not an enum; 88 operations declare no error at all. 273 of 274
-  operations have no description.
+- **The spec leaves out what clients need most.** No `servers` and no
+  header parameters (`Idempotency-Key`, `If-None-Match`, `Retry-After` all
+  exist in code). 273 of 274 operations have no description. *Closed in
+  0.5a:* every operation has its security (a session cookie with
+  `X-CSRF-Token`, or a bearer token; 68 operations are open to guests), a
+  `default` problem response and `401` where it needs a session, and
+  `Problem.code` is the `ProblemCode` enum of all 85 codes. A guardrail
+  calls every operation as a guest and fails when the documented security
+  differs from what the route does, and a source scan fails for a code
+  missing from the enum.
 - **The most-used types are untyped.** `ResolvedBlock.data`,
   `Notification.data`, `Change.data`, `Form.schema`. Blocks are typed only
   through a vendor extension that one NEO script reads. Swift and Kotlin would
@@ -461,6 +466,21 @@ Done in 0.3:
   five low findings closed; see Security.
 
 ### Phase 2: the contract is the product (two to three weeks)
+
+Planned as 0.5a to 0.5e. UNA PHP's side of the shared spec waits: the UNA
+repository isn't changed from here, so the steps below make una-rs's
+document complete and checked, ready for `/api/v2` to be held to it.
+
+- **0.5a (done):** security on every operation, a `default` problem
+  response, the `ProblemCode` enum, and the guardrails that hold them.
+- **0.5b:** headers (`Idempotency-Key`, `If-None-Match`/`ETag`,
+  `Retry-After`), the version prefix in `servers`, one nullable style.
+- **0.5c:** discriminated unions for blocks, notifications, sync changes,
+  `Target` and `LoginResult`.
+- **0.5d:** a spec linter and Swift and Kotlin generated and compiled in CI.
+- **0.5e:** a discovery endpoint, a changelog and the deprecation policy;
+  realtime frames as a schema.
+
 
 - **One shared spec** as the source of truth for the core, with CI on both
   sides: una-rs's `/api/v1` and UNA PHP's `/api/v2` must both conform. Move

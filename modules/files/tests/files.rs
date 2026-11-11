@@ -133,7 +133,7 @@ async fn photos_one_per_upload_with_their_permissions(pool: PgPool) {
 
     let listed = app.get("/api/v1/photos", &Auth::None).await.body;
     assert_eq!(titles(&listed), ["hills at dawn", "beach"]);
-    assert!(listed["items"][0].get("text_html").is_none());
+    assert!(listed["items"][0]["text_html"].is_null());
     assert_eq!(listed["items"][0]["excerpt"], "Summer #holiday");
     let as_bob = app.get(&format!("/api/v1/photos/{first}"), &bob.auth).await;
     assert_eq!(as_bob.body["viewer"]["can_edit"], false);

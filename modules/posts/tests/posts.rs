@@ -104,7 +104,7 @@ async fn publishing_sanitizes_and_derives_text(pool: PgPool) {
     let listed = app.get("/api/v1/posts", &Auth::None).await.body;
     assert_eq!(titles(&listed), ["Hello world"]);
     assert!(
-        listed["items"][0].get("body_html").is_none(),
+        listed["items"][0]["body_html"].is_null(),
         "lists carry summaries, not bodies"
     );
 

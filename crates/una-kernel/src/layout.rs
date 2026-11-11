@@ -148,7 +148,6 @@ pub struct FieldHint {
     pub field: &'static str,
     pub widget: Widget,
     /// A GET endpoint under `/api/v1` listing the choices.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<&'static str>,
     /// Where an edit form's value comes from in the item, when it isn't the
     /// field's own name (see [`FormSpec::source`]).
@@ -156,7 +155,6 @@ pub struct FieldHint {
     pub from: Option<&'static str>,
     /// For `media` fields, what may be uploaded: `image`, `video`, `image,video`
     /// or `any`. Absent: images (and videos when the field takes several).
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub accept: Option<&'static str>,
 }
 

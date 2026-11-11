@@ -60,7 +60,6 @@ pub struct Discussion {
     /// Plain text from the start of the body.
     pub excerpt: String,
     /// Sanitized HTML. Only on single-discussion responses.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub body_html: Option<String>,
     pub author: Option<Profile>,
     pub audience: Audience,

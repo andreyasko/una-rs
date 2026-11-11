@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/api/v1/activities/{id}": {
+    "/activities/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -24,7 +24,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/activities/{id}/pin": {
+    "/activities/{id}/pin": {
         parameters: {
             query?: never;
             header?: never;
@@ -41,7 +41,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/activities/{id}/promote": {
+    "/activities/{id}/promote": {
         parameters: {
             query?: never;
             header?: never;
@@ -58,7 +58,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/activities/{id}/repost": {
+    "/activities/{id}/repost": {
         parameters: {
             query?: never;
             header?: never;
@@ -79,7 +79,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/activities/{id}/stick": {
+    "/activities/{id}/stick": {
         parameters: {
             query?: never;
             header?: never;
@@ -96,7 +96,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/accounts": {
+    "/admin/accounts": {
         parameters: {
             query?: never;
             header?: never;
@@ -116,7 +116,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/accounts/{id}/roles/{role}": {
+    "/admin/accounts/{id}/roles/{role}": {
         parameters: {
             query?: never;
             header?: never;
@@ -137,7 +137,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/agents": {
+    "/admin/agents": {
         parameters: {
             query?: never;
             header?: never;
@@ -155,7 +155,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/agents/providers": {
+    "/admin/agents/providers": {
         parameters: {
             query?: never;
             header?: never;
@@ -173,7 +173,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/agents/providers/{id}": {
+    "/admin/agents/providers/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -190,7 +190,7 @@ export interface paths {
         patch: operations["updateAgentProvider"];
         trace?: never;
     };
-    "/api/v1/admin/agents/tools": {
+    "/admin/agents/tools": {
         parameters: {
             query?: never;
             header?: never;
@@ -207,7 +207,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/agents/{id}": {
+    "/admin/agents/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -224,7 +224,7 @@ export interface paths {
         patch: operations["updateAgent"];
         trace?: never;
     };
-    "/api/v1/admin/agents/{id}/run": {
+    "/admin/agents/{id}/run": {
         parameters: {
             query?: never;
             header?: never;
@@ -241,7 +241,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/agents/{id}/runs": {
+    "/admin/agents/{id}/runs": {
         parameters: {
             query?: never;
             header?: never;
@@ -258,7 +258,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/agents/{id}/webhook-key": {
+    "/admin/agents/{id}/webhook-key": {
         parameters: {
             query?: never;
             header?: never;
@@ -275,7 +275,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/audit": {
+    "/admin/audit": {
         parameters: {
             query?: never;
             header?: never;
@@ -292,7 +292,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/branding/{slot}": {
+    "/admin/branding/{slot}": {
         parameters: {
             query?: never;
             header?: never;
@@ -313,7 +313,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/dashboard": {
+    "/admin/dashboard": {
         parameters: {
             query?: never;
             header?: never;
@@ -330,7 +330,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/discussions/categories": {
+    "/admin/discussions/categories": {
         parameters: {
             query?: never;
             header?: never;
@@ -346,7 +346,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/discussions/categories/{id}": {
+    "/admin/discussions/categories/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -366,7 +366,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/layout/blocks": {
+    "/admin/layout/blocks": {
         parameters: {
             query?: never;
             header?: never;
@@ -383,7 +383,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/layout/menus": {
+    "/admin/layout/menus": {
         parameters: {
             query?: never;
             header?: never;
@@ -400,7 +400,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/layout/menus/{name}": {
+    "/admin/layout/menus/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -417,7 +417,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/layout/pages": {
+    "/admin/layout/pages": {
         parameters: {
             query?: never;
             header?: never;
@@ -433,7 +433,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/layout/pages/{id}": {
+    "/admin/layout/pages/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -450,7 +450,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/layout/preview": {
+    "/admin/layout/preview": {
         parameters: {
             query?: never;
             header?: never;
@@ -473,7 +473,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/modules": {
+    "/admin/modules": {
         parameters: {
             query?: never;
             header?: never;
@@ -490,7 +490,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/modules/{name}": {
+    "/admin/modules/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -511,7 +511,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/permissions": {
+    "/admin/permissions": {
         parameters: {
             query?: never;
             header?: never;
@@ -528,7 +528,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/posts/categories": {
+    "/admin/posts/categories": {
         parameters: {
             query?: never;
             header?: never;
@@ -544,7 +544,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/posts/categories/{id}": {
+    "/admin/posts/categories/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -561,7 +561,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/roles": {
+    "/admin/roles": {
         parameters: {
             query?: never;
             header?: never;
@@ -579,7 +579,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/roles/{key}": {
+    "/admin/roles/{key}": {
         parameters: {
             query?: never;
             header?: never;
@@ -597,7 +597,7 @@ export interface paths {
         patch: operations["updateRole"];
         trace?: never;
     };
-    "/api/v1/admin/roles/{role}/permissions/{permission}": {
+    "/admin/roles/{role}/permissions/{permission}": {
         parameters: {
             query?: never;
             header?: never;
@@ -615,7 +615,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/settings": {
+    "/admin/settings": {
         parameters: {
             query?: never;
             header?: never;
@@ -632,7 +632,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/settings/{key}": {
+    "/admin/settings/{key}": {
         parameters: {
             query?: never;
             header?: never;
@@ -652,7 +652,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/studio/bookmarks/{app}": {
+    "/admin/studio/bookmarks/{app}": {
         parameters: {
             query?: never;
             header?: never;
@@ -669,7 +669,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/studio/featured/{app}": {
+    "/admin/studio/featured/{app}": {
         parameters: {
             query?: never;
             header?: never;
@@ -686,7 +686,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/studio/launcher": {
+    "/admin/studio/launcher": {
         parameters: {
             query?: never;
             header?: never;
@@ -704,7 +704,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/studio/notices": {
+    "/admin/studio/notices": {
         parameters: {
             query?: never;
             header?: never;
@@ -721,7 +721,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agents": {
+    "/agents": {
         parameters: {
             query?: never;
             header?: never;
@@ -738,7 +738,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agents/{id}": {
+    "/agents/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -755,7 +755,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agents/{id}/chat": {
+    "/agents/{id}/chat": {
         parameters: {
             query?: never;
             header?: never;
@@ -776,7 +776,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agents/{id}/threads": {
+    "/agents/{id}/threads": {
         parameters: {
             query?: never;
             header?: never;
@@ -793,7 +793,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agents/{id}/threads/{thread}": {
+    "/agents/{id}/threads/{thread}": {
         parameters: {
             query?: never;
             header?: never;
@@ -810,7 +810,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agents/{id}/webhook": {
+    "/agents/{id}/webhook": {
         parameters: {
             query?: never;
             header?: never;
@@ -830,7 +830,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/albums": {
+    "/albums": {
         parameters: {
             query?: never;
             header?: never;
@@ -848,7 +848,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/albums/{id}": {
+    "/albums/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -870,7 +870,7 @@ export interface paths {
         patch: operations["updateAlbum"];
         trace?: never;
     };
-    "/api/v1/albums/{id}/items": {
+    "/albums/{id}/items": {
         parameters: {
             query?: never;
             header?: never;
@@ -895,7 +895,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/2fa/verify": {
+    "/auth/2fa/verify": {
         parameters: {
             query?: never;
             header?: never;
@@ -912,7 +912,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/email/resend": {
+    "/auth/email/resend": {
         parameters: {
             query?: never;
             header?: never;
@@ -929,7 +929,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/email/verify": {
+    "/auth/email/verify": {
         parameters: {
             query?: never;
             header?: never;
@@ -946,7 +946,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/login": {
+    "/auth/login": {
         parameters: {
             query?: never;
             header?: never;
@@ -963,7 +963,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/logout": {
+    "/auth/logout": {
         parameters: {
             query?: never;
             header?: never;
@@ -980,7 +980,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/password/forgot": {
+    "/auth/password/forgot": {
         parameters: {
             query?: never;
             header?: never;
@@ -1000,7 +1000,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/password/reset": {
+    "/auth/password/reset": {
         parameters: {
             query?: never;
             header?: never;
@@ -1017,7 +1017,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/register": {
+    "/auth/register": {
         parameters: {
             query?: never;
             header?: never;
@@ -1038,7 +1038,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/branding": {
+    "/branding": {
         parameters: {
             query?: never;
             header?: never;
@@ -1055,7 +1055,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/comments/{id}": {
+    "/comments/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1073,7 +1073,7 @@ export interface paths {
         patch: operations["editComment"];
         trace?: never;
     };
-    "/api/v1/comments/{id}/replies": {
+    "/comments/{id}/replies": {
         parameters: {
             query?: never;
             header?: never;
@@ -1090,7 +1090,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/comments": {
+    "/content/{id}/comments": {
         parameters: {
             query?: never;
             header?: never;
@@ -1108,7 +1108,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/favorite": {
+    "/content/{id}/favorite": {
         parameters: {
             query?: never;
             header?: never;
@@ -1125,7 +1125,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/featured": {
+    "/content/{id}/featured": {
         parameters: {
             query?: never;
             header?: never;
@@ -1142,7 +1142,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/links/{link_id}": {
+    "/content/{id}/links/{link_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1162,7 +1162,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/poll": {
+    "/content/{id}/poll": {
         parameters: {
             query?: never;
             header?: never;
@@ -1179,7 +1179,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/reaction": {
+    "/content/{id}/reaction": {
         parameters: {
             query?: never;
             header?: never;
@@ -1197,7 +1197,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/reactions": {
+    "/content/{id}/reactions": {
         parameters: {
             query?: never;
             header?: never;
@@ -1217,7 +1217,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/report": {
+    "/content/{id}/report": {
         parameters: {
             query?: never;
             header?: never;
@@ -1234,7 +1234,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/social": {
+    "/content/{id}/social": {
         parameters: {
             query?: never;
             header?: never;
@@ -1251,7 +1251,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/view": {
+    "/content/{id}/view": {
         parameters: {
             query?: never;
             header?: never;
@@ -1268,7 +1268,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/content/{id}/vote": {
+    "/content/{id}/vote": {
         parameters: {
             query?: never;
             header?: never;
@@ -1285,7 +1285,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/conversations": {
+    "/conversations": {
         parameters: {
             query?: never;
             header?: never;
@@ -1310,7 +1310,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/conversations/{id}": {
+    "/conversations/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1335,7 +1335,7 @@ export interface paths {
         patch: operations["updateConversation"];
         trace?: never;
     };
-    "/api/v1/conversations/{id}/members": {
+    "/conversations/{id}/members": {
         parameters: {
             query?: never;
             header?: never;
@@ -1355,7 +1355,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/conversations/{id}/members/{profile_id}": {
+    "/conversations/{id}/members/{profile_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1375,7 +1375,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/conversations/{id}/messages": {
+    "/conversations/{id}/messages": {
         parameters: {
             query?: never;
             header?: never;
@@ -1399,7 +1399,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/conversations/{id}/read": {
+    "/conversations/{id}/read": {
         parameters: {
             query?: never;
             header?: never;
@@ -1416,7 +1416,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/conversations/{id}/typing": {
+    "/conversations/{id}/typing": {
         parameters: {
             query?: never;
             header?: never;
@@ -1436,7 +1436,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/discussions": {
+    "/discussions": {
         parameters: {
             query?: never;
             header?: never;
@@ -1461,7 +1461,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/discussions/categories": {
+    "/discussions/categories": {
         parameters: {
             query?: never;
             header?: never;
@@ -1481,7 +1481,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/discussions/{id}": {
+    "/discussions/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1504,7 +1504,7 @@ export interface paths {
         patch: operations["updateDiscussion"];
         trace?: never;
     };
-    "/api/v1/discussions/{id}/lock": {
+    "/discussions/{id}/lock": {
         parameters: {
             query?: never;
             header?: never;
@@ -1524,7 +1524,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/discussions/{id}/participants": {
+    "/discussions/{id}/participants": {
         parameters: {
             query?: never;
             header?: never;
@@ -1541,7 +1541,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/discussions/{id}/pin": {
+    "/discussions/{id}/pin": {
         parameters: {
             query?: never;
             header?: never;
@@ -1561,7 +1561,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/discussions/{id}/read": {
+    "/discussions/{id}/read": {
         parameters: {
             query?: never;
             header?: never;
@@ -1581,7 +1581,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/discussions/{id}/resolution": {
+    "/discussions/{id}/resolution": {
         parameters: {
             query?: never;
             header?: never;
@@ -1601,7 +1601,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/discussions/{id}/subscription": {
+    "/discussions/{id}/subscription": {
         parameters: {
             query?: never;
             header?: never;
@@ -1618,7 +1618,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events": {
+    "/events": {
         parameters: {
             query?: never;
             header?: never;
@@ -1639,7 +1639,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/{id}": {
+    "/events/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1661,7 +1661,7 @@ export interface paths {
         patch: operations["updateEvent"];
         trace?: never;
     };
-    "/api/v1/events/{id}/attendees": {
+    "/events/{id}/attendees": {
         parameters: {
             query?: never;
             header?: never;
@@ -1678,7 +1678,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/{id}/rsvp": {
+    "/events/{id}/rsvp": {
         parameters: {
             query?: never;
             header?: never;
@@ -1699,7 +1699,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/feed-posts": {
+    "/feed-posts": {
         parameters: {
             query?: never;
             header?: never;
@@ -1716,7 +1716,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/feed-posts/{id}": {
+    "/feed-posts/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1735,7 +1735,7 @@ export interface paths {
         patch: operations["updateFeedPost"];
         trace?: never;
     };
-    "/api/v1/feeds/for-you": {
+    "/feeds/for-you": {
         parameters: {
             query?: never;
             header?: never;
@@ -1755,7 +1755,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/feeds/home": {
+    "/feeds/home": {
         parameters: {
             query?: never;
             header?: never;
@@ -1776,7 +1776,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/feeds/hot": {
+    "/feeds/hot": {
         parameters: {
             query?: never;
             header?: never;
@@ -1796,7 +1796,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/feeds/public": {
+    "/feeds/public": {
         parameters: {
             query?: never;
             header?: never;
@@ -1813,7 +1813,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/files": {
+    "/files": {
         parameters: {
             query?: never;
             header?: never;
@@ -1831,7 +1831,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/files/m/{media}/{name}": {
+    "/files/m/{media}/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1848,7 +1848,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/files/{id}": {
+    "/files/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1870,7 +1870,7 @@ export interface paths {
         patch: operations["updateFileItem"];
         trace?: never;
     };
-    "/api/v1/forms": {
+    "/forms": {
         parameters: {
             query?: never;
             header?: never;
@@ -1887,7 +1887,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/forms/{name}": {
+    "/forms/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1903,7 +1903,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups": {
+    "/groups": {
         parameters: {
             query?: never;
             header?: never;
@@ -1921,7 +1921,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}": {
+    "/groups/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1947,7 +1947,7 @@ export interface paths {
         patch: operations["updateGroup"];
         trace?: never;
     };
-    "/api/v1/groups/{id}/content": {
+    "/groups/{id}/content": {
         parameters: {
             query?: never;
             header?: never;
@@ -1964,7 +1964,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/invitations": {
+    "/groups/{id}/invitations": {
         parameters: {
             query?: never;
             header?: never;
@@ -1985,7 +1985,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/invite-links": {
+    "/groups/{id}/invite-links": {
         parameters: {
             query?: never;
             header?: never;
@@ -2002,7 +2002,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/invite-links/{link}": {
+    "/groups/{id}/invite-links/{link}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2018,7 +2018,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/members": {
+    "/groups/{id}/members": {
         parameters: {
             query?: never;
             header?: never;
@@ -2035,7 +2035,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/members/{profile}": {
+    "/groups/{id}/members/{profile}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2055,7 +2055,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/members/{profile}/approve": {
+    "/groups/{id}/members/{profile}/approve": {
         parameters: {
             query?: never;
             header?: never;
@@ -2072,7 +2072,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/members/{profile}/ban": {
+    "/groups/{id}/members/{profile}/ban": {
         parameters: {
             query?: never;
             header?: never;
@@ -2090,7 +2090,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/members/{profile}/role": {
+    "/groups/{id}/members/{profile}/role": {
         parameters: {
             query?: never;
             header?: never;
@@ -2110,7 +2110,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/membership": {
+    "/groups/{id}/membership": {
         parameters: {
             query?: never;
             header?: never;
@@ -2134,7 +2134,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/groups/{id}/transfer": {
+    "/groups/{id}/transfer": {
         parameters: {
             query?: never;
             header?: never;
@@ -2151,7 +2151,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/i18n/{locale}": {
+    "/i18n/{locale}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2171,7 +2171,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/images/{id}": {
+    "/images/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2191,7 +2191,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invites": {
+    "/invites": {
         parameters: {
             query?: never;
             header?: never;
@@ -2209,7 +2209,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invites/check": {
+    "/invites/check": {
         parameters: {
             query?: never;
             header?: never;
@@ -2229,7 +2229,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invites/requests": {
+    "/invites/requests": {
         parameters: {
             query?: never;
             header?: never;
@@ -2250,7 +2250,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invites/requests/{id}": {
+    "/invites/requests/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2270,7 +2270,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invites/{id}": {
+    "/invites/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2287,7 +2287,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/layout/menus/{name}": {
+    "/layout/menus/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2304,7 +2304,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/layout/resolve": {
+    "/layout/resolve": {
         parameters: {
             query?: never;
             header?: never;
@@ -2325,7 +2325,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/link-previews": {
+    "/link-previews": {
         parameters: {
             query?: never;
             header?: never;
@@ -2345,7 +2345,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/link-previews/{id}/image": {
+    "/link-previews/{id}/image": {
         parameters: {
             query?: never;
             header?: never;
@@ -2362,7 +2362,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me": {
+    "/me": {
         parameters: {
             query?: never;
             header?: never;
@@ -2379,7 +2379,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/2fa/totp": {
+    "/me/2fa/totp": {
         parameters: {
             query?: never;
             header?: never;
@@ -2399,7 +2399,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/2fa/totp/confirm": {
+    "/me/2fa/totp/confirm": {
         parameters: {
             query?: never;
             header?: never;
@@ -2416,7 +2416,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/2fa/totp/disable": {
+    "/me/2fa/totp/disable": {
         parameters: {
             query?: never;
             header?: never;
@@ -2436,7 +2436,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/active-profile": {
+    "/me/active-profile": {
         parameters: {
             query?: never;
             header?: never;
@@ -2453,7 +2453,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/confirm": {
+    "/me/confirm": {
         parameters: {
             query?: never;
             header?: never;
@@ -2474,7 +2474,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/dashboard": {
+    "/me/dashboard": {
         parameters: {
             query?: never;
             header?: never;
@@ -2491,7 +2491,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/delete": {
+    "/me/delete": {
         parameters: {
             query?: never;
             header?: never;
@@ -2511,7 +2511,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/discussions/unread-count": {
+    "/me/discussions/unread-count": {
         parameters: {
             query?: never;
             header?: never;
@@ -2528,7 +2528,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/email": {
+    "/me/email": {
         parameters: {
             query?: never;
             header?: never;
@@ -2549,7 +2549,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/favorites": {
+    "/me/favorites": {
         parameters: {
             query?: never;
             header?: never;
@@ -2566,7 +2566,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/friend-requests": {
+    "/me/friend-requests": {
         parameters: {
             query?: never;
             header?: never;
@@ -2583,7 +2583,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/groups": {
+    "/me/groups": {
         parameters: {
             query?: never;
             header?: never;
@@ -2600,7 +2600,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/messages/unread-count": {
+    "/me/messages/unread-count": {
         parameters: {
             query?: never;
             header?: never;
@@ -2617,7 +2617,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/password": {
+    "/me/password": {
         parameters: {
             query?: never;
             header?: never;
@@ -2634,7 +2634,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/permissions/{permission}": {
+    "/me/permissions/{permission}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2655,7 +2655,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/posts": {
+    "/me/posts": {
         parameters: {
             query?: never;
             header?: never;
@@ -2672,7 +2672,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/sessions": {
+    "/me/sessions": {
         parameters: {
             query?: never;
             header?: never;
@@ -2689,7 +2689,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/sessions/{id}": {
+    "/me/sessions/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2706,7 +2706,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/media/{id}": {
+    "/media/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2727,7 +2727,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/messages/{id}": {
+    "/messages/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2748,7 +2748,7 @@ export interface paths {
         patch: operations["editMessage"];
         trace?: never;
     };
-    "/api/v1/moderation/content/{id}": {
+    "/moderation/content/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2769,7 +2769,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/moderation/pending": {
+    "/moderation/pending": {
         parameters: {
             query?: never;
             header?: never;
@@ -2789,7 +2789,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/moderation/reports": {
+    "/moderation/reports": {
         parameters: {
             query?: never;
             header?: never;
@@ -2806,7 +2806,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/moderation/reports/{id}/resolve": {
+    "/moderation/reports/{id}/resolve": {
         parameters: {
             query?: never;
             header?: never;
@@ -2823,7 +2823,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notifications": {
+    "/notifications": {
         parameters: {
             query?: never;
             header?: never;
@@ -2840,7 +2840,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notifications/read": {
+    "/notifications/read": {
         parameters: {
             query?: never;
             header?: never;
@@ -2857,7 +2857,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notifications/unread-count": {
+    "/notifications/unread-count": {
         parameters: {
             query?: never;
             header?: never;
@@ -2873,7 +2873,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/oauth/authorize": {
+    "/oauth/authorize": {
         parameters: {
             query?: never;
             header?: never;
@@ -2894,7 +2894,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/oauth/clients/{id}": {
+    "/oauth/clients/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2911,7 +2911,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/oauth/token": {
+    "/oauth/token": {
         parameters: {
             query?: never;
             header?: never;
@@ -2932,7 +2932,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/people": {
+    "/people": {
         parameters: {
             query?: never;
             header?: never;
@@ -2953,7 +2953,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/photos": {
+    "/photos": {
         parameters: {
             query?: never;
             header?: never;
@@ -2971,7 +2971,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/photos/{id}": {
+    "/photos/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2993,7 +2993,7 @@ export interface paths {
         patch: operations["updatePhoto"];
         trace?: never;
     };
-    "/api/v1/polls/{id}": {
+    "/polls/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3010,7 +3010,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/polls/{id}/vote": {
+    "/polls/{id}/vote": {
         parameters: {
             query?: never;
             header?: never;
@@ -3027,7 +3027,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/posts": {
+    "/posts": {
         parameters: {
             query?: never;
             header?: never;
@@ -3048,7 +3048,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/posts/categories": {
+    "/posts/categories": {
         parameters: {
             query?: never;
             header?: never;
@@ -3065,7 +3065,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/posts/{id}": {
+    "/posts/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3087,7 +3087,7 @@ export interface paths {
         patch: operations["updatePost"];
         trace?: never;
     };
-    "/api/v1/posts/{id}/revisions": {
+    "/posts/{id}/revisions": {
         parameters: {
             query?: never;
             header?: never;
@@ -3104,7 +3104,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles": {
+    "/profiles": {
         parameters: {
             query?: never;
             header?: never;
@@ -3121,7 +3121,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/by-handle/{handle}": {
+    "/profiles/by-handle/{handle}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3138,7 +3138,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}": {
+    "/profiles/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3159,7 +3159,7 @@ export interface paths {
         patch: operations["updateProfile"];
         trace?: never;
     };
-    "/api/v1/profiles/{id}/avatar": {
+    "/profiles/{id}/avatar": {
         parameters: {
             query?: never;
             header?: never;
@@ -3177,7 +3177,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/block": {
+    "/profiles/{id}/block": {
         parameters: {
             query?: never;
             header?: never;
@@ -3194,7 +3194,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/connections": {
+    "/profiles/{id}/connections": {
         parameters: {
             query?: never;
             header?: never;
@@ -3211,7 +3211,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/cover": {
+    "/profiles/{id}/cover": {
         parameters: {
             query?: never;
             header?: never;
@@ -3229,7 +3229,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/editable": {
+    "/profiles/{id}/editable": {
         parameters: {
             query?: never;
             header?: never;
@@ -3249,7 +3249,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/featured": {
+    "/profiles/{id}/featured": {
         parameters: {
             query?: never;
             header?: never;
@@ -3267,7 +3267,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/follow": {
+    "/profiles/{id}/follow": {
         parameters: {
             query?: never;
             header?: never;
@@ -3285,7 +3285,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/followers": {
+    "/profiles/{id}/followers": {
         parameters: {
             query?: never;
             header?: never;
@@ -3302,7 +3302,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/following": {
+    "/profiles/{id}/following": {
         parameters: {
             query?: never;
             header?: never;
@@ -3319,7 +3319,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/friend": {
+    "/profiles/{id}/friend": {
         parameters: {
             query?: never;
             header?: never;
@@ -3340,7 +3340,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/friends": {
+    "/profiles/{id}/friends": {
         parameters: {
             query?: never;
             header?: never;
@@ -3357,7 +3357,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/mute": {
+    "/profiles/{id}/mute": {
         parameters: {
             query?: never;
             header?: never;
@@ -3374,7 +3374,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{id}/timeline": {
+    "/profiles/{id}/timeline": {
         parameters: {
             query?: never;
             header?: never;
@@ -3395,7 +3395,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/reactions": {
+    "/reactions": {
         parameters: {
             query?: never;
             header?: never;
@@ -3415,7 +3415,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/realtime": {
+    "/realtime": {
         parameters: {
             query?: never;
             header?: never;
@@ -3450,7 +3450,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/search/content": {
+    "/search/content": {
         parameters: {
             query?: never;
             header?: never;
@@ -3470,7 +3470,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/search/profiles": {
+    "/search/profiles": {
         parameters: {
             query?: never;
             header?: never;
@@ -3490,7 +3490,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/sync": {
+    "/sync": {
         parameters: {
             query?: never;
             header?: never;
@@ -3516,7 +3516,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/system/info": {
+    "/system/info": {
         parameters: {
             query?: never;
             header?: never;
@@ -3533,7 +3533,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/tags/{tag}/content": {
+    "/tags/{tag}/content": {
         parameters: {
             query?: never;
             header?: never;
@@ -3550,7 +3550,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/uploads": {
+    "/uploads": {
         parameters: {
             query?: never;
             header?: never;
@@ -3571,7 +3571,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/videos": {
+    "/videos": {
         parameters: {
             query?: never;
             header?: never;
@@ -3592,7 +3592,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/videos/{id}": {
+    "/videos/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3640,13 +3640,13 @@ export interface components {
         Activity: {
             id: components["schemas"]["Id"];
             verb: components["schemas"]["Verb"];
-            actor?: components["schemas"]["Profile"] | null;
-            owner_id?: components["schemas"]["Id"] | null;
+            actor: components["schemas"]["Profile"] | null;
+            owner_id: components["schemas"]["Id"] | null;
             object: components["schemas"]["Item"];
             pinned: boolean;
             sticky: boolean;
             promoted: boolean;
-            viewer?: components["schemas"]["ActivityViewer"] | null;
+            viewer: components["schemas"]["ActivityViewer"] | null;
             /** Format: date-time */
             created_at: string;
             /**
@@ -3675,8 +3675,8 @@ export interface components {
             /** @description `active`, `suspended` or `deleted`. */
             status: string;
             /** @description The account's first person profile. */
-            display_name?: string | null;
-            handle?: string | null;
+            display_name: string | null;
+            handle: string | null;
             /** @description Assigned roles, expired ones left out. */
             roles: components["schemas"]["AssignedRole"][];
             /** Format: date-time */
@@ -3692,11 +3692,8 @@ export interface components {
             schedule?: string | null;
             tools?: string[] | null;
             chat_roles?: string[] | null;
-            /** Format: int32 */
             max_turns?: number | null;
-            /** Format: int32 */
             max_input_chars?: number | null;
-            /** Format: int32 */
             max_steps?: number | null;
             active?: boolean | null;
         };
@@ -3709,8 +3706,8 @@ export interface components {
             profile_id: components["schemas"]["Id"];
             instructions: string;
             trigger: components["schemas"]["Trigger"];
-            event_type?: string | null;
-            schedule?: string | null;
+            event_type: string | null;
+            schedule: string | null;
             has_webhook_key: boolean;
             tools: string[];
             chat_roles: string[];
@@ -3721,8 +3718,7 @@ export interface components {
             /** Format: int32 */
             max_steps: number;
             active: boolean;
-            /** Format: date-time */
-            last_run_at?: string | null;
+            last_run_at: string | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -3730,9 +3726,9 @@ export interface components {
             id: components["schemas"]["Id"];
             name: string;
             kind: components["schemas"]["ProviderKind"];
-            base_url?: string | null;
+            base_url: string | null;
             model: string;
-            effort?: string | null;
+            effort: string | null;
             /** Format: int32 */
             max_tokens: number;
             active: boolean;
@@ -3750,12 +3746,12 @@ export interface components {
             /** @description The start of the description, as plain text. */
             excerpt: string;
             /** @description Sanitized HTML. Only on single-album responses. */
-            text_html?: string | null;
+            text_html: string | null;
             /** @description The media of its first photos and videos; the first is the cover. */
             preview: components["schemas"]["Media"][];
-            author?: components["schemas"]["Profile"] | null;
+            author: components["schemas"]["Profile"] | null;
             audience: components["schemas"]["Audience"];
-            context_id?: components["schemas"]["Id"] | null;
+            context_id: components["schemas"]["Id"] | null;
             state: components["schemas"]["ContentState"];
             moderation: components["schemas"]["Moderation"];
             /** @description Previews of links in the description. */
@@ -3763,9 +3759,8 @@ export interface components {
             comments_enabled: boolean;
             featured: boolean;
             stats: components["schemas"]["AlbumStats"];
-            viewer?: components["schemas"]["ItemViewer"] | null;
-            /** Format: date-time */
-            published_at?: string | null;
+            viewer: components["schemas"]["ItemViewer"] | null;
+            published_at: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -3798,21 +3793,18 @@ export interface components {
             role: string;
             /** Format: date-time */
             granted_at: string;
-            /**
-             * Format: date-time
-             * @description Absent: until taken away.
-             */
-            expires_at?: string | null;
+            /** @description Absent: until taken away. */
+            expires_at: string | null;
         };
         /** @enum {string} */
         Audience: "public" | "members" | "followers" | "friends" | "context" | "private";
         AuditEntry: {
             id: components["schemas"]["Id"];
-            account_id?: components["schemas"]["Id"] | null;
+            account_id: components["schemas"]["Id"] | null;
             action: string;
             target: string;
             details: unknown;
-            ip?: string | null;
+            ip: string | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -3877,7 +3869,7 @@ export interface components {
             /** Format: int32 */
             status: number;
             /** @description The problem's `code`, when the endpoint gave one. */
-            code?: string | null;
+            code: string | null;
         };
         BlockInput: {
             cell: string;
@@ -3898,7 +3890,7 @@ export interface components {
             module: string;
             description: string;
             /** @description The GET route it reads, under `/api/v1`; absent for built-in types. */
-            endpoint?: string | null;
+            endpoint: string | null;
             paged: boolean;
             /**
              * @description JSON Schema of its parameters. Parameters named like a page's
@@ -3925,11 +3917,11 @@ export interface components {
         };
         /** @description What a feed shows of an item, beyond the shared columns. */
         Card: {
-            title?: string | null;
+            title: string | null;
             /** @description Plain text: a summary, an excerpt or the whole short text. */
             text: string;
             /** @description Sanitized HTML, for kinds whose whole body belongs in a feed. */
-            body_html?: string | null;
+            body_html: string | null;
         };
         CategoryRef: {
             id: components["schemas"]["Id"];
@@ -3946,12 +3938,12 @@ export interface components {
             type: string;
             id: components["schemas"]["Id"];
             /** @description Send it back in `holds`. Absent on tombstones. */
-            version?: string | null;
+            version: string | null;
             /**
              * @description The entity as its own endpoint answers it (an `activity` is shaped
              *     like `getActivity`'s answer). Absent on tombstones.
              */
-            data?: Record<string, unknown> | null;
+            data: Record<string, unknown> | null;
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
         };
@@ -3993,19 +3985,18 @@ export interface components {
         Comment: {
             id: components["schemas"]["Id"];
             target_id: components["schemas"]["Id"];
-            parent_id?: components["schemas"]["Id"] | null;
+            parent_id: components["schemas"]["Id"] | null;
             /** Format: int32 */
             depth: number;
-            author?: components["schemas"]["Profile"] | null;
+            author: components["schemas"]["Profile"] | null;
             body: string;
             /** Format: int32 */
             replies: number;
             pinned: boolean;
             /** Format: date-time */
             created_at: string;
-            /** Format: date-time */
-            edited_at?: string | null;
-            viewer?: components["schemas"]["ItemViewer"] | null;
+            edited_at: string | null;
+            viewer: components["schemas"]["ItemViewer"] | null;
         };
         ConfirmRequest: {
             password: string;
@@ -4035,7 +4026,7 @@ export interface components {
             following: number;
             /** Format: int32 */
             friends: number;
-            viewer?: components["schemas"]["Relation"] | null;
+            viewer: components["schemas"]["Relation"] | null;
         };
         /** @enum {string} */
         ContentState: "draft" | "scheduled" | "processing" | "published" | "hidden" | "deleted";
@@ -4048,12 +4039,12 @@ export interface components {
             id: components["schemas"]["Id"];
             kind: components["schemas"]["ConversationKind"];
             /** @description Groups only; `null` until the owner names it. */
-            title?: string | null;
+            title: string | null;
             /** @description Up to 10 current members, the viewer last. */
             members: components["schemas"]["Profile"][];
             /** Format: int64 */
             member_count: number;
-            last_message?: components["schemas"]["ConversationLastMessage"] | null;
+            last_message: components["schemas"]["ConversationLastMessage"] | null;
             /**
              * Format: int64
              * @description Messages others wrote after the viewer's read marker, at most 99.
@@ -4083,7 +4074,7 @@ export interface components {
         /** @description The newest message, in short. */
         ConversationLastMessage: {
             id: components["schemas"]["Id"];
-            author_id?: components["schemas"]["Id"] | null;
+            author_id: components["schemas"]["Id"] | null;
             /** @description A plain excerpt of up to 140 characters; empty when deleted. */
             text: string;
             /** Format: date-time */
@@ -4112,7 +4103,7 @@ export interface components {
             role: components["schemas"]["ConversationRole"];
             muted: boolean;
             starred: boolean;
-            last_read_message_id?: components["schemas"]["Id"] | null;
+            last_read_message_id: components["schemas"]["Id"] | null;
         };
         CreateProfileRequest: {
             kind: components["schemas"]["NewProfileKind"];
@@ -4160,28 +4151,28 @@ export interface components {
             /** @description Plain text from the start of the body. */
             excerpt: string;
             /** @description Sanitized HTML. Only on single-discussion responses. */
-            body_html?: string | null;
-            author?: components["schemas"]["Profile"] | null;
+            body_html: string | null;
+            author: components["schemas"]["Profile"] | null;
             audience: components["schemas"]["Audience"];
-            context_id?: components["schemas"]["Id"] | null;
-            category?: components["schemas"]["CategoryRef"] | null;
+            context_id: components["schemas"]["Id"] | null;
+            category: components["schemas"]["CategoryRef"] | null;
             pinned: boolean;
             locked: boolean;
             resolvable: boolean;
             resolved: boolean;
-            answer_id?: components["schemas"]["Id"] | null;
+            answer_id: components["schemas"]["Id"] | null;
             featured: boolean;
             stats: components["schemas"]["DiscussionStats"];
-            poll?: components["schemas"]["Poll"] | null;
+            poll: components["schemas"]["Poll"] | null;
             /** @description Previews of links in the text. */
             links: components["schemas"]["LinkPreview"][];
-            last_reply?: components["schemas"]["LastReply"] | null;
+            last_reply: components["schemas"]["LastReply"] | null;
             /**
              * Format: date-time
              * @description When it was started, or last replied to.
              */
             last_activity_at: string;
-            viewer?: components["schemas"]["ViewerState"] | null;
+            viewer: components["schemas"]["ViewerState"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -4189,12 +4180,12 @@ export interface components {
         };
         DiscussionCategory: {
             id: components["schemas"]["Id"];
-            parent_id?: components["schemas"]["Id"] | null;
+            parent_id: components["schemas"]["Id"] | null;
             slug: string;
             name: string;
             description: string;
             /** @description Roles that see it and its discussions; absent for everyone. */
-            visible_to?: string[] | null;
+            visible_to: string[] | null;
             /** Format: int32 */
             position: number;
         };
@@ -4246,37 +4237,32 @@ export interface components {
             title: string;
             summary: string;
             /** @description Sanitized HTML, possibly empty. Only on single-event responses. */
-            body_html?: string | null;
-            author?: components["schemas"]["Profile"] | null;
-            context_id?: components["schemas"]["Id"] | null;
+            body_html: string | null;
+            author: components["schemas"]["Profile"] | null;
+            context_id: components["schemas"]["Id"] | null;
             audience: components["schemas"]["Audience"];
             state: components["schemas"]["ContentState"];
             moderation: components["schemas"]["Moderation"];
-            cover?: components["schemas"]["Media"] | null;
+            cover: components["schemas"]["Media"] | null;
             media: components["schemas"]["Media"][];
             /** Format: date-time */
             starts_at: string;
-            /** Format: date-time */
-            ends_at?: string | null;
+            ends_at: string | null;
             /** @description The times' dates matter, not their hours. */
             all_day: boolean;
             /** @description The IANA zone to show the times in, such as `Europe/Berlin`. */
             timezone: string;
-            location?: string | null;
-            online_url?: string | null;
-            /**
-             * Format: int32
-             * @description How many may be going; absent for no limit.
-             */
-            capacity?: number | null;
+            location: string | null;
+            online_url: string | null;
+            /** @description How many may be going; absent for no limit. */
+            capacity: number | null;
             /** Format: int32 */
             going_count: number;
             comments_enabled: boolean;
             featured: boolean;
             stats: components["schemas"]["EventStats"];
-            viewer?: components["schemas"]["EventViewer"] | null;
-            /** Format: date-time */
-            published_at?: string | null;
+            viewer: components["schemas"]["EventViewer"] | null;
+            published_at: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -4297,15 +4283,12 @@ export interface components {
             title?: string | null;
             summary?: string | null;
             body_html?: string | null;
-            /** Format: date-time */
             starts_at?: string | null;
-            /** Format: date-time */
             ends_at?: string | null;
             all_day?: boolean | null;
             timezone?: string | null;
             location?: string | null;
             online_url?: string | null;
-            /** Format: int32 */
             capacity?: number | null;
             audience?: components["schemas"]["Audience"] | null;
             cover_media_id?: components["schemas"]["Id"] | null;
@@ -4333,9 +4316,9 @@ export interface components {
         EventStatus: "draft" | "published";
         /** @description What the viewer did with an event and may do. */
         EventViewer: {
-            rsvp?: components["schemas"]["EventRsvpStatus"] | null;
+            rsvp: components["schemas"]["EventRsvpStatus"] | null;
             /** @description Their reaction, if any. */
-            reaction?: string | null;
+            reaction: string | null;
             favorited: boolean;
             can_react: boolean;
             /** @description The event takes comments and the viewer may comment. */
@@ -4365,12 +4348,12 @@ export interface components {
             field: string;
             widget: components["schemas"]["Widget"];
             /** @description A GET endpoint under `/api/v1` listing the choices. */
-            options?: string | null;
+            options: string | null;
             /**
              * @description For `media` fields, what may be uploaded: `image`, `video`, `image,video`
              *     or `any`. Absent: images (and videos when the field takes several).
              */
-            accept?: string | null;
+            accept: string | null;
         };
         /** @description A photo, a video or a file. */
         FileItem: {
@@ -4381,14 +4364,14 @@ export interface components {
             /** @description The start of the description, as plain text. */
             excerpt: string;
             /** @description Sanitized HTML. Only on single-item responses. */
-            text_html?: string | null;
-            media?: components["schemas"]["Media"] | null;
+            text_html: string | null;
+            media: components["schemas"]["Media"] | null;
             /** @description A video on another site; its preview is in `links`. */
-            embed_url?: string | null;
-            album_id?: components["schemas"]["Id"] | null;
-            author?: components["schemas"]["Profile"] | null;
+            embed_url: string | null;
+            album_id: components["schemas"]["Id"] | null;
+            author: components["schemas"]["Profile"] | null;
             audience: components["schemas"]["Audience"];
-            context_id?: components["schemas"]["Id"] | null;
+            context_id: components["schemas"]["Id"] | null;
             /** @description `processing` while a video is transcoded. */
             state: components["schemas"]["ContentState"];
             moderation: components["schemas"]["Moderation"];
@@ -4397,9 +4380,8 @@ export interface components {
             comments_enabled: boolean;
             featured: boolean;
             stats: components["schemas"]["FileStats"];
-            viewer?: components["schemas"]["ItemViewer"] | null;
-            /** Format: date-time */
-            published_at?: string | null;
+            viewer: components["schemas"]["ItemViewer"] | null;
+            published_at: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -4446,7 +4428,7 @@ export interface components {
              */
             allowed: boolean;
             /** @description The edited item's current values, for edit forms asked for with `id`. */
-            values?: Record<string, unknown> | null;
+            values: Record<string, unknown> | null;
         };
         /** @enum {string} */
         FormMethod: "POST" | "PUT" | "PATCH";
@@ -4469,7 +4451,7 @@ export interface components {
         FriendStatus: "requested" | "friends";
         GrantInfo: {
             allowed: boolean;
-            quota?: components["schemas"]["Quota"] | null;
+            quota: components["schemas"]["Quota"] | null;
         };
         GrantRequest: {
             allowed: boolean;
@@ -4478,7 +4460,7 @@ export interface components {
         Group: {
             /** @description Also the group's profile id. */
             id: components["schemas"]["Id"];
-            handle?: string | null;
+            handle: string | null;
             display_name: string;
             about: string;
             visibility: components["schemas"]["Visibility"];
@@ -4490,7 +4472,7 @@ export interface components {
             created_at: string;
             /** @description Featured by staff, for showcases such as Explore. */
             featured: boolean;
-            viewer?: components["schemas"]["ViewerMembership"] | null;
+            viewer: components["schemas"]["ViewerMembership"] | null;
         };
         GroupChanges: {
             display_name?: string | null;
@@ -4513,10 +4495,9 @@ export interface components {
             id: components["schemas"]["Id"];
             /** @description `post`, `discussion`, `feed_post`, … */
             kind: string;
-            author?: components["schemas"]["Profile"] | null;
+            author: components["schemas"]["Profile"] | null;
             card: components["schemas"]["Card"];
-            /** Format: date-time */
-            published_at?: string | null;
+            published_at: string | null;
         };
         /**
          * @description Time-ordered identifier, encoded in JSON as a decimal string.
@@ -4535,7 +4516,7 @@ export interface components {
             email: string;
             note: string;
             status: components["schemas"]["InvitationRequestStatus"];
-            handled_by?: components["schemas"]["Id"] | null;
+            handled_by: components["schemas"]["Id"] | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -4546,7 +4527,7 @@ export interface components {
         Invite: {
             id: components["schemas"]["Id"];
             /** @description Where it was emailed; absent for a link to share. */
-            email?: string | null;
+            email: string | null;
             status: components["schemas"]["InviteStatus"];
             /** @description Whether the link was opened. */
             seen: boolean;
@@ -4558,7 +4539,7 @@ export interface components {
         InviteCheck: {
             valid: boolean;
             /** @description The address it was sent to, to fill in the sign-up form. */
-            email?: string | null;
+            email: string | null;
             /** @description Whether joining needs an invitation. */
             invite_only: boolean;
         };
@@ -4571,12 +4552,8 @@ export interface components {
             expires_at: string;
         };
         InviteLinkRequest: {
-            /** Format: int32 */
             max_uses?: number | null;
-            /**
-             * Format: int32
-             * @description Defaults to the site's setting.
-             */
+            /** @description Defaults to the site's setting. */
             days?: number | null;
         };
         InviteRequest: {
@@ -4589,19 +4566,18 @@ export interface components {
             id: components["schemas"]["Id"];
             /** @description `post`, `discussion`, `feed_post`, … */
             kind: string;
-            author?: components["schemas"]["Profile"] | null;
+            author: components["schemas"]["Profile"] | null;
             anonymous: boolean;
             audience: components["schemas"]["Audience"];
-            context_id?: components["schemas"]["Id"] | null;
+            context_id: components["schemas"]["Id"] | null;
             card: components["schemas"]["Card"];
             media: components["schemas"]["Media"][];
-            poll?: components["schemas"]["Poll"] | null;
+            poll: components["schemas"]["Poll"] | null;
             /** @description Previews of links in the item's text. */
             links: components["schemas"]["LinkPreview"][];
             stats: components["schemas"]["ItemStats"];
-            /** Format: date-time */
-            published_at?: string | null;
-            viewer?: components["schemas"]["ItemViewer"] | null;
+            published_at: string | null;
+            viewer: components["schemas"]["ItemViewer"] | null;
         };
         ItemInput: components["schemas"]["LinkInput"] & {
             /** @description One level of sub-items. */
@@ -4623,7 +4599,7 @@ export interface components {
          */
         ItemViewer: {
             /** @description Their reaction, if any. */
-            reaction?: string | null;
+            reaction: string | null;
             favorited: boolean;
             can_react: boolean;
             /** @description The item takes comments and the viewer may comment. */
@@ -4647,7 +4623,7 @@ export interface components {
         };
         LastReply: {
             id: components["schemas"]["Id"];
-            author?: components["schemas"]["Profile"] | null;
+            author: components["schemas"]["Profile"] | null;
         };
         Launcher: {
             /** @description Apps in the site's order; apps not listed follow in Studio's own order. */
@@ -4691,7 +4667,7 @@ export interface components {
             title: string;
             description: string;
             site_name: string;
-            image?: components["schemas"]["LinkImage"] | null;
+            image: components["schemas"]["LinkImage"] | null;
         };
         /** @enum {string} */
         LinkPreviewState: "pending" | "ready" | "failed";
@@ -4727,13 +4703,13 @@ export interface components {
         };
         Me: {
             account: components["schemas"]["Account"];
-            active_profile_id?: components["schemas"]["Id"] | null;
+            active_profile_id: components["schemas"]["Id"] | null;
             profiles: components["schemas"]["Profile"][];
             roles: components["schemas"]["RoleSet"];
             /** @description Every permission this session holds, for showing or hiding actions. */
             permissions: string[];
             /** @description For web sessions: the token to send as `X-CSRF-Token`. */
-            csrf_token?: string | null;
+            csrf_token: string | null;
         };
         Media: {
             id: components["schemas"]["Id"];
@@ -4741,17 +4717,12 @@ export interface components {
             mime: string;
             /** Format: int64 */
             size: number;
-            /** Format: int32 */
-            width?: number | null;
-            /** Format: int32 */
-            height?: number | null;
+            width: number | null;
+            height: number | null;
             state: components["schemas"]["MediaState"];
             original_name: string;
-            /**
-             * Format: int32
-             * @description A video's length, once processed.
-             */
-            duration_ms?: number | null;
+            /** @description A video's length, once processed. */
+            duration_ms: number | null;
             /**
              * @description The original file. Signed; valid for a limited time. Files that
              *     aren't images, videos or audio are sent as downloads.
@@ -4798,8 +4769,8 @@ export interface components {
         MenuLink: {
             id: components["schemas"]["Id"];
             label: string;
-            label_key?: string | null;
-            icon?: string | null;
+            label_key: string | null;
+            icon: string | null;
             target: components["schemas"]["Target"];
             /** @description Screens the item is hidden on (UNA's "Hidden on"); clients leave it out there. */
             hidden_on?: components["schemas"]["Screen"][];
@@ -4807,18 +4778,17 @@ export interface components {
         Message: {
             id: components["schemas"]["Id"];
             conversation_id: components["schemas"]["Id"];
-            author?: components["schemas"]["Profile"] | null;
+            author: components["schemas"]["Profile"] | null;
             /** @description Sanitized rich text; empty when deleted. */
             body_html: string;
             /** @description The words of `body_html`, lines separated by `\n`. */
             text: string;
-            reply_to?: components["schemas"]["MessageReply"] | null;
+            reply_to: components["schemas"]["MessageReply"] | null;
             /** @description Empty when deleted. */
             media: components["schemas"]["Media"][];
             /** Format: date-time */
             created_at: string;
-            /** Format: date-time */
-            edited_at?: string | null;
+            edited_at: string | null;
             deleted: boolean;
             viewer: components["schemas"]["MessageViewer"];
         };
@@ -4837,7 +4807,7 @@ export interface components {
         /** @description The message a message replies to, in short. */
         MessageReply: {
             id: components["schemas"]["Id"];
-            author_id?: components["schemas"]["Id"] | null;
+            author_id: components["schemas"]["Id"] | null;
             /** @description A plain excerpt of up to 140 characters; empty when deleted. */
             text: string;
         };
@@ -4847,12 +4817,9 @@ export interface components {
             can_delete: boolean;
         };
         Mine: {
-            reaction?: string | null;
-            /**
-             * Format: int32
-             * @description 1, -1 or absent.
-             */
-            vote?: number | null;
+            reaction: string | null;
+            /** @description 1, -1 or absent. */
+            vote: number | null;
             favorite: boolean;
         };
         /** @enum {string} */
@@ -4965,10 +4932,7 @@ export interface components {
             body_html?: string;
             /** Format: date-time */
             starts_at: string;
-            /**
-             * Format: date-time
-             * @description At or after `starts_at`.
-             */
+            /** @description At or after `starts_at`. */
             ends_at?: string | null;
             all_day?: boolean;
             /** @description An IANA zone name, such as `Europe/Berlin`. */
@@ -4977,10 +4941,7 @@ export interface components {
             location?: string | null;
             /** @description An `https://` link for joining online. */
             online_url?: string | null;
-            /**
-             * Format: int32
-             * @description How many may say they're going, 1 to 1000000; absent for no limit.
-             */
+            /** @description How many may say they're going, 1 to 1000000; absent for no limit. */
             capacity?: number | null;
             /**
              * @description With `context_id`, the group's visibility may narrow this to its
@@ -5106,10 +5067,7 @@ export interface components {
             comments_enabled?: boolean;
             /** @default published */
             status?: components["schemas"]["PostStatus"];
-            /**
-             * Format: date-time
-             * @description Required with `status: scheduled`.
-             */
+            /** @description Required with `status: scheduled`. */
             publish_at?: string | null;
             poll?: components["schemas"]["NewPoll"] | null;
         };
@@ -5182,13 +5140,13 @@ export interface components {
             id: components["schemas"]["Id"];
             /** @description For example `social.comment`, `social.reacted`, `graph.followed`. */
             kind: string;
-            actor?: components["schemas"]["Profile"] | null;
+            actor: components["schemas"]["Profile"] | null;
             /**
              * Format: int32
              * @description How many actors this notification stands for.
              */
             actors: number;
-            object_id?: components["schemas"]["Id"] | null;
+            object_id: components["schemas"]["Id"] | null;
             data: unknown;
             read: boolean;
             /** Format: date-time */
@@ -5247,8 +5205,8 @@ export interface components {
             system: boolean;
             layout: components["schemas"]["Layout"];
             title: string;
-            title_key?: string | null;
-            visible_to?: string[] | null;
+            title_key: string | null;
+            visible_to: string[] | null;
             design: components["schemas"]["PageDesign"];
             blocks: components["schemas"]["BlockDefinition"][];
         };
@@ -5293,21 +5251,21 @@ export interface components {
             system: boolean;
             layout: components["schemas"]["Layout"];
             title: string;
-            title_key?: string | null;
-            visible_to?: string[] | null;
+            title_key: string | null;
+            visible_to: string[] | null;
         };
         /** @description A page of results. */
         Page_Activity: {
             items: {
                 id: components["schemas"]["Id"];
                 verb: components["schemas"]["Verb"];
-                actor?: components["schemas"]["Profile"] | null;
-                owner_id?: components["schemas"]["Id"] | null;
+                actor: components["schemas"]["Profile"] | null;
+                owner_id: components["schemas"]["Id"] | null;
                 object: components["schemas"]["Item"];
                 pinned: boolean;
                 sticky: boolean;
                 promoted: boolean;
-                viewer?: components["schemas"]["ActivityViewer"] | null;
+                viewer: components["schemas"]["ActivityViewer"] | null;
                 /** Format: date-time */
                 created_at: string;
                 /**
@@ -5328,8 +5286,8 @@ export interface components {
                 /** @description `active`, `suspended` or `deleted`. */
                 status: string;
                 /** @description The account's first person profile. */
-                display_name?: string | null;
-                handle?: string | null;
+                display_name: string | null;
+                handle: string | null;
                 /** @description Assigned roles, expired ones left out. */
                 roles: components["schemas"]["AssignedRole"][];
                 /** Format: date-time */
@@ -5346,12 +5304,12 @@ export interface components {
                 /** @description The start of the description, as plain text. */
                 excerpt: string;
                 /** @description Sanitized HTML. Only on single-album responses. */
-                text_html?: string | null;
+                text_html: string | null;
                 /** @description The media of its first photos and videos; the first is the cover. */
                 preview: components["schemas"]["Media"][];
-                author?: components["schemas"]["Profile"] | null;
+                author: components["schemas"]["Profile"] | null;
                 audience: components["schemas"]["Audience"];
-                context_id?: components["schemas"]["Id"] | null;
+                context_id: components["schemas"]["Id"] | null;
                 state: components["schemas"]["ContentState"];
                 moderation: components["schemas"]["Moderation"];
                 /** @description Previews of links in the description. */
@@ -5359,9 +5317,8 @@ export interface components {
                 comments_enabled: boolean;
                 featured: boolean;
                 stats: components["schemas"]["AlbumStats"];
-                viewer?: components["schemas"]["ItemViewer"] | null;
-                /** Format: date-time */
-                published_at?: string | null;
+                viewer: components["schemas"]["ItemViewer"] | null;
+                published_at: string | null;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: date-time */
@@ -5374,11 +5331,11 @@ export interface components {
         Page_AuditEntry: {
             items: {
                 id: components["schemas"]["Id"];
-                account_id?: components["schemas"]["Id"] | null;
+                account_id: components["schemas"]["Id"] | null;
                 action: string;
                 target: string;
                 details: unknown;
-                ip?: string | null;
+                ip: string | null;
                 /** Format: date-time */
                 created_at: string;
             }[];
@@ -5390,19 +5347,18 @@ export interface components {
             items: {
                 id: components["schemas"]["Id"];
                 target_id: components["schemas"]["Id"];
-                parent_id?: components["schemas"]["Id"] | null;
+                parent_id: components["schemas"]["Id"] | null;
                 /** Format: int32 */
                 depth: number;
-                author?: components["schemas"]["Profile"] | null;
+                author: components["schemas"]["Profile"] | null;
                 body: string;
                 /** Format: int32 */
                 replies: number;
                 pinned: boolean;
                 /** Format: date-time */
                 created_at: string;
-                /** Format: date-time */
-                edited_at?: string | null;
-                viewer?: components["schemas"]["ItemViewer"] | null;
+                edited_at: string | null;
+                viewer: components["schemas"]["ItemViewer"] | null;
             }[];
             /** @description Send it as `cursor` for the next page; `null` on the last one. */
             next_cursor: string | null;
@@ -5432,12 +5388,12 @@ export interface components {
                 id: components["schemas"]["Id"];
                 kind: components["schemas"]["ConversationKind"];
                 /** @description Groups only; `null` until the owner names it. */
-                title?: string | null;
+                title: string | null;
                 /** @description Up to 10 current members, the viewer last. */
                 members: components["schemas"]["Profile"][];
                 /** Format: int64 */
                 member_count: number;
-                last_message?: components["schemas"]["ConversationLastMessage"] | null;
+                last_message: components["schemas"]["ConversationLastMessage"] | null;
                 /**
                  * Format: int64
                  * @description Messages others wrote after the viewer's read marker, at most 99.
@@ -5465,28 +5421,28 @@ export interface components {
                 /** @description Plain text from the start of the body. */
                 excerpt: string;
                 /** @description Sanitized HTML. Only on single-discussion responses. */
-                body_html?: string | null;
-                author?: components["schemas"]["Profile"] | null;
+                body_html: string | null;
+                author: components["schemas"]["Profile"] | null;
                 audience: components["schemas"]["Audience"];
-                context_id?: components["schemas"]["Id"] | null;
-                category?: components["schemas"]["CategoryRef"] | null;
+                context_id: components["schemas"]["Id"] | null;
+                category: components["schemas"]["CategoryRef"] | null;
                 pinned: boolean;
                 locked: boolean;
                 resolvable: boolean;
                 resolved: boolean;
-                answer_id?: components["schemas"]["Id"] | null;
+                answer_id: components["schemas"]["Id"] | null;
                 featured: boolean;
                 stats: components["schemas"]["DiscussionStats"];
-                poll?: components["schemas"]["Poll"] | null;
+                poll: components["schemas"]["Poll"] | null;
                 /** @description Previews of links in the text. */
                 links: components["schemas"]["LinkPreview"][];
-                last_reply?: components["schemas"]["LastReply"] | null;
+                last_reply: components["schemas"]["LastReply"] | null;
                 /**
                  * Format: date-time
                  * @description When it was started, or last replied to.
                  */
                 last_activity_at: string;
-                viewer?: components["schemas"]["ViewerState"] | null;
+                viewer: components["schemas"]["ViewerState"] | null;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: date-time */
@@ -5502,37 +5458,32 @@ export interface components {
                 title: string;
                 summary: string;
                 /** @description Sanitized HTML, possibly empty. Only on single-event responses. */
-                body_html?: string | null;
-                author?: components["schemas"]["Profile"] | null;
-                context_id?: components["schemas"]["Id"] | null;
+                body_html: string | null;
+                author: components["schemas"]["Profile"] | null;
+                context_id: components["schemas"]["Id"] | null;
                 audience: components["schemas"]["Audience"];
                 state: components["schemas"]["ContentState"];
                 moderation: components["schemas"]["Moderation"];
-                cover?: components["schemas"]["Media"] | null;
+                cover: components["schemas"]["Media"] | null;
                 media: components["schemas"]["Media"][];
                 /** Format: date-time */
                 starts_at: string;
-                /** Format: date-time */
-                ends_at?: string | null;
+                ends_at: string | null;
                 /** @description The times' dates matter, not their hours. */
                 all_day: boolean;
                 /** @description The IANA zone to show the times in, such as `Europe/Berlin`. */
                 timezone: string;
-                location?: string | null;
-                online_url?: string | null;
-                /**
-                 * Format: int32
-                 * @description How many may be going; absent for no limit.
-                 */
-                capacity?: number | null;
+                location: string | null;
+                online_url: string | null;
+                /** @description How many may be going; absent for no limit. */
+                capacity: number | null;
                 /** Format: int32 */
                 going_count: number;
                 comments_enabled: boolean;
                 featured: boolean;
                 stats: components["schemas"]["EventStats"];
-                viewer?: components["schemas"]["EventViewer"] | null;
-                /** Format: date-time */
-                published_at?: string | null;
+                viewer: components["schemas"]["EventViewer"] | null;
+                published_at: string | null;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: date-time */
@@ -5576,14 +5527,14 @@ export interface components {
                 /** @description The start of the description, as plain text. */
                 excerpt: string;
                 /** @description Sanitized HTML. Only on single-item responses. */
-                text_html?: string | null;
-                media?: components["schemas"]["Media"] | null;
+                text_html: string | null;
+                media: components["schemas"]["Media"] | null;
                 /** @description A video on another site; its preview is in `links`. */
-                embed_url?: string | null;
-                album_id?: components["schemas"]["Id"] | null;
-                author?: components["schemas"]["Profile"] | null;
+                embed_url: string | null;
+                album_id: components["schemas"]["Id"] | null;
+                author: components["schemas"]["Profile"] | null;
                 audience: components["schemas"]["Audience"];
-                context_id?: components["schemas"]["Id"] | null;
+                context_id: components["schemas"]["Id"] | null;
                 /** @description `processing` while a video is transcoded. */
                 state: components["schemas"]["ContentState"];
                 moderation: components["schemas"]["Moderation"];
@@ -5592,9 +5543,8 @@ export interface components {
                 comments_enabled: boolean;
                 featured: boolean;
                 stats: components["schemas"]["FileStats"];
-                viewer?: components["schemas"]["ItemViewer"] | null;
-                /** Format: date-time */
-                published_at?: string | null;
+                viewer: components["schemas"]["ItemViewer"] | null;
+                published_at: string | null;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: date-time */
@@ -5608,7 +5558,7 @@ export interface components {
             items: {
                 /** @description Also the group's profile id. */
                 id: components["schemas"]["Id"];
-                handle?: string | null;
+                handle: string | null;
                 display_name: string;
                 about: string;
                 visibility: components["schemas"]["Visibility"];
@@ -5620,7 +5570,7 @@ export interface components {
                 created_at: string;
                 /** @description Featured by staff, for showcases such as Explore. */
                 featured: boolean;
-                viewer?: components["schemas"]["ViewerMembership"] | null;
+                viewer: components["schemas"]["ViewerMembership"] | null;
             }[];
             /** @description Send it as `cursor` for the next page; `null` on the last one. */
             next_cursor: string | null;
@@ -5631,10 +5581,9 @@ export interface components {
                 id: components["schemas"]["Id"];
                 /** @description `post`, `discussion`, `feed_post`, … */
                 kind: string;
-                author?: components["schemas"]["Profile"] | null;
+                author: components["schemas"]["Profile"] | null;
                 card: components["schemas"]["Card"];
-                /** Format: date-time */
-                published_at?: string | null;
+                published_at: string | null;
             }[];
             /** @description Send it as `cursor` for the next page; `null` on the last one. */
             next_cursor: string | null;
@@ -5647,7 +5596,7 @@ export interface components {
                 email: string;
                 note: string;
                 status: components["schemas"]["InvitationRequestStatus"];
-                handled_by?: components["schemas"]["Id"] | null;
+                handled_by: components["schemas"]["Id"] | null;
                 /** Format: date-time */
                 created_at: string;
             }[];
@@ -5659,7 +5608,7 @@ export interface components {
             items: {
                 id: components["schemas"]["Id"];
                 /** @description Where it was emailed; absent for a link to share. */
-                email?: string | null;
+                email: string | null;
                 status: components["schemas"]["InviteStatus"];
                 /** @description Whether the link was opened. */
                 seen: boolean;
@@ -5688,18 +5637,17 @@ export interface components {
             items: {
                 id: components["schemas"]["Id"];
                 conversation_id: components["schemas"]["Id"];
-                author?: components["schemas"]["Profile"] | null;
+                author: components["schemas"]["Profile"] | null;
                 /** @description Sanitized rich text; empty when deleted. */
                 body_html: string;
                 /** @description The words of `body_html`, lines separated by `\n`. */
                 text: string;
-                reply_to?: components["schemas"]["MessageReply"] | null;
+                reply_to: components["schemas"]["MessageReply"] | null;
                 /** @description Empty when deleted. */
                 media: components["schemas"]["Media"][];
                 /** Format: date-time */
                 created_at: string;
-                /** Format: date-time */
-                edited_at?: string | null;
+                edited_at: string | null;
                 deleted: boolean;
                 viewer: components["schemas"]["MessageViewer"];
             }[];
@@ -5712,13 +5660,13 @@ export interface components {
                 id: components["schemas"]["Id"];
                 /** @description For example `social.comment`, `social.reacted`, `graph.followed`. */
                 kind: string;
-                actor?: components["schemas"]["Profile"] | null;
+                actor: components["schemas"]["Profile"] | null;
                 /**
                  * Format: int32
                  * @description How many actors this notification stands for.
                  */
                 actors: number;
-                object_id?: components["schemas"]["Id"] | null;
+                object_id: components["schemas"]["Id"] | null;
                 data: unknown;
                 read: boolean;
                 /** Format: date-time */
@@ -5755,7 +5703,7 @@ export interface components {
                 id: components["schemas"]["Id"];
                 /** @description `post`, `discussion`, …; approve or reject it through its module. */
                 kind: string;
-                author?: components["schemas"]["Profile"] | null;
+                author: components["schemas"]["Profile"] | null;
                 card: components["schemas"]["Card"];
                 state: components["schemas"]["ContentState"];
                 /** Format: date-time */
@@ -5771,17 +5719,17 @@ export interface components {
                 title: string;
                 summary: string;
                 /** @description Sanitized HTML. Only on single-post responses. */
-                body_html?: string | null;
-                author?: components["schemas"]["Profile"] | null;
+                body_html: string | null;
+                author: components["schemas"]["Profile"] | null;
                 anonymous: boolean;
-                context_id?: components["schemas"]["Id"] | null;
+                context_id: components["schemas"]["Id"] | null;
                 audience: components["schemas"]["Audience"];
                 state: components["schemas"]["ContentState"];
                 moderation: components["schemas"]["Moderation"];
-                category?: components["schemas"]["PostCategory"] | null;
-                cover?: components["schemas"]["Media"] | null;
+                category: components["schemas"]["PostCategory"] | null;
+                cover: components["schemas"]["Media"] | null;
                 media: components["schemas"]["Media"][];
-                poll?: components["schemas"]["Poll"] | null;
+                poll: components["schemas"]["Poll"] | null;
                 /** @description Previews of links in the text. */
                 links: components["schemas"]["LinkPreview"][];
                 /** Format: int32 */
@@ -5791,11 +5739,9 @@ export interface components {
                 stats: components["schemas"]["PostStats"];
                 /** Format: int32 */
                 revision: number;
-                viewer?: components["schemas"]["ItemViewer"] | null;
-                /** Format: date-time */
-                published_at?: string | null;
-                /** Format: date-time */
-                publish_at?: string | null;
+                viewer: components["schemas"]["ItemViewer"] | null;
+                published_at: string | null;
+                publish_at: string | null;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: date-time */
@@ -5809,12 +5755,12 @@ export interface components {
             items: {
                 id: components["schemas"]["Id"];
                 kind: components["schemas"]["ProfileKind"];
-                handle?: string | null;
+                handle: string | null;
                 display_name: string;
                 about: string;
                 status: components["schemas"]["ProfileStatus"];
-                avatar?: components["schemas"]["ImagePath"] | null;
-                cover?: components["schemas"]["ImagePath"] | null;
+                avatar: components["schemas"]["ImagePath"] | null;
+                cover: components["schemas"]["ImagePath"] | null;
                 /** Format: date-time */
                 created_at: string;
                 /** @description Featured by staff, for showcases such as Explore. */
@@ -5845,15 +5791,14 @@ export interface components {
                 output: string;
                 /** @description The tools it called, in order, and whether each succeeded. */
                 tool_calls: unknown;
-                error?: string | null;
+                error: string | null;
                 /** Format: int32 */
                 input_tokens: number;
                 /** Format: int32 */
                 output_tokens: number;
                 /** Format: date-time */
                 started_at: string;
-                /** Format: date-time */
-                finished_at?: string | null;
+                finished_at: string | null;
             }[];
             /** @description Send it as `cursor` for the next page; `null` on the last one. */
             next_cursor: string | null;
@@ -5889,7 +5834,7 @@ export interface components {
             id: components["schemas"]["Id"];
             /** @description `post`, `discussion`, …; approve or reject it through its module. */
             kind: string;
-            author?: components["schemas"]["Profile"] | null;
+            author: components["schemas"]["Profile"] | null;
             card: components["schemas"]["Card"];
             state: components["schemas"]["ContentState"];
             /** Format: date-time */
@@ -5902,7 +5847,7 @@ export interface components {
             description: string;
             /** @description Roles granted it unless overridden. */
             default_roles: string[];
-            default_quota?: components["schemas"]["Quota"] | null;
+            default_quota: components["schemas"]["Quota"] | null;
             /** @description This site's overrides, by role. */
             overrides: {
                 [key: string]: components["schemas"]["GrantInfo"];
@@ -5924,20 +5869,17 @@ export interface components {
             hidden_results: boolean;
             /** @description Whether `votes` are filled for this viewer. */
             results_visible: boolean;
-            viewer?: components["schemas"]["PollViewer"] | null;
+            viewer: components["schemas"]["PollViewer"] | null;
         };
         PollOption: {
             id: components["schemas"]["Id"];
             title: string;
-            /**
-             * Format: int32
-             * @description Absent while the results are hidden from the viewer.
-             */
-            votes?: number | null;
+            /** @description Absent while the results are hidden from the viewer. */
+            votes: number | null;
         };
         /** @description The viewer's part in a poll; absent for guests. */
         PollViewer: {
-            voted?: components["schemas"]["Id"] | null;
+            voted: components["schemas"]["Id"] | null;
             can_vote: boolean;
         };
         PollVote: {
@@ -5948,17 +5890,17 @@ export interface components {
             title: string;
             summary: string;
             /** @description Sanitized HTML. Only on single-post responses. */
-            body_html?: string | null;
-            author?: components["schemas"]["Profile"] | null;
+            body_html: string | null;
+            author: components["schemas"]["Profile"] | null;
             anonymous: boolean;
-            context_id?: components["schemas"]["Id"] | null;
+            context_id: components["schemas"]["Id"] | null;
             audience: components["schemas"]["Audience"];
             state: components["schemas"]["ContentState"];
             moderation: components["schemas"]["Moderation"];
-            category?: components["schemas"]["PostCategory"] | null;
-            cover?: components["schemas"]["Media"] | null;
+            category: components["schemas"]["PostCategory"] | null;
+            cover: components["schemas"]["Media"] | null;
             media: components["schemas"]["Media"][];
-            poll?: components["schemas"]["Poll"] | null;
+            poll: components["schemas"]["Poll"] | null;
             /** @description Previews of links in the text. */
             links: components["schemas"]["LinkPreview"][];
             /** Format: int32 */
@@ -5968,11 +5910,9 @@ export interface components {
             stats: components["schemas"]["PostStats"];
             /** Format: int32 */
             revision: number;
-            viewer?: components["schemas"]["ItemViewer"] | null;
-            /** Format: date-time */
-            published_at?: string | null;
-            /** Format: date-time */
-            publish_at?: string | null;
+            viewer: components["schemas"]["ItemViewer"] | null;
+            published_at: string | null;
+            publish_at: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -6003,7 +5943,6 @@ export interface components {
             media_ids?: components["schemas"]["Id"][] | null;
             comments_enabled?: boolean | null;
             status?: components["schemas"]["PostStatus"] | null;
-            /** Format: date-time */
             publish_at?: string | null;
         };
         /** @enum {string} */
@@ -6033,7 +5972,7 @@ export interface components {
             /** Format: int32 */
             status: number;
             /** @description Explanation of this occurrence, in English. Not for end users. */
-            detail?: string | null;
+            detail: string | null;
             code: components["schemas"]["ProblemCode"];
             /** @description Field-level validation errors. */
             errors?: components["schemas"]["FieldError"][];
@@ -6047,12 +5986,12 @@ export interface components {
         Profile: {
             id: components["schemas"]["Id"];
             kind: components["schemas"]["ProfileKind"];
-            handle?: string | null;
+            handle: string | null;
             display_name: string;
             about: string;
             status: components["schemas"]["ProfileStatus"];
-            avatar?: components["schemas"]["ImagePath"] | null;
-            cover?: components["schemas"]["ImagePath"] | null;
+            avatar: components["schemas"]["ImagePath"] | null;
+            cover: components["schemas"]["ImagePath"] | null;
             /** Format: date-time */
             created_at: string;
             /** @description Featured by staff, for showcases such as Explore. */
@@ -6073,7 +6012,6 @@ export interface components {
             /** @description A new key; an empty string removes the stored one. */
             api_key?: string | null;
             effort?: string | null;
-            /** Format: int32 */
             max_tokens?: number | null;
             active?: boolean | null;
         };
@@ -6091,11 +6029,8 @@ export interface components {
              * @description Events not yet handed to their subscribers.
              */
             events_waiting: number;
-            /**
-             * Format: int64
-             * @description How long the oldest of those has waited, in seconds.
-             */
-            oldest_event_secs?: number | null;
+            /** @description How long the oldest of those has waited, in seconds. */
+            oldest_event_secs: number | null;
         };
         /** @description At most `count` uses per `period_secs`; a period of 0 is a lifetime cap. */
         Quota: {
@@ -6167,16 +6102,16 @@ export interface components {
             id: components["schemas"]["Id"];
             kind: string;
             title: string;
-            title_key?: string | null;
+            title_key: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
-            endpoint?: string | null;
+            endpoint: string | null;
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
             data?: unknown;
-            error?: components["schemas"]["BlockError"] | null;
+            error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
         };
@@ -6186,26 +6121,26 @@ export interface components {
             uri: string;
             layout: components["schemas"]["Layout"];
             title: string;
-            title_key?: string | null;
+            title_key: string | null;
             /** @description Values of the pattern's `{name}` segments. */
             params: {
                 [key: string]: string;
             };
             /** @description The layout's cells in reading order, empty ones included. */
             cells: components["schemas"]["Cell"][];
-            splash?: components["schemas"]["Splash"] | null;
+            splash: components["schemas"]["Splash"] | null;
             /**
              * @description The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),
              *     as UNA's page submenus: settings' Email, Password, Sessions, Delete.
              */
-            submenu?: string | null;
+            submenu: string | null;
             /** @description How the page sits on each screen (`padding`, `gap`); absent: the client's default. */
             design?: components["schemas"]["PageDesign"];
         };
         Revision: {
             /** Format: int32 */
             revision: number;
-            editor_id?: components["schemas"]["Id"] | null;
+            editor_id: components["schemas"]["Id"] | null;
             title: string;
             summary: string;
             body_html: string;
@@ -6223,13 +6158,11 @@ export interface components {
             /** @description `null` removes the icon. */
             icon?: string | null;
             active?: boolean | null;
-            /** Format: int32 */
             position?: number | null;
             storage?: components["schemas"]["StorageInput"] | null;
         };
         RoleGrant: {
             /**
-             * Format: date-time
              * @description When the role ends; absent: until taken away.
              * @default null
              */
@@ -6240,7 +6173,7 @@ export interface components {
             title: string;
             description: string;
             /** @description A Lucide icon name, such as `crown`. */
-            icon?: string | null;
+            icon: string | null;
             /** @description Inactive roles can't be given; holders keep them. */
             active: boolean;
             /** Format: int32 */
@@ -6272,15 +6205,14 @@ export interface components {
             output: string;
             /** @description The tools it called, in order, and whether each succeeded. */
             tool_calls: unknown;
-            error?: string | null;
+            error: string | null;
             /** Format: int32 */
             input_tokens: number;
             /** Format: int32 */
             output_tokens: number;
             /** Format: date-time */
             started_at: string;
-            /** Format: date-time */
-            finished_at?: string | null;
+            finished_at: string | null;
         };
         RunRequest: {
             /**
@@ -6306,8 +6238,7 @@ export interface components {
             database: string;
             /** Format: int64 */
             migrations: number;
-            /** Format: date-time */
-            last_migration?: string | null;
+            last_migration: string | null;
         };
         /**
          * @description A new session. Web clients get cookies and `csrf_token`; native
@@ -6318,9 +6249,9 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             /** @description Send as `X-CSRF-Token` on unsafe requests. Web sessions only. */
-            csrf_token?: string | null;
+            csrf_token: string | null;
             /** @description Native sessions only. */
-            token?: string | null;
+            token: string | null;
         };
         /** @enum {string} */
         SessionKind: "web" | "native";
@@ -6329,8 +6260,8 @@ export interface components {
             kind: components["schemas"]["SessionKind"];
             /** @description The session making this request. */
             current: boolean;
-            ip?: string | null;
-            user_agent?: string | null;
+            ip: string | null;
+            user_agent: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -6388,30 +6319,18 @@ export interface components {
         };
         /** @description Storage limits in a request; `null` or absent is no limit. */
         StorageInput: {
-            /**
-             * Format: int64
-             * @default null
-             */
+            /** @default null */
             bytes?: number | null;
-            /**
-             * Format: int32
-             * @default null
-             */
+            /** @default null */
             files?: number | null;
-            /**
-             * Format: int64
-             * @default null
-             */
+            /** @default null */
             max_file_bytes?: number | null;
         };
         /** @description How much an account may store. `None` is no limit. */
         StorageLimits: {
-            /** Format: int64 */
-            bytes?: number | null;
-            /** Format: int32 */
-            files?: number | null;
-            /** Format: int64 */
-            max_file_bytes?: number | null;
+            bytes: number | null;
+            files: number | null;
+            max_file_bytes: number | null;
         };
         StorageUse: {
             /**
@@ -6426,7 +6345,7 @@ export interface components {
         };
         Summary: {
             stats: components["schemas"]["Stats"];
-            mine?: components["schemas"]["Mine"] | null;
+            mine: components["schemas"]["Mine"] | null;
             featured: boolean;
             /** @description Reaction kinds this site offers. */
             available_reactions: string[];
@@ -6549,16 +6468,12 @@ export interface components {
         /** @description One permission as an account stands with it now. */
         Usage: {
             allowed: boolean;
-            quota?: components["schemas"]["Quota"] | null;
+            quota: components["schemas"]["Quota"] | null;
             /** Format: int32 */
             used: number;
-            /** Format: int32 */
-            remaining?: number | null;
-            /**
-             * Format: date-time
-             * @description When the window restarts; absent for lifetime caps and no quota.
-             */
-            resets_at?: string | null;
+            remaining: number | null;
+            /** @description When the window restarts; absent for lifetime caps and no quota. */
+            resets_at: string | null;
         };
         UserCounts: {
             /**
@@ -6634,9 +6549,21 @@ export interface components {
         Widget: "text" | "textarea" | "rich_text" | "email" | "password" | "number" | "toggle" | "date_time" | "select" | "media" | "context" | "poll" | "hidden";
     };
     responses: never;
-    parameters: never;
+    parameters: {
+        /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+        IdempotencyKey: string;
+        /** @description The `ETag` of the copy the client has; `304` when it's current. */
+        IfNoneMatch: string;
+    };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description A weak tag of this answer, for `If-None-Match`. */
+        ETag: string;
+        /** @description Present when this is the stored answer to an earlier request with the same `Idempotency-Key`. */
+        IdempotentReplayed: "true";
+        /** @description Seconds to wait before trying again: with `429`, and with `409 idempotency_in_progress`. */
+        RetryAfter: number;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -6644,7 +6571,10 @@ export interface operations {
     getActivity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -6654,11 +6584,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Activity"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -6671,6 +6610,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6682,7 +6622,10 @@ export interface operations {
     deleteActivity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -6692,6 +6635,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -6725,6 +6669,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6736,7 +6681,10 @@ export interface operations {
     pinActivity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -6746,6 +6694,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6780,6 +6729,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6791,7 +6741,10 @@ export interface operations {
     unpinActivity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -6801,6 +6754,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6827,6 +6781,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6838,7 +6793,10 @@ export interface operations {
     promoteActivity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -6848,6 +6806,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6882,6 +6841,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6893,7 +6853,10 @@ export interface operations {
     unpromoteActivity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -6903,6 +6866,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6929,6 +6893,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6940,7 +6905,10 @@ export interface operations {
     repost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -6951,6 +6919,7 @@ export interface operations {
             /** @description Already reposted. */
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6959,6 +6928,7 @@ export interface operations {
             };
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6994,6 +6964,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7005,7 +6976,10 @@ export interface operations {
     stickActivity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -7015,6 +6989,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7049,6 +7024,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7060,7 +7036,10 @@ export interface operations {
     unstickActivity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -7070,6 +7049,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7096,6 +7076,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7114,7 +7095,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7122,11 +7106,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_AdminAccount"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -7140,6 +7133,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7151,7 +7145,10 @@ export interface operations {
     grantRole: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 role: string;
@@ -7166,6 +7163,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -7200,6 +7198,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7211,7 +7210,10 @@ export interface operations {
     revokeRole: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 role: string;
@@ -7222,6 +7224,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -7255,6 +7258,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7266,7 +7270,10 @@ export interface operations {
     listAgents: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7274,11 +7281,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AgentInfo"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -7292,6 +7308,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7303,7 +7320,10 @@ export interface operations {
     createAgent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7315,6 +7335,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7341,6 +7362,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7352,7 +7374,10 @@ export interface operations {
     listAgentProviders: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7360,11 +7385,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AgentProvider"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -7378,6 +7412,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7389,7 +7424,10 @@ export interface operations {
     createAgentProvider: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7401,6 +7439,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7427,6 +7466,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7438,7 +7478,10 @@ export interface operations {
     deleteAgentProvider: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -7448,6 +7491,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -7473,6 +7517,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7484,7 +7529,10 @@ export interface operations {
     updateAgentProvider: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -7498,6 +7546,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7524,6 +7573,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7535,7 +7585,10 @@ export interface operations {
     listAgentTools: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7543,45 +7596,17 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ToolInfo"][];
                 };
             };
-            /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
-            401: {
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
                 headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Any other error, as a problem document. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    deleteAgent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            204: {
-                headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -7598,6 +7623,49 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAgent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other error, as a problem document. */
+            default: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7609,7 +7677,10 @@ export interface operations {
     updateAgent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -7623,6 +7694,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7649,6 +7721,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7660,7 +7733,10 @@ export interface operations {
     runAgent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -7674,6 +7750,7 @@ export interface operations {
         responses: {
             202: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -7698,6 +7775,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7714,7 +7792,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -7724,11 +7805,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_RunInfo"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -7742,6 +7832,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7753,7 +7844,10 @@ export interface operations {
     issueAgentWebhookKey: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -7763,6 +7857,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7781,6 +7876,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7797,7 +7893,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7805,11 +7904,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_AuditEntry"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -7823,6 +7931,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7834,7 +7943,10 @@ export interface operations {
     setBrandingImage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 /** @description `logo`, `logo_dark`, `mark`, `mark_dark`, `icon` or `cover`. */
                 slot: string;
@@ -7849,6 +7961,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7885,6 +7998,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7896,7 +8010,10 @@ export interface operations {
     clearBrandingImage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 /** @description `logo`, `logo_dark`, `mark`, `mark_dark`, `icon` or `cover`. */
                 slot: string;
@@ -7907,6 +8024,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -7932,6 +8050,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7943,7 +8062,10 @@ export interface operations {
     getDashboard: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7951,11 +8073,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Dashboard"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -7969,6 +8100,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7980,7 +8112,10 @@ export interface operations {
     createDiscussionCategory: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7992,6 +8127,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8019,6 +8155,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8030,7 +8167,10 @@ export interface operations {
     updateDiscussionCategory: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -8044,6 +8184,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8070,6 +8211,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8087,7 +8229,10 @@ export interface operations {
                  */
                 move_to?: components["schemas"]["Id"];
             };
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -8097,6 +8242,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -8122,6 +8268,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8133,7 +8280,10 @@ export interface operations {
     listBlockTypes: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8141,11 +8291,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["BlockType"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -8168,6 +8327,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8179,7 +8339,10 @@ export interface operations {
     listMenus: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8187,11 +8350,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["MenuDefinition"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -8214,6 +8386,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8225,7 +8398,10 @@ export interface operations {
     putMenu: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 name: string;
             };
@@ -8239,6 +8415,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8265,6 +8442,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8276,7 +8454,10 @@ export interface operations {
     deleteMenu: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 name: string;
             };
@@ -8286,6 +8467,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -8311,6 +8493,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8322,7 +8505,10 @@ export interface operations {
     listPages: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8330,11 +8516,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PageSummary"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -8357,6 +8552,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8368,7 +8564,10 @@ export interface operations {
     createPage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8380,6 +8579,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8415,6 +8615,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8426,7 +8627,10 @@ export interface operations {
     getPageDefinition: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -8436,11 +8640,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PageDefinition"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -8462,6 +8675,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8473,7 +8687,10 @@ export interface operations {
     updatePage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -8487,6 +8704,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8521,6 +8739,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8532,7 +8751,10 @@ export interface operations {
     deletePage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -8542,6 +8764,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -8576,6 +8799,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8587,7 +8811,10 @@ export interface operations {
     previewPage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8599,6 +8826,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8634,6 +8862,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8645,7 +8874,10 @@ export interface operations {
     listModules: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8653,11 +8885,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ModuleState"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -8671,6 +8912,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8682,7 +8924,10 @@ export interface operations {
     setModule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 name: string;
             };
@@ -8696,6 +8941,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -8721,6 +8967,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8732,7 +8979,10 @@ export interface operations {
     listPermissions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8740,11 +8990,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PermissionInfo"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -8758,6 +9017,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8769,7 +9029,10 @@ export interface operations {
     createPostCategory: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8781,6 +9044,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8808,6 +9072,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8819,7 +9084,10 @@ export interface operations {
     updatePostCategory: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -8833,6 +9101,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8860,6 +9129,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8871,7 +9141,10 @@ export interface operations {
     deletePostCategory: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -8881,6 +9154,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -8906,6 +9180,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8917,7 +9192,10 @@ export interface operations {
     listRoles: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8925,11 +9203,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["RoleInfo"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -8943,6 +9230,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8954,7 +9242,10 @@ export interface operations {
     createRole: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8966,6 +9257,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9001,6 +9293,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9012,7 +9305,10 @@ export interface operations {
     deleteRole: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 key: string;
             };
@@ -9022,6 +9318,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -9056,6 +9353,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9067,7 +9365,10 @@ export interface operations {
     updateRole: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 key: string;
             };
@@ -9081,6 +9382,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9107,6 +9409,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9118,7 +9421,10 @@ export interface operations {
     setGrant: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 role: string;
                 permission: string;
@@ -9133,6 +9439,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -9157,6 +9464,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9168,7 +9476,10 @@ export interface operations {
     resetGrant: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 role: string;
                 permission: string;
@@ -9179,6 +9490,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -9195,6 +9507,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9206,7 +9519,10 @@ export interface operations {
     listSettings: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -9214,11 +9530,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsGroupInfo"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -9241,6 +9566,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9252,7 +9578,10 @@ export interface operations {
     updateSettings: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 key: string;
             };
@@ -9266,6 +9595,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9301,6 +9631,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9312,7 +9643,10 @@ export interface operations {
     bookmarkApp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 app: string;
             };
@@ -9322,6 +9656,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -9338,6 +9673,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9349,7 +9685,10 @@ export interface operations {
     unbookmarkApp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 app: string;
             };
@@ -9359,6 +9698,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -9375,6 +9715,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9386,7 +9727,10 @@ export interface operations {
     featureApp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 app: string;
             };
@@ -9396,6 +9740,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -9412,6 +9757,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9423,7 +9769,10 @@ export interface operations {
     unfeatureApp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 app: string;
             };
@@ -9433,6 +9782,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -9449,6 +9799,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9460,7 +9811,10 @@ export interface operations {
     getLauncher: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -9468,11 +9822,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Launcher"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -9486,6 +9849,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9497,7 +9861,10 @@ export interface operations {
     setLauncherOrder: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -9509,6 +9876,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -9533,6 +9901,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9544,7 +9913,10 @@ export interface operations {
     getStudioNotices: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -9552,11 +9924,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Notices"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -9570,6 +9951,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9581,7 +9963,10 @@ export interface operations {
     listChatAgents: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -9589,11 +9974,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ChatAgent"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -9607,6 +10001,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9618,7 +10013,10 @@ export interface operations {
     getChatAgent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -9628,11 +10026,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ChatAgent"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -9654,6 +10061,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9665,7 +10073,10 @@ export interface operations {
     chatWithAgent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -9680,6 +10091,7 @@ export interface operations {
             /** @description AG-UI events as server-sent events. */
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9723,6 +10135,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9739,7 +10152,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -9749,11 +10165,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_ThreadInfo"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -9767,6 +10192,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9778,7 +10204,10 @@ export interface operations {
     getMyAgentThread: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 thread: components["schemas"]["Id"];
@@ -9789,11 +10218,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadView"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -9815,6 +10253,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9826,7 +10265,10 @@ export interface operations {
     callAgentWebhook: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -9840,6 +10282,7 @@ export interface operations {
         responses: {
             202: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -9855,6 +10298,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9873,7 +10317,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -9881,15 +10328,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Album"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9901,7 +10358,10 @@ export interface operations {
     createAlbum: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -9913,6 +10373,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9947,6 +10408,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9958,7 +10420,10 @@ export interface operations {
     getAlbum: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -9968,11 +10433,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Album"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -9985,6 +10459,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9996,7 +10471,10 @@ export interface operations {
     deleteAlbum: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10006,6 +10484,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -10030,6 +10509,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10041,7 +10521,10 @@ export interface operations {
     updateAlbum: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10055,6 +10538,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10081,6 +10565,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10095,7 +10580,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10105,11 +10593,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_FileItem"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -10122,6 +10619,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10133,7 +10631,10 @@ export interface operations {
     addToAlbum: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10147,6 +10648,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10181,6 +10683,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10231,6 +10734,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10273,6 +10777,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10312,6 +10817,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10371,6 +10877,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10397,6 +10904,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10427,6 +10935,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10475,6 +10984,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10525,6 +11035,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10536,7 +11047,10 @@ export interface operations {
     getBranding: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -10544,15 +11058,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Branding"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10564,7 +11088,10 @@ export interface operations {
     deleteComment: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10574,6 +11101,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -10598,6 +11126,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10609,7 +11138,10 @@ export interface operations {
     editComment: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10623,6 +11155,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10649,6 +11182,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10665,7 +11199,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10675,11 +11212,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Comment"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -10692,6 +11238,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10708,7 +11255,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10718,11 +11268,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Comment"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -10735,6 +11294,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10746,7 +11306,10 @@ export interface operations {
     createComment: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10760,6 +11323,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10795,6 +11359,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10806,7 +11371,10 @@ export interface operations {
     favorite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10816,6 +11384,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -10832,6 +11401,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10843,7 +11413,10 @@ export interface operations {
     unfavorite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10853,6 +11426,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -10869,6 +11443,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10880,7 +11455,10 @@ export interface operations {
     feature: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10890,6 +11468,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -10914,6 +11493,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10925,7 +11505,10 @@ export interface operations {
     unfeature: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -10935,6 +11518,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -10951,6 +11535,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10962,7 +11547,10 @@ export interface operations {
     hideLinkPreview: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 link_id: components["schemas"]["Id"];
@@ -10974,6 +11562,7 @@ export interface operations {
             /** @description Removed. */
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -11006,6 +11595,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11017,7 +11607,10 @@ export interface operations {
     addPoll: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11031,6 +11624,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11082,6 +11676,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11093,7 +11688,10 @@ export interface operations {
     react: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11107,6 +11705,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -11132,6 +11731,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11143,7 +11743,10 @@ export interface operations {
     unreact: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11153,6 +11756,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -11169,6 +11773,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11185,7 +11790,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11195,15 +11803,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_ReactedBy"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11215,7 +11833,10 @@ export interface operations {
     report: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11229,6 +11850,7 @@ export interface operations {
         responses: {
             202: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -11254,6 +11876,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11265,7 +11888,10 @@ export interface operations {
     getSocialSummary: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11275,11 +11901,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Summary"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -11292,6 +11927,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11303,7 +11939,10 @@ export interface operations {
     recordView: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11313,6 +11952,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -11320,6 +11960,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11331,7 +11972,10 @@ export interface operations {
     vote: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11345,6 +11989,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -11361,6 +12006,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11372,7 +12018,10 @@ export interface operations {
     unvote: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11382,6 +12031,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -11398,6 +12048,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11414,7 +12065,10 @@ export interface operations {
                 /** @description 1 to 100; 20 when absent. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -11422,11 +12076,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Conversation"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -11440,6 +12103,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11451,7 +12115,10 @@ export interface operations {
     startConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -11464,6 +12131,7 @@ export interface operations {
             /** @description The direct conversation that already existed. */
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11472,6 +12140,7 @@ export interface operations {
             };
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11516,6 +12185,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11527,7 +12197,10 @@ export interface operations {
     getConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11537,53 +12210,17 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Conversation"];
                 };
             };
-            /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
-            401: {
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
                 headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Any other error, as a problem document. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    hideConversation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            204: {
-                headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -11608,6 +12245,57 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    hideConversation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other error, as a problem document. */
+            default: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11619,7 +12307,10 @@ export interface operations {
     updateConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11633,6 +12324,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11685,6 +12377,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11696,7 +12389,10 @@ export interface operations {
     addConversationMembers: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11710,6 +12406,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11763,6 +12460,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11774,7 +12472,10 @@ export interface operations {
     removeConversationMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 profile_id: components["schemas"]["Id"];
@@ -11785,6 +12486,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -11827,6 +12529,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11843,7 +12546,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11853,11 +12559,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Message"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -11879,6 +12594,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11890,7 +12606,10 @@ export interface operations {
     sendMessage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11904,6 +12623,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11956,6 +12676,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -11967,7 +12688,10 @@ export interface operations {
     readConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -11981,6 +12705,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -12014,6 +12739,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12025,7 +12751,10 @@ export interface operations {
     typingInConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12035,6 +12764,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -12059,6 +12789,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12080,7 +12811,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -12088,11 +12822,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Discussion"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             422: {
                 headers: {
@@ -12105,6 +12848,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12116,7 +12860,10 @@ export interface operations {
     createDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -12128,6 +12875,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12162,6 +12910,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12173,7 +12922,10 @@ export interface operations {
     listDiscussionCategories: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -12181,15 +12933,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["DiscussionCategory"][];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12201,7 +12963,10 @@ export interface operations {
     getDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12211,11 +12976,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Discussion"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -12228,6 +13002,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12239,7 +13014,10 @@ export interface operations {
     deleteDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12249,6 +13027,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -12273,6 +13052,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12284,7 +13064,10 @@ export interface operations {
     updateDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12298,6 +13081,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12333,6 +13117,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12344,7 +13129,10 @@ export interface operations {
     lockDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12354,6 +13142,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12380,6 +13169,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12391,7 +13181,10 @@ export interface operations {
     unlockDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12401,6 +13194,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12427,6 +13221,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12438,7 +13233,10 @@ export interface operations {
     listDiscussionParticipants: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12448,11 +13246,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Participant"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -12465,6 +13272,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12476,7 +13284,10 @@ export interface operations {
     pinDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12486,6 +13297,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12512,6 +13324,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12523,7 +13336,10 @@ export interface operations {
     unpinDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12533,6 +13349,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12559,6 +13376,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12570,7 +13388,10 @@ export interface operations {
     markDiscussionRead: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12584,6 +13405,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12610,6 +13432,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12621,7 +13444,10 @@ export interface operations {
     resolveDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12635,6 +13461,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12671,6 +13498,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12682,7 +13510,10 @@ export interface operations {
     unresolveDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12692,6 +13523,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12718,6 +13550,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12729,7 +13562,10 @@ export interface operations {
     subscribeToDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12739,6 +13575,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -12763,6 +13600,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12774,7 +13612,10 @@ export interface operations {
     unsubscribeFromDiscussion: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12784,6 +13625,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -12800,6 +13642,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12820,7 +13663,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -12828,15 +13674,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Event"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12848,7 +13704,10 @@ export interface operations {
     createEvent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -12860,6 +13719,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12894,6 +13754,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12905,7 +13766,10 @@ export interface operations {
     getEvent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12915,11 +13779,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Event"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -12932,6 +13805,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12943,7 +13817,10 @@ export interface operations {
     deleteEvent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -12953,6 +13830,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -12985,6 +13863,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12996,7 +13875,10 @@ export interface operations {
     updateEvent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13010,6 +13892,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13061,6 +13944,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13077,7 +13961,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13087,11 +13974,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_EventAttendee"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -13104,6 +14000,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13115,7 +14012,10 @@ export interface operations {
     rsvpEvent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13129,6 +14029,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13173,6 +14074,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13184,7 +14086,10 @@ export interface operations {
     withdrawEventRsvp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13194,6 +14099,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -13227,6 +14133,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13238,7 +14145,10 @@ export interface operations {
     createFeedPost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13250,6 +14160,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13284,6 +14195,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13295,7 +14207,10 @@ export interface operations {
     getFeedPost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13305,11 +14220,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Activity"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -13322,6 +14246,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13333,7 +14258,10 @@ export interface operations {
     deleteFeedPost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13343,6 +14271,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -13375,6 +14304,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13386,7 +14316,10 @@ export interface operations {
     updateFeedPost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13400,6 +14333,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13426,6 +14360,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13440,7 +14375,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13448,15 +14386,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Activity"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13471,7 +14419,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13479,11 +14430,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Activity"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {
@@ -13496,6 +14456,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13510,7 +14471,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13518,15 +14482,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Activity"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13541,7 +14515,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13549,15 +14526,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Activity"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13576,7 +14563,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13584,15 +14574,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_FileItem"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13604,7 +14604,10 @@ export interface operations {
     createFiles: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13616,6 +14619,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13650,6 +14654,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13695,6 +14700,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13706,7 +14712,10 @@ export interface operations {
     getFileItem: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13716,11 +14725,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["FileItem"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -13733,6 +14751,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13744,7 +14763,10 @@ export interface operations {
     deleteFileItem: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13754,6 +14776,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -13778,6 +14801,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13789,7 +14813,10 @@ export interface operations {
     updateFileItem: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -13803,6 +14830,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13829,6 +14857,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13840,7 +14869,10 @@ export interface operations {
     listForms: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13848,15 +14880,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["FormSummary"][];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13874,7 +14916,10 @@ export interface operations {
                  */
                 id?: components["schemas"]["Id"];
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 name: string;
             };
@@ -13884,11 +14929,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Form"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description No such form, or no such item to edit. */
             404: {
@@ -13902,6 +14956,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13918,7 +14973,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13926,15 +14984,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Group"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13946,7 +15014,10 @@ export interface operations {
     createGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13958,6 +15029,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13985,6 +15057,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -13996,7 +15069,10 @@ export interface operations {
     getGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14006,11 +15082,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Group"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -14023,6 +15108,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14034,7 +15120,10 @@ export interface operations {
     deleteGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14044,6 +15133,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -14068,6 +15158,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14079,7 +15170,10 @@ export interface operations {
     updateGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14093,6 +15187,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14119,6 +15214,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14135,7 +15231,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14145,15 +15244,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_ContextItem"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14165,7 +15274,10 @@ export interface operations {
     inviteToGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14179,6 +15291,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -14203,6 +15316,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14214,7 +15328,10 @@ export interface operations {
     createInviteLink: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14228,6 +15345,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14246,6 +15364,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14257,7 +15376,10 @@ export interface operations {
     revokeInviteLink: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 link: components["schemas"]["Id"];
@@ -14268,6 +15390,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -14284,6 +15407,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14300,7 +15424,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14310,15 +15437,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Member"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14330,7 +15467,10 @@ export interface operations {
     removeMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 profile: components["schemas"]["Id"];
@@ -14341,6 +15481,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -14365,6 +15506,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14376,7 +15518,10 @@ export interface operations {
     approveMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 profile: components["schemas"]["Id"];
@@ -14387,6 +15532,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -14411,6 +15557,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14422,7 +15569,10 @@ export interface operations {
     banMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 profile: components["schemas"]["Id"];
@@ -14433,6 +15583,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -14457,6 +15608,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14468,7 +15620,10 @@ export interface operations {
     unbanMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 profile: components["schemas"]["Id"];
@@ -14479,6 +15634,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -14504,6 +15660,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14515,7 +15672,10 @@ export interface operations {
     setMemberRole: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
                 profile: components["schemas"]["Id"];
@@ -14530,6 +15690,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -14554,6 +15715,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14565,7 +15727,10 @@ export interface operations {
     joinGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14579,6 +15744,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14606,6 +15772,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14617,7 +15784,10 @@ export interface operations {
     leaveGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14627,6 +15797,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -14652,6 +15823,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14663,7 +15835,10 @@ export interface operations {
     transferGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -14677,6 +15852,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14695,6 +15871,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14706,7 +15883,10 @@ export interface operations {
     getMessageCatalog: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 /** @description BCP 47 language tag, for example `en` or `pt-BR`. */
                 locale: string;
@@ -14717,11 +15897,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["MessageCatalog"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description No messages for that locale. */
             404: {
@@ -14735,6 +15924,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14775,6 +15965,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14791,7 +15982,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -14799,11 +15993,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Invite"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -14817,6 +16020,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14828,7 +16032,10 @@ export interface operations {
     createInvite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -14840,6 +16047,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14874,6 +16082,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14885,7 +16094,10 @@ export interface operations {
     checkInvite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -14897,6 +16109,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14914,6 +16127,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14930,7 +16144,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -14938,11 +16155,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_InvitationRequest"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -14964,6 +16190,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -14975,7 +16202,10 @@ export interface operations {
     requestInvite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -14988,6 +16218,7 @@ export interface operations {
             /** @description Received. */
             202: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -15020,6 +16251,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15031,7 +16263,10 @@ export interface operations {
     decideInviteRequest: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -15045,6 +16280,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15072,6 +16308,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15083,7 +16320,10 @@ export interface operations {
     revokeInvite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -15094,6 +16334,7 @@ export interface operations {
             /** @description Revoked. */
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -15118,6 +16359,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15131,7 +16373,10 @@ export interface operations {
             query?: {
                 platform?: components["schemas"]["Platform"];
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 name: string;
             };
@@ -15141,11 +16386,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Menu"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -15158,6 +16412,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15176,7 +16431,10 @@ export interface operations {
                 path: string;
                 platform?: components["schemas"]["Platform"];
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15184,11 +16442,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ResolvedPage"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -15201,6 +16468,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15212,7 +16480,10 @@ export interface operations {
     previewLink: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15225,6 +16496,7 @@ export interface operations {
             /** @description The preview; `failed` when the page gave nothing to show. */
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15260,6 +16532,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15297,6 +16570,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15308,7 +16582,10 @@ export interface operations {
     getMe: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15316,11 +16593,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {
@@ -15333,6 +16619,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15344,7 +16631,10 @@ export interface operations {
     startTotp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15352,6 +16642,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15379,6 +16670,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15390,7 +16682,10 @@ export interface operations {
     confirmTotp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15402,6 +16697,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15429,6 +16725,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15440,7 +16737,10 @@ export interface operations {
     disableTotp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15452,6 +16752,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -15477,6 +16778,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15488,7 +16790,10 @@ export interface operations {
     setActiveProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15500,6 +16805,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -15524,6 +16830,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15535,7 +16842,10 @@ export interface operations {
     confirmIdentity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15547,6 +16857,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15583,6 +16894,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15594,7 +16906,10 @@ export interface operations {
     getMyDashboard: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15602,11 +16917,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardTile"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {
@@ -15619,6 +16943,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15630,7 +16955,10 @@ export interface operations {
     deleteAccount: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15642,6 +16970,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -15676,6 +17005,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15687,7 +17017,10 @@ export interface operations {
     countUnreadDiscussions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15695,11 +17028,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["DiscussionUnreadCount"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -15713,6 +17055,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15724,7 +17067,10 @@ export interface operations {
     getEmail: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15732,11 +17078,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AccountEmail"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {
@@ -15749,6 +17104,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15760,7 +17116,10 @@ export interface operations {
     changeEmail: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15772,6 +17131,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -15813,6 +17173,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15829,7 +17190,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15837,11 +17201,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_FavoriteItem"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -15855,6 +17228,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15871,7 +17245,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15879,11 +17256,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Connected"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -15897,6 +17283,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15908,7 +17295,10 @@ export interface operations {
     listMyGroups: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15916,11 +17306,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Group"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -15934,6 +17333,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15945,7 +17345,10 @@ export interface operations {
     unreadConversations: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15953,11 +17356,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ConversationUnreadCount"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -15971,6 +17383,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -15982,7 +17395,10 @@ export interface operations {
     changePassword: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -15994,6 +17410,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -16027,6 +17444,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16038,7 +17456,10 @@ export interface operations {
     getMyPermission: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 permission: string;
             };
@@ -16048,11 +17469,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Usage"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -16074,6 +17504,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16090,7 +17521,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16098,11 +17532,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Post"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -16116,6 +17559,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16127,7 +17571,10 @@ export interface operations {
     listSessions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16135,11 +17582,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["SessionSummary"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -16153,6 +17609,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16164,7 +17621,10 @@ export interface operations {
     revokeSession: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -16174,6 +17634,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -16198,6 +17659,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16209,7 +17671,10 @@ export interface operations {
     getMedia: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -16219,11 +17684,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Media"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -16236,6 +17710,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16247,7 +17722,10 @@ export interface operations {
     deleteMedia: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -16257,6 +17735,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -16281,6 +17760,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16292,7 +17772,10 @@ export interface operations {
     deleteMessage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -16302,6 +17785,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -16335,6 +17819,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16346,7 +17831,10 @@ export interface operations {
     editMessage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -16360,6 +17848,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16403,6 +17892,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16414,7 +17904,10 @@ export interface operations {
     decidePendingContent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -16429,6 +17922,7 @@ export interface operations {
             /** @description Decided. */
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -16462,6 +17956,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16478,7 +17973,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16486,11 +17984,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_PendingItem"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -16504,6 +18011,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16520,7 +18028,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16528,11 +18039,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_OpenReport"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -16546,6 +18066,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16557,7 +18078,10 @@ export interface operations {
     resolveReport: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -16571,6 +18095,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -16595,6 +18120,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16610,7 +18136,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16618,47 +18147,17 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Notification"];
                 };
             };
-            /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
-            401: {
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
                 headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Any other error, as a problem document. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    markNotificationsRead: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MarkRead"];
-            };
-        };
-        responses: {
-            204: {
-                headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -16675,6 +18174,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16683,22 +18183,28 @@ export interface operations {
             };
         };
     };
-    getUnreadCount: {
+    markNotificationsRead: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkRead"];
+            };
+        };
         responses: {
-            200: {
+            204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["UnreadCount"];
-                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -16712,6 +18218,57 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getUnreadCount: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCount"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other error, as a problem document. */
+            default: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16723,7 +18280,10 @@ export interface operations {
     authorizeOAuth: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16735,6 +18295,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16762,6 +18323,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16773,7 +18335,10 @@ export interface operations {
     getOAuthClient: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: string;
             };
@@ -16783,11 +18348,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["OAuthClientInfo"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -16800,6 +18374,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16811,7 +18386,10 @@ export interface operations {
     oauthToken: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16823,6 +18401,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16858,6 +18437,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16877,7 +18457,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16885,15 +18468,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Profile"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16912,7 +18505,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16920,15 +18516,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_FileItem"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16940,7 +18546,10 @@ export interface operations {
     createPhotos: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -16952,6 +18561,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16986,6 +18596,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -16997,7 +18608,10 @@ export interface operations {
     getPhoto: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17007,11 +18621,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["FileItem"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -17024,6 +18647,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17035,7 +18659,10 @@ export interface operations {
     deletePhoto: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17045,6 +18672,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -17069,6 +18697,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17080,7 +18709,10 @@ export interface operations {
     updatePhoto: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17094,6 +18726,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17120,6 +18753,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17131,7 +18765,10 @@ export interface operations {
     getPoll: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17141,11 +18778,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Poll"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -17158,6 +18804,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17169,7 +18816,10 @@ export interface operations {
     deletePoll: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17180,6 +18830,7 @@ export interface operations {
             /** @description Deleted. */
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -17212,6 +18863,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17223,7 +18875,10 @@ export interface operations {
     votePoll: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17238,6 +18893,7 @@ export interface operations {
             /** @description The poll with the vote counted. */
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17282,6 +18938,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17301,7 +18958,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -17309,15 +18969,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Post"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17329,7 +18999,10 @@ export interface operations {
     createPost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -17341,6 +19014,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17375,6 +19049,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17386,7 +19061,10 @@ export interface operations {
     listPostCategories: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -17394,15 +19072,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PostCategory"][];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17414,7 +19102,10 @@ export interface operations {
     getPost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17424,11 +19115,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Post"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -17441,6 +19141,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17452,7 +19153,10 @@ export interface operations {
     deletePost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17462,6 +19166,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -17486,6 +19191,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17497,7 +19203,10 @@ export interface operations {
     updatePost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17511,6 +19220,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17546,6 +19256,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17557,7 +19268,10 @@ export interface operations {
     listPostRevisions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17567,11 +19281,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Revision"][];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -17585,6 +19308,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17596,7 +19320,10 @@ export interface operations {
     createProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -17608,6 +19335,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17644,6 +19372,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17655,7 +19384,10 @@ export interface operations {
     getProfileByHandle: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 handle: string;
             };
@@ -17665,11 +19397,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Profile"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -17682,6 +19423,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17693,7 +19435,10 @@ export interface operations {
     getProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17703,11 +19448,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Profile"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -17720,6 +19474,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17731,7 +19486,10 @@ export interface operations {
     updateProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17745,6 +19503,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17788,6 +19547,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17799,7 +19559,10 @@ export interface operations {
     setProfileAvatar: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17813,6 +19576,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17856,6 +19620,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17867,7 +19632,10 @@ export interface operations {
     clearProfileAvatar: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17877,6 +19645,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17903,6 +19672,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17914,7 +19684,10 @@ export interface operations {
     block: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17924,6 +19697,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -17940,6 +19714,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17951,7 +19726,10 @@ export interface operations {
     unblock: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17961,6 +19739,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -17977,6 +19756,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -17988,7 +19768,10 @@ export interface operations {
     getConnections: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -17998,11 +19781,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Connections"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -18015,6 +19807,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18026,7 +19819,10 @@ export interface operations {
     setProfileCover: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18040,6 +19836,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18083,6 +19880,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18094,7 +19892,10 @@ export interface operations {
     clearProfileCover: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18104,6 +19905,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18130,6 +19932,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18141,7 +19944,10 @@ export interface operations {
     getEditableProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18151,11 +19957,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Profile"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the session has ended: `unauthenticated`, `invalid_token`. */
             401: {
@@ -18185,6 +20000,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18196,7 +20012,10 @@ export interface operations {
     featureProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18206,6 +20025,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18238,6 +20058,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18249,7 +20070,10 @@ export interface operations {
     unfeatureProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18259,6 +20083,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18291,6 +20116,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18302,7 +20128,10 @@ export interface operations {
     follow: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18312,6 +20141,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18337,6 +20167,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18348,7 +20179,10 @@ export interface operations {
     unfollow: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18358,6 +20192,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18374,6 +20209,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18390,7 +20226,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18400,15 +20239,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Connected"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18425,7 +20274,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18435,15 +20287,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Connected"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18455,7 +20317,10 @@ export interface operations {
     befriend: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18465,6 +20330,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18492,6 +20358,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18503,7 +20370,10 @@ export interface operations {
     unfriend: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18513,6 +20383,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18529,6 +20400,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18545,7 +20417,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18555,15 +20430,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Connected"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18575,7 +20460,10 @@ export interface operations {
     mute: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18585,6 +20473,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18601,6 +20490,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18612,7 +20502,10 @@ export interface operations {
     unmute: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18622,6 +20515,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18638,6 +20532,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18652,7 +20547,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -18662,15 +20560,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Activity"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18682,7 +20590,10 @@ export interface operations {
     listReactionKinds: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -18690,15 +20601,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": string[];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18735,6 +20656,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18756,7 +20678,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -18764,15 +20689,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Hit"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18790,7 +20725,10 @@ export interface operations {
                  */
                 q?: string;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -18798,15 +20736,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Profile"][];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18821,7 +20769,10 @@ export interface operations {
                 /** @description The cursor from the previous answer; absent the first time. */
                 cursor?: string;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -18829,11 +20780,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["SyncResponse"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {
@@ -18854,6 +20814,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18865,7 +20826,10 @@ export interface operations {
     sync: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -18877,6 +20841,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18902,6 +20867,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18913,7 +20879,10 @@ export interface operations {
     getSystemInfo: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -18921,15 +20890,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18946,7 +20925,10 @@ export interface operations {
                 /** @description Items per page, 1 to 100. Defaults to 20. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 tag: string;
             };
@@ -18956,15 +20938,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_TaggedItem"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18976,7 +20968,10 @@ export interface operations {
     upload: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -18988,6 +20983,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19024,6 +21020,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19042,7 +21039,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -19050,15 +21050,25 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page_FileItem"];
                 };
             };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19070,7 +21080,10 @@ export interface operations {
     createVideo: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -19082,6 +21095,7 @@ export interface operations {
         responses: {
             201: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19116,6 +21130,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19127,7 +21142,10 @@ export interface operations {
     getVideo: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -19137,11 +21155,20 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["FileItem"];
                 };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -19154,6 +21181,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19165,7 +21193,10 @@ export interface operations {
     deleteVideo: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -19175,6 +21206,7 @@ export interface operations {
         responses: {
             204: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -19199,6 +21231,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19210,7 +21243,10 @@ export interface operations {
     updateVideo: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: components["schemas"]["Id"];
             };
@@ -19224,6 +21260,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19250,6 +21287,7 @@ export interface operations {
             /** @description Any other error, as a problem document. */
             default: {
                 headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {

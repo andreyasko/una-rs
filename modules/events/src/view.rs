@@ -45,7 +45,6 @@ pub struct Event {
     pub title: String,
     pub summary: String,
     /// Sanitized HTML, possibly empty. Only on single-event responses.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub body_html: Option<String>,
     pub author: Option<Profile>,
     /// The group it was posted in.

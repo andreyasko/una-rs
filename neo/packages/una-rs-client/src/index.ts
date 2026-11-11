@@ -5,9 +5,18 @@
  */
 import createClient, { type ClientOptions } from 'openapi-fetch';
 import type { BlockData, BlockKind } from './blocks';
-import type { components, paths } from './schema';
+import type { components, paths as relative } from './schema';
 
-export type { components, paths } from './schema';
+export type { components } from './schema';
+
+/** The API's version prefix; the document's `servers` URL. */
+export const API_PREFIX = '/api/v1';
+
+/**
+ * The API's paths as requests send them from the site's origin. The
+ * document's paths are relative to its `servers`, which carries the prefix.
+ */
+export type paths = { [P in keyof relative as `${typeof API_PREFIX}${P & string}`]: relative[P] };
 export { BLOCK_ENDPOINTS, PAGED_BLOCKS, type BlockData, type BlockKind } from './blocks';
 
 /** A schema from the una-rs API document, by name: `Schema<'Post'>`. */

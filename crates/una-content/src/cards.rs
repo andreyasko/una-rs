@@ -16,7 +16,6 @@ pub struct Card {
     /// Plain text: a summary, an excerpt or the whole short text.
     pub text: String,
     /// Sanitized HTML, for kinds whose whole body belongs in a feed.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub body_html: Option<String>,
     /// Other items whose media a feed shows with this one, such as an
     /// album's first photos. The source returns only items exactly as

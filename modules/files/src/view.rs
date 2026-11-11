@@ -33,7 +33,6 @@ pub struct FileItem {
     /// The start of the description, as plain text.
     pub excerpt: String,
     /// Sanitized HTML. Only on single-item responses.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub text_html: Option<String>,
     /// The upload; absent for a video that's a link.
     pub media: Option<Media>,

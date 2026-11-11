@@ -1136,11 +1136,12 @@ async fn documented_security_matches_what_routes_require(pool: PgPool) {
                 .unwrap()
                 .iter()
                 .any(|r| r.as_object().is_some_and(|r| r.is_empty()));
-            let uri: String = path
+            let relative: String = path
                 .split('/')
                 .map(|s| if s.starts_with('{') { "1" } else { s })
                 .collect::<Vec<_>>()
                 .join("/");
+            let uri = format!("{}{relative}", doc["servers"][0]["url"].as_str().unwrap());
             let body = (method != axum::http::Method::GET).then(|| json!({}));
             let reply = app.call(method.clone(), &uri, &Auth::None, body).await;
             let refused = reply.status == StatusCode::UNAUTHORIZED;

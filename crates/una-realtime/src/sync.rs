@@ -73,11 +73,9 @@ pub struct Change {
     pub kind: String,
     pub id: Id,
     /// Send it back in `holds`. Absent on tombstones.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// The entity as its own endpoint answers it (an `activity` is shaped
     /// like `getActivity`'s answer). Absent on tombstones.
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     pub data: Option<Value>,
     /// The viewer may no longer see it: drop it.

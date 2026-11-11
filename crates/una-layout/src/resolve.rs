@@ -99,11 +99,9 @@ pub struct ResolvedPage {
     pub cells: Vec<Cell>,
     /// For a guest on the home page, when the splash is on for this
     /// platform: show it instead. The cells are then empty.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub splash: Option<crate::Splash>,
     /// The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),
     /// as UNA's page submenus: settings' Email, Password, Sessions, Delete.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub submenu: Option<String>,
     /// How the page sits on each screen (`padding`, `gap`); absent: the client's default.
     #[serde(skip_serializing_if = "crate::model::PageDesign::is_default")]

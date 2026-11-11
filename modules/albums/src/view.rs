@@ -36,7 +36,6 @@ pub struct Album {
     /// The start of the description, as plain text.
     pub excerpt: String,
     /// Sanitized HTML. Only on single-album responses.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub text_html: Option<String>,
     /// The media of its first photos and videos; the first is the cover.
     pub preview: Vec<Media>,

@@ -43,7 +43,6 @@ pub struct Me {
     /// Every permission this session holds, for showing or hiding actions.
     pub permissions: Vec<String>,
     /// For web sessions: the token to send as `X-CSRF-Token`.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub csrf_token: Option<String>,
 }
 

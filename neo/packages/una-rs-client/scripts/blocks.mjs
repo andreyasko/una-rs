@@ -8,7 +8,8 @@ const doc = JSON.parse(readFileSync(process.env.UNA_RS_OPENAPI ?? join(root, '..
 const blocks = Object.entries(doc['x-una-blocks'] ?? {}).sort(([a], [b]) => a.localeCompare(b));
 
 const data = blocks.map(([kind, b]) => `    ${JSON.stringify(kind)}: GetResponse<${JSON.stringify(b.endpoint)}>;`);
-const endpoints = blocks.map(([kind, b]) => `    ${JSON.stringify(kind)}: ${JSON.stringify(b.endpoint)},`);
+const prefix = doc.servers?.[0]?.url ?? '';
+const endpoints = blocks.map(([kind, b]) => `    ${JSON.stringify(kind)}: ${JSON.stringify(prefix + b.endpoint)},`);
 const paged = blocks.filter(([, b]) => b.paged).map(([kind]) => JSON.stringify(kind));
 
 writeFileSync(
@@ -33,7 +34,7 @@ ${data.join('\n')}
 
 export type BlockKind = keyof BlockData;
 
-/** The GET route each module block reads; paged ones take \`cursor\`. */
+/** The GET route each module block reads, from the origin; paged ones take \`cursor\`. */
 export const BLOCK_ENDPOINTS = {
 ${endpoints.join('\n')}
 } as const;

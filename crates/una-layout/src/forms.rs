@@ -48,7 +48,6 @@ pub struct Form {
     /// example in a group they can't post to.
     pub allowed: bool,
     /// The edited item's current values, for edit forms asked for with `id`.
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     pub values: Option<Map<String, Value>>,
 }

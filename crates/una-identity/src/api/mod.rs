@@ -261,10 +261,8 @@ pub struct SessionInfo {
     pub session_id: Id,
     pub expires_at: DateTime<Utc>,
     /// Send as `X-CSRF-Token` on unsafe requests. Web sessions only.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub csrf_token: Option<String>,
     /// Native sessions only.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
 }
 

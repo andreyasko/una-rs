@@ -114,7 +114,6 @@ impl PageDesign {
 pub struct BlockDesign {
     /// The parts of its frame. Absent: chosen by its kind (lists draw their
     /// own cards; other blocks a card, titled when they have a title).
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Frame>,
     /// Screens the whole block is hidden on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -128,15 +127,12 @@ pub struct BlockDesign {
     /// Screens its card has rounded corners on (UNA's App config `rounded`);
     /// square on the others. Absent: rounded where the page's padding keeps
     /// the block off the screen's edge, square where it meets it.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub rounded_on: Option<Vec<Screen>>,
     /// How a list shows its items (UNA's App config `view`). Absent: one
     /// below another, paged as people scroll.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub view: Option<ListView>,
     /// A page of this site its header links to, such as the module's home
     /// (UNA's App config `header_more_url`).
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub more_path: Option<String>,
 }
 

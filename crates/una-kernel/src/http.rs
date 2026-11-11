@@ -29,7 +29,6 @@ pub struct Problem {
     pub title: String,
     pub status: u16,
     /// Explanation of this occurrence, in English. Not for end users.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// Stable machine-readable code; clients localize from it.
     pub code: String,

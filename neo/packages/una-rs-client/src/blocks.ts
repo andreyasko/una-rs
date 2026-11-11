@@ -9,43 +9,43 @@ type GetResponse<P extends keyof paths> = paths[P] extends {
 
 /** The `data` of a resolved block, by kind. */
 export interface BlockData {
-    "agents.chat": GetResponse<"/api/v1/agents/{id}">;
-    "albums.items": GetResponse<"/api/v1/albums/{id}/items">;
-    "albums.list": GetResponse<"/api/v1/albums">;
-    "albums.view": GetResponse<"/api/v1/albums/{id}">;
-    "discussions.categories": GetResponse<"/api/v1/discussions/categories">;
-    "discussions.list": GetResponse<"/api/v1/discussions">;
-    "discussions.participants": GetResponse<"/api/v1/discussions/{id}/participants">;
-    "discussions.view": GetResponse<"/api/v1/discussions/{id}">;
-    "events.attendees": GetResponse<"/api/v1/events/{id}/attendees">;
-    "events.list": GetResponse<"/api/v1/events">;
-    "events.view": GetResponse<"/api/v1/events/{id}">;
-    "files.list": GetResponse<"/api/v1/files">;
-    "files.view": GetResponse<"/api/v1/files/{id}">;
-    "groups.list": GetResponse<"/api/v1/groups">;
-    "groups.view": GetResponse<"/api/v1/groups/{id}">;
-    "identity.dashboard": GetResponse<"/api/v1/me/dashboard">;
-    "identity.people": GetResponse<"/api/v1/people">;
-    "identity.profile": GetResponse<"/api/v1/profiles/{id}">;
-    "identity.sessions": GetResponse<"/api/v1/me/sessions">;
-    "invites.mine": GetResponse<"/api/v1/invites">;
-    "layout.form": GetResponse<"/api/v1/forms/{name}">;
-    "notify.list": GetResponse<"/api/v1/notifications">;
-    "photos.list": GetResponse<"/api/v1/photos">;
-    "photos.view": GetResponse<"/api/v1/photos/{id}">;
-    "posts.list": GetResponse<"/api/v1/posts">;
-    "posts.view": GetResponse<"/api/v1/posts/{id}">;
-    "search.content": GetResponse<"/api/v1/search/content">;
-    "search.profiles": GetResponse<"/api/v1/search/profiles">;
-    "social.comments": GetResponse<"/api/v1/content/{id}/comments">;
-    "timeline.feed_post": GetResponse<"/api/v1/feed-posts/{id}">;
-    "timeline.for_you": GetResponse<"/api/v1/feeds/for-you">;
-    "timeline.home": GetResponse<"/api/v1/feeds/home">;
-    "timeline.hot": GetResponse<"/api/v1/feeds/hot">;
-    "timeline.profile": GetResponse<"/api/v1/profiles/{id}/timeline">;
-    "timeline.public": GetResponse<"/api/v1/feeds/public">;
-    "videos.list": GetResponse<"/api/v1/videos">;
-    "videos.view": GetResponse<"/api/v1/videos/{id}">;
+    "agents.chat": GetResponse<"/agents/{id}">;
+    "albums.items": GetResponse<"/albums/{id}/items">;
+    "albums.list": GetResponse<"/albums">;
+    "albums.view": GetResponse<"/albums/{id}">;
+    "discussions.categories": GetResponse<"/discussions/categories">;
+    "discussions.list": GetResponse<"/discussions">;
+    "discussions.participants": GetResponse<"/discussions/{id}/participants">;
+    "discussions.view": GetResponse<"/discussions/{id}">;
+    "events.attendees": GetResponse<"/events/{id}/attendees">;
+    "events.list": GetResponse<"/events">;
+    "events.view": GetResponse<"/events/{id}">;
+    "files.list": GetResponse<"/files">;
+    "files.view": GetResponse<"/files/{id}">;
+    "groups.list": GetResponse<"/groups">;
+    "groups.view": GetResponse<"/groups/{id}">;
+    "identity.dashboard": GetResponse<"/me/dashboard">;
+    "identity.people": GetResponse<"/people">;
+    "identity.profile": GetResponse<"/profiles/{id}">;
+    "identity.sessions": GetResponse<"/me/sessions">;
+    "invites.mine": GetResponse<"/invites">;
+    "layout.form": GetResponse<"/forms/{name}">;
+    "notify.list": GetResponse<"/notifications">;
+    "photos.list": GetResponse<"/photos">;
+    "photos.view": GetResponse<"/photos/{id}">;
+    "posts.list": GetResponse<"/posts">;
+    "posts.view": GetResponse<"/posts/{id}">;
+    "search.content": GetResponse<"/search/content">;
+    "search.profiles": GetResponse<"/search/profiles">;
+    "social.comments": GetResponse<"/content/{id}/comments">;
+    "timeline.feed_post": GetResponse<"/feed-posts/{id}">;
+    "timeline.for_you": GetResponse<"/feeds/for-you">;
+    "timeline.home": GetResponse<"/feeds/home">;
+    "timeline.hot": GetResponse<"/feeds/hot">;
+    "timeline.profile": GetResponse<"/profiles/{id}/timeline">;
+    "timeline.public": GetResponse<"/feeds/public">;
+    "videos.list": GetResponse<"/videos">;
+    "videos.view": GetResponse<"/videos/{id}">;
     /** Built into the layout module: the block's own text. */
     'layout.text': { body_html: string; translations?: Record<string, string> };
     /** Built into the layout module: the menu it names, for this viewer. */
@@ -54,7 +54,7 @@ export interface BlockData {
 
 export type BlockKind = keyof BlockData;
 
-/** The GET route each module block reads; paged ones take `cursor`. */
+/** The GET route each module block reads, from the origin; paged ones take `cursor`. */
 export const BLOCK_ENDPOINTS = {
     "agents.chat": "/api/v1/agents/{id}",
     "albums.items": "/api/v1/albums/{id}/items",

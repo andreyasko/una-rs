@@ -384,7 +384,6 @@ pub struct Connections {
     pub following: i32,
     pub friends: i32,
     /// How the acting profile relates to this one; absent for guests.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub viewer: Option<Relation>,
 }
 

@@ -433,6 +433,43 @@ mod tests {
         assert!(missing.is_empty(), "add to PROBLEM_CODES: {missing:?}");
     }
 
+    /// Types in the API document send every `Option` field, as `null` when
+    /// there's nothing, so a client can tell "nothing" from "not included"
+    /// by the schema alone: the document marks those fields required. Only
+    /// empty lists and default designs may be left out.
+    #[test]
+    fn documented_options_are_always_sent() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut skipped = Vec::new();
+        for dir in ["crates", "modules", "bin"] {
+            for file in rust_files(&root.join(dir)) {
+                let text = std::fs::read_to_string(&file).unwrap();
+                let lines: Vec<&str> = text.lines().collect();
+                for (at, line) in lines.iter().enumerate() {
+                    if !line.contains("skip_serializing_if") {
+                        continue;
+                    }
+                    let field = lines[at + 1..]
+                        .iter()
+                        .find(|l| !l.trim_start().starts_with("#["))
+                        .unwrap_or(&"");
+                    let derive = lines[..at]
+                        .iter()
+                        .rev()
+                        .find(|l| l.contains("#[derive("))
+                        .unwrap_or(&"");
+                    if field.contains(": Option<") && derive.contains("ToSchema") {
+                        skipped.push(format!("{}:{}", file.display(), at + 1));
+                    }
+                }
+            }
+        }
+        assert!(
+            skipped.is_empty(),
+            "an `Option` field of a documented type skips serializing; send `null` instead: {skipped:#?}"
+        );
+    }
+
     /// The literal codes in `text`: the reasons given to `forbidden`,
     /// `conflict`, `unauthenticated_because` and `taken`, and the codes of
     /// `ApiError::new(StatusCode::…, "…")`.

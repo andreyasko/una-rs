@@ -16,6 +16,8 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
 - **HTTP.**
   - Use the `Json`, `Query` and `Path` extractors from `una_kernel::http` so their rejections render as problems too.
   - Every route needs `#[utoipa::path]`, an `operation_id` and a tag. A route guests may call says so with `security((), ("session" = []), ("bearer" = []))`; every other route requires a session, and `documented_security_matches_what_routes_require` in the guardrails checks both.
+  - Paths in the document are relative to its `servers` (`/api/v1`), and `una_api::spec` adds what every route shares: security, problem responses, `Idempotency-Key`, `If-None-Match`/`ETag` and `Retry-After`. Don't repeat them in annotations.
+  - An `Option` field of a documented type is always sent, as `null` when empty; the document marks it required in answers. Don't `skip_serializing_if` it (`documented_options_are_always_sent` fails); leave out only empty lists and defaults.
   - A new problem `code` goes in `una_api::PROBLEM_CODES`, which the document publishes as `ProblemCode`; `problem_codes_are_listed` fails for one that's missing.
   - Mutations use POST, PUT, PATCH or DELETE, never GET.
   - Lists take `PageRequest` and return `Page<T>`: a keyset cursor, never an offset.

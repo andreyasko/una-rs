@@ -37,7 +37,6 @@ pub struct Post {
     pub title: String,
     pub summary: String,
     /// Sanitized HTML. Only on single-post responses.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub body_html: Option<String>,
     /// Absent for anonymous posts, except to their author and staff.
     pub author: Option<Profile>,

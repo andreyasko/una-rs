@@ -71,7 +71,6 @@ pub struct Mine {
 pub struct Summary {
     pub stats: Stats,
     /// The acting profile's own interactions; absent for guests.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub mine: Option<Mine>,
     pub featured: bool,
     /// Reaction kinds this site offers.

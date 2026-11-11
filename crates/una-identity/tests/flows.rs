@@ -197,7 +197,7 @@ async fn web_registration_verification_and_csrf(pool: PgPool) {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["profile"]["display_name"], "Ana Lee");
     assert!(
-        body["session"].get("token").is_none(),
+        body["session"]["token"].is_null(),
         "web sessions never expose the token"
     );
     assert!(

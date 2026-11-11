@@ -33,6 +33,7 @@ function image(id: string, hue: number): Media {
         height: 800,
         state: 'ready',
         original_name: 'sample.svg',
+        duration_ms: null,
         url,
         download_url: url,
         variants: { thumb: { url, width: 240, height: 160 }, medium: { url, width: 600, height: 400 }, large: { url, width: 1200, height: 800 } },
@@ -54,6 +55,7 @@ const people: Profile[] = PEOPLE.map(([display_name, handle, about], i) => ({
     about,
     status: 'active',
     avatar: picture(200 + i * 40, 200, 200),
+    cover: null,
     created_at: at(400 - i * 30),
     featured: i === 0,
 }));
@@ -72,7 +74,7 @@ const TEXTS = [
     'Share a book you loved recently and say why. Fiction, essays, anything goes.',
 ];
 
-const viewer = { favorited: false, can_react: true, can_comment: true, can_edit: false, can_delete: false };
+const viewer = { reaction: null, favorited: false, can_react: true, can_comment: true, can_edit: false, can_delete: false };
 
 function page<T>(items: T[]) {
     return { items, next_cursor: null };
@@ -82,6 +84,8 @@ function activity(i: number): Schema<'Activity'> {
     return {
         id: `9100000${i + 1}`,
         verb: 'posted',
+        owner_id: null,
+        viewer: null,
         actor: person(i),
         object: {
             id: `9200000${i + 1}`,
@@ -89,10 +93,12 @@ function activity(i: number): Schema<'Activity'> {
             author: person(i),
             anonymous: false,
             audience: 'public',
-            card: { title: i % 2 ? TITLES[i % TITLES.length] : undefined, text: TEXTS[i % TEXTS.length]! },
+            card: { title: i % 2 ? TITLES[i % TITLES.length]! : null, text: TEXTS[i % TEXTS.length]!, body_html: null },
             media: i % 3 === 0 ? [image(`9300000${i + 1}`, 30 + i * 70)] : [],
             links: [],
             stats: { comments: 3 + i, reactions: 12 + i * 4, reposts: i, views: 140 + i * 37 },
+            context_id: null,
+            poll: null,
             published_at: at(i),
             viewer,
         },
@@ -114,6 +120,11 @@ function post(i: number): Schema<'Post'> {
         author: person(i),
         anonymous: false,
         audience: 'public',
+        context_id: null,
+        category: null,
+        poll: null,
+        viewer: null,
+        publish_at: null,
         state: 'published',
         moderation: 'approved',
         cover: image(`9410000${i + 1}`, 20 + i * 60),
@@ -138,6 +149,11 @@ function discussion(i: number): Schema<'Discussion'> {
         body_html: `<p>${TEXTS[(i + 1) % TEXTS.length]}</p>`,
         author: person(i + 1),
         audience: 'public',
+        context_id: null,
+        category: null,
+        answer_id: null,
+        poll: null,
+        viewer: null,
         pinned: i === 0,
         locked: false,
         resolvable: false,
@@ -164,6 +180,7 @@ function group(i: number): Schema<'Group'> {
         post_policy: 'members',
         member_count: 120 + i * 37,
         created_at: at(200 + i * 10),
+        viewer: null,
     };
 }
 
@@ -174,6 +191,11 @@ function fileItem(i: number, kind: 'photo' | 'video' | 'file'): Schema<'FileItem
         kind,
         title: kind === 'file' ? ['Meeting notes.pdf', 'Season schedule.pdf', 'Route map.pdf', 'Budget.xlsx'][i % 4]! : ['Morning light', 'At the market', 'Old bridge', 'Rooftops'][i % 4]!,
         excerpt: '',
+        text_html: null,
+        embed_url: null,
+        album_id: null,
+        context_id: null,
+        viewer: null,
         media: kind === 'file' ? { ...media, kind: 'file', mime: 'application/pdf', original_name: 'sample.pdf' } : media,
         author: person(i),
         audience: 'public',
@@ -194,6 +216,9 @@ function album(i: number): Schema<'Album'> {
         id: `9800000${i + 1}`,
         title: ['Spring walk', 'Harbour at dusk', 'Workshop day', 'Garden open day'][i % 4]!,
         excerpt: 'A few pictures from the day.',
+        text_html: null,
+        context_id: null,
+        viewer: null,
         preview: [0, 1, 2, 3].map((n) => image(`9810000${i}${n}`, (i * 90 + n * 25) % 360)),
         author: person(i),
         audience: 'public',
@@ -213,6 +238,9 @@ function comment(i: number): Schema<'Comment'> {
     return {
         id: `9900000${i + 1}`,
         target_id: '94000001',
+        parent_id: null,
+        edited_at: null,
+        viewer: null,
         depth: 0,
         author: person(i + 1),
         body: ['Great write-up, thank you!', 'I’d love to join the next one.', 'This matches what we saw on our street too.'][i % 3]!,
@@ -234,9 +262,9 @@ const SAMPLES: Partial<{ [K in BlockKind]: () => BlockData[K] }> = {
     'discussions.list': () => page([0, 1, 2, 3].map(discussion)),
     'discussions.view': () => discussion(0),
     'discussions.categories': () => [
-        { id: '95900001', slug: 'general', name: 'General', description: 'Anything that doesn’t fit elsewhere.', position: 0 },
-        { id: '95900002', slug: 'events', name: 'Events', description: 'Meetups and plans.', position: 1 },
-        { id: '95900003', slug: 'help', name: 'Help', description: 'Questions about the site.', position: 2 },
+        { id: '95900001', parent_id: null, visible_to: null, slug: 'general', name: 'General', description: 'Anything that doesn’t fit elsewhere.', position: 0 },
+        { id: '95900002', parent_id: null, visible_to: null, slug: 'events', name: 'Events', description: 'Meetups and plans.', position: 1 },
+        { id: '95900003', parent_id: null, visible_to: null, slug: 'help', name: 'Help', description: 'Questions about the site.', position: 2 },
     ],
     'discussions.participants': () => [0, 1, 2].map((i) => ({ profile: person(i), replies: 5 - i })),
     'groups.list': () => page([0, 1, 2].map(group)),
@@ -282,7 +310,7 @@ export function withSamples(page: ResolvedPage): ResolvedPage {
                 if (make && (block.error || isEmpty(block.data))) {
                     return {
                         ...block,
-                        error: undefined,
+                        error: null,
                         data: make() as ResolvedBlock['data'],
                         // A key of its own, so the list never asks the server for more.
                         endpoint: `/api/v1/__sample/${block.kind}/${block.id}`,

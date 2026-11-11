@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH prev AS (SELECT active_at FROM accounts WHERE id = $1 FOR UPDATE)\n           UPDATE accounts a SET active_at = now() FROM prev\n           WHERE a.id = $1 AND prev.active_at < now() - interval '1 hour'\n           RETURNING prev.active_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "active_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4f15150e58f315d125e1e9d7458c510ce9ed683e61b05d59809da1a7b644c8dd"
+}

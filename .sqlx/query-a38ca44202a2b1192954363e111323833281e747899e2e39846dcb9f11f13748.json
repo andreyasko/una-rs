@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH batch AS (\n                       SELECT follower_id, created_at FROM follows\n                       WHERE followee_id = $2\n                         AND ($4::timestamptz IS NULL OR (created_at, follower_id) < ($4, $5))\n                       ORDER BY created_at DESC, follower_id DESC LIMIT $6\n                   ), added AS (\n                       INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)\n                       SELECT b.follower_id, $1, $2, $3, 'followed' FROM batch b\n                       JOIN profiles p ON p.id = b.follower_id\n                       JOIN accounts ac ON ac.id = p.account_id\n                       WHERE ac.active_at > now() - make_interval(days => $7)\n                       ON CONFLICT DO NOTHING RETURNING profile_id\n                   )\n                   SELECT (SELECT count(*) FROM batch) AS \"seen!\",\n                          (SELECT created_at FROM batch ORDER BY created_at, follower_id LIMIT 1) AS last_at,\n                          (SELECT follower_id FROM batch ORDER BY created_at, follower_id LIMIT 1) AS last_id,\n                          ARRAY(SELECT profile_id FROM added) AS \"reached!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "last_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "last_id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "reached!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a38ca44202a2b1192954363e111323833281e747899e2e39846dcb9f11f13748"
+}

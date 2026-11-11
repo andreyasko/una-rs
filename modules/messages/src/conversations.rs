@@ -318,46 +318,94 @@ async fn start_conversation(
     Json(input): Json<NewConversation>,
 ) -> ApiResult<(StatusCode, Json<Conversation>)> {
     let me = viewer.require_profile()?;
+    let (id, created) = start(&state, &viewer, input).await?;
+    let conversation = view::one(&state, me, id).await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(conversation)))
+}
+
+/// A checked request to start a conversation.
+struct Start {
+    me: Id,
+    /// Everyone else, once each.
+    others: Vec<Id>,
+    kind: ConversationKind,
+    title: Option<String>,
+    first: Option<messages::Prepared>,
+}
+
+impl Start {
+    fn check(settings: &MessagesSettings, me: Id, input: NewConversation) -> Result<Self> {
+        if input.member_ids.len() > settings.max_members as usize {
+            return Err(too_many(settings, "member_ids"));
+        }
+        let others = distinct(&input.member_ids);
+        if others.is_empty() {
+            return Err(Error::invalid(
+                "member_ids",
+                "required",
+                "Name someone to talk to.",
+            ));
+        }
+        if others.contains(&me) {
+            return Err(Error::invalid(
+                "member_ids",
+                "self",
+                "You're in it already; name the others.",
+            ));
+        }
+        if others.len() + 1 > settings.max_members as usize {
+            return Err(too_many(settings, "member_ids"));
+        }
+        let kind = if others.len() == 1 {
+            ConversationKind::Direct
+        } else {
+            ConversationKind::Group
+        };
+        let title = match kind {
+            ConversationKind::Group => title(input.title.as_deref())?,
+            ConversationKind::Direct => None,
+        };
+        let first = messages::prepare(settings, input.text.as_deref(), &input.media_ids)?;
+        Ok(Self {
+            me,
+            others,
+            kind,
+            title,
+            first,
+        })
+    }
+
+    /// The direct conversation's two members, lower id first.
+    fn pair(&self) -> (Id, Id) {
+        (self.me.min(self.others[0]), self.me.max(self.others[0]))
+    }
+}
+
+/// Starts a conversation as the viewer, or finds the direct one they
+/// already have. Answers its id and whether it's new.
+pub(crate) async fn start(
+    state: &AppState,
+    viewer: &Viewer,
+    input: NewConversation,
+) -> Result<(Id, bool)> {
+    let me = viewer.require_profile()?;
     let acl = state.ext::<Acl>();
     acl.check(&viewer.roles, permissions::START)?;
     let settings = state.settings().get::<MessagesSettings>();
-    if input.member_ids.len() > settings.max_members as usize {
-        return Err(too_many(&settings, "member_ids").into());
-    }
-    let others = distinct(&input.member_ids);
-    if others.is_empty() {
-        return Err(Error::invalid("member_ids", "required", "Name someone to talk to.").into());
-    }
-    if others.contains(&me) {
-        return Err(Error::invalid(
-            "member_ids",
-            "self",
-            "You're in it already; name the others.",
-        )
-        .into());
-    }
-    if others.len() + 1 > settings.max_members as usize {
-        return Err(too_many(&settings, "member_ids").into());
-    }
-    let kind = if others.len() == 1 {
-        ConversationKind::Direct
-    } else {
-        ConversationKind::Group
-    };
-    let group_title = match kind {
-        ConversationKind::Group => title(input.title.as_deref())?,
-        ConversationKind::Direct => None,
-    };
-    let first = messages::prepare(&settings, input.text.as_deref(), &input.media_ids)?;
+    let start = Start::check(&settings, me, input)?;
 
-    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
-    require_active(&mut conn, &others).await?;
-    if blocked_any(&mut conn, me, &others).await? {
-        return Err(Error::forbidden("blocked").into());
+    let mut conn = state.db().rw().acquire().await?;
+    require_active(&mut conn, &start.others).await?;
+    if blocked_any(&mut conn, me, &start.others).await? {
+        return Err(Error::forbidden("blocked"));
     }
-    let pair = (me.min(others[0]), me.max(others[0]));
-    let existing = match kind {
-        ConversationKind::Direct => direct_between(&mut conn, pair).await?,
+    let existing = match start.kind {
+        ConversationKind::Direct => direct_between(&mut conn, start.pair()).await?,
         ConversationKind::Group => None,
     };
     drop(conn);
@@ -370,7 +418,7 @@ async fn start_conversation(
         )
         .await?;
     }
-    if first.is_some() {
+    if start.first.is_some() {
         acl.consume(
             state.db(),
             viewer.account_id,
@@ -380,50 +428,10 @@ async fn start_conversation(
         .await?;
     }
 
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let (id, created) = match kind {
-        ConversationKind::Direct => {
-            let created = match existing {
-                Some(_) => None,
-                None => create_direct(&mut tx, &state, me, pair).await?,
-            };
-            match created.or(existing) {
-                Some(id) if created.is_some() => (id, true),
-                Some(id) => (id, false),
-                // Created by a request racing this one.
-                None => (
-                    direct_between(&mut tx, pair)
-                        .await?
-                        .ok_or(Error::not_found("conversation"))?,
-                    false,
-                ),
-            }
-        }
-        ConversationKind::Group => {
-            let id = state.new_id();
-            sqlx::query!(
-                "INSERT INTO conversations (id, kind, title, created_by) VALUES ($1, 'group', $2, $3)",
-                id.get(),
-                group_title,
-                me.get(),
-            )
-            .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
-            let ids: Vec<i64> = others.iter().map(|o| o.get()).collect();
-            sqlx::query!(
-                "INSERT INTO conversation_members (conversation_id, profile_id, role)
-                 SELECT $1::bigint, $2::bigint, 'owner'::conversation_role
-                 UNION ALL SELECT $1, p, 'member' FROM unnest($3::bigint[]) p",
-                id.get(),
-                me.get(),
-                &ids,
-            )
-            .execute(&mut *tx)
-            .await
-            .map_err(Error::from)?;
-            (id, true)
-        }
+    let mut tx = state.db().rw().begin().await?;
+    let (id, created) = match start.kind {
+        ConversationKind::Direct => find_or_create_direct(&mut tx, state, &start, existing).await?,
+        ConversationKind::Group => (create_group(&mut tx, state, &start).await?, true),
     };
     if created {
         let everyone = members(&mut tx, id).await?;
@@ -436,23 +444,61 @@ async fn start_conversation(
             me.get(),
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
         if shown.rows_affected() > 0 {
             announce(&mut tx, &[me], id).await?;
         }
     }
-    if let Some(first) = first {
-        messages::insert(&mut tx, &state, &viewer, id, first, None).await?;
+    if let Some(first) = start.first {
+        messages::insert(&mut tx, state, viewer, id, first, None).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
-    let conversation = view::one(&state, me, id).await?;
-    let status = if created {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
-    };
-    Ok((status, Json(conversation)))
+    tx.commit().await?;
+    Ok((id, created))
+}
+
+/// The direct conversation: the one found earlier, a new one, or the one a
+/// request racing this one created. Answers whether this request made it.
+async fn find_or_create_direct(
+    conn: &mut PgConnection,
+    state: &AppState,
+    start: &Start,
+    existing: Option<Id>,
+) -> Result<(Id, bool)> {
+    if let Some(id) = existing {
+        return Ok((id, false));
+    }
+    let pair = start.pair();
+    if let Some(id) = create_direct(&mut *conn, state, start.me, pair).await? {
+        return Ok((id, true));
+    }
+    let id = direct_between(conn, pair)
+        .await?
+        .ok_or(Error::not_found("conversation"))?;
+    Ok((id, false))
+}
+
+async fn create_group(conn: &mut PgConnection, state: &AppState, start: &Start) -> Result<Id> {
+    let id = state.new_id();
+    sqlx::query!(
+        "INSERT INTO conversations (id, kind, title, created_by) VALUES ($1, 'group', $2, $3)",
+        id.get(),
+        start.title,
+        start.me.get(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    let ids: Vec<i64> = start.others.iter().map(|o| o.get()).collect();
+    sqlx::query!(
+        "INSERT INTO conversation_members (conversation_id, profile_id, role)
+         SELECT $1::bigint, $2::bigint, 'owner'::conversation_role
+         UNION ALL SELECT $1, p, 'member' FROM unnest($3::bigint[]) p",
+        id.get(),
+        start.me.get(),
+        &ids,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(id)
 }
 
 async fn direct_between(conn: &mut PgConnection, pair: (Id, Id)) -> Result<Option<Id>> {

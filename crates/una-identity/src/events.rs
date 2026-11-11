@@ -1,5 +1,6 @@
 //! Events other modules can subscribe to.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use una_core::Id;
 use una_kernel::DomainEvent;
@@ -34,4 +35,16 @@ pub struct ProfileUpdated {
 
 impl DomainEvent for ProfileUpdated {
     const TYPE: &'static str = "identity.profile_updated";
+}
+
+/// An account was used again after `dormant_days` away.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountReturned {
+    pub account_id: Id,
+    /// When it was last used before.
+    pub away_since: DateTime<Utc>,
+}
+
+impl DomainEvent for AccountReturned {
+    const TYPE: &'static str = "identity.account_returned";
 }

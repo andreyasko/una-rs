@@ -145,6 +145,9 @@ pub struct IdentitySettings {
     /// Sessions expire after this many days without use.
     pub session_days: u32,
     pub min_password_length: u32,
+    /// Days without use after which an account counts as away: home feeds
+    /// stop receiving copies, and are rebuilt when it's used again.
+    pub dormant_days: u32,
 }
 
 impl Default for IdentitySettings {
@@ -156,6 +159,7 @@ impl Default for IdentitySettings {
             max_profiles_per_account: 5,
             session_days: 30,
             min_password_length: 10,
+            dormant_days: 30,
         }
     }
 }
@@ -184,6 +188,13 @@ impl SettingsGroup for IdentitySettings {
                 "min_password_length",
                 "out_of_range",
                 "Must be 8 to 64.",
+            ));
+        }
+        if !(7..=365).contains(&self.dormant_days) {
+            errors.push(FieldError::new(
+                "dormant_days",
+                "out_of_range",
+                "Must be 7 to 365.",
             ));
         }
         if errors.is_empty() {

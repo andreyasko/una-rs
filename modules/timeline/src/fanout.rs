@@ -8,6 +8,7 @@
 use serde_json::json;
 use una_content::{Audience, Contexts};
 use una_core::Id;
+use una_identity::IdentitySettings;
 use una_kernel::AppState;
 
 use crate::TimelineSettings;
@@ -43,6 +44,9 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
     let limit = i64::from(state.settings().get::<TimelineSettings>().fan_out_limit);
     let config: TimelineConfig = state.config().section("timeline")?;
     let batch = i64::from(config.fan_out_batch.clamp(1, 10_000));
+    // Accounts away longer than this get no copies; their inboxes are
+    // rebuilt when they return (`rebuild`).
+    let dormant = i32::try_from(state.settings().get::<IdentitySettings>().dormant_days)?;
     // Read the group's members before the transaction: holding a
     // connection while waiting for another can stall a busy pool.
     let members = match a.context_id.filter(|_| a.audience != Audience::Private) {
@@ -114,7 +118,10 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
                        ORDER BY created_at DESC, follower_id DESC LIMIT $6
                    ), added AS (
                        INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
-                       SELECT follower_id, $1, $2, $3, 'followed' FROM batch
+                       SELECT b.follower_id, $1, $2, $3, 'followed' FROM batch b
+                       JOIN profiles p ON p.id = b.follower_id
+                       JOIN accounts ac ON ac.id = p.account_id
+                       WHERE ac.active_at > now() - make_interval(days => $7)
                        ON CONFLICT DO NOTHING RETURNING profile_id
                    )
                    SELECT (SELECT count(*) FROM batch) AS "seen!",
@@ -127,6 +134,7 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
                 after.map(|(at, _)| at),
                 after.map(|(_, id)| id),
                 batch,
+                dormant,
             )
             .fetch_one(&mut *tx)
             .await?;
@@ -147,11 +155,15 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
             let reached = sqlx::query_scalar!(
                 r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
                    SELECT m, $2, $3, $4, 'context' FROM unnest($1::bigint[]) m
+                   JOIN profiles p ON p.id = m
+                   JOIN accounts ac ON ac.id = p.account_id
+                   WHERE ac.active_at > now() - make_interval(days => $5)
                    ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
                 &raw,
                 activity.get(),
                 a.actor_id.get(),
                 context.get(),
+                dormant,
             )
             .fetch_all(&mut *tx)
             .await?;
@@ -235,3 +247,64 @@ pub(crate) async fn forget_context(
     .await?;
     Ok(())
 }
+
+/// Activities a returning account missed while away, newest first per
+/// source: what fan-out would have copied into each of its profiles'
+/// inboxes since `since` (or the inbox horizon, if later).
+pub(crate) async fn rebuild(
+    state: &AppState,
+    account: Id,
+    since: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<()> {
+    let days = state.settings().get::<TimelineSettings>().inbox_days;
+    let horizon = chrono::Utc::now() - chrono::Duration::days(i64::from(days));
+    let since = since.max(horizon);
+    let profiles = una_identity::owned_profile_ids(state.db(), account).await?;
+    let contexts = state.ext::<Contexts>();
+    for profile in profiles {
+        let groups: Vec<i64> = contexts
+            .memberships(state, profile)
+            .await?
+            .iter()
+            .map(|m| m.context.get())
+            .collect();
+        let mut tx = state.db().rw().begin().await?;
+        let reached = sqlx::query_scalar!(
+            r#"WITH followed AS (
+                   SELECT a.id, a.actor_id, a.context_id FROM activities a
+                   JOIN content c ON c.id = a.object_id
+                   WHERE a.actor_id IN (SELECT followee_id FROM follows WHERE follower_id = $1)
+                     AND a.created_at > $2 AND NOT a.pull_actor AND NOT a.actor_hidden
+                     AND c.audience NOT IN ('private', 'context')
+                   ORDER BY a.id DESC LIMIT $4
+               ), grouped AS (
+                   SELECT a.id, a.actor_id, a.context_id FROM activities a
+                   JOIN content c ON c.id = a.object_id
+                   WHERE a.context_id = ANY($3) AND a.created_at > $2 AND NOT a.pull_context
+                     AND c.audience <> 'private'
+                   ORDER BY a.id DESC LIMIT $4
+               ), added AS (
+                   INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+                   SELECT $1, id, actor_id, context_id, 'followed'::feed_reason FROM followed
+                   UNION ALL
+                   SELECT $1, id, actor_id, context_id, 'context'::feed_reason FROM grouped
+                   ON CONFLICT DO NOTHING RETURNING profile_id
+               )
+               SELECT count(*) AS "n!" FROM added"#,
+            profile.get(),
+            since,
+            &groups,
+            REBUILD_LIMIT,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if reached > 0 {
+            hint(&mut tx, &[profile]).await?;
+        }
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
+/// Activities a rebuild copies from each source: a home feed's worth.
+const REBUILD_LIMIT: i64 = 1_000;

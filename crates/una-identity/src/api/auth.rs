@@ -77,113 +77,24 @@ pub(crate) async fn register(
         return Err(Error::forbidden("registration_closed").into());
     }
     rate::hit(state.db(), &format!("register:ip:{}", ip.key()), 10, HOUR).await?;
-
-    let mut v = Validator::default();
-    let email = v.check(service::validate_email(&request.email));
-    v.check(service::validate_password(
-        "password",
-        &request.password,
-        &request.email,
-        settings.min_password_length,
-    ));
-    let display_name = v.check(service::validate_display_name(&request.display_name));
-    let handle = request
-        .handle
-        .as_deref()
-        .and_then(|h| v.check(service::validate_handle(h)));
-    let locale = match request.locale.as_deref() {
-        Some(locale) => v.check(service::validate_locale(locale)),
-        None => Some(
-            state
-                .settings()
-                .get::<una_kernel::SiteSettings>()
-                .default_locale
-                .clone(),
-        ),
-    };
-    v.finish()?;
-    let (Some(email), Some(display_name), Some(locale)) = (email, display_name, locale) else {
-        unreachable!("validated above");
-    };
-    let attempt = SignupAttempt {
-        email: email.clone(),
-        ip: ip.0.map(|ip| ip.to_string()),
-        invite: request
-            .invite
-            .clone()
-            .filter(|code| !code.trim().is_empty()),
-    };
+    let signup = Signup::check(&state, &settings, request, ip)?;
     let checks = state.ext::<SignupChecks>();
-    checks.check(&state, &attempt).await?;
-
-    let password_hash = crypto::hash_password(request.password).await?;
-    let account_id = state.new_id();
-    let profile_id = state.new_id();
-    let status = if settings.auto_approve_profiles {
-        ProfileStatus::Active
-    } else {
-        ProfileStatus::Pending
-    };
+    checks.check(&state, &signup.attempt).await?;
+    let password_hash = crypto::hash_password(signup.password.clone()).await?;
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let inserted = sqlx::query!(
-        "INSERT INTO accounts (id, email, password_hash, password_changed_at, locale)
-         VALUES ($1, $2::text, $3, now(), $4)",
-        account_id.get(),
-        email,
-        password_hash,
-        locale,
-    )
-    .execute(&mut *tx)
-    .await;
-    match inserted {
-        Err(e) if service::is_unique_violation(&e, "accounts_email_key") => {
-            return Err(Error::conflict("email_taken").into());
-        }
-        other => other.map_err(Error::from)?,
-    };
-    let profile = insert_profile(
-        &mut tx,
-        profile_id,
-        account_id,
-        ProfileKind::Person,
-        handle.as_deref(),
-        &display_name,
-        status,
-    )
-    .await?;
-
+    let (account_id, profile) = create_account(&mut tx, &state, &signup, password_hash).await?;
     checks
-        .joined(&state, &mut tx, &attempt, account_id, profile_id)
+        .joined(&state, &mut tx, &signup.attempt, account_id, profile.id)
         .await?;
-    send_verification(&mut tx, &state, account_id, &email, &display_name, &locale).await?;
     let session = service::create_session(
         &mut tx,
         &state,
         account_id,
-        request.client.into(),
-        Some(profile_id),
+        signup.client.into(),
+        Some(profile.id),
         &client_info(ip, &headers),
         settings.session_ttl(),
-    )
-    .await?;
-    publish(
-        &mut tx,
-        state.ids(),
-        &AccountRegistered {
-            account_id,
-            profile_id,
-        },
-    )
-    .await?;
-    publish(
-        &mut tx,
-        state.ids(),
-        &ProfileCreated {
-            profile_id,
-            account_id,
-            kind: ProfileKind::Person,
-        },
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;
@@ -198,6 +109,141 @@ pub(crate) async fn register(
         },
         cookies,
     ))
+}
+
+/// A sign-up whose fields have been checked.
+struct Signup {
+    email: String,
+    password: String,
+    display_name: String,
+    handle: Option<String>,
+    locale: String,
+    client: ClientKind,
+    attempt: SignupAttempt,
+}
+
+impl Signup {
+    fn check(
+        state: &AppState,
+        settings: &IdentitySettings,
+        request: RegisterRequest,
+        ip: ClientIp,
+    ) -> una_core::Result<Self> {
+        let mut v = Validator::default();
+        let email = v.check(service::validate_email(&request.email));
+        v.check(service::validate_password(
+            "password",
+            &request.password,
+            &request.email,
+            settings.min_password_length,
+        ));
+        let display_name = v.check(service::validate_display_name(&request.display_name));
+        let handle = request
+            .handle
+            .as_deref()
+            .and_then(|h| v.check(service::validate_handle(h)));
+        let locale = match request.locale.as_deref() {
+            Some(locale) => v.check(service::validate_locale(locale)),
+            None => Some(
+                state
+                    .settings()
+                    .get::<una_kernel::SiteSettings>()
+                    .default_locale
+                    .clone(),
+            ),
+        };
+        v.finish()?;
+        let (Some(email), Some(display_name), Some(locale)) = (email, display_name, locale) else {
+            unreachable!("validated above");
+        };
+        let attempt = SignupAttempt {
+            email: email.clone(),
+            ip: ip.0.map(|ip| ip.to_string()),
+            invite: request.invite.filter(|code| !code.trim().is_empty()),
+        };
+        Ok(Self {
+            email,
+            password: request.password,
+            display_name,
+            handle,
+            locale,
+            client: request.client,
+            attempt,
+        })
+    }
+}
+
+/// The account and its person profile, the verification email, and the
+/// events that announce them.
+async fn create_account(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    signup: &Signup,
+    password_hash: String,
+) -> ApiResult<(Id, Profile)> {
+    let settings = state.settings().get::<IdentitySettings>();
+    let account_id = state.new_id();
+    let profile_id = state.new_id();
+    let status = if settings.auto_approve_profiles {
+        ProfileStatus::Active
+    } else {
+        ProfileStatus::Pending
+    };
+    let inserted = sqlx::query!(
+        "INSERT INTO accounts (id, email, password_hash, password_changed_at, locale)
+         VALUES ($1, $2::text, $3, now(), $4)",
+        account_id.get(),
+        signup.email,
+        password_hash,
+        signup.locale,
+    )
+    .execute(&mut *conn)
+    .await;
+    match inserted {
+        Err(e) if service::is_unique_violation(&e, "accounts_email_key") => {
+            return Err(Error::conflict("email_taken").into());
+        }
+        other => other.map_err(Error::from)?,
+    };
+    let profile = insert_profile(
+        &mut *conn,
+        profile_id,
+        account_id,
+        ProfileKind::Person,
+        signup.handle.as_deref(),
+        &signup.display_name,
+        status,
+    )
+    .await?;
+    send_verification(
+        &mut *conn,
+        state,
+        account_id,
+        &signup.email,
+        &signup.display_name,
+        &signup.locale,
+    )
+    .await?;
+    publish(
+        &mut *conn,
+        state.ids(),
+        &AccountRegistered {
+            account_id,
+            profile_id,
+        },
+    )
+    .await?;
+    publish(
+        &mut *conn,
+        state.ids(),
+        &ProfileCreated {
+            profile_id,
+            account_id,
+            kind: ProfileKind::Person,
+        },
+    )
+    .await?;
+    Ok((account_id, profile))
 }
 
 pub(crate) async fn insert_profile(

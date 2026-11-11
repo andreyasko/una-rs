@@ -442,63 +442,116 @@ async fn update_event(
         .await?
         .pop()
         .ok_or(Error::not_found("event"))?;
-    let settings = state.settings().get::<EventsSettings>();
-
-    let text_changed = changes.title.is_some()
-        || changes.summary.is_some()
-        || changes.body_html.is_some()
-        || changes.location.is_some();
-    let starts_at = changes.starts_at.unwrap_or(current.starts_at);
-    let ends_at = changes.ends_at.unwrap_or(current.ends_at);
-    let capacity = changes.capacity.unwrap_or(current.capacity);
-    let location = changes.location.clone().unwrap_or(current.location.clone());
-    let online_url = changes
-        .online_url
-        .clone()
-        .unwrap_or(current.online_url.clone());
-    let text = validate(&Fields {
-        title: changes.title.as_deref().unwrap_or(&current.title),
-        // A new description gives a new summary unless one comes with it.
-        summary: changes
-            .summary
-            .as_deref()
-            .or(if changes.body_html.is_some() {
-                None
-            } else {
-                Some(&current.summary)
-            }),
-        body_html: changes.body_html.as_deref().unwrap_or(&current.body_html),
-        starts_at,
-        ends_at,
-        timezone: changes.timezone.as_deref().unwrap_or(&current.timezone),
-        location: location.as_deref(),
-        online_url: online_url.as_deref(),
-        capacity,
-    })?;
-    let audience = match changes.audience {
-        Some(requested) => {
-            kind::resolve_audience(&state, &SPEC, item.author_id, item.context_id, requested)
-                .await?
-        }
-        None => current.audience,
-    };
-    let cover = changes.cover_media_id.unwrap_or(current.cover_media_id);
-    let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
-    if item.published_at.is_some() && new_state == ContentState::Draft {
-        return Err(Error::conflict("already_published").into());
-    }
-
+    let edit = EventEdit::check(&state, &item, &current, &changes).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    save_edit(
+        &mut tx, &state, &viewer, ip, &item, &current, &changes, &edit,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(load_event(&state, &ctx, id, true).await?))
+}
+
+/// An event's fields after an edit, checked.
+struct EventEdit {
+    text_changed: bool,
+    text: Validated,
+    starts_at: DateTime<Utc>,
+    ends_at: Option<DateTime<Utc>>,
+    capacity: Option<i32>,
+    audience: Audience,
+    cover: Option<Id>,
+    state: ContentState,
+}
+
+impl EventEdit {
+    async fn check(
+        state: &AppState,
+        item: &una_content::ContentMeta,
+        current: &view::Row,
+        changes: &EventChanges,
+    ) -> Result<Self> {
+        let text_changed = changes.title.is_some()
+            || changes.summary.is_some()
+            || changes.body_html.is_some()
+            || changes.location.is_some();
+        let starts_at = changes.starts_at.unwrap_or(current.starts_at);
+        let ends_at = changes.ends_at.unwrap_or(current.ends_at);
+        let capacity = changes.capacity.unwrap_or(current.capacity);
+        let location = changes.location.clone().unwrap_or(current.location.clone());
+        let online_url = changes
+            .online_url
+            .clone()
+            .unwrap_or(current.online_url.clone());
+        let text = validate(&Fields {
+            title: changes.title.as_deref().unwrap_or(&current.title),
+            // A new description gives a new summary unless one comes with it.
+            summary: changes
+                .summary
+                .as_deref()
+                .or(if changes.body_html.is_some() {
+                    None
+                } else {
+                    Some(&current.summary)
+                }),
+            body_html: changes.body_html.as_deref().unwrap_or(&current.body_html),
+            starts_at,
+            ends_at,
+            timezone: changes.timezone.as_deref().unwrap_or(&current.timezone),
+            location: location.as_deref(),
+            online_url: online_url.as_deref(),
+            capacity,
+        })?;
+        let audience = match changes.audience {
+            Some(requested) => {
+                kind::resolve_audience(state, &SPEC, item.author_id, item.context_id, requested)
+                    .await?
+            }
+            None => current.audience,
+        };
+        let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
+        if item.published_at.is_some() && new_state == ContentState::Draft {
+            return Err(Error::conflict("already_published"));
+        }
+        Ok(Self {
+            text_changed,
+            text,
+            starts_at,
+            ends_at,
+            capacity,
+            audience,
+            cover: changes.cover_media_id.unwrap_or(current.cover_media_id),
+            state: new_state,
+        })
+    }
+}
+
+/// Writes a checked edit: attachments, the event's and its item's rows,
+/// the spam check and search text when its text changed, and the event.
+#[allow(clippy::too_many_arguments)]
+async fn save_edit(
+    tx: &mut PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    ip: ClientIp,
+    item: &una_content::ContentMeta,
+    current: &view::Row,
+    changes: &EventChanges,
+    edit: &EventEdit,
+) -> Result<()> {
+    let id = item.id;
+    let settings = state.settings().get::<EventsSettings>();
     una_media::change_attachments(
-        &mut tx,
+        &mut *tx,
         viewer.account_id,
         id,
-        cover,
-        cover != current.cover_media_id,
+        edit.cover,
+        edit.cover != current.cover_media_id,
         changes.media_ids.as_deref(),
         settings.max_attachments,
     )
     .await?;
+    let text = &edit.text;
     sqlx::query!(
         "UPDATE events SET title = $2, summary = $3, body_html = $4, body_text = $5, cover_media_id = $6,
                            starts_at = $7, ends_at = $8, all_day = $9, timezone = $10, location = $11,
@@ -509,36 +562,33 @@ async fn update_event(
         text.summary,
         text.body.html,
         text.body.text,
-        cover.map(Id::get),
-        starts_at,
-        ends_at,
+        edit.cover.map(Id::get),
+        edit.starts_at,
+        edit.ends_at,
         changes.all_day.unwrap_or(current.all_day),
         text.timezone,
         text.location,
         text.online_url,
-        capacity,
+        edit.capacity,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
-    una_content::set_shared(&mut tx, id, audience, comments_enabled).await?;
-    if new_state != item.state {
-        una_content::set_state(&mut tx, id, new_state).await?;
+    una_content::set_shared(&mut *tx, id, edit.audience, comments_enabled).await?;
+    if edit.state != item.state {
+        una_content::set_state(&mut *tx, id, edit.state).await?;
     }
     let mut held = false;
-    if text_changed {
-        held =
-            kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
-        index(&mut tx, &state, id, item.author_id, &text).await?;
+    if edit.text_changed {
+        held = kind::check_edit(&mut *tx, state, viewer, ip.0, &SPEC, id, &document(text)).await?;
+        index(&mut *tx, state, id, item.author_id, text).await?;
     }
-    if item.first_published_by(new_state, held) {
-        publish(&mut tx, state.ids(), &ItemPublished::of(&item)).await?;
+    if item.first_published_by(edit.state, held) {
+        publish(&mut *tx, state.ids(), &ItemPublished::of(item)).await?;
     } else {
-        publish(&mut tx, state.ids(), &EventUpdated { event_id: id }).await?;
+        publish(&mut *tx, state.ids(), &EventUpdated { event_id: id }).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
-    Ok(Json(load_event(&state, &ctx, id, true).await?))
+    Ok(())
 }
 
 /// Deletes an event: its author, a moderator of the group it's in, or

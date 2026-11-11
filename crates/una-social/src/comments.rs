@@ -253,19 +253,36 @@ async fn create_comment(
     Path(id): Path<Id>,
     Json(request): Json<NewComment>,
 ) -> ApiResult<(StatusCode, Json<Comment>)> {
-    let author = viewer.require_profile()?;
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
-    let target = una_content::visible(state.db(), &ctx, id).await?;
-    if target.kind == "comment" {
-        return Err(Error::not_found("content").into());
-    }
-    if !target.comments_enabled {
-        return Err(Error::forbidden("comments_closed").into());
-    }
-    let hooks = state.ext::<CommentRegistry>().hooks(&target.kind);
-    if let Some(hooks) = &hooks {
-        hooks.check(&state, target.id).await?;
-    }
+    let comment_id = create(&state, &viewer, &ctx, ip, id, request).await?;
+    let row = load_row(&state, comment_id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(hydrate(&state, &ctx, vec![row]).await?.remove(0)),
+    ))
+}
+
+/// Where a new comment goes: the item it's on, the comment it hangs under
+/// and how deep, and the hooks of the item's module.
+struct Placement {
+    target: una_content::ContentMeta,
+    parent_id: Option<Id>,
+    depth: i16,
+    hooks: Option<std::sync::Arc<dyn crate::CommentHooks>>,
+}
+
+/// Writes a comment on `target` as the viewer, after every check a new
+/// comment needs, and answers its id.
+pub(crate) async fn create(
+    state: &AppState,
+    viewer: &Viewer,
+    ctx: &ViewerCtx,
+    ip: ClientIp,
+    target: Id,
+    request: NewComment,
+) -> Result<Id> {
+    let author = viewer.require_profile()?;
+    let placement = place(state, ctx, target, request.parent_id).await?;
     let body = validate_body(&request.body)?;
     state
         .ext::<Acl>()
@@ -276,43 +293,90 @@ async fn create_comment(
             permissions::COMMENT,
         )
         .await?;
-
-    let max_depth = i16::from(state.settings().get::<SocialSettings>().max_comment_depth);
-    let parent = match request.parent_id {
-        None => None,
-        Some(parent_id) => {
-            una_content::visible(state.db(), &ctx, parent_id).await?;
-            let parent = sqlx::query!(
-                r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", depth FROM comments WHERE id = $1 AND target_id = $2"#,
-                parent_id.get(),
-                target.id.get(),
-            )
-            .fetch_optional(state.db().ro())
-            .await
-            .map_err(Error::from)?
-            .ok_or(Error::not_found("comment"))?;
-            // Too deep: attach to the same parent as the comment replied to.
-            Some(if parent.depth >= max_depth {
-                (parent.parent_id.unwrap_or(parent.id), parent.depth)
-            } else {
-                (parent.id, parent.depth + 1)
-            })
-        }
-    };
-
     let comment_id = state.new_id();
-    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await?;
     let checked = crate::Checked {
-        viewer: &viewer,
+        viewer,
         text: &body,
         content_id: comment_id,
         edit: false,
         ip: ip.0,
         kind: "comment",
     };
-    let moderation = crate::check_content(&mut tx, &state, checked).await?;
+    let moderation = crate::check_content(&mut tx, state, checked).await?;
+    write(
+        &mut tx, state, comment_id, author, &body, moderation, &placement,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(comment_id)
+}
+
+/// Checks that the viewer may comment on `target` (and reply to `parent`
+/// on it), and finds where the comment goes.
+async fn place(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    target: Id,
+    parent: Option<Id>,
+) -> Result<Placement> {
+    let target = una_content::visible(state.db(), ctx, target).await?;
+    if target.kind == "comment" {
+        return Err(Error::not_found("content"));
+    }
+    if !target.comments_enabled {
+        return Err(Error::forbidden("comments_closed"));
+    }
+    let hooks = state.ext::<CommentRegistry>().hooks(&target.kind);
+    if let Some(hooks) = &hooks {
+        hooks.check(state, target.id).await?;
+    }
+    let Some(parent_id) = parent else {
+        return Ok(Placement {
+            target,
+            parent_id: None,
+            depth: 0,
+            hooks,
+        });
+    };
+    una_content::visible(state.db(), ctx, parent_id).await?;
+    let parent = sqlx::query!(
+        r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", depth FROM comments WHERE id = $1 AND target_id = $2"#,
+        parent_id.get(),
+        target.id.get(),
+    )
+    .fetch_optional(state.db().ro())
+    .await?
+    .ok_or(Error::not_found("comment"))?;
+    // Too deep: attach to the same parent as the comment replied to.
+    let max_depth = i16::from(state.settings().get::<SocialSettings>().max_comment_depth);
+    let (parent_id, depth) = if parent.depth >= max_depth {
+        (parent.parent_id.unwrap_or(parent.id), parent.depth)
+    } else {
+        (parent.id, parent.depth + 1)
+    };
+    Ok(Placement {
+        target,
+        parent_id: Some(parent_id),
+        depth,
+        hooks,
+    })
+}
+
+/// The comment's rows, its counts, its tags, and what it tells others.
+async fn write(
+    tx: &mut sqlx::PgConnection,
+    state: &AppState,
+    comment_id: Id,
+    author: Id,
+    body: &str,
+    moderation: Moderation,
+    placement: &Placement,
+) -> Result<()> {
+    let target = &placement.target;
+    let parent_id = placement.parent_id;
     una_content::insert(
-        &mut tx,
+        &mut *tx,
         comment_id,
         &NewContent {
             kind: "comment",
@@ -328,48 +392,44 @@ async fn create_comment(
         },
     )
     .await?;
-    let (parent_id, depth) = parent.map_or((None, 0), |(id, depth)| (Some(id), depth));
     sqlx::query!(
         "INSERT INTO comments (id, target_id, parent_id, depth, body) VALUES ($1, $2, $3, $4, $5)",
         comment_id.get(),
         target.id.get(),
         parent_id.map(Id::get),
-        depth,
+        placement.depth,
         body,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     if let Some(parent_id) = parent_id {
         sqlx::query!(
             "UPDATE comments SET replies = replies + 1 WHERE id = $1",
             parent_id.get()
         )
         .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
+        .await?;
     }
     sqlx::query!(
         "UPDATE content_stats SET comments = comments + 1 WHERE content_id = $1",
         target.id.get()
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    tags::index_comment_text(&mut tx, &state, comment_id, author, &body).await?;
-    if let Some(hooks) = &hooks {
+    .await?;
+    tags::index_comment_text(&mut *tx, state, comment_id, author, body).await?;
+    if let Some(hooks) = &placement.hooks {
         let change = CommentChange {
             comment_id,
             target_id: target.id,
             parent_id,
             author_id: author,
         };
-        hooks.created(&state, &mut tx, change).await?;
+        hooks.created(state, &mut *tx, change).await?;
     }
     // A held comment notifies nobody.
     if moderation == Moderation::Approved {
         publish(
-            &mut tx,
+            &mut *tx,
             state.ids(),
             &CommentCreated {
                 comment_id,
@@ -380,13 +440,7 @@ async fn create_comment(
         )
         .await?;
     }
-    tx.commit().await.map_err(Error::from)?;
-
-    let row = load_row(&state, comment_id).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(hydrate(&state, &ctx, vec![row]).await?.remove(0)),
-    ))
+    Ok(())
 }
 
 async fn load_row(state: &AppState, id: Id) -> Result<Row> {

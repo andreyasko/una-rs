@@ -390,7 +390,6 @@ async fn update_post(
     Path(id): Path<Id>,
     Json(changes): Json<PostChanges>,
 ) -> ApiResult<Json<Post>> {
-    let editor = viewer.require_profile()?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     kind::require_edit(&state, &viewer, &ctx, &SPEC, &item).await?;
@@ -398,63 +397,111 @@ async fn update_post(
         .await?
         .pop()
         .ok_or(Error::not_found("post"))?;
-    let settings = state.settings().get::<PostsSettings>();
-
-    let text_changed =
-        changes.title.is_some() || changes.summary.is_some() || changes.body_html.is_some();
-    let text = validate_text(
-        changes.title.as_deref().unwrap_or(&current.title),
-        changes
-            .summary
-            .as_deref()
-            .or(if changes.body_html.is_some() {
-                None
-            } else {
-                Some(&current.summary)
-            }),
-        changes.body_html.as_deref().unwrap_or(&current.body_html),
-    )?;
-    let audience = match changes.audience {
-        Some(requested) => {
-            kind::resolve_audience(&state, &SPEC, item.author_id, item.context_id, requested)
-                .await?
-        }
-        None => current.audience,
-    };
-    let category = changes.category_id.unwrap_or(current.category_id);
-    check_category(&state, category).await?;
-    let cover = changes.cover_media_id.unwrap_or(current.cover_media_id);
-
-    let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
-    let was_published = item.published_at.is_some();
-    if was_published && matches!(new_state, ContentState::Draft | ContentState::Scheduled) {
-        return Err(Error::conflict("already_published").into());
-    }
-    let publish_at = match changes.status {
-        Some(status) => check_schedule(
-            status,
-            changes.publish_at.or(current.publish_at),
-            state.clock().now(),
-        )?,
-        None => current.publish_at,
-    };
-
+    let edit = PostEdit::check(&state, &item, &current, &changes).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    save_edit(
+        &mut tx, &state, &viewer, ip, &item, &current, &changes, &edit,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(load_post(&state, &ctx, id, true).await?))
+}
+
+/// A post's fields after an edit, checked.
+struct PostEdit {
+    text_changed: bool,
+    text: Validated,
+    audience: Audience,
+    category: Option<Id>,
+    cover: Option<Id>,
+    state: ContentState,
+    publish_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl PostEdit {
+    async fn check(
+        state: &AppState,
+        item: &una_content::ContentMeta,
+        current: &view::Row,
+        changes: &PostChanges,
+    ) -> una_core::Result<Self> {
+        let text_changed =
+            changes.title.is_some() || changes.summary.is_some() || changes.body_html.is_some();
+        let text = validate_text(
+            changes.title.as_deref().unwrap_or(&current.title),
+            changes
+                .summary
+                .as_deref()
+                .or(if changes.body_html.is_some() {
+                    None
+                } else {
+                    Some(&current.summary)
+                }),
+            changes.body_html.as_deref().unwrap_or(&current.body_html),
+        )?;
+        let audience = match changes.audience {
+            Some(requested) => {
+                kind::resolve_audience(state, &SPEC, item.author_id, item.context_id, requested)
+                    .await?
+            }
+            None => current.audience,
+        };
+        let category = changes.category_id.unwrap_or(current.category_id);
+        check_category(state, category).await?;
+        let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
+        if item.published_at.is_some()
+            && matches!(new_state, ContentState::Draft | ContentState::Scheduled)
+        {
+            return Err(Error::conflict("already_published"));
+        }
+        let publish_at = match changes.status {
+            Some(status) => check_schedule(
+                status,
+                changes.publish_at.or(current.publish_at),
+                state.clock().now(),
+            )?,
+            None => current.publish_at,
+        };
+        Ok(Self {
+            text_changed,
+            text,
+            audience,
+            category,
+            cover: changes.cover_media_id.unwrap_or(current.cover_media_id),
+            state: new_state,
+            publish_at,
+        })
+    }
+}
+
+/// Writes a checked edit: attachments, the post's and its item's rows, a
+/// revision and the spam check when its text changed, and the event.
+#[allow(clippy::too_many_arguments)]
+async fn save_edit(
+    tx: &mut sqlx::PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    ip: ClientIp,
+    item: &una_content::ContentMeta,
+    current: &view::Row,
+    changes: &PostChanges,
+    edit: &PostEdit,
+) -> una_core::Result<()> {
+    let id = item.id;
+    let editor = viewer.require_profile()?;
+    let settings = state.settings().get::<PostsSettings>();
     una_media::change_attachments(
-        &mut tx,
+        &mut *tx,
         viewer.account_id,
         id,
-        cover,
-        cover != current.cover_media_id,
+        edit.cover,
+        edit.cover != current.cover_media_id,
         changes.media_ids.as_deref(),
         settings.max_attachments,
     )
     .await?;
-    let revision = if text_changed {
-        current.revision + 1
-    } else {
-        current.revision
-    };
+    let revision = current.revision + i32::from(edit.text_changed);
+    let text = &edit.text;
     sqlx::query!(
         "UPDATE posts SET title = $2, summary = $3, body_html = $4, body_text = $5, cover_media_id = $6,
                           category_id = $7, reading_minutes = $8, revision = $9
@@ -464,41 +511,37 @@ async fn update_post(
         text.summary,
         text.body.html,
         text.body.text,
-        cover.map(Id::get),
-        category.map(Id::get),
+        edit.cover.map(Id::get),
+        edit.category.map(Id::get),
         text.body.reading_minutes(),
         revision,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
+    .await?;
     sqlx::query!(
         "UPDATE content SET audience = $2, comments_enabled = $3, publish_at = $4, updated_at = now() WHERE id = $1",
         id.get(),
-        audience as Audience,
+        edit.audience as Audience,
         changes.comments_enabled.unwrap_or(current.comments_enabled),
-        publish_at,
+        edit.publish_at,
     )
     .execute(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    if new_state != item.state {
-        una_content::set_state(&mut tx, id, new_state).await?;
+    .await?;
+    if edit.state != item.state {
+        una_content::set_state(&mut *tx, id, edit.state).await?;
     }
     let mut held = false;
-    if text_changed {
-        held =
-            kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
-        save_revision(&mut tx, id, revision, editor, &text).await?;
-        index(&mut tx, &state, id, item.author_id, &text).await?;
+    if edit.text_changed {
+        held = kind::check_edit(&mut *tx, state, viewer, ip.0, &SPEC, id, &document(text)).await?;
+        save_revision(&mut *tx, id, revision, editor, text).await?;
+        index(&mut *tx, state, id, item.author_id, text).await?;
     }
-    if item.first_published_by(new_state, held) {
-        publish(&mut tx, state.ids(), &ItemPublished::of(&item)).await?;
+    if item.first_published_by(edit.state, held) {
+        publish(&mut *tx, state.ids(), &ItemPublished::of(item)).await?;
     } else {
-        publish(&mut tx, state.ids(), &PostUpdated { post_id: id }).await?;
+        publish(&mut *tx, state.ids(), &PostUpdated { post_id: id }).await?;
     }
-    tx.commit().await.map_err(Error::from)?;
-    Ok(Json(load_post(&state, &ctx, id, true).await?))
+    Ok(())
 }
 
 /// Deletes a post: its author, a moderator of the group it's in, or

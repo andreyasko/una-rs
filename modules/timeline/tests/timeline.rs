@@ -863,3 +863,86 @@ async fn fan_out_goes_in_batches(pool: PgPool) {
         .unwrap();
     assert_eq!(rows, 6);
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn accounts_away_get_their_feed_back_when_they_return(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let bob = app.member("bob").await;
+    let cyd = app.member("cyd").await;
+    follow(&app, &bob, &ana).await;
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Club", "visibility": "closed" }),
+        )
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let joined = app
+        .post(
+            &format!("/api/v1/groups/{group}/membership"),
+            &cyd.auth,
+            json!({}),
+        )
+        .await;
+    assert!(joined.status.is_success(), "{}", joined.body);
+
+    // Bob and Cyd haven't been seen for two months.
+    let away = [bob.account_id.get(), cyd.account_id.get()];
+    sqlx::query("UPDATE accounts SET active_at = now() - interval '60 days' WHERE id = ANY($1)")
+        .bind(&away[..])
+        .execute(&pool)
+        .await
+        .unwrap();
+    // A shorter expiry makes the session cache read the rows again, as it
+    // would for sessions that old.
+    sqlx::query(
+        "UPDATE sessions SET last_seen_at = now() - interval '60 days', expires_at = expires_at - interval '1 second'
+         WHERE account_id = ANY($1)",
+    )
+    .bind(&away[..])
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+
+    say(&app, &ana, text("While you were away")).await;
+    say(
+        &app,
+        &ana,
+        json!({ "body_html": "<p>Club news</p>", "context_id": group }),
+    )
+    .await;
+    app.kernel.run_pending().await.unwrap();
+    let copied: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM feed_inbox WHERE profile_id = ANY($1) AND reason <> 'self'",
+    )
+    .bind(&[bob.profile_id.get(), cyd.profile_id.get()][..])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(copied, 0, "fan-out skips accounts that are away");
+
+    // Coming back rebuilds what fan-out skipped.
+    for member in [&bob, &cyd] {
+        app.get("/api/v1/me", &member.auth).await;
+    }
+    assert_eq!(
+        feed(&app, &bob.auth, "feeds/home").await,
+        strings(&["posted:While you were away"])
+    );
+    assert_eq!(
+        feed(&app, &cyd.auth, "feeds/home").await,
+        strings(&["posted:Club news"])
+    );
+    // And from then on they get copies again.
+    say(&app, &ana, text("Welcome back")).await;
+    assert_eq!(
+        feed(&app, &bob.auth, "feeds/home").await,
+        strings(&["posted:Welcome back", "posted:While you were away"])
+    );
+}

@@ -7,7 +7,7 @@ use serde::Serialize;
 use sqlx::PgConnection;
 use una_core::{Error, FieldError, Id, Result};
 use una_db::Db;
-use una_kernel::AppState;
+use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 
 use crate::crypto;
@@ -184,12 +184,51 @@ pub(crate) async fn create_session(
     )
     .execute(&mut *conn)
     .await?;
+    mark_active(&mut *conn, state, account_id).await?;
     Ok(NewSession {
         id,
         token,
         kind,
         expires_at,
     })
+}
+
+/// Records that the account is in use, at most once an hour, and announces
+/// its return when it had been away longer than `dormant_days`.
+pub(crate) async fn mark_active(
+    conn: &mut PgConnection,
+    state: &AppState,
+    account_id: Id,
+) -> Result<()> {
+    let previous = sqlx::query_scalar!(
+        r#"WITH prev AS (SELECT active_at FROM accounts WHERE id = $1 FOR UPDATE)
+           UPDATE accounts a SET active_at = now() FROM prev
+           WHERE a.id = $1 AND prev.active_at < now() - interval '1 hour'
+           RETURNING prev.active_at"#,
+        account_id.get()
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let dormant = i64::from(
+        state
+            .settings()
+            .get::<crate::IdentitySettings>()
+            .dormant_days,
+    );
+    if let Some(away_since) = previous
+        && away_since < chrono::Utc::now() - chrono::Duration::days(dormant)
+    {
+        publish(
+            &mut *conn,
+            state.ids(),
+            &crate::events::AccountReturned {
+                account_id,
+                away_since,
+            },
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// The profile a new session starts with: the oldest person profile, else

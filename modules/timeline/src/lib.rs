@@ -177,6 +177,12 @@ impl Module for TimelineModule {
             },
         );
         r.on(
+            "account_returned",
+            |state: AppState, e: Envelope<una_identity::events::AccountReturned>| async move {
+                fanout::rebuild(&state, e.event.account_id, e.event.away_since).await
+            },
+        );
+        r.on(
             "unfollowed",
             |state: AppState, e: Envelope<Unfollowed>| async move {
                 fanout::forget_actor(&state, e.event.follower_id, e.event.followee_id, true).await

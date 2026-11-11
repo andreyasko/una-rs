@@ -1,0 +1,76 @@
+name: API contract
+
+# Checks on the checked-in openapi.json: the lint, and a Kotlin and a Swift
+# client generated from it and compiled. The document itself is held current
+# by the "OpenAPI document is current" step in ci.yml. docs/api-clients.md
+# says how to run each of these locally. Generated code is never committed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - openapi.json
+      - api/**
+      - .github/workflows/api.yml
+  pull_request:
+    paths:
+      - openapi.json
+      - api/**
+      - .github/workflows/api.yml
+
+defaults:
+  run:
+    working-directory: api
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - name: Lint the document
+        run: npm run lint
+
+  kotlin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: api-kotlin-${{ hashFiles('api/openapitools.json', 'api/kotlin.sh') }}
+      - run: npm ci
+      - name: Generate the Kotlin client and compile it
+        run: npm run kotlin
+
+  swift:
+    runs-on: ubuntu-latest
+    # The same Swift as Xcode's on the machines this is developed on.
+    container: swift:6.4.2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The generator is compiled from source; keep it between runs.
+      - uses: actions/cache@v4
+        with:
+          path: api/.build/swift/.build
+          key: api-swift-${{ hashFiles('api/swift/Package.resolved') }}
+      - name: Generate the Swift client and compile it
+        run: ./swift.sh

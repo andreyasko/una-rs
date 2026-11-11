@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Generates a Kotlin client from openapi.json and compiles it.
+# Needs a JDK (17 or later) on PATH; Gradle comes from the generated wrapper.
+# The result goes to api/.build/kotlin, which is ignored.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# How many properties and request bodies come out as `kotlin.Any`. They
+# compile, and fail when used: kotlinx.serialization has no serializer for
+# `Any`. docs/api-clients.md, finding K2. Lower this when the document
+# improves; the run fails if the count differs.
+UNTYPED=17
+out=.build/kotlin
+rm -rf "$out"
+node prepare.mjs
+npx openapi-generator-cli generate \
+  --input-spec .build/openapi.json \
+  --generator-name kotlin \
+  --library jvm-ktor \
+  --additional-properties=serializationLibrary=kotlinx_serialization,dateLibrary=kotlinx-datetime,packageName=una.api,enumPropertyNaming=UPPERCASE,omitGradleWrapper=false \
+  --output "$out" "$@"
+cd "$out"
+chmod +x gradlew
+./gradlew --no-daemon --console=plain compileKotlin
+
+untyped=$(grep -rhoE '(val `?[A-Za-z]+`?|body): kotlin\.Any' src/main/kotlin | wc -l | tr -d ' ')
+echo "$untyped untyped values in the Kotlin client (expected $UNTYPED)"
+if [ "$untyped" -ne "$UNTYPED" ]; then
+  grep -rnE '(val `?[A-Za-z]+`?|body): kotlin\.Any' src/main/kotlin | cut -c1-160 >&2
+  echo "Set UNTYPED in api/kotlin.sh to $untyped if that is fewer; if it is more, the document got worse for Kotlin." >&2
+  exit 1
+fi

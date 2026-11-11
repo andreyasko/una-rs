@@ -1,0 +1,112 @@
+# The lint for openapi.json. Run it with `npm run lint` in this folder.
+#
+# Spectral rather than Redocly: the project rules below are JSONPath
+# selectors with a built-in function each, and the one that needs code
+# (null comes last in a oneOf) is a ten-line function in functions/.
+# Redocly's configurable rules can't select "every `type` keyword at any
+# depth", so the same rules there would be a plugin.
+#
+# Warnings fail the run (`--fail-severity warn`), so a rule is either on
+# and held, or off with its reason and its count here.
+extends: ["spectral:oas"]
+functions: [nullLast]
+
+rules:
+  # Recommended rules turned off because they fail today and the fix belongs
+  # to another step. The number is the count of violations on the document
+  # as of 0.5b (273 operations). docs/api-clients.md has the same list.
+  #
+  # 444: every response written by a route annotation has no `description`,
+  # which OpenAPI requires (only the shared ones spec.rs adds have one).
+  # Nothing else fails this rule, but it is the rule that validates the
+  # document's structure, so turn it back on as soon as spec.rs fills
+  # the descriptions in. Until then openapi-generator's and OpenAPIKit's
+  # own validation (the Kotlin and Swift checks) cover structure.
+  oas3-schema: off
+  # 272: operations without a description (0.5e, with the changelog).
+  operation-description: off
+  # 62: operations whose tag isn't declared in the top-level `tags`
+  # (18 tags are declared; modules added later never were).
+  operation-tag-defined: off
+  # 15: item schemas no `$ref` reaches, because each `Page_<T>` repeats
+  # its item inline (0.5c: make `Page_<T>.items` refer to `<T>`).
+  oas3-unused-component: off
+  # 1: `info.contact` is absent on purpose while the project is private.
+  info-contact: off
+  # Not in the recommended set, so already off; counted for whoever takes
+  # them on: oas3-parameter-description 254, license-url 1,
+  # openapi-tags-alphabetical 1.
+
+  # Project rules. Every one holds today.
+  una-operation-id:
+    description: Every operation has an operationId; generated clients name methods after it.
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace]"
+    then: { field: operationId, function: truthy }
+  una-operation-tag:
+    description: Every operation has exactly one tag; generators group methods by it.
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace]"
+    then:
+      field: tags
+      function: schema
+      functionOptions:
+        schema: { type: array, minItems: 1, maxItems: 1, items: { type: string, minLength: 1 } }
+  una-operation-security:
+    description: Every operation says who may call it (`{}` in the list means guests may).
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace]"
+    then:
+      field: security
+      function: schema
+      functionOptions:
+        schema: { type: array, minItems: 1 }
+  una-operation-default-response:
+    description: Every operation has a `default` response, the problem document.
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace].responses"
+    then: { field: default, function: truthy }
+  una-default-response-is-a-problem:
+    description: The `default` response is `application/problem+json`.
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch,options,head,trace].responses.default.content"
+    then: { field: application/problem+json, function: truthy }
+  una-no-type-array:
+    description: "A nullable is `oneOf: [<schema>, {type: \"null\"}]`, never `type: [..., \"null\"]`."
+    severity: error
+    given: "$..type"
+    then: { function: schema, functionOptions: { schema: { not: { type: array } } } }
+  una-null-last:
+    description: "In a oneOf, `{type: \"null\"}` appears once and comes last."
+    severity: error
+    given: "$..oneOf"
+    then: { function: nullLast }
+  una-no-nullable-keyword:
+    description: "`nullable: true` is OpenAPI 3.0; this document is 3.1."
+    severity: error
+    given: "$..nullable"
+    then: { function: schema, functionOptions: { schema: { not: { type: boolean } } } }
+  una-paths-relative-to-servers:
+    description: Paths are relative to `servers` (`/api/v1`) and don't repeat the prefix.
+    severity: error
+    given: "$.paths[*]~"
+    then: { function: pattern, functionOptions: { notMatch: "^/api(/|$)" } }
+  una-servers-versioned:
+    description: The one server is the version prefix.
+    severity: error
+    given: "$.servers"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items: { type: object, properties: { url: { const: /api/v1 } }, required: [url] }
+
+overrides:
+  # 1: `GET /realtime` upgrades to a WebSocket (101), so it has no 2xx or
+  # 3xx answer. Its frames get a schema in 0.5e.
+  - files: ["../openapi.json#/paths/~1realtime/get/responses"]
+    rules:
+      operation-success-response: off

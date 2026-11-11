@@ -1,0 +1,837 @@
+asyncapi: 3.0.0
+
+# The WebSocket at GET /api/v1/realtime, written from the code. The appendix
+# at the end of this file names the file and line each frame and event comes
+# from. Check it with:
+#
+#   npx --yes @asyncapi/cli@2.16.5 validate docs/realtime.asyncapi.yaml
+#
+# Schemas the REST API also uses are referenced from ../openapi.json, so the
+# two documents can't drift apart.
+
+info:
+  title: una-rs realtime
+  version: 0.4.0
+  description: |
+    One WebSocket per signed-in profile. It carries three things:
+
+    - **Hints** for the profile, such as `notification` and `feed.new`. They
+      arrive without asking, as soon as the connection is open.
+    - **The change stream**, once the client says `hello`: `sync` frames
+      shaped like the answer of `POST /sync`.
+    - **Topics** the client subscribes to, such as Studio's `admin.dashboard`.
+
+    This document describes the server. An operation with `action: receive`
+    is a frame the client sends; `action: send` is a frame the server sends.
+
+    ## Frames
+
+    Every frame is a JSON text frame. Binary frames from the client are
+    ignored. The field `type` says what a frame is.
+
+    - Client frames are flat: `{"type": "hello", "cursor": ..., ...}`.
+      Unknown fields are ignored. A frame that isn't JSON, has an unknown
+      `type` or a field of the wrong shape is answered with
+      `{"type": "error", "data": {"code": "invalid_message"}}`; the
+      connection stays open.
+    - Server frames are an envelope: `{"type": ..., "data": ...}`.
+
+    The set of server frame types is open. Modules add hints and topics, and
+    a site only sends those of the modules it has enabled. **A client must
+    ignore a frame whose `type` it doesn't know**, and must ignore fields it
+    doesn't know in `data`.
+
+    ## Connecting
+
+    The handshake is an ordinary authenticated `GET`:
+
+    - A browser sends its `una_session` cookie. No CSRF token is needed (the
+      request is a `GET`), but when an `Origin` header is present it must be
+      one the site trusts, or the answer is `403 origin_not_allowed`.
+    - Other clients send `Authorization: Bearer <token>`. A web session is
+      accepted only from the cookie and a native session only as a bearer
+      token.
+    - Guests get `401 unauthenticated` (or `invalid_token` for a bearer token
+      that isn't a live session). A session without an acting profile gets
+      `profile_required`.
+
+    The connection belongs to the profile that was acting when it opened.
+    Reconnect after switching profiles.
+
+    ## Keeping it open
+
+    - The server sends a WebSocket ping every 30 seconds. There is no
+      application-level ping frame.
+    - On the same tick it reads the session again. A session that has ended,
+      been suspended or switched profile gets a close frame (no status code or
+      reason) and the socket closes. One failed check is let pass; the second
+      in a row closes. Reconnect with backoff; a `401` on the handshake means
+      sign in again.
+    - Delivery is best effort. Each connection has a queue of 64 frames; a
+      client that doesn't read misses hints rather than slowing others. A
+      hint larger than 7,900 bytes is dropped by the server before sending.
+      Nothing is replayed after a reconnect: say `hello` with the last cursor
+      and the first `sync` frame covers what was missed.
+
+    ## Limits
+
+    | What | Limit |
+    |---|---|
+    | Client frame size | 512 KiB |
+    | Held entities per connection | 2,000 (further ones are dropped silently) |
+    | Topics per connection | 16 |
+    | Rounds | changes within 250 ms share one `sync` frame |
+
+    ## Versioning
+
+    There is no version in the handshake or in `hello` today. See
+    `docs/api-versioning.md` for the rules and for what is proposed.
+
+defaultContentType: application/json
+
+servers:
+  site:
+    host: '{host}'
+    protocol: wss
+    pathname: /api/v1
+    description: The site's own address, next to the REST API. `ws` on a development server without TLS.
+    variables:
+      host:
+        description: The site's host name, with a port if it has one.
+        default: localhost:8091
+    security:
+      - $ref: '#/components/securitySchemes/session'
+      - $ref: '#/components/securitySchemes/bearer'
+
+channels:
+  realtime:
+    address: /realtime
+    title: The acting profile's connection
+    description: |
+      `GET /api/v1/realtime` with `Upgrade: websocket` (`connectRealtime` in
+      `openapi.json`). There is one channel; the frame's `type` tells
+      messages apart.
+    servers:
+      - $ref: '#/servers/site'
+    bindings:
+      ws:
+        method: GET
+    messages:
+      hello:
+        $ref: '#/components/messages/hello'
+      hold:
+        $ref: '#/components/messages/hold'
+      release:
+        $ref: '#/components/messages/release'
+      syncNow:
+        $ref: '#/components/messages/syncNow'
+      subscribe:
+        $ref: '#/components/messages/subscribe'
+      unsubscribe:
+        $ref: '#/components/messages/unsubscribe'
+      sync:
+        $ref: '#/components/messages/sync'
+      error:
+        $ref: '#/components/messages/error'
+      subscribed:
+        $ref: '#/components/messages/subscribed'
+      unsubscribed:
+        $ref: '#/components/messages/unsubscribed'
+      notification:
+        $ref: '#/components/messages/notification'
+      notificationsRead:
+        $ref: '#/components/messages/notificationsRead'
+      feedNew:
+        $ref: '#/components/messages/feedNew'
+      messagesCreated:
+        $ref: '#/components/messages/messagesCreated'
+      messagesUpdated:
+        $ref: '#/components/messages/messagesUpdated'
+      messagesDeleted:
+        $ref: '#/components/messages/messagesDeleted'
+      messagesRead:
+        $ref: '#/components/messages/messagesRead'
+      messagesTyping:
+        $ref: '#/components/messages/messagesTyping'
+      messagesConversation:
+        $ref: '#/components/messages/messagesConversation'
+      adminDashboard:
+        $ref: '#/components/messages/adminDashboard'
+      queueModeration:
+        $ref: '#/components/messages/queueModeration'
+      queueInvites:
+        $ref: '#/components/messages/queueInvites'
+      queueAgentRuns:
+        $ref: '#/components/messages/queueAgentRuns'
+
+operations:
+  startStream:
+    action: receive
+    channel:
+      $ref: '#/channels/realtime'
+    summary: The client starts, changes or asks for the change stream.
+    description: |
+      `hello` starts the stream and is answered with a `sync` frame at once
+      (when there is anything to say). `hold`, `release` and `sync` change
+      what later rounds cover. None of them has an answer of its own; what
+      they cause arrives as `sync` frames, and a failed round as `error`.
+    messages:
+      - $ref: '#/channels/realtime/messages/hello'
+      - $ref: '#/channels/realtime/messages/hold'
+      - $ref: '#/channels/realtime/messages/release'
+      - $ref: '#/channels/realtime/messages/syncNow'
+  changeTopics:
+    action: receive
+    channel:
+      $ref: '#/channels/realtime'
+    summary: The client subscribes to or leaves topics.
+    description: '`subscribe` is answered with `subscribed`. `unsubscribe` has no answer.'
+    messages:
+      - $ref: '#/channels/realtime/messages/subscribe'
+      - $ref: '#/channels/realtime/messages/unsubscribe'
+    reply:
+      channel:
+        $ref: '#/channels/realtime'
+      messages:
+        - $ref: '#/channels/realtime/messages/subscribed'
+  pushChanges:
+    action: send
+    channel:
+      $ref: '#/channels/realtime'
+    summary: The server answers the change stream.
+    messages:
+      - $ref: '#/channels/realtime/messages/sync'
+      - $ref: '#/channels/realtime/messages/error'
+  pushTopicState:
+    action: send
+    channel:
+      $ref: '#/channels/realtime'
+    summary: The server says which topics a connection has.
+    messages:
+      - $ref: '#/channels/realtime/messages/subscribed'
+      - $ref: '#/channels/realtime/messages/unsubscribed'
+  pushHints:
+    action: send
+    channel:
+      $ref: '#/channels/realtime'
+    summary: Hints for the acting profile, sent without asking.
+    description: |
+      Sent to every open connection of the profiles concerned, whether or not
+      the connection said `hello`. On a connection that did, each hint also
+      starts a round over its lists, so a `sync` frame usually follows within
+      250 ms.
+    messages:
+      - $ref: '#/channels/realtime/messages/notification'
+      - $ref: '#/channels/realtime/messages/notificationsRead'
+      - $ref: '#/channels/realtime/messages/feedNew'
+      - $ref: '#/channels/realtime/messages/messagesCreated'
+      - $ref: '#/channels/realtime/messages/messagesUpdated'
+      - $ref: '#/channels/realtime/messages/messagesDeleted'
+      - $ref: '#/channels/realtime/messages/messagesRead'
+      - $ref: '#/channels/realtime/messages/messagesTyping'
+      - $ref: '#/channels/realtime/messages/messagesConversation'
+  pushTopics:
+    action: send
+    channel:
+      $ref: '#/channels/realtime'
+    summary: Messages on topics the connection subscribed to.
+    description: The frame's `type` is the topic's name.
+    messages:
+      - $ref: '#/channels/realtime/messages/adminDashboard'
+      - $ref: '#/channels/realtime/messages/queueModeration'
+      - $ref: '#/channels/realtime/messages/queueInvites'
+      - $ref: '#/channels/realtime/messages/queueAgentRuns'
+
+components:
+  securitySchemes:
+    session:
+      type: httpApiKey
+      in: cookie
+      name: una_session
+      description: The browser session from signing in. The handshake's `Origin`, when sent, must be a trusted one.
+    bearer:
+      type: http
+      scheme: bearer
+      description: 'An opaque session token from signing in with `client: "native"`.'
+
+  messages:
+    # ----- client to server -------------------------------------------------
+    hello:
+      name: hello
+      title: Start the change stream
+      summary: The client's cursor, what it holds and the newest entry of each list it shows.
+      description: |
+        Takes what `POST /sync` takes. A second `hello` on the same
+        connection replaces everything the first one said. The answer is a
+        `sync` frame; none is sent when nothing changed.
+      payload:
+        $ref: '#/components/schemas/HelloFrame'
+      examples:
+        - name: first
+          summary: A client with no cursor yet
+          payload:
+            type: hello
+            holds: []
+            heads: {}
+        - name: returning
+          payload:
+            type: hello
+            cursor: eyJwIjoiMTIzIiwicyI6e319
+            holds:
+              - type: activity
+                id: '7301234567890123456'
+                version: 9f2c1a0b77e4d310
+            heads:
+              home: '7301234567890123456'
+    hold:
+      name: hold
+      title: Hold more entities and lists
+      description: |
+        Adds entities and list heads to what the connection holds, such as a
+        list loaded after `hello`. The added entities are checked in the next
+        round. Sent before `hello`, it starts a stream without a cursor;
+        clients should say `hello` first.
+      payload:
+        $ref: '#/components/schemas/HoldFrame'
+    release:
+      name: release
+      title: Stop holding entities
+      description: Drops entities by `type` and `id`. `version` is required by the shape and ignored.
+      payload:
+        $ref: '#/components/schemas/ReleaseFrame'
+    syncNow:
+      name: sync
+      title: Ask for a round now
+      description: |
+        Asks for a round over everything held and every list at once, such as
+        when the app returns to the foreground. Client to server only; the
+        server's frame of the same `type` is the message `sync` below.
+      payload:
+        $ref: '#/components/schemas/SyncNowFrame'
+    subscribe:
+      name: subscribe
+      title: Subscribe to topics
+      description: |
+        Each topic is checked against the viewer's permissions now and again
+        every 30 seconds. Answered with `subscribed`. A topic nobody installed
+        is refused the same way as one the viewer may not see.
+      payload:
+        $ref: '#/components/schemas/SubscribeFrame'
+    unsubscribe:
+      name: unsubscribe
+      title: Leave topics
+      description: Not answered.
+      payload:
+        $ref: '#/components/schemas/UnsubscribeFrame'
+
+    # ----- server to client: the protocol's own frames ----------------------
+    sync:
+      name: sync
+      title: What changed
+      description: |
+        The answer of one round, shaped like `POST /sync`'s. Sent only when
+        it carries something: a change, a list entry or gap, a badge that
+        differs from the last one sent, `reset` or `more`. Keep `cursor` for
+        the next `hello`.
+
+        A round started by a held item changing carries `changes` only: its
+        `lists` is empty, `more` and `reset` are false, and `cursor` and
+        `badges` repeat the last ones.
+
+        Sent by `una-realtime`; the entities come from the modules' sync
+        sources: `activity` and the list `home` from `timeline`,
+        `notification` and the badge `notifications` from `notify`,
+        `conversation` and the badge `messages` from `messages`.
+      payload:
+        $ref: '#/components/schemas/SyncFrame'
+    error:
+      name: error
+      title: A refused frame or a failed round
+      description: |
+        The connection stays open. `invalid_message` answers a client frame
+        that couldn't be read. Any other code is from a round that failed: a
+        problem code as the REST API sends them (`invalid_input` for a
+        malformed cursor, `internal`, ...), or `unavailable` when the server
+        couldn't run the round. `invalid_message` and `unavailable` are not in
+        `ProblemCode` today.
+      payload:
+        $ref: '#/components/schemas/ErrorFrame'
+    subscribed:
+      name: subscribed
+      title: The answer to subscribe
+      payload:
+        $ref: '#/components/schemas/SubscribedFrame'
+    unsubscribed:
+      name: unsubscribed
+      title: Topics taken away
+      description: Sent when the half-minute check finds the viewer may no longer see topics it had. Not sent in answer to `unsubscribe`.
+      payload:
+        $ref: '#/components/schemas/UnsubscribedFrame'
+
+    # ----- server to client: hints, one per published event -----------------
+    notification:
+      name: notification
+      title: A notification arrived or was grouped into one
+      description: Sent by `notify` to the recipient. The notification itself follows in a `sync` frame, or is read from `GET /notifications`.
+      payload:
+        $ref: '#/components/schemas/NotificationFrame'
+    notificationsRead:
+      name: notifications_read
+      title: Notifications were marked read
+      description: Sent by `notify` to the profile that marked them, on every connection it has.
+      payload:
+        $ref: '#/components/schemas/NotificationsReadFrame'
+    feedNew:
+      name: feed.new
+      title: The home feed has something new
+      description: |
+        Sent by `timeline` to each profile a new activity was fanned out to.
+        A hint without the activity: an inbox row doesn't mean the recipient
+        may see it, so clients refetch, or take the entry from the `home`
+        list of the `sync` frame that follows.
+      payload:
+        $ref: '#/components/schemas/FeedNewFrame'
+    messagesCreated:
+      name: messages.created
+      title: A message was sent
+      description: Sent by `messages` to every current member of the conversation, the author included.
+      payload:
+        $ref: '#/components/schemas/MessagesCreatedFrame'
+    messagesUpdated:
+      name: messages.updated
+      title: A message was edited
+      description: Sent by `messages` to every current member.
+      payload:
+        $ref: '#/components/schemas/MessagesUpdatedFrame'
+    messagesDeleted:
+      name: messages.deleted
+      title: A message was deleted
+      description: Sent by `messages` to every current member. The message stays in the thread as a tombstone.
+      payload:
+        $ref: '#/components/schemas/MessagesDeletedFrame'
+    messagesRead:
+      name: messages.read
+      title: A member read up to a message
+      description: Sent by `messages` to every current member, the reader included, when the reader's mark moved forward.
+      payload:
+        $ref: '#/components/schemas/MessagesReadFrame'
+    messagesTyping:
+      name: messages.typing
+      title: A member is typing
+      description: Sent by `messages` to the other current members, at most every two seconds per typing member. Nothing says typing stopped; clients time it out.
+      payload:
+        $ref: '#/components/schemas/MessagesTypingFrame'
+    messagesConversation:
+      name: messages.conversation
+      title: A conversation changed
+      description: Sent by `messages` to the profiles concerned when a conversation is created or its title, members or settings change. Refetch the conversation, or hold it and take it from `sync`.
+      payload:
+        $ref: '#/components/schemas/MessagesConversationFrame'
+
+    # ----- server to client: topics -----------------------------------------
+    adminDashboard:
+      name: admin.dashboard
+      title: Studio's dashboard, again
+      description: |
+        Topic `admin.dashboard`, for admins. Sent by `admin`: each server
+        reads the dashboard every ten seconds while a connection on it is
+        subscribed and sends it when it differs from the last one sent. The
+        first one arrives up to ten seconds after subscribing.
+      payload:
+        $ref: '#/components/schemas/AdminDashboardFrame'
+    queueModeration:
+      name: queue.moderation
+      title: The moderation queue changed
+      description: Topic `queue.moderation`, for holders of `social.moderate`. Sent by database triggers on reports and on content entering or leaving review. Carries no rows; refetch the queue.
+      payload:
+        $ref: '#/components/schemas/QueueModerationFrame'
+    queueInvites:
+      name: queue.invites
+      title: Invitation requests changed
+      description: Topic `queue.invites`, for holders of `invites.manage`. Sent by a database trigger on invitation requests. Carries no rows.
+      payload:
+        $ref: '#/components/schemas/QueueInvitesFrame'
+    queueAgentRuns:
+      name: queue.agent_runs
+      title: Agent runs changed
+      description: Topic `queue.agent_runs`, for admins. Sent by a database trigger on agent runs. Carries no rows.
+      payload:
+        $ref: '#/components/schemas/QueueAgentRunsFrame'
+
+  schemas:
+    Id:
+      $ref: '../openapi.json#/components/schemas/Id'
+    Held:
+      $ref: '../openapi.json#/components/schemas/Held'
+    Holds:
+      type: array
+      description: Entities the client shows. A connection keeps at most 2,000; ones past that are dropped without an error.
+      items:
+        $ref: '#/components/schemas/Held'
+    Heads:
+      type: object
+      description: 'For each list the client shows, the newest entry it has. `home` takes an activity id. Lists left out aren''t checked.'
+      additionalProperties:
+        $ref: '#/components/schemas/Id'
+    Topics:
+      type: array
+      description: Topic names, such as `admin.dashboard`.
+      items:
+        type: string
+
+    # A client frame, by `type`.
+    ClientFrame:
+      discriminator: type
+      oneOf:
+        - $ref: '#/components/schemas/HelloFrame'
+        - $ref: '#/components/schemas/HoldFrame'
+        - $ref: '#/components/schemas/ReleaseFrame'
+        - $ref: '#/components/schemas/SyncNowFrame'
+        - $ref: '#/components/schemas/SubscribeFrame'
+        - $ref: '#/components/schemas/UnsubscribeFrame'
+    HelloFrame:
+      type: object
+      required: [type]
+      properties:
+        type:
+          const: hello
+        cursor:
+          description: The cursor of the last `sync` frame or `POST /sync` answer. Left out or `null` the first time.
+          type: [string, 'null']
+        holds:
+          $ref: '#/components/schemas/Holds'
+        heads:
+          $ref: '#/components/schemas/Heads'
+    HoldFrame:
+      type: object
+      required: [type]
+      properties:
+        type:
+          const: hold
+        holds:
+          $ref: '#/components/schemas/Holds'
+        heads:
+          $ref: '#/components/schemas/Heads'
+    ReleaseFrame:
+      type: object
+      required: [type, holds]
+      properties:
+        type:
+          const: release
+        holds:
+          $ref: '#/components/schemas/Holds'
+    SyncNowFrame:
+      type: object
+      required: [type]
+      properties:
+        type:
+          const: sync
+    SubscribeFrame:
+      type: object
+      required: [type, topics]
+      properties:
+        type:
+          const: subscribe
+        topics:
+          $ref: '#/components/schemas/Topics'
+    UnsubscribeFrame:
+      type: object
+      required: [type, topics]
+      properties:
+        type:
+          const: unsubscribe
+        topics:
+          $ref: '#/components/schemas/Topics'
+
+    # A server frame, by `type`. The set is open: ignore types not listed.
+    ServerFrame:
+      discriminator: type
+      oneOf:
+        - $ref: '#/components/schemas/SyncFrame'
+        - $ref: '#/components/schemas/ErrorFrame'
+        - $ref: '#/components/schemas/SubscribedFrame'
+        - $ref: '#/components/schemas/UnsubscribedFrame'
+        - $ref: '#/components/schemas/NotificationFrame'
+        - $ref: '#/components/schemas/NotificationsReadFrame'
+        - $ref: '#/components/schemas/FeedNewFrame'
+        - $ref: '#/components/schemas/MessagesCreatedFrame'
+        - $ref: '#/components/schemas/MessagesUpdatedFrame'
+        - $ref: '#/components/schemas/MessagesDeletedFrame'
+        - $ref: '#/components/schemas/MessagesReadFrame'
+        - $ref: '#/components/schemas/MessagesTypingFrame'
+        - $ref: '#/components/schemas/MessagesConversationFrame'
+        - $ref: '#/components/schemas/AdminDashboardFrame'
+        - $ref: '#/components/schemas/QueueModerationFrame'
+        - $ref: '#/components/schemas/QueueInvitesFrame'
+        - $ref: '#/components/schemas/QueueAgentRunsFrame'
+    SyncFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: sync
+        data:
+          $ref: '../openapi.json#/components/schemas/SyncResponse'
+    ErrorFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: error
+        data:
+          type: object
+          required: [code]
+          properties:
+            code:
+              description: '`invalid_message`, `unavailable`, or a problem code (`ProblemCode` in `openapi.json`). Treat an unknown code as a failed round.'
+              type: string
+    SubscribedFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: subscribed
+        data:
+          type: object
+          required: [topics, refused]
+          properties:
+            topics:
+              description: The topics of this `subscribe` that were accepted.
+              $ref: '#/components/schemas/Topics'
+            refused:
+              description: 'The ones that weren''t: unknown, not permitted, or past the 16 a connection may have.'
+              $ref: '#/components/schemas/Topics'
+    UnsubscribedFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: unsubscribed
+        data:
+          type: object
+          required: [topics]
+          properties:
+            topics:
+              $ref: '#/components/schemas/Topics'
+    NotificationFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: notification
+        data:
+          type: object
+          required: [id, unread]
+          properties:
+            id:
+              description: The notification written or added to.
+              $ref: '#/components/schemas/Id'
+            unread:
+              description: The recipient's unread count now.
+              type: integer
+              format: int64
+    NotificationsReadFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: notifications_read
+        data:
+          type: object
+          required: [unread]
+          properties:
+            unread:
+              type: integer
+              format: int64
+    FeedNewFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: feed.new
+        data:
+          type: object
+          required: [feed]
+          properties:
+            feed:
+              description: Always `home` today.
+              type: string
+    MessagesCreatedFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: messages.created
+        data:
+          type: object
+          required: [conversation_id, message_id, author_id]
+          properties:
+            conversation_id:
+              $ref: '#/components/schemas/Id'
+            message_id:
+              $ref: '#/components/schemas/Id'
+            author_id:
+              description: The author's profile.
+              $ref: '#/components/schemas/Id'
+    MessagesUpdatedFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: messages.updated
+        data:
+          $ref: '#/components/schemas/MessageRef'
+    MessagesDeletedFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: messages.deleted
+        data:
+          $ref: '#/components/schemas/MessageRef'
+    MessageRef:
+      type: object
+      required: [conversation_id, message_id]
+      properties:
+        conversation_id:
+          $ref: '#/components/schemas/Id'
+        message_id:
+          $ref: '#/components/schemas/Id'
+    MessagesReadFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: messages.read
+        data:
+          type: object
+          required: [conversation_id, profile_id, message_id]
+          properties:
+            conversation_id:
+              $ref: '#/components/schemas/Id'
+            profile_id:
+              description: Who read.
+              $ref: '#/components/schemas/Id'
+            message_id:
+              description: The newest message they have read.
+              $ref: '#/components/schemas/Id'
+    MessagesTypingFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: messages.typing
+        data:
+          type: object
+          required: [conversation_id, profile_id]
+          properties:
+            conversation_id:
+              $ref: '#/components/schemas/Id'
+            profile_id:
+              description: Who is typing.
+              $ref: '#/components/schemas/Id'
+    MessagesConversationFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: messages.conversation
+        data:
+          type: object
+          required: [conversation_id]
+          properties:
+            conversation_id:
+              $ref: '#/components/schemas/Id'
+    AdminDashboardFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: admin.dashboard
+        data:
+          $ref: '../openapi.json#/components/schemas/Dashboard'
+    QueueModerationFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: queue.moderation
+        data:
+          $ref: '#/components/schemas/QueueHint'
+    QueueInvitesFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: queue.invites
+        data:
+          $ref: '#/components/schemas/QueueHint'
+    QueueAgentRunsFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: queue.agent_runs
+        data:
+          $ref: '#/components/schemas/QueueHint'
+    QueueHint:
+      type: object
+      required: [queue]
+      properties:
+        queue:
+          description: 'The topic''s name without `queue.`: `moderation`, `invites` or `agent_runs`.'
+          type: string
+
+# Appendix: where each frame and event comes from (paths from the repository
+# root, lines as of 0.5b, commit f556a122a).
+#
+# Handshake
+#   route, Origin check, profile required   crates/una-realtime/src/socket.rs:24-51
+#   cookie or bearer                        crates/una-identity/src/viewer.rs:119-134
+#   limits and intervals                    crates/una-realtime/src/lib.rs:58-71, socket.rs:83, sync.rs:39
+#
+# Client frames (enum ClientMessage, socket.rs:53-80)
+#   hello        socket.rs:183-190
+#   hold         socket.rs:191-200   (cap applied in fn hold, socket.rs:310-319)
+#   release      socket.rs:201-212
+#   sync         socket.rs:213-218
+#   subscribe    socket.rs:154-172
+#   unsubscribe  socket.rs:173-179
+#
+# Server frames
+#   sync          socket.rs:431   (payload SyncResponse, sync.rs:117-130)
+#   error         socket.rs:321-323; sent at socket.rs:223 and :250; "unavailable" at :367-368
+#   subscribed    socket.rs:168-171
+#   unsubscribed  socket.rs:284
+#   ping, close   socket.rs:287, :268
+#   envelope      crates/una-realtime/src/hub.rs:129 (topics), :330-331 (profiles)
+#
+# Hints (una_realtime::publish and publish_many)
+#   notification           crates/una-notify/src/lib.rs:308-314
+#   notifications_read     crates/una-notify/src/lib.rs:451-457
+#   feed.new               modules/timeline/src/fanout.rs:182
+#   messages.created       modules/messages/src/messages.rs:177-183
+#   messages.updated       modules/messages/src/messages.rs:432-438
+#   messages.deleted       modules/messages/src/messages.rs:487-493
+#   messages.read          modules/messages/src/conversations.rs:904-910
+#   messages.typing        modules/messages/src/conversations.rs:953-959
+#   messages.conversation  modules/messages/src/conversations.rs:124-130
+#   (names: modules/messages/src/lib.rs:54-61)
+#
+# Topics
+#   admin.dashboard   installed crates/una-admin/src/lib.rs:60; sent crates/una-admin/src/studio.rs:319-345 (Hub::deliver_topic)
+#   queue.moderation  installed crates/una-admin/src/lib.rs:61; triggers migrations/20261113000198_realtime_topics.sql:16-23
+#   queue.invites     installed modules/invites/src/lib.rs:59; trigger migrations/20261113000198_realtime_topics.sql:24-25
+#   queue.agent_runs  installed modules/agents/src/lib.rs:66; trigger migrations/20261113000198_realtime_topics.sql:26-27
+#   una_publish_topic, una_realtime_send, una_notify_items   migrations/20261113000199_realtime_outbox.sql:21-52
+#   No Rust code calls una_realtime::publish_topic today.
+#
+# Entities, lists and badges inside sync frames
+#   activity, list home                  modules/timeline/src/stream.rs:17, :82
+#   notification, badge notifications    crates/una-notify/src/stream.rs:21, :151, :160
+#   conversation, badge messages         modules/messages/src/stream.rs:21, :199
+#
+# Consumers read while writing this
+#   neo/packages/app/lib/una-rs/realtime.ts, live.ts
+#   neo/packages/app/components/una-rs/realtime.tsx
+#   neo/apps/studio/lib/live.ts

@@ -290,7 +290,7 @@ async fn create_group(
 
 /// A group. Secret groups exist only for their members and invitees.
 #[utoipa::path(
-    get, path = "/groups/{id}", tag = "groups", operation_id = "getGroup", params(("id" = Id, Path)),
+    get, path = "/groups/{id}", tag = "groups", operation_id = "getGroup", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)),
     responses((status = 200, body = Group), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_group(
@@ -444,7 +444,7 @@ pub struct GroupListBlock {
 }
 
 /// Public and closed groups, largest first; with `featured`, only the featured ones.
-#[utoipa::path(get, path = "/groups", tag = "groups", operation_id = "listGroups", params(GroupListQuery), responses((status = 200, body = Page<Group>)))]
+#[utoipa::path(get, path = "/groups", tag = "groups", operation_id = "listGroups", security((), ("session" = []), ("bearer" = [])), params(GroupListQuery), responses((status = 200, body = Page<Group>)))]
 async fn discover(
     State(state): State<AppState>,
     Query(query): Query<GroupListQuery>,
@@ -527,7 +527,7 @@ pub struct ContextItem {
 struct ContentCursor(Id);
 
 /// Content posted in a group that the viewer may see, newest first.
-#[utoipa::path(get, path = "/groups/{id}/content", tag = "groups", operation_id = "listGroupContent", params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<ContextItem>)))]
+#[utoipa::path(get, path = "/groups/{id}/content", tag = "groups", operation_id = "listGroupContent", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<ContextItem>)))]
 async fn group_content(
     State(state): State<AppState>,
     viewer: MaybeViewer,

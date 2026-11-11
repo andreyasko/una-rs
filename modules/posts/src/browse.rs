@@ -68,7 +68,7 @@ pub struct ListBlock {
 }
 
 /// Published posts the viewer may see.
-#[utoipa::path(get, path = "/posts", tag = "posts", operation_id = "listPosts", params(ListQuery), responses((status = 200, body = Page<Post>)))]
+#[utoipa::path(get, path = "/posts", tag = "posts", operation_id = "listPosts", security((), ("session" = []), ("bearer" = [])), params(ListQuery), responses((status = 200, body = Page<Post>)))]
 async fn list_posts(
     State(state): State<AppState>,
     viewer: MaybeViewer,

@@ -78,7 +78,7 @@ fn enabled(state: &AppState) -> impl Iterator<Item = &FormSpec> {
 }
 
 /// Every form of an enabled module.
-#[utoipa::path(get, path = "/forms", tag = "layout", operation_id = "listForms", responses((status = 200, body = Vec<FormSummary>)))]
+#[utoipa::path(get, path = "/forms", tag = "layout", operation_id = "listForms", security((), ("session" = []), ("bearer" = [])), responses((status = 200, body = Vec<FormSummary>)))]
 async fn list_forms(State(state): State<AppState>) -> ApiResult<Json<Vec<FormSummary>>> {
     let mut forms: Vec<FormSummary> = enabled(&state)
         .map(|f| FormSummary {
@@ -92,7 +92,7 @@ async fn list_forms(State(state): State<AppState>) -> ApiResult<Json<Vec<FormSum
 }
 
 #[utoipa::path(
-    get, path = "/forms/{name}", tag = "layout", operation_id = "getForm", params(("name" = String, Path), FormQuery),
+    get, path = "/forms/{name}", tag = "layout", operation_id = "getForm", security((), ("session" = []), ("bearer" = [])), params(("name" = String, Path), FormQuery),
     responses((status = 200, body = Form), (status = 404, description = "No such form, or no such item to edit.", body = Problem, content_type = "application/problem+json")),
 )]
 pub(crate) async fn get_form(

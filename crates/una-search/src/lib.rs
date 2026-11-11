@@ -115,7 +115,7 @@ struct Cursor(Id);
 
 /// Content matching the words that the viewer may see, newest first, with
 /// each item's card and author.
-#[utoipa::path(get, path = "/search/content", tag = "search", operation_id = "searchContent", params(ContentQuery), responses((status = 200, body = Page<Hit>)))]
+#[utoipa::path(get, path = "/search/content", tag = "search", operation_id = "searchContent", security((), ("session" = []), ("bearer" = [])), params(ContentQuery), responses((status = 200, body = Page<Hit>)))]
 async fn search_content(
     State(state): State<AppState>,
     viewer: MaybeViewer,
@@ -209,7 +209,7 @@ pub struct ProfileQuery {
 
 /// Up to 20 active people and organizations whose name or handle best
 /// match, leaving out profiles blocked either way.
-#[utoipa::path(get, path = "/search/profiles", tag = "search", operation_id = "searchProfiles", params(ProfileQuery), responses((status = 200, body = Vec<Profile>)))]
+#[utoipa::path(get, path = "/search/profiles", tag = "search", operation_id = "searchProfiles", security((), ("session" = []), ("bearer" = [])), params(ProfileQuery), responses((status = 200, body = Vec<Profile>)))]
 async fn search_profiles(
     State(state): State<AppState>,
     viewer: MaybeViewer,

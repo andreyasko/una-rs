@@ -403,7 +403,7 @@ async fn index(
 
 /// An event the viewer may see, with its description.
 #[utoipa::path(
-    get, path = "/events/{id}", tag = "events", operation_id = "getEvent", params(("id" = Id, Path)),
+    get, path = "/events/{id}", tag = "events", operation_id = "getEvent", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)),
     responses((status = 200, body = Event), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_event(

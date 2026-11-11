@@ -215,7 +215,7 @@ pub struct OAuthClientInfo {
 
 /// A client people may be asked to let in, by its `client_id`.
 #[utoipa::path(
-    get, path = "/oauth/clients/{id}", tag = "auth", operation_id = "getOAuthClient",
+    get, path = "/oauth/clients/{id}", tag = "auth", operation_id = "getOAuthClient", security((), ("session" = []), ("bearer" = [])),
     params(("id" = String, Path)),
     responses((status = 200, body = OAuthClientInfo), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -395,7 +395,7 @@ fn no_store(headers: &mut HeaderMap) {
 /// session, once. A code tried with the wrong verifier, client or redirect
 /// URI is spent.
 #[utoipa::path(
-    post, path = "/oauth/token", tag = "auth", operation_id = "oauthToken",
+    post, path = "/oauth/token", tag = "auth", operation_id = "oauthToken", security((), ("session" = []), ("bearer" = [])),
     request_body(content = OAuthTokenRequest, content_type = "application/x-www-form-urlencoded"),
     responses(
         (status = 200, body = OAuthTokenResponse),

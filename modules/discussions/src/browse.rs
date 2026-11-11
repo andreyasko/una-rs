@@ -170,7 +170,7 @@ const SOURCE: &str = "discussions d JOIN content c ON c.id = d.id \
 /// sorted by activity or recency) the first page starts with the pinned
 /// discussions, which then don't appear again further down.
 #[utoipa::path(
-    get, path = "/discussions", tag = "discussions", operation_id = "listDiscussions", params(ListQuery),
+    get, path = "/discussions", tag = "discussions", operation_id = "listDiscussions", security((), ("session" = []), ("bearer" = [])), params(ListQuery),
     responses((status = 200, body = Page<Discussion>), (status = 422, body = Problem, content_type = "application/problem+json")),
 )]
 async fn list_discussions(

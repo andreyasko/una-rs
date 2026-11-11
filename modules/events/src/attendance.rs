@@ -198,7 +198,7 @@ struct Cursor {
 
 /// Who answered an event, in the order they answered.
 #[utoipa::path(
-    get, path = "/events/{id}/attendees", tag = "events", operation_id = "listEventAttendees",
+    get, path = "/events/{id}/attendees", tag = "events", operation_id = "listEventAttendees", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), AttendeesQuery),
     responses(
         (status = 200, body = Page<EventAttendee>),

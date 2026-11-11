@@ -341,7 +341,7 @@ fn document(text: &Validated) -> String {
 
 /// A post the viewer may see, with its body.
 #[utoipa::path(
-    get, path = "/posts/{id}", tag = "posts", operation_id = "getPost", params(("id" = Id, Path)),
+    get, path = "/posts/{id}", tag = "posts", operation_id = "getPost", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)),
     responses((status = 200, body = Post), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_post(
@@ -597,7 +597,7 @@ async fn revisions(
 }
 
 /// Post categories, in display order.
-#[utoipa::path(get, path = "/posts/categories", tag = "posts", operation_id = "listPostCategories", responses((status = 200, body = Vec<Category>)))]
+#[utoipa::path(get, path = "/posts/categories", tag = "posts", operation_id = "listPostCategories", security((), ("session" = []), ("bearer" = [])), responses((status = 200, body = Vec<Category>)))]
 async fn categories(State(state): State<AppState>) -> ApiResult<Json<Vec<Category>>> {
     Ok(Json(
         sqlx::query_as!(Category, r#"SELECT id AS "id: Id", slug::text AS "slug!", name FROM post_categories ORDER BY position, name"#)

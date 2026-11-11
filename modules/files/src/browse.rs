@@ -115,7 +115,7 @@ async fn list(
 }
 
 /// Photos the viewer may see.
-#[utoipa::path(get, path = "/photos", tag = "photos", operation_id = "listPhotos", params(ListQuery), responses((status = 200, body = Page<FileItem>)))]
+#[utoipa::path(get, path = "/photos", tag = "photos", operation_id = "listPhotos", security((), ("session" = []), ("bearer" = [])), params(ListQuery), responses((status = 200, body = Page<FileItem>)))]
 async fn list_photos(
     State(state): State<AppState>,
     viewer: MaybeViewer,
@@ -125,7 +125,7 @@ async fn list_photos(
 }
 
 /// Videos the viewer may see.
-#[utoipa::path(get, path = "/videos", tag = "videos", operation_id = "listVideos", params(ListQuery), responses((status = 200, body = Page<FileItem>)))]
+#[utoipa::path(get, path = "/videos", tag = "videos", operation_id = "listVideos", security((), ("session" = []), ("bearer" = [])), params(ListQuery), responses((status = 200, body = Page<FileItem>)))]
 async fn list_videos(
     State(state): State<AppState>,
     viewer: MaybeViewer,
@@ -135,7 +135,7 @@ async fn list_videos(
 }
 
 /// Files the viewer may see.
-#[utoipa::path(get, path = "/files", tag = "files", operation_id = "listFiles", params(ListQuery), responses((status = 200, body = Page<FileItem>)))]
+#[utoipa::path(get, path = "/files", tag = "files", operation_id = "listFiles", security((), ("session" = []), ("bearer" = [])), params(ListQuery), responses((status = 200, body = Page<FileItem>)))]
 async fn list_files(
     State(state): State<AppState>,
     viewer: MaybeViewer,

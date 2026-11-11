@@ -220,7 +220,7 @@ async fn create_feed_post(
 
 /// A feed post, as its `posted` activity.
 #[utoipa::path(
-    get, path = "/feed-posts/{id}", tag = "timeline", operation_id = "getFeedPost", params(("id" = Id, Path)),
+    get, path = "/feed-posts/{id}", tag = "timeline", operation_id = "getFeedPost", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)),
     responses((status = 200, body = Activity), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_feed_post(
@@ -381,7 +381,7 @@ async fn seen(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<Seen> {
 }
 
 #[utoipa::path(
-    get, path = "/activities/{id}", tag = "timeline", operation_id = "getActivity", params(("id" = Id, Path)),
+    get, path = "/activities/{id}", tag = "timeline", operation_id = "getActivity", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)),
     responses((status = 200, body = Activity), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_activity(

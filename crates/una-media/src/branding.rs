@@ -190,7 +190,7 @@ async fn load(state: &AppState) -> una_core::Result<Branding> {
 
 /// The site's name, logos, icon, cover and app colours.
 #[utoipa::path(
-    get, path = "/branding", tag = "media", operation_id = "getBranding",
+    get, path = "/branding", tag = "media", operation_id = "getBranding", security((), ("session" = []), ("bearer" = [])),
     responses((status = 200, body = Branding)),
 )]
 async fn get_branding(State(state): State<AppState>) -> ApiResult<Json<Branding>> {

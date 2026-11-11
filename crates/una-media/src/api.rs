@@ -443,7 +443,7 @@ async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<Medi
 /// An upload, with fresh signed URLs. Visible to its uploader until it's
 /// attached, then to whoever may see the content it's attached to.
 #[utoipa::path(
-    get, path = "/media/{id}", tag = "media", operation_id = "getMedia",
+    get, path = "/media/{id}", tag = "media", operation_id = "getMedia", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path)),
     responses((status = 200, body = Media), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -490,7 +490,7 @@ pub struct Signed {
 
 /// Serves a stored file from a signed URL returned by another endpoint.
 #[utoipa::path(
-    get, path = "/files/m/{media}/{name}", tag = "media", operation_id = "getFile",
+    get, path = "/files/m/{media}/{name}", tag = "media", operation_id = "getFile", security((), ("session" = []), ("bearer" = [])),
     params(("media" = Id, Path), ("name" = String, Path), Signed),
     responses((status = 200, description = "The file."), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]

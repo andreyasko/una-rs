@@ -168,7 +168,7 @@ async fn target_rules(state: &AppState, target: Id) -> Result<(Option<Id>, bool)
 
 /// Top-level comments on an item, oldest first.
 #[utoipa::path(
-    get, path = "/content/{id}/comments", tag = "social", operation_id = "listComments",
+    get, path = "/content/{id}/comments", tag = "social", operation_id = "listComments", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), PageRequest),
     responses((status = 200, body = Page<Comment>), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -185,7 +185,7 @@ async fn list_comments(
 
 /// Replies to a comment, oldest first.
 #[utoipa::path(
-    get, path = "/comments/{id}/replies", tag = "social", operation_id = "listReplies",
+    get, path = "/comments/{id}/replies", tag = "social", operation_id = "listReplies", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), PageRequest),
     responses((status = 200, body = Page<Comment>), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]

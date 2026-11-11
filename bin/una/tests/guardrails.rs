@@ -1114,3 +1114,45 @@ async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
         missing.join("\n")
     );
 }
+
+/// Every operation's documented security is what it does: a guest gets
+/// `401` from exactly the operations whose security doesn't allow anonymous
+/// access, so clients know which calls need a session without trying.
+/// An open route says so with `security((), ("session" = []), ("bearer" = []))`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn documented_security_matches_what_routes_require(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let doc =
+        serde_json::to_value(una_api::openapi(Registry::build(&modules::all()).unwrap())).unwrap();
+    let mut wrong = Vec::new();
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for (method, operation) in item.as_object().unwrap() {
+            if !["get", "post", "put", "patch", "delete"].contains(&method.as_str()) {
+                continue;
+            }
+            let method: axum::http::Method = method.to_uppercase().parse().unwrap();
+            let open = operation["security"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r.as_object().is_some_and(|r| r.is_empty()));
+            let uri: String = path
+                .split('/')
+                .map(|s| if s.starts_with('{') { "1" } else { s })
+                .collect::<Vec<_>>()
+                .join("/");
+            let body = (method != axum::http::Method::GET).then(|| json!({}));
+            let reply = app.call(method.clone(), &uri, &Auth::None, body).await;
+            let refused = reply.status == StatusCode::UNAUTHORIZED;
+            if refused == open {
+                wrong.push(format!(
+                    "{method} {path} ({}): documented {}, answered {}",
+                    operation["operationId"].as_str().unwrap_or("?"),
+                    if open { "open" } else { "signed-in only" },
+                    reply.status,
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

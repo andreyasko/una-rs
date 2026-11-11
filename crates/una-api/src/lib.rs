@@ -4,6 +4,8 @@
 mod doc;
 mod health;
 mod layers;
+mod problem_codes;
+mod spec;
 mod system;
 
 use std::sync::Arc;
@@ -20,6 +22,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_scalar::{Scalar, Servable};
 
 pub use doc::ApiDoc;
+pub use problem_codes::PROBLEM_CODES;
 pub use system::SystemModule;
 
 pub const API_PREFIX: &str = "/api/v1";
@@ -29,6 +32,7 @@ pub fn app(kernel: &mut Kernel) -> Router {
     let state = kernel.state().clone();
     let config = state.config().clone();
     let (api, doc) = document(kernel.take_routes()).split_for_parts();
+    let doc = spec::complete(doc);
     let internal = ApiRouter(api.clone().with_state(state.clone()));
     state.set_internal_api(internal.clone());
     let doc_json: Arc<[u8]> = serde_json::to_vec(&doc).unwrap_or_default().into();
@@ -78,7 +82,7 @@ pub fn openapi(registry: Registry) -> OpenApiDoc {
             )
         })
         .collect();
-    let mut doc = document(registry.into_routes()).into_openapi();
+    let mut doc = spec::complete(document(registry.into_routes()).into_openapi());
     doc.extensions
         .get_or_insert_with(Default::default)
         .insert("x-una-blocks".to_owned(), serde_json::Value::Object(blocks));

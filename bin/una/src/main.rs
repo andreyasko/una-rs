@@ -413,6 +413,66 @@ mod tests {
         assert!(clashes.is_empty(), "schema names used twice: {clashes:#?}");
     }
 
+    /// Every problem `code` the source returns is in `una_api::PROBLEM_CODES`,
+    /// so the document's `ProblemCode` enum names all of them. Codes passed
+    /// through a variable aren't seen; list those by hand.
+    #[test]
+    fn problem_codes_are_listed() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut missing = std::collections::BTreeSet::new();
+        for dir in ["crates", "modules", "bin"] {
+            for file in rust_files(&root.join(dir)) {
+                let text = std::fs::read_to_string(&file).unwrap();
+                for code in problem_codes(&text) {
+                    if !una_api::PROBLEM_CODES.contains(&code.as_str()) {
+                        missing.insert(code);
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "add to PROBLEM_CODES: {missing:?}");
+    }
+
+    /// The literal codes in `text`: the reasons given to `forbidden`,
+    /// `conflict`, `unauthenticated_because` and `taken`, and the codes of
+    /// `ApiError::new(StatusCode::…, "…")`.
+    fn problem_codes(text: &str) -> Vec<String> {
+        let mut codes = Vec::new();
+        let literal = |rest: &str| -> Option<String> {
+            let rest = rest.trim_start().strip_prefix('"')?;
+            let code = rest.split('"').next()?;
+            code.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                .then(|| code.to_owned())
+        };
+        for call in [
+            "forbidden(",
+            "conflict(",
+            "unauthenticated_because(",
+            "reason: ",
+        ] {
+            for (at, _) in text.match_indices(call) {
+                codes.extend(literal(&text[at + call.len()..]));
+            }
+        }
+        for (at, _) in text.match_indices("taken(") {
+            let rest = &text[at + "taken(".len()..];
+            if let Some((_, after)) = rest.split_once(',') {
+                codes.extend(literal(after));
+            }
+        }
+        for (at, _) in text.match_indices("StatusCode::") {
+            let rest = &text[at + "StatusCode::".len()..];
+            let name_len = rest
+                .find(|c: char| !c.is_ascii_uppercase() && c != '_')
+                .unwrap_or(0);
+            if let Some(after) = rest[name_len..].trim_start().strip_prefix(',') {
+                codes.extend(literal(after));
+            }
+        }
+        codes
+    }
+
     fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
         let mut out = Vec::new();
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {

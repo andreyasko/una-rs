@@ -382,7 +382,8 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
             placed = true;
         }
         // Conflicts that belong to one field.
-        const owner = { email_taken: 'email', handle_taken: 'handle', invalid_credentials: 'current_password' }[problem?.code ?? ''];
+        const owners: Record<string, string> = { email_taken: 'email', handle_taken: 'handle', invalid_credentials: 'current_password' };
+        const owner = owners[problem?.code ?? ''];
         if (!placed && owner && shown.some((f) => f.name === owner)) {
             // Settings ask only for the current password, so it's that one that's wrong.
             const code = owner === 'current_password' ? 'wrong_password' : problem!.code;

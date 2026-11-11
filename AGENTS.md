@@ -15,7 +15,8 @@ una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate
 - **Errors.** Services return `una_core::Result`. Handlers return `ApiResult<T>`, and errors render as RFC 9457 problem documents with a stable `code`. Internal error details are logged, never sent to clients. The server never sends translated prose: clients localize from `code`.
 - **HTTP.**
   - Use the `Json`, `Query` and `Path` extractors from `una_kernel::http` so their rejections render as problems too.
-  - Every route needs `#[utoipa::path]`, an `operation_id` and a tag.
+  - Every route needs `#[utoipa::path]`, an `operation_id` and a tag. A route guests may call says so with `security((), ("session" = []), ("bearer" = []))`; every other route requires a session, and `documented_security_matches_what_routes_require` in the guardrails checks both.
+  - A new problem `code` goes in `una_api::PROBLEM_CODES`, which the document publishes as `ProblemCode`; `problem_codes_are_listed` fails for one that's missing.
   - Mutations use POST, PUT, PATCH or DELETE, never GET.
   - Lists take `PageRequest` and return `Page<T>`: a keyset cursor, never an offset.
 - **Who's asking.** Take `una_identity::Viewer` (signed in) or `MaybeViewer` (guests too) as a handler argument. Check permissions with `state.ext::<una_acl::Acl>().check(&viewer.roles, PERMISSION)`, or `consume` when the permission has a quota. Declare permissions with `Registrar::permission`.

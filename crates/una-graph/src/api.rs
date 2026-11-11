@@ -401,7 +401,7 @@ pub struct Relation {
 
 /// Counts for a profile, and the viewer's relation to it.
 #[utoipa::path(
-    get, path = "/profiles/{id}/connections", tag = "graph", operation_id = "getConnections",
+    get, path = "/profiles/{id}/connections", tag = "graph", operation_id = "getConnections", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path)),
     responses((status = 200, body = Connections), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -494,7 +494,7 @@ fn bounds(request: &PageRequest) -> Result<(Option<DateTime<Utc>>, i64)> {
 }
 
 /// Profiles following this one, newest first.
-#[utoipa::path(get, path = "/profiles/{id}/followers", tag = "graph", operation_id = "listFollowers", params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<Connected>)))]
+#[utoipa::path(get, path = "/profiles/{id}/followers", tag = "graph", operation_id = "listFollowers", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<Connected>)))]
 async fn followers(
     State(state): State<AppState>,
     Path(id): Path<Id>,
@@ -526,7 +526,7 @@ async fn followers(
 }
 
 /// Profiles this one follows, newest first.
-#[utoipa::path(get, path = "/profiles/{id}/following", tag = "graph", operation_id = "listFollowing", params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<Connected>)))]
+#[utoipa::path(get, path = "/profiles/{id}/following", tag = "graph", operation_id = "listFollowing", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<Connected>)))]
 async fn following_list(
     State(state): State<AppState>,
     Path(id): Path<Id>,
@@ -558,7 +558,7 @@ async fn following_list(
 }
 
 /// This profile's friends, newest friendship first.
-#[utoipa::path(get, path = "/profiles/{id}/friends", tag = "graph", operation_id = "listFriends", params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<Connected>)))]
+#[utoipa::path(get, path = "/profiles/{id}/friends", tag = "graph", operation_id = "listFriends", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<Connected>)))]
 async fn friends(
     State(state): State<AppState>,
     Path(id): Path<Id>,

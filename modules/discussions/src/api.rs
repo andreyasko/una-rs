@@ -255,7 +255,7 @@ async fn create_discussion(
 /// mark it read: clients call `PUT /discussions/{id}/read` once the
 /// replies have been shown.
 #[utoipa::path(
-    get, path = "/discussions/{id}", tag = "discussions", operation_id = "getDiscussion",
+    get, path = "/discussions/{id}", tag = "discussions", operation_id = "getDiscussion", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path)),
     responses((status = 200, body = Discussion), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -691,7 +691,7 @@ pub struct Participant {
 
 /// The people replying most, up to 20.
 #[utoipa::path(
-    get, path = "/discussions/{id}/participants", tag = "discussions", operation_id = "listDiscussionParticipants",
+    get, path = "/discussions/{id}/participants", tag = "discussions", operation_id = "listDiscussionParticipants", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path)),
     responses((status = 200, body = Vec<Participant>), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]

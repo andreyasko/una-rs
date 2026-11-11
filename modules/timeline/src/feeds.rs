@@ -424,7 +424,7 @@ async fn home(
 }
 
 /// Public items as they're posted, after any sticky activities.
-#[utoipa::path(get, path = "/feeds/public", tag = "timeline", operation_id = "publicFeed", params(FeedQuery), responses((status = 200, body = Page<Activity>)))]
+#[utoipa::path(get, path = "/feeds/public", tag = "timeline", operation_id = "publicFeed", security((), ("session" = []), ("bearer" = [])), params(FeedQuery), responses((status = 200, body = Page<Activity>)))]
 async fn public(
     State(state): State<AppState>,
     viewer: MaybeViewer,
@@ -437,7 +437,7 @@ async fn public(
 
 /// Recent posts with the most reactions, replies and reposts, cooling
 /// down with age. Scores are refreshed every few minutes.
-#[utoipa::path(get, path = "/feeds/hot", tag = "timeline", operation_id = "hotFeed", params(FeedQuery), responses((status = 200, body = Page<Activity>)))]
+#[utoipa::path(get, path = "/feeds/hot", tag = "timeline", operation_id = "hotFeed", security((), ("session" = []), ("bearer" = [])), params(FeedQuery), responses((status = 200, body = Page<Activity>)))]
 async fn hot(
     State(state): State<AppState>,
     viewer: MaybeViewer,
@@ -484,7 +484,7 @@ struct Mixed {
 
 /// The home feed (the public feed for guests) mixed with the hot feed by
 /// the site's ranker; by default two home items, then one hot item.
-#[utoipa::path(get, path = "/feeds/for-you", tag = "timeline", operation_id = "forYouFeed", params(FeedQuery), responses((status = 200, body = Page<Activity>)))]
+#[utoipa::path(get, path = "/feeds/for-you", tag = "timeline", operation_id = "forYouFeed", security((), ("session" = []), ("bearer" = [])), params(FeedQuery), responses((status = 200, body = Page<Activity>)))]
 async fn for_you(
     State(state): State<AppState>,
     viewer: MaybeViewer,
@@ -545,7 +545,7 @@ async fn for_you(
 /// owns and what the profile posted or reposted elsewhere, newest first.
 /// Anonymous items never appear on their author's timeline.
 #[utoipa::path(
-    get, path = "/profiles/{id}/timeline", tag = "timeline", operation_id = "profileTimeline",
+    get, path = "/profiles/{id}/timeline", tag = "timeline", operation_id = "profileTimeline", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), FeedQuery), responses((status = 200, body = Page<Activity>)),
 )]
 async fn timeline(

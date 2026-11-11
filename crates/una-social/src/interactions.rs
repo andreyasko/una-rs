@@ -80,7 +80,7 @@ pub struct Summary {
 
 /// The reaction kinds this site offers, in display order; the first is the
 /// one a plain tap gives.
-#[utoipa::path(get, path = "/reactions", tag = "social", operation_id = "listReactionKinds", responses((status = 200, body = Vec<String>)))]
+#[utoipa::path(get, path = "/reactions", tag = "social", operation_id = "listReactionKinds", security((), ("session" = []), ("bearer" = [])), responses((status = 200, body = Vec<String>)))]
 async fn reaction_kinds(State(state): State<AppState>) -> ApiResult<Json<Vec<String>>> {
     Ok(Json(
         state.settings().get::<SocialSettings>().reactions.clone(),
@@ -89,7 +89,7 @@ async fn reaction_kinds(State(state): State<AppState>) -> ApiResult<Json<Vec<Str
 
 /// Counters for an item and the viewer's own reaction, vote and favorite.
 #[utoipa::path(
-    get, path = "/content/{id}/social", tag = "social", operation_id = "getSocialSummary",
+    get, path = "/content/{id}/social", tag = "social", operation_id = "getSocialSummary", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path)),
     responses((status = 200, body = Summary), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -303,7 +303,7 @@ struct PeopleCursor(DateTime<Utc>, Id);
 /// Who reacted, newest first. Profiles the viewer can't interact with
 /// (blocked either way) are left out.
 #[utoipa::path(
-    get, path = "/content/{id}/reactions", tag = "social", operation_id = "listReactions",
+    get, path = "/content/{id}/reactions", tag = "social", operation_id = "listReactions", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), PeopleQuery),
     responses((status = 200, body = Page<ReactedBy>)),
 )]
@@ -568,7 +568,7 @@ async fn my_favorites(
 }
 
 /// Counts a view. Each viewer (account, or address for guests) counts once a day.
-#[utoipa::path(post, path = "/content/{id}/view", tag = "social", operation_id = "recordView", params(("id" = Id, Path)), responses((status = 204)))]
+#[utoipa::path(post, path = "/content/{id}/view", tag = "social", operation_id = "recordView", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)), responses((status = 204)))]
 async fn record_view(
     State(state): State<AppState>,
     viewer: MaybeViewer,

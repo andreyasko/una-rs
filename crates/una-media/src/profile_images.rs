@@ -205,7 +205,7 @@ pub struct ImageQuery {
 /// Serves a profile's avatar or cover. Profile pictures are public: anyone
 /// may load the pictures of an active profile.
 #[utoipa::path(
-    get, path = "/images/{id}", tag = "media", operation_id = "getImage",
+    get, path = "/images/{id}", tag = "media", operation_id = "getImage", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), ImageQuery),
     responses((status = 200, description = "The image."), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]

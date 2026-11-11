@@ -287,7 +287,7 @@ pub struct Member {
 struct Cursor(DateTime<Utc>, Id);
 
 /// A group's members, newest first.
-#[utoipa::path(get, path = "/groups/{id}/members", tag = "groups", operation_id = "listGroupMembers", params(("id" = Id, Path), MembersQuery), responses((status = 200, body = Page<Member>)))]
+#[utoipa::path(get, path = "/groups/{id}/members", tag = "groups", operation_id = "listGroupMembers", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path), MembersQuery), responses((status = 200, body = Page<Member>)))]
 async fn list_members(
     State(state): State<AppState>,
     viewer: MaybeViewer,

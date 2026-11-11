@@ -156,7 +156,7 @@ async fn apply_limits(conn: &mut PgConnection, tree: &Tree, root: Id) -> Result<
 
 /// Categories the viewer may see, in display order. Build the tree from
 /// `parent_id`.
-#[utoipa::path(get, path = "/discussions/categories", tag = "discussions", operation_id = "listDiscussionCategories", responses((status = 200, body = Vec<Category>)))]
+#[utoipa::path(get, path = "/discussions/categories", tag = "discussions", operation_id = "listDiscussionCategories", security((), ("session" = []), ("bearer" = [])), responses((status = 200, body = Vec<Category>)))]
 async fn list_categories(
     State(state): State<AppState>,
     viewer: MaybeViewer,

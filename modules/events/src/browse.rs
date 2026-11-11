@@ -73,7 +73,7 @@ struct Key {
 }
 
 /// Published events the viewer may see.
-#[utoipa::path(get, path = "/events", tag = "events", operation_id = "listEvents", params(ListQuery), responses((status = 200, body = Page<Event>)))]
+#[utoipa::path(get, path = "/events", tag = "events", operation_id = "listEvents", security((), ("session" = []), ("bearer" = [])), params(ListQuery), responses((status = 200, body = Page<Event>)))]
 async fn list_events(
     State(state): State<AppState>,
     viewer: MaybeViewer,

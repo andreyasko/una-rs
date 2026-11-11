@@ -58,7 +58,7 @@ pub struct Registered {
     post,
     path = "/auth/register",
     tag = "auth",
-    operation_id = "register",
+    operation_id = "register", security((), ("session" = []), ("bearer" = [])),
     request_body = RegisterRequest,
     responses(
         (status = 201, body = Registered),
@@ -338,7 +338,7 @@ pub enum LoginResult {
     post,
     path = "/auth/login",
     tag = "auth",
-    operation_id = "login",
+    operation_id = "login", security((), ("session" = []), ("bearer" = [])),
     request_body = LoginRequest,
     responses(
         (status = 200, body = LoginResult),
@@ -475,7 +475,7 @@ pub struct TwoFactorRequest {
     post,
     path = "/auth/2fa/verify",
     tag = "auth",
-    operation_id = "verifyTwoFactor",
+    operation_id = "verifyTwoFactor", security((), ("session" = []), ("bearer" = [])),
     request_body = TwoFactorRequest,
     responses(
         (status = 200, body = LoginResult),
@@ -586,7 +586,7 @@ pub(crate) async fn check_second_factor(
 }
 
 /// Ends the current session.
-#[utoipa::path(post, path = "/auth/logout", tag = "auth", operation_id = "logout", responses((status = 204)))]
+#[utoipa::path(post, path = "/auth/logout", tag = "auth", operation_id = "logout", security((), ("session" = []), ("bearer" = [])), responses((status = 204)))]
 pub(crate) async fn logout(
     State(state): State<AppState>,
     viewer: MaybeViewer,
@@ -621,7 +621,7 @@ pub struct TokenRequest {
     post,
     path = "/auth/email/verify",
     tag = "auth",
-    operation_id = "verifyEmail",
+    operation_id = "verifyEmail", security((), ("session" = []), ("bearer" = [])),
     request_body = TokenRequest,
     responses(
         (status = 204),
@@ -709,7 +709,7 @@ pub struct ForgotPasswordRequest {
 
 /// Emails a reset link if an account uses that address. Always answers 202
 /// so it can't be used to find out which emails have accounts.
-#[utoipa::path(post, path = "/auth/password/forgot", tag = "auth", operation_id = "forgotPassword", request_body = ForgotPasswordRequest, responses((status = 202)))]
+#[utoipa::path(post, path = "/auth/password/forgot", tag = "auth", operation_id = "forgotPassword", security((), ("session" = []), ("bearer" = [])), request_body = ForgotPasswordRequest, responses((status = 202)))]
 pub(crate) async fn forgot_password(
     State(state): State<AppState>,
     ip: ClientIp,
@@ -772,7 +772,7 @@ pub struct ResetPasswordRequest {
     post,
     path = "/auth/password/reset",
     tag = "auth",
-    operation_id = "resetPassword",
+    operation_id = "resetPassword", security((), ("session" = []), ("bearer" = [])),
     request_body = ResetPasswordRequest,
     responses(
         (status = 204),

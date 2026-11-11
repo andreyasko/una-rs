@@ -778,7 +778,7 @@ async fn create_video(
 
 /// A photo the viewer may see, with its description.
 #[utoipa::path(
-    get, path = "/photos/{id}", tag = "photos", operation_id = "getPhoto", params(("id" = Id, Path)),
+    get, path = "/photos/{id}", tag = "photos", operation_id = "getPhoto", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)),
     responses((status = 200, body = FileItem), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_photo(
@@ -791,7 +791,7 @@ async fn get_photo(
 
 /// A video the viewer may see, with its description.
 #[utoipa::path(
-    get, path = "/videos/{id}", tag = "videos", operation_id = "getVideo", params(("id" = Id, Path)),
+    get, path = "/videos/{id}", tag = "videos", operation_id = "getVideo", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)),
     responses((status = 200, body = FileItem), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_video(
@@ -804,7 +804,7 @@ async fn get_video(
 
 /// A file the viewer may see, with its description and download.
 #[utoipa::path(
-    get, path = "/files/{id}", tag = "files", operation_id = "getFileItem", params(("id" = Id, Path)),
+    get, path = "/files/{id}", tag = "files", operation_id = "getFileItem", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)),
     responses((status = 200, body = FileItem), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_file(

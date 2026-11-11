@@ -258,7 +258,7 @@ pub struct InviteCheck {
 /// Whether an invitation code can still be used, for the sign-up page.
 /// Marks the invitation seen.
 #[utoipa::path(
-    post, path = "/invites/check", tag = "invites", operation_id = "checkInvite",
+    post, path = "/invites/check", tag = "invites", operation_id = "checkInvite", security((), ("session" = []), ("bearer" = [])),
     request_body = CheckInvite,
     responses((status = 200, body = InviteCheck), (status = 429, body = Problem, content_type = "application/problem+json")),
 )]
@@ -305,7 +305,7 @@ pub struct NewRequest {
 /// Asks for an invitation, while joining is invite-only and requests are
 /// open. Answers the same whether or not the address already asked.
 #[utoipa::path(
-    post, path = "/invites/requests", tag = "invites", operation_id = "requestInvite",
+    post, path = "/invites/requests", tag = "invites", operation_id = "requestInvite", security((), ("session" = []), ("bearer" = [])),
     request_body = NewRequest,
     responses(
         (status = 202, description = "Received."),

@@ -216,7 +216,7 @@ struct Cursor(Id);
 
 /// Visible items carrying a tag, newest first.
 #[utoipa::path(
-    get, path = "/tags/{tag}/content", tag = "social", operation_id = "listTagged",
+    get, path = "/tags/{tag}/content", tag = "social", operation_id = "listTagged", security((), ("session" = []), ("bearer" = [])),
     params(("tag" = String, Path), PageRequest),
     responses((status = 200, body = Page<TaggedItem>)),
 )]

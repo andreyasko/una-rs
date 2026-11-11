@@ -379,7 +379,7 @@ async fn load_poll(state: &AppState, ctx: &ViewerCtx, content_id: Id) -> Result<
 }
 
 #[utoipa::path(
-    get, path = "/polls/{id}", tag = "social", operation_id = "getPoll",
+    get, path = "/polls/{id}", tag = "social", operation_id = "getPoll", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path)),
     responses((status = 200, body = Poll), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]

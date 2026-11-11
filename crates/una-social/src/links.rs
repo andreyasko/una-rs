@@ -749,7 +749,7 @@ async fn preview(
 
 /// A preview's picture. Previews come from public pages, so anyone may load it.
 #[utoipa::path(
-    get, path = "/link-previews/{id}/image", tag = "social", operation_id = "getLinkPreviewImage",
+    get, path = "/link-previews/{id}/image", tag = "social", operation_id = "getLinkPreviewImage", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path)),
     responses((status = 200, description = "The image."), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]

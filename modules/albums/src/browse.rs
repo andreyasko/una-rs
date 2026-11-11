@@ -66,7 +66,7 @@ pub struct ListBlock {
 }
 
 /// Albums the viewer may see.
-#[utoipa::path(get, path = "/albums", tag = "albums", operation_id = "listAlbums", params(ListQuery), responses((status = 200, body = Page<Album>)))]
+#[utoipa::path(get, path = "/albums", tag = "albums", operation_id = "listAlbums", security((), ("session" = []), ("bearer" = [])), params(ListQuery), responses((status = 200, body = Page<Album>)))]
 async fn list_albums(
     State(state): State<AppState>,
     viewer: MaybeViewer,
@@ -135,7 +135,7 @@ struct ItemKey {
 /// An album's photos and videos the viewer may see, in the album's order.
 /// Its author also sees videos still being processed.
 #[utoipa::path(
-    get, path = "/albums/{id}/items", tag = "albums", operation_id = "listAlbumItems",
+    get, path = "/albums/{id}/items", tag = "albums", operation_id = "listAlbumItems", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), ItemsQuery),
     responses((status = 200, body = Page<FileItem>), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]

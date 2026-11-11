@@ -130,7 +130,7 @@ pub(crate) async fn create_profile(
     get,
     path = "/profiles/{id}",
     tag = "profiles",
-    operation_id = "getProfile",
+    operation_id = "getProfile", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path)),
     responses((status = 200, body = Profile), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -170,7 +170,7 @@ pub(crate) async fn get_editable_profile(
     get,
     path = "/profiles/by-handle/{handle}",
     tag = "profiles",
-    operation_id = "getProfileByHandle",
+    operation_id = "getProfileByHandle", security((), ("session" = []), ("bearer" = [])),
     params(("handle" = String, Path)),
     responses((status = 200, body = Profile), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -374,7 +374,7 @@ struct PersonRow {
 /// Active people (person profiles): everyone, newest first, or only the
 /// featured ones, most recently featured first. People the viewer blocked,
 /// or who blocked them, are left out.
-#[utoipa::path(get, path = "/people", tag = "profiles", operation_id = "listPeople", params(PeopleQuery), responses((status = 200, body = Page<Profile>)))]
+#[utoipa::path(get, path = "/people", tag = "profiles", operation_id = "listPeople", security((), ("session" = []), ("bearer" = [])), params(PeopleQuery), responses((status = 200, body = Page<Profile>)))]
 pub(crate) async fn list_people(
     State(state): State<AppState>,
     viewer: MaybeViewer,

@@ -53,7 +53,7 @@ pub struct ModuleInfo {
     get,
     path = "/system/info",
     tag = "system",
-    operation_id = "getSystemInfo",
+    operation_id = "getSystemInfo", security((), ("session" = []), ("bearer" = [])),
     responses((status = 200, body = SystemInfo)),
 )]
 async fn info(State(state): State<AppState>) -> Json<SystemInfo> {
@@ -87,7 +87,7 @@ pub struct MessageCatalog {
     get,
     path = "/i18n/{locale}",
     tag = "system",
-    operation_id = "getMessageCatalog",
+    operation_id = "getMessageCatalog", security((), ("session" = []), ("bearer" = [])),
     params(("locale" = String, Path, description = "BCP 47 language tag, for example `en` or `pt-BR`.")),
     responses(
         (status = 200, body = MessageCatalog),

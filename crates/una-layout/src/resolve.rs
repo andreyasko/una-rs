@@ -164,7 +164,7 @@ fn is_sign_in_form(block: &BlockRow) -> bool {
 /// platform. Blocks from disabled modules are left out; a block whose data
 /// fails carries the error instead.
 #[utoipa::path(
-    get, path = "/layout/resolve", tag = "layout", operation_id = "resolvePage", params(ResolveQuery),
+    get, path = "/layout/resolve", tag = "layout", operation_id = "resolvePage", security((), ("session" = []), ("bearer" = [])), params(ResolveQuery),
     responses((status = 200, body = ResolvedPage), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn resolve(
@@ -540,7 +540,7 @@ pub struct MenuQuery {
 
 /// A menu's items the viewer may see on this platform.
 #[utoipa::path(
-    get, path = "/layout/menus/{name}", tag = "layout", operation_id = "getMenu", params(("name" = String, Path), MenuQuery),
+    get, path = "/layout/menus/{name}", tag = "layout", operation_id = "getMenu", security((), ("session" = []), ("bearer" = [])), params(("name" = String, Path), MenuQuery),
     responses((status = 200, body = Menu), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn menu(

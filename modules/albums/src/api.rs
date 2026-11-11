@@ -224,7 +224,7 @@ async fn create_album(
 
 /// An album the viewer may see, with its description.
 #[utoipa::path(
-    get, path = "/albums/{id}", tag = "albums", operation_id = "getAlbum", params(("id" = Id, Path)),
+    get, path = "/albums/{id}", tag = "albums", operation_id = "getAlbum", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path)),
     responses((status = 200, body = Album), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn get_album(

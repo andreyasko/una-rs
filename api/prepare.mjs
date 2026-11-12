@@ -14,34 +14,9 @@ const here = new URL(".", import.meta.url);
 const doc = JSON.parse(readFileSync(new URL("../openapi.json", here), "utf8"));
 const METHODS = ["get", "put", "post", "delete", "patch", "options", "head", "trace"];
 
-const shims = {
-  // OpenAPI requires `description` on every response. Both generators
-  // stop on its absence: openapi-generator's validation (444 errors) and
-  // OpenAPIKit's parser.
-  "response-description"() {
-    let n = 0;
-    for (const item of Object.values(doc.paths)) {
-      for (const method of METHODS) {
-        for (const [status, response] of Object.entries(item[method]?.responses ?? {})) {
-          if (response.description === undefined && response.$ref === undefined) {
-            response.description = `Status ${status}.`;
-            n += 1;
-          }
-        }
-      }
-    }
-    return n;
-  },
-  // openapi-generator's validator wants `identifier` (or `url`) on a 3.1
-  // license. The specification makes both optional, so this one is the
-  // validator being strict; an SPDX identifier is cheap to add all the same.
-  "license-identifier"() {
-    const license = doc.info?.license;
-    if (!license || license.identifier !== undefined || license.url !== undefined) return 0;
-    license.identifier = "MIT";
-    return 1;
-  },
-};
+// None today: 0.5c gave every response a description and the license an
+// identifier, which were the two.
+const shims = {};
 
 let stale = false;
 for (const [name, apply] of Object.entries(shims)) {

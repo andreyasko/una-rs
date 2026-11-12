@@ -33,6 +33,13 @@ use utoipa::OpenApi;
         (name = "timeline", description = "Feed posts, reposts, and the home, public, hot, For You and profile feeds."),
         (name = "invites", description = "Invitations to join, invite-only sign-up and requests for an invitation."),
         (name = "layout", description = "Server-driven pages and menus, form schemas, and their editing for Studio."),
+        (name = "agents", description = "AI agents: providers, tools, runs and chat threads."),
+        (name = "albums", description = "Albums of photos, videos and files."),
+        (name = "events", description = "Events with dates, places and attendance."),
+        (name = "files", description = "Shared files."),
+        (name = "messages", description = "Direct and group conversations."),
+        (name = "photos", description = "Photos."),
+        (name = "videos", description = "Videos, uploaded or embedded."),
     ),
     components(schemas(Problem, FieldError)),
 )]

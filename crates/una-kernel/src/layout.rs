@@ -147,7 +147,8 @@ pub enum Widget {
 pub struct FieldHint {
     pub field: &'static str,
     pub widget: Widget,
-    /// A GET endpoint under `/api/v1` listing the choices.
+    /// A GET path of the API, relative to its server (`/api/v1`), listing
+    /// the choices.
     pub options: Option<&'static str>,
     /// Where an edit form's value comes from in the item, when it isn't the
     /// field's own name (see [`FormSpec::source`]).

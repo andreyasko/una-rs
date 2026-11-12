@@ -13,24 +13,11 @@ functions: [nullLast]
 
 rules:
   # Recommended rules turned off because they fail today and the fix belongs
-  # to another step. The number is the count of violations on the document
-  # as of 0.5b (273 operations). docs/api-clients.md has the same list.
+  # to another step. The number is the count of violations on the document.
+  # docs/api-clients.md has the same list.
   #
-  # 444: every response written by a route annotation has no `description`,
-  # which OpenAPI requires (only the shared ones spec.rs adds have one).
-  # Nothing else fails this rule, but it is the rule that validates the
-  # document's structure, so turn it back on as soon as spec.rs fills
-  # the descriptions in. Until then openapi-generator's and OpenAPIKit's
-  # own validation (the Kotlin and Swift checks) cover structure.
-  oas3-schema: off
   # 272: operations without a description (0.5e, with the changelog).
   operation-description: off
-  # 62: operations whose tag isn't declared in the top-level `tags`
-  # (18 tags are declared; modules added later never were).
-  operation-tag-defined: off
-  # 15: item schemas no `$ref` reaches, because each `Page_<T>` repeats
-  # its item inline (0.5c: make `Page_<T>.items` refer to `<T>`).
-  oas3-unused-component: off
   # 1: `info.contact` is absent on purpose while the project is private.
   info-contact: off
   # Not in the recommended set, so already off; counted for whoever takes
@@ -71,11 +58,17 @@ rules:
     severity: error
     given: "$.paths[*][get,put,post,delete,patch,options,head,trace].responses.default.content"
     then: { field: application/problem+json, function: truthy }
-  una-no-type-array:
-    description: "A nullable is `oneOf: [<schema>, {type: \"null\"}]`, never `type: [..., \"null\"]`."
+  una-null-one-of-is-a-reference:
+    description: "A nullable with a type is `type: [<type>, \"null\"]`; `oneOf` with `{type: \"null\"}` is only for a `$ref`."
     severity: error
-    given: "$..type"
-    then: { function: schema, functionOptions: { schema: { not: { type: array } } } }
+    resolved: false
+    given: "$..oneOf[?(@.type == 'null')]^"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          items: { anyOf: [{ required: ["$ref"] }, { properties: { type: { const: "null" } }, required: [type] }] }
   una-null-last:
     description: "In a oneOf, `{type: \"null\"}` appears once and comes last."
     severity: error

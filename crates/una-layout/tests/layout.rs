@@ -562,11 +562,11 @@ async fn forms_describe_request_bodies(pool: PgPool) {
     );
     assert_eq!(
         form["fields"][2],
-        json!({ "field": "body_html", "widget": "rich_text" })
+        json!({ "field": "body_html", "widget": "rich_text", "options": null, "accept": null })
     );
     assert_eq!(
         form["fields"][5],
-        json!({ "field": "category_id", "widget": "select", "options": "/posts/categories" })
+        json!({ "field": "category_id", "widget": "select", "options": "/posts/categories", "accept": null })
     );
     assert_eq!(
         app.get("/api/v1/forms/posts.new", &Auth::None).await.body["allowed"],
@@ -1331,9 +1331,15 @@ async fn blocks_keep_their_design_per_screen(pool: PgPool) {
             "hidden_on": ["mobile-app"],
             "title_hidden_on": ["phone"],
             "bg_hidden_on": ["tablet", "desktop"],
+            "rounded_on": null,
+            "view": null,
+            "more_path": null,
         })
     );
-    assert_eq!(blocks[1]["design"], json!({}));
+    assert_eq!(
+        blocks[1]["design"],
+        json!({ "frame": null, "rounded_on": null, "view": null, "more_path": null })
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1531,7 +1537,7 @@ async fn explore_shows_what_staff_feature_in_rows(pool: PgPool) {
     let row = block(&explore, "identity.people");
     assert_eq!(
         row["design"],
-        json!({ "view": "row", "more_path": "/people" })
+        json!({ "frame": null, "rounded_on": null, "view": "row", "more_path": "/people" })
     );
     assert_eq!(row["data"]["items"][0]["id"], ana.profile_id.to_string());
     assert_eq!(

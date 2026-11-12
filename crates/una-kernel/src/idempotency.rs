@@ -82,7 +82,8 @@ pub(crate) async fn check(State(state): State<AppState>, request: Request, next:
         return next.run(request).await;
     }
     // Sign-in and session answers carry credentials, which aren't stored.
-    if request.uri().path().starts_with("/api/v1/auth/") {
+    // This runs inside the nested API router, which strips its prefix.
+    if request.uri().path().starts_with("/auth/") {
         return next.run(request).await;
     }
     // Uploads stream their bodies; they're made idempotent by upload sessions.

@@ -1121,7 +1121,7 @@ async fn sync_sends_the_badge_changes_and_tombstones(pool: PgPool) {
     let gone = sync(&app, &ana, json!({ "holds": hold(&version) })).await;
     assert_eq!(
         conversation_changes(&gone),
-        [json!({ "type": "conversation", "id": id, "gone": true })]
+        [json!({ "type": "conversation", "id": id, "version": null, "data": null, "gone": true })]
     );
 
     // Leaving a group: a tombstone, also through the cursor.
@@ -1139,7 +1139,9 @@ async fn sync_sends_the_badge_changes_and_tombstones(pool: PgPool) {
     let left = sync(&app, &ana, json!({ "cursor": before })).await;
     assert_eq!(
         conversation_changes(&left),
-        [json!({ "type": "conversation", "id": group, "gone": true })]
+        [
+            json!({ "type": "conversation", "id": group, "version": null, "data": null, "gone": true })
+        ]
     );
     let held = json!([{ "type": "conversation", "id": group, "version": held }]);
     let left = sync(&app, &ana, json!({ "holds": held })).await;

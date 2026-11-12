@@ -1119,6 +1119,8 @@ async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
 /// `401` from exactly the operations whose security doesn't allow anonymous
 /// access, so clients know which calls need a session without trying.
 /// An open route says so with `security((), ("session" = []), ("bearer" = []))`.
+/// One that takes another credential names its scheme, and its `401` is its
+/// own: only a route that wants a session answers `unauthenticated`.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn documented_security_matches_what_routes_require(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
@@ -1145,7 +1147,13 @@ async fn documented_security_matches_what_routes_require(pool: PgPool) {
             let body = (method != axum::http::Method::GET).then(|| json!({}));
             let reply = app.call(method.clone(), &uri, &Auth::None, body).await;
             let refused = reply.status == StatusCode::UNAUTHORIZED;
-            if refused == open {
+            let session = operation["security"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| !r["session"].is_null());
+            let wants_session = refused && reply.body["code"] == "unauthenticated";
+            if refused == open || (!open && session != wants_session) {
                 wrong.push(format!(
                     "{method} {path} ({}): documented {}, answered {}",
                     operation["operationId"].as_str().unwrap_or("?"),

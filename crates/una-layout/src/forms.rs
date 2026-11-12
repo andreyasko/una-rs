@@ -35,7 +35,8 @@ pub struct Form {
     pub name: &'static str,
     pub description: &'static str,
     pub method: FormMethod,
-    /// Where to submit, under `/api/v1`; replace `{id}` with the edited item.
+    /// Where to submit: a path from the site's origin, starting with
+    /// `/api/v1`; replace `{id}` with the edited item.
     pub action: String,
     /// JSON Schema of the request body; referenced types are in `$defs`.
     #[schema(value_type = Object)]

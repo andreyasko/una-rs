@@ -245,13 +245,7 @@ async fn reactions_votes_and_favorites(pool: PgPool) {
         summary["mine"],
         json!({ "reaction": "love", "vote": -1, "favorite": true })
     );
-    assert!(
-        app.get(&format!("{base}/social"), &Auth::None)
-            .await
-            .body
-            .get("mine")
-            .is_none()
-    );
+    assert!(app.get(&format!("{base}/social"), &Auth::None).await.body["mine"].is_null());
 
     let people = app
         .get(&format!("{base}/reactions?kind=love"), &Auth::None)

@@ -330,6 +330,7 @@ pub(super) async fn chat(
 /// token; the JSON body is what the agent hears. Runs in the background.
 #[utoipa::path(
     post, path = "/agents/{id}/webhook", tag = "agents", operation_id = "callAgentWebhook",
+    security(("agentKey" = [])),
     params(("id" = Id, Path)), request_body = Value,
     responses((status = 202), (status = 401, body = Problem, content_type = "application/problem+json")),
 )]

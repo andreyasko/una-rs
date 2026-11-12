@@ -40,7 +40,8 @@ pub struct BlockType {
     pub kind: &'static str,
     pub module: &'static str,
     pub description: &'static str,
-    /// The GET route it reads, under `/api/v1`; absent for built-in types.
+    /// The GET path it reads, relative to the API's server (`/api/v1`);
+    /// absent for built-in types.
     pub endpoint: Option<&'static str>,
     pub paged: bool,
     /// JSON Schema of its parameters. Parameters named like a page's

@@ -1,7 +1,9 @@
 //! What the routes' annotations leave out of the API document, added once
 //! for every operation: how to authenticate, the problem every error is,
 //! the codes a problem can carry, the headers every route honours, the
-//! version prefix, and one way of saying a value can be null.
+//! version prefix, and one way of saying a value can be null. What the
+//! document must look like for Swift and Kotlin generators to read it is in
+//! `docs/api-clients.md`.
 
 use una_kernel::http::SESSION_COOKIE;
 use utoipa::openapi::path::Operation;
@@ -13,14 +15,21 @@ use utoipa::openapi::{Components, Content, OpenApi, Ref, RefOr, Response};
 
 use serde_json::{Map, Value, json};
 
+use una_kernel::layout::BlockSpec;
+
 use crate::API_PREFIX;
 use crate::problem_codes::PROBLEM_CODES;
 
 /// The finished document: [`complete`], then what's simpler to say in JSON.
-pub(crate) fn finish(doc: OpenApi) -> Value {
+pub(crate) fn finish(doc: OpenApi, blocks: &[BlockSpec]) -> Value {
     let mut doc = serde_json::to_value(complete(doc)).unwrap_or_default();
+    doc["info"]["license"]["identifier"] = json!("MIT");
+    page_items(&mut doc);
     versioned(&mut doc);
+    block_data(&mut doc, blocks);
+    unions(&mut doc);
     headers(&mut doc);
+    responses(&mut doc);
     nullable(&mut doc);
     always_sent(&mut doc);
     doc
@@ -68,13 +77,13 @@ fn complete_operation(operation: &mut Operation) {
     };
     let responses = &mut operation.responses.responses;
     if !open {
-        responses.entry("401".to_owned()).or_insert_with(|| {
-            problem("Not signed in, or the session has ended: `unauthenticated`, `invalid_token`.")
-        });
+        responses
+            .entry("401".to_owned())
+            .or_insert_with(|| problem(NOT_SIGNED_IN));
     }
     responses
         .entry("default".to_owned())
-        .or_insert_with(|| problem("Any other error, as a problem document."));
+        .or_insert_with(|| problem(ANY_PROBLEM));
 }
 
 fn problem(description: &str) -> RefOr<Response> {
@@ -100,6 +109,10 @@ fn add_components(components: &mut Components) {
     bearer.description =
         Some("An opaque session token from signing in with `client: \"native\"`.".to_owned());
     components.add_security_scheme("bearer", SecurityScheme::Http(bearer));
+    let mut agent_key = Http::new(HttpAuthScheme::Bearer);
+    agent_key.description =
+        Some("An agent's webhook key, from its settings. Not a session.".to_owned());
+    components.add_security_scheme("agentKey", SecurityScheme::Http(agent_key));
     components.schemas.insert(
         "ProblemCode".to_owned(),
         RefOr::T(Schema::Object(
@@ -146,9 +159,10 @@ const UNSAFE: [&str; 4] = ["post", "put", "patch", "delete"];
 ///
 /// - GETs answered with JSON take `If-None-Match`, answer with an `ETag`,
 ///   and may answer `304`.
-/// - Writes take `Idempotency-Key`, except sign-in routes (`/auth/…`), and a
-///   replayed answer says so with `Idempotent-Replayed`.
-/// - Any error may carry `Retry-After`.
+/// - Writes take `Idempotency-Key`, except those the middleware never
+///   records ([`recorded`]), and a replayed answer says so with
+///   `Idempotent-Replayed`.
+/// - `429`, and `409` on a write that takes a key, carry `Retry-After`.
 fn headers(doc: &mut Value) {
     let components = &mut doc["components"];
     components["parameters"] = json!({
@@ -159,8 +173,9 @@ fn headers(doc: &mut Value) {
             "description": "A key the client makes up for this write, so that sending it again after a \
                             dropped connection answers as the first time did instead of doing it twice. \
                             Kept for a day per session; signed-in requests only. The same key with a \
-                            different method, path or body answers `422 idempotency_key_reused`; one \
-                            still running answers `409 idempotency_in_progress`.",
+                            different method, path, query or body answers `422 idempotency_key_reused`; \
+                            one still running answers `409 idempotency_in_progress`. Server errors, \
+                            conflicts and rate limits aren't kept, so those can be retried.",
             "schema": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[!-~]+$" },
         },
         "IfNoneMatch": {
@@ -200,6 +215,10 @@ fn headers(doc: &mut Value) {
             let responses = &mut operation["responses"];
             if let Some(default) = responses.get_mut("default") {
                 default["headers"]["Retry-After"] = header_ref("RetryAfter");
+                default["headers"]["Idempotent-Replayed"] = header_ref("IdempotentReplayed");
+            }
+            if let Some(limited) = responses.get_mut("429") {
+                limited["headers"]["Retry-After"] = header_ref("RetryAfter");
             }
             if get {
                 if responses["200"]["content"]["application/json"].is_null() {
@@ -211,12 +230,20 @@ fn headers(doc: &mut Value) {
                     "headers": { "ETag": header_ref("ETag") },
                 });
                 add_parameter(operation, "IfNoneMatch");
-            } else if !path.starts_with("/auth/") {
+            } else if recorded(path, operation) {
+                let responses = &mut operation["responses"];
                 if let Some(responses) = responses.as_object_mut() {
                     for (status, response) in responses {
-                        if status.starts_with('2') {
+                        // Server errors, conflicts and rate limits aren't stored.
+                        let stored = status.starts_with('2')
+                            || (status.starts_with('4')
+                                && !["408", "409", "425", "429"].contains(&status.as_str()));
+                        if stored {
                             response["headers"]["Idempotent-Replayed"] =
                                 header_ref("IdempotentReplayed");
+                        }
+                        if status == "409" {
+                            response["headers"]["Retry-After"] = header_ref("RetryAfter");
                         }
                     }
                 }
@@ -224,6 +251,30 @@ fn headers(doc: &mut Value) {
             }
         }
     }
+}
+
+/// Whether `una_kernel::idempotency` records this write. It skips sign-in
+/// routes and answers that set cookies, which carry credentials; uploads,
+/// which stream their bodies; streamed answers; and requests that carry no
+/// session, such as an agent's webhook with its own key.
+fn recorded(path: &str, operation: &Value) -> bool {
+    let has = |content: &Value, prefix: &str| {
+        content
+            .as_object()
+            .is_some_and(|c| c.keys().any(|kind| kind.starts_with(prefix)))
+    };
+    let streamed = operation["responses"]
+        .as_object()
+        .is_some_and(|r| r.values().any(|r| has(&r["content"], "text/event-stream")));
+    let session = operation["security"].as_array().is_some_and(|s| {
+        s.iter()
+            .any(|r| !r["session"].is_null() || !r["bearer"].is_null())
+    });
+    session
+        && !streamed
+        && !has(&operation["requestBody"]["content"], "multipart/")
+        && !path.starts_with("/auth/")
+        && path != "/me/delete"
 }
 
 fn header_ref(name: &str) -> Value {
@@ -238,65 +289,32 @@ fn add_parameter(operation: &mut Value, name: &str) {
     }
 }
 
-/// Keywords that describe a value rather than constrain it; they stay
-/// outside the `oneOf` when a schema becomes nullable.
-const ANNOTATIONS: [&str; 8] = [
-    "description",
-    "title",
-    "default",
-    "example",
-    "examples",
-    "deprecated",
-    "readOnly",
-    "writeOnly",
-];
-
-/// One way of saying a value can be null: `oneOf: [<schema>, {type: null}]`.
-/// utoipa writes `type: [<type>, "null"]` for plain values and puts `null`
-/// first in a `oneOf` for references.
+/// One way of saying a value can be null, the one client generators read
+/// (`docs/api-clients.md`): `type: [<type>, "null"]` where the schema has a
+/// type, and `oneOf: [{$ref}, {type: "null"}]`, null last, for a reference,
+/// which can't carry a type. utoipa writes the first, and puts `null` first
+/// in the second.
 fn nullable(value: &mut Value) {
     match value {
         Value::Object(object) => {
-            for child in object.values_mut() {
-                nullable(child);
-            }
-            if let Some(Value::Array(types)) = object.get("type")
-                && types.iter().any(|t| t == "null")
-            {
-                let mut rest: Vec<Value> = types.iter().filter(|t| *t != "null").cloned().collect();
-                let mut inner = Map::new();
-                let mut outer = Map::new();
-                for (key, child) in std::mem::take(object) {
-                    if ANNOTATIONS.contains(&key.as_str()) {
-                        outer.insert(key, child);
-                    } else if key == "enum" {
-                        let values: Vec<Value> = child
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter(|v| !v.is_null())
-                            .cloned()
-                            .collect();
-                        inner.insert(key, Value::Array(values));
-                    } else if key != "type" {
-                        inner.insert(key, child);
-                    }
-                }
-                let kind = if rest.len() == 1 {
-                    rest.remove(0)
-                } else {
-                    Value::Array(rest)
+            object.values_mut().for_each(nullable);
+            let Some(Value::Array(branches)) = object.get_mut("oneOf") else {
+                return;
+            };
+            let Some(at) = branches.iter().position(|b| b["type"] == "null") else {
+                return;
+            };
+            if branches.len() == 2 && branches[1 - at]["type"].is_string() {
+                let Value::Object(mut inner) = branches.swap_remove(1 - at) else {
+                    return;
                 };
-                inner.insert("type".to_owned(), kind);
-                outer.insert(
-                    "oneOf".to_owned(),
-                    json!([Value::Object(inner), { "type": "null" }]),
-                );
-                *object = outer;
-            } else if let Some(Value::Array(branches)) = object.get_mut("oneOf")
-                && let Some(at) = branches.iter().position(|b| b["type"] == "null")
-                && at + 1 != branches.len()
-            {
+                let kind = inner.remove("type").unwrap_or_default();
+                object.remove("oneOf");
+                object.insert("type".to_owned(), json!([kind, "null"]));
+                for (key, child) in inner {
+                    object.entry(key).or_insert(child);
+                }
+            } else if at + 1 != branches.len() {
                 let null = branches.remove(at);
                 branches.push(null);
             }
@@ -308,9 +326,12 @@ fn nullable(value: &mut Value) {
 
 /// Whether a schema allows null.
 fn allows_null(schema: &Value) -> bool {
-    schema["oneOf"]
-        .as_array()
-        .is_some_and(|b| b.iter().any(|b| b["type"] == "null"))
+    let listed = |key: &str| {
+        schema[key]
+            .as_array()
+            .is_some_and(|b| b.iter().any(|b| b["type"] == "null" || b == "null"))
+    };
+    listed("oneOf") || listed("type")
 }
 
 /// In answers, a property is either always sent (required, and null when
@@ -396,4 +417,213 @@ fn require_nullable(schema: &mut Value) {
         Value::Array(items) => items.iter_mut().for_each(require_nullable),
         _ => {}
     }
+}
+
+/// A page's items refer to the item's schema. utoipa repeats a generic's
+/// parameter inline, which gives each client two unrelated types for the
+/// same thing.
+fn page_items(doc: &mut Value) {
+    let Some(schemas) = doc["components"]["schemas"].as_object_mut() else {
+        return;
+    };
+    let pages: Vec<String> = schemas
+        .keys()
+        .filter(|name| name.starts_with("Page_"))
+        .cloned()
+        .collect();
+    for page in pages {
+        let item = &page["Page_".len()..];
+        if schemas.get(item) == Some(&schemas[&page]["properties"]["items"]["items"]) {
+            schemas[&page]["properties"]["items"]["items"] =
+                json!({ "$ref": format!("#/components/schemas/{item}") });
+        }
+    }
+}
+
+const ANY_PROBLEM: &str = "Any other error, as a problem document.";
+const NOT_SIGNED_IN: &str =
+    "Not signed in, or the session has ended: `unauthenticated`, `invalid_token`.";
+
+/// Every response has a description, which OpenAPI requires and generators
+/// insist on, and the two problem responses every operation shares are
+/// components, not a copy per operation.
+fn responses(doc: &mut Value) {
+    let mut shared = Map::new();
+    let Some(paths) = doc["paths"].as_object_mut() else {
+        return;
+    };
+    for operation in paths
+        .values_mut()
+        .filter_map(Value::as_object_mut)
+        .flat_map(|item| item.values_mut())
+    {
+        let Some(responses) = operation["responses"].as_object_mut() else {
+            continue;
+        };
+        for (status, response) in responses {
+            let name = match response["description"].as_str() {
+                Some(ANY_PROBLEM) => "Problem",
+                Some(NOT_SIGNED_IN) => "Unauthenticated",
+                Some(text) if !text.is_empty() => continue,
+                _ => {
+                    let reason = status
+                        .parse::<u16>()
+                        .ok()
+                        .and_then(|code| axum::http::StatusCode::from_u16(code).ok())
+                        .and_then(|code| code.canonical_reason())
+                        .unwrap_or("Answer");
+                    response["description"] = json!(format!("{reason}."));
+                    continue;
+                }
+            };
+            let whole = std::mem::replace(
+                response,
+                json!({ "$ref": format!("#/components/responses/{name}") }),
+            );
+            shared.entry(name).or_insert(whole);
+        }
+    }
+    doc["components"]["responses"] = Value::Object(shared);
+}
+
+/// `posts.list` → `PostsList`.
+fn pascal(name: &str) -> String {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let (first, rest) = part.split_at(1);
+            format!("{}{rest}", first.to_ascii_uppercase())
+        })
+        .collect()
+}
+
+fn schema_ref(name: &str) -> Value {
+    json!({ "$ref": format!("#/components/schemas/{name}") })
+}
+
+/// A union as generators can read it (`docs/api-clients.md`): its members
+/// are named schemas, and a `discriminator` maps the tag's values to them.
+fn union(description: Option<Value>, tag: &str, members: &[(String, String)]) -> Value {
+    let mapping: Map<String, Value> = members
+        .iter()
+        .map(|(value, name)| (value.clone(), json!(format!("#/components/schemas/{name}"))))
+        .collect();
+    let mut union = json!({
+        "oneOf": members.iter().map(|(_, name)| schema_ref(name)).collect::<Vec<_>>(),
+        "discriminator": { "propertyName": tag, "mapping": mapping },
+    });
+    if let Some(description) = description {
+        union["description"] = description;
+    }
+    union
+}
+
+/// The property of `member` that holds exactly one value: a tag.
+fn tag_of(member: &Value) -> Option<(String, String)> {
+    member["properties"]
+        .as_object()?
+        .iter()
+        .find_map(
+            |(name, schema)| match schema["enum"].as_array()?.as_slice() {
+                [Value::String(value)] => Some((name.clone(), value.clone())),
+                _ => None,
+            },
+        )
+}
+
+/// Tagged enums (`#[serde(tag = "…")]`) come out of utoipa as a `oneOf` of
+/// unnamed objects. Each member becomes a schema named after the union and
+/// its tag (`TargetRoute`), and the union gets its discriminator.
+fn unions(doc: &mut Value) {
+    let Some(schemas) = doc["components"]["schemas"].as_object_mut() else {
+        return;
+    };
+    let names: Vec<String> = schemas.keys().cloned().collect();
+    for name in names {
+        let Some(members) = schemas[&name]["oneOf"].as_array() else {
+            continue;
+        };
+        let tags: Vec<(String, String)> = members.iter().filter_map(tag_of).collect();
+        let Some((tag, _)) = tags.first().cloned() else {
+            continue;
+        };
+        if tags.len() != members.len() || members.len() < 2 || tags.iter().any(|(t, _)| *t != tag) {
+            continue;
+        }
+        let members = members.clone();
+        let named: Vec<(String, String)> = tags
+            .into_iter()
+            .map(|(_, value)| {
+                let member = format!("{name}{}", pascal(&value));
+                (value, member)
+            })
+            .collect();
+        for ((_, member), schema) in named.iter().zip(members) {
+            schemas.insert(member.clone(), schema);
+        }
+        let description = schemas[&name].get("description").cloned();
+        schemas.insert(name, union(description, &tag, &named));
+    }
+}
+
+/// `x-una-blocks` lists every block type with the GET route it reads, and
+/// `ResolvedBlock` becomes a union on `kind` whose `data` is that route's
+/// answer, so clients get each block's data typed. A server newer than a
+/// client can send kinds the client's union doesn't have.
+fn block_data(doc: &mut Value, blocks: &[BlockSpec]) {
+    doc["x-una-blocks"] = blocks
+        .iter()
+        .map(|b| {
+            (
+                b.kind.to_owned(),
+                json!({ "endpoint": b.endpoint, "paged": b.paged }),
+            )
+        })
+        .collect::<Map<String, Value>>()
+        .into();
+    let base = doc["components"]["schemas"]["ResolvedBlock"].clone();
+    if !base["properties"].is_object() {
+        return;
+    }
+    // Built into the layout module: the block's own text, and a menu.
+    let mut kinds: Vec<(String, Value)> = vec![
+        (
+            "layout.menu".to_owned(),
+            json!({ "type": "array", "items": schema_ref("MenuItem") }),
+        ),
+        ("layout.text".to_owned(), schema_ref("TextBlockData")),
+    ];
+    for block in blocks {
+        let answer = &doc["paths"][block.endpoint]["get"]["responses"]["200"]["content"]["application/json"]
+            ["schema"];
+        if !answer.is_null() {
+            kinds.push((block.kind.to_owned(), answer.clone()));
+        }
+    }
+    kinds.sort_by(|a, b| a.0.cmp(&b.0));
+    let schemas = &mut doc["components"]["schemas"];
+    schemas["TextBlockData"] = json!({
+        "type": "object",
+        "description": "A text block's own text, and its translations by locale.",
+        "required": ["body_html"],
+        "properties": {
+            "body_html": { "type": "string" },
+            "translations": { "type": "object", "additionalProperties": { "type": "string" } },
+        },
+    });
+    let mut members = Vec::new();
+    for (kind, data) in kinds {
+        let name = format!("{}Block", pascal(&kind));
+        if !schemas[&name].is_null() {
+            continue;
+        }
+        let mut member = base.clone();
+        member["properties"]["kind"] = json!({ "type": "string", "enum": [kind] });
+        let description = member["properties"]["data"]["description"].take();
+        member["properties"]["data"] =
+            json!({ "description": description, "oneOf": [data, { "type": "null" }] });
+        schemas[&name] = member;
+        members.push((kind, name));
+    }
+    schemas["ResolvedBlock"] = union(base.get("description").cloned(), "kind", &members);
 }

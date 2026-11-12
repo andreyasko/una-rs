@@ -128,7 +128,7 @@ async fn held_activities_come_back_when_they_change(pool: PgPool) {
     let blocked = sync(&app, &bob, json!({ "holds": [hold(&current)] })).await;
     assert_eq!(
         blocked["changes"],
-        json!([{ "type": "activity", "id": shown["id"], "gone": true }])
+        json!([{ "type": "activity", "id": shown["id"], "version": null, "data": null, "gone": true }])
     );
 
     // Deleted for everyone, and unknown ids are gone too.

@@ -218,7 +218,7 @@ async fn unknown_routes_are_problem_documents(pool: PgPool) {
     assert_eq!(response.headers()["x-content-type-options"], "nosniff");
     assert_eq!(
         json(response).await,
-        json!({ "type": "urn:una:problem:not_found", "title": "Not Found", "status": 404, "code": "not_found" })
+        json!({ "type": "urn:una:problem:not_found", "title": "Not Found", "status": 404, "detail": null, "code": "not_found" })
     );
 }
 
@@ -348,7 +348,9 @@ async fn api_document_and_docs_ui(pool: PgPool) {
     let app = app(&pool).await;
     let doc = json(send(&app, get("/api/v1/openapi.json")).await).await;
     assert_eq!(doc["openapi"], "3.1.0");
-    assert!(doc["paths"]["/api/v1/probe/echo"]["post"].is_object());
+    // Paths are relative to the document's server.
+    assert_eq!(doc["servers"][0]["url"], "/api/v1");
+    assert!(doc["paths"]["/probe/echo"]["post"].is_object());
     assert_eq!(send(&app, get("/docs")).await.status(), StatusCode::OK);
 
     let production = una_api::app(

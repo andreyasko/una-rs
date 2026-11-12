@@ -135,6 +135,10 @@ impl Module for NotifyModule {
             "/notifications",
             true,
         ));
+        r.sync_type(una_kernel::PayloadSpec::of::<Notification>(
+            "notification",
+            "A notification, as `listNotifications` lists it.",
+        ));
         r.routes(
             OpenApiRouter::new()
                 .routes(routes!(list))
@@ -255,6 +259,17 @@ async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx
 /// Writes a notification for event `event`, at most once per recipient,
 /// and pushes the new unread count. For other modules' subscribers.
 pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<()> {
+    // A kind is declared with what it carries (`Registrar::notification`),
+    // which is how the API document describes `data` to clients.
+    let Some(spec) = state.notifications().iter().find(|n| n.kind == note.kind) else {
+        anyhow::bail!("notification kind `{}` isn't registered", note.kind);
+    };
+    if let Err(why) = spec.check(&note.data) {
+        anyhow::bail!(
+            "`{}` notification's data isn't what its kind declares: {why}",
+            note.kind
+        );
+    }
     if note.recipient == note.actor {
         return Ok(());
     }

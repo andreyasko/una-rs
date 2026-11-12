@@ -60,12 +60,14 @@ The lint always reads the real document.
 A client that compiles can still be wrong, so each script also counts what
 it knows is wrong and fails when the count changes in either direction:
 
-- `kotlin.sh`, `UNTYPED=17`: properties and request bodies typed
-  `kotlin.Any` (K2).
+- `kotlin.sh`, `UNTYPED=16`: properties and request bodies typed
+  `kotlin.Any` (K2). Eleven are values the document leaves open; five are
+  the `data` of notification kinds that carry nothing (`NoData`, an object
+  with no properties, which this generator types as `Any`).
 - `swift.sh`, `SKIPPED=0`: schemas the Swift generator skipped. Reading the
-  document untranslated it skips 397 (S1).
+  document untranslated it skips the nullable references, 179 of them (S1).
 
-When 0.5c types a field, lower `UNTYPED` in the same commit.
+When a field gets a type, lower `UNTYPED` in the same commit.
 
 ## The lint
 
@@ -238,7 +240,33 @@ counts as `Long`/`Int64`, and the header parameters from 0.5b
 (`Idempotency-Key`, `If-None-Match`) are optional arguments on the
 operations that take them.
 
-## For 0.5c
+## What 0.5c did
+
+- L1, L2, U2 and U3 are fixed in `spec.rs`: every response has a
+  description, `Page_<T>` refers to `<T>`, and every union is a `oneOf` of
+  named members with a discriminator and a mapping. The lint reads the
+  document with structural validation on, and Kotlin compiles from it
+  without a shim.
+- Blocks, notifications and sync changes are unions by kind. Swift gets an
+  enum with a case per member and typed `data`.
+- Nullables (S1): a plain type is `type: [T, "null"]`; a reference stays
+  `oneOf` with `null` last, and `api/prepare.mjs` still translates those
+  for Swift, which drops them otherwise. `una-null-last` in the lint holds
+  both forms.
+
+Still open, and decisions rather than fixes:
+
+- **Kotlin's unions (U1).** openapi-generator emits a sealed class with no
+  subclasses for every union shape. Either hand-write the five sealed
+  classes over the generated members, or generate Kotlin with another tool.
+- **Unknown members.** The unions are closed, and a newer server can send a
+  kind an older client doesn't know. Clients must decode leniently and skip
+  it; neither generator does that by default.
+- **Open enums (L5)**, `ProblemCode` above all: the same problem.
+- **Clearing a field in `PATCH` (S2, K1):** absent and `null` mean
+  different things and neither generated client can say both.
+
+## For 0.5c (as planned in 0.5d)
 
 In the order they pay off:
 

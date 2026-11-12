@@ -121,6 +121,10 @@ impl Module for InvitesModule {
             "/invites",
             true,
         ));
+        r.notification(una_kernel::PayloadSpec::new::<una_kernel::NoData>(
+            "invites.joined",
+            "Someone the recipient invited has joined.",
+        ));
         r.routes(api::routes());
         r.translations("en", include_str!("../i18n/en.json"));
     }

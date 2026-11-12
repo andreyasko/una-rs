@@ -316,7 +316,8 @@ export function withSamples(page: ResolvedPage): ResolvedPage {
                         endpoint: `/api/v1/__sample/${block.kind}/${block.id}`,
                         paged: false,
                         preview: { sample: true },
-                    };
+                        // The block's kind and its sample's data go together by SAMPLES' own type.
+                    } as PreviewBlock;
                 }
                 return { ...block, preview: { sample: false } };
             }),

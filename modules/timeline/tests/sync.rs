@@ -389,9 +389,23 @@ async fn a_retried_create_is_answered_once(pool: PgPool) {
     assert_eq!(guess.status, StatusCode::UNAUTHORIZED);
     assert_eq!(kept().await, before);
 
-    // A signed-out session gets no stored answer back.
-    let out = app.post("/api/v1/auth/logout", &bob.auth, json!({})).await;
+    // Sign-in and session routes are never recorded: their answers carry
+    // credentials.
+    let before = kept().await;
+    let (out, headers) = app
+        .call_with(
+            Method::POST,
+            "/api/v1/auth/logout",
+            &bob.auth,
+            Some(json!({})),
+            &[("idempotency-key", "k-out")],
+        )
+        .await;
     assert_eq!(out.status, StatusCode::NO_CONTENT);
+    assert!(headers.get("idempotent-replayed").is_none());
+    assert_eq!(kept().await, before);
+
+    // A signed-out session gets no stored answer back.
     let (replay, headers) = app
         .call_with(
             Method::POST,

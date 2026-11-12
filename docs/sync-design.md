@@ -99,6 +99,9 @@ entities and lists through the `SyncSource` trait, as they do for cards.
 |---|---|---|
 | `activity` | A feed entry with its item, as the viewer sees it | a digest of that, in every feed answer |
 | `notification` | One notification | the transaction that last wrote it |
+| `conversation` | A conversation as the viewer sees it: members, last message, unread count | a digest of that, in every answer that carries it |
+
+Each type is declared with `Registrar::sync_type`, which names the type of its `data`; the API document's `Change` is the union of them, tagged by `type`.
 
 **Versions are digests for what's per viewer.** An activity's `version`
 is a hash of the activity as this viewer sees it: its document version,

@@ -94,6 +94,8 @@ impl Kernel {
             permissions: registry.permissions,
             blocks: registry.blocks,
             forms: registry.forms,
+            notifications: registry.notifications,
+            sync_types: registry.sync_types,
             extensions: Extensions::new(registry.change_hooks),
             metrics: options.metrics,
             internal_api: arc_swap::ArcSwapOption::empty(),

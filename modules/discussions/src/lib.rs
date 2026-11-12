@@ -195,6 +195,10 @@ impl Module for DiscussionsModule {
                 notify_subscribers(&state, e).await
             },
         );
+        r.notification(una_kernel::PayloadSpec::new::<DiscussionReplyNote>(
+            "discussions.reply",
+            "Someone replied in a discussion the recipient follows.",
+        ));
         r.routes(
             OpenApiRouter::new()
                 .merge(api::routes())
@@ -472,4 +476,13 @@ async fn notify_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> an
         }
     }
     Ok(())
+}
+
+/// What a `discussions.reply` notification carries.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscussionReplyNote {
+    pub comment_id: una_core::Id,
+    /// The discussion's title when the reply was written.
+    pub title: String,
 }

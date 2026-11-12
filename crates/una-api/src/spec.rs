@@ -15,18 +15,46 @@ use utoipa::openapi::{Components, Content, OpenApi, Ref, RefOr, Response};
 
 use serde_json::{Map, Value, json};
 
+use una_kernel::PayloadSpec;
 use una_kernel::layout::BlockSpec;
 
 use crate::API_PREFIX;
 use crate::problem_codes::PROBLEM_CODES;
 
+/// What modules declare besides routes, which the document describes.
+pub(crate) struct Declared<'a> {
+    pub blocks: &'a [BlockSpec],
+    pub notifications: &'a [PayloadSpec],
+    pub sync_types: &'a [PayloadSpec],
+}
+
 /// The finished document: [`complete`], then what's simpler to say in JSON.
-pub(crate) fn finish(doc: OpenApi, blocks: &[BlockSpec]) -> Value {
+pub(crate) fn finish(doc: OpenApi, declared: &Declared<'_>) -> Value {
     let mut doc = serde_json::to_value(complete(doc)).unwrap_or_default();
     doc["info"]["license"]["identifier"] = json!("MIT");
     page_items(&mut doc);
     versioned(&mut doc);
-    block_data(&mut doc, blocks);
+    block_data(&mut doc, declared.blocks);
+    payloads(
+        &mut doc,
+        declared.notifications,
+        Payloads {
+            base: "Notification",
+            tag: "kind",
+            nullable: false,
+            listing: "x-una-notifications",
+        },
+    );
+    payloads(
+        &mut doc,
+        declared.sync_types,
+        Payloads {
+            base: "Change",
+            tag: "type",
+            nullable: true,
+            listing: "x-una-sync-types",
+        },
+    );
     unions(&mut doc);
     headers(&mut doc);
     responses(&mut doc);
@@ -626,4 +654,66 @@ fn block_data(doc: &mut Value, blocks: &[BlockSpec]) {
         members.push((kind, name));
     }
     schemas["ResolvedBlock"] = union(base.get("description").cloned(), "kind", &members);
+}
+
+/// How a schema with a named payload becomes a union.
+struct Payloads {
+    /// The schema that carries the payload in `data`.
+    base: &'static str,
+    /// Its property that names the payload.
+    tag: &'static str,
+    /// `data` can be null (a sync tombstone has none).
+    nullable: bool,
+    /// The extension that lists the names with their descriptions.
+    listing: &'static str,
+}
+
+/// `base` becomes a union on `tag` with a member per declared payload,
+/// whose `data` is that payload's type: `SocialCommentNotification`,
+/// `ActivityChange`. A server newer than a client can send names the
+/// client's union doesn't have.
+fn payloads(doc: &mut Value, specs: &[PayloadSpec], how: Payloads) {
+    let Payloads {
+        base,
+        tag,
+        nullable,
+        listing,
+    } = how;
+    let whole = doc["components"]["schemas"][base].clone();
+    if specs.is_empty() || !whole["properties"].is_object() {
+        return;
+    }
+    doc[listing] = specs
+        .iter()
+        .map(|s| (s.kind.to_owned(), json!({ "description": s.description })))
+        .collect::<Map<String, Value>>()
+        .into();
+    let schemas = &mut doc["components"]["schemas"];
+    let mut specs: Vec<&PayloadSpec> = specs.iter().collect();
+    specs.sort_by_key(|s| s.kind);
+    let mut members = Vec::new();
+    for spec in specs {
+        for (name, schema) in spec.schemas() {
+            if schemas[&name].is_null() {
+                schemas[&name] = schema;
+            }
+        }
+        let name = format!("{}{base}", pascal(spec.kind));
+        if !schemas[&name].is_null() {
+            continue;
+        }
+        let mut member = whole.clone();
+        member["properties"][tag] = json!({ "type": "string", "enum": [spec.kind] });
+        let data = schema_ref(&spec.schema_name());
+        let description = member["properties"]["data"]["description"].take();
+        member["properties"]["data"] = if nullable {
+            json!({ "description": description, "oneOf": [data, { "type": "null" }] })
+        } else {
+            data
+        };
+        member["description"] = json!(spec.description);
+        schemas[&name] = member;
+        members.push((spec.kind.to_owned(), name));
+    }
+    schemas[base] = union(whole.get("description").cloned(), tag, &members);
 }

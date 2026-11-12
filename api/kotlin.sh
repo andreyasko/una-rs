@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 # compile, and fail when used: kotlinx.serialization has no serializer for
 # `Any`. docs/api-clients.md, finding K2. Lower this when the document
 # improves; the run fails if the count differs.
-UNTYPED=17
+UNTYPED=16
 out=.build/kotlin
 rm -rf "$out"
 node prepare.mjs

@@ -104,6 +104,10 @@ impl Module for MessagesModule {
             granted_to: roles::STAFF,
             quota: None,
         });
+        r.sync_type(una_kernel::PayloadSpec::of::<view::Conversation>(
+            "conversation",
+            "A conversation, as `getConversation` answers it.",
+        ));
         r.routes(
             OpenApiRouter::new()
                 .merge(conversations::routes())

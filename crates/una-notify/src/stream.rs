@@ -43,6 +43,10 @@ impl SyncSource for NotificationsSync {
         &[]
     }
 
+    fn sends(&self) -> &'static [&'static str] {
+        &[NOTIFICATION]
+    }
+
     fn sync<'a>(&'a self, ctx: SyncCtx<'a>) -> BoxFuture<'a, Result<Part>> {
         Box::pin(async move {
             let mut part = Part::default();

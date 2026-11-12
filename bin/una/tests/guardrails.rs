@@ -424,6 +424,40 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("searchProfiles", "suggestions; `limit` caps it"),
 ];
 
+/// Every notification kind and sync type a module declares is a member of
+/// the documented union, so generated clients have a type for each, and
+/// every type a sync source sends is declared.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn declared_payloads_are_documented(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
+    let state = app.state();
+    for (base, declared) in [
+        ("Notification", state.notifications()),
+        ("Change", state.sync_types()),
+    ] {
+        assert!(!declared.is_empty(), "{base}: nothing declared");
+        let schema = &doc["components"]["schemas"][base];
+        let mapping = schema["discriminator"]["mapping"].as_object().unwrap();
+        let documented: BTreeSet<&str> = mapping.keys().map(String::as_str).collect();
+        let declared: BTreeSet<&str> = declared.iter().map(|s| s.kind).collect();
+        assert_eq!(documented, declared, "{base}");
+        assert_eq!(schema["oneOf"].as_array().unwrap().len(), declared.len());
+        for (kind, member) in mapping {
+            let name = member.as_str().unwrap().rsplit('/').next().unwrap();
+            let member = &doc["components"]["schemas"][name];
+            assert!(member["properties"]["data"].is_object(), "{kind}: {name}");
+        }
+    }
+    let sent: BTreeSet<&str> = state
+        .ext::<una_realtime::SyncSources>()
+        .sends()
+        .into_iter()
+        .collect();
+    let declared: BTreeSet<&str> = state.sync_types().iter().map(|s| s.kind).collect();
+    assert_eq!(sent, declared, "sync types sent and declared differ");
+}
+
 #[test]
 fn every_bare_array_route_is_a_known_short_list() {
     let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());

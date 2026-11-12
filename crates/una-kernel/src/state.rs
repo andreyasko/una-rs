@@ -13,6 +13,7 @@ use crate::http::ApiRouter;
 use crate::i18n::I18n;
 use crate::layout::{BlockSpec, FormSpec};
 use crate::module::Modules;
+use crate::payload::PayloadSpec;
 use crate::permission::PermissionSpec;
 use crate::settings::Settings;
 
@@ -31,6 +32,8 @@ pub(crate) struct Inner {
     pub(crate) permissions: Vec<PermissionSpec>,
     pub(crate) blocks: Vec<BlockSpec>,
     pub(crate) forms: Vec<FormSpec>,
+    pub(crate) notifications: Vec<PayloadSpec>,
+    pub(crate) sync_types: Vec<PayloadSpec>,
     pub(crate) extensions: Extensions,
     pub(crate) metrics: Option<PrometheusHandle>,
     /// Cleared when the kernel is dropped: the router holds this state.
@@ -99,6 +102,16 @@ impl AppState {
     /// Every block type the compiled-in modules offer.
     pub fn blocks(&self) -> &[BlockSpec] {
         &self.0.blocks
+    }
+
+    /// Every notification kind with the `data` it carries.
+    pub fn notifications(&self) -> &[PayloadSpec] {
+        &self.0.notifications
+    }
+
+    /// Every type of entity the change stream carries.
+    pub fn sync_types(&self) -> &[PayloadSpec] {
+        &self.0.sync_types
     }
 
     /// Every form the compiled-in modules describe.

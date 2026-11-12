@@ -22,6 +22,7 @@ use crate::extension::{ChangeHook, ExtensionInit};
 use crate::jobs::{Job, JobEntry};
 use crate::layout::{BlockSpec, FormSpec};
 use crate::listener;
+use crate::payload::PayloadSpec;
 use crate::permission::PermissionSpec;
 use crate::settings::{SettingsEntry, SettingsGroup};
 use crate::state::AppState;
@@ -65,6 +66,8 @@ pub struct Registry {
     pub(crate) background: Vec<(&'static str, BackgroundTask)>,
     pub(crate) blocks: Vec<BlockSpec>,
     pub(crate) forms: Vec<FormSpec>,
+    pub(crate) notifications: Vec<PayloadSpec>,
+    pub(crate) sync_types: Vec<PayloadSpec>,
     errors: Vec<String>,
 }
 
@@ -90,6 +93,8 @@ impl Registry {
             background: Vec::new(),
             blocks: Vec::new(),
             forms: Vec::new(),
+            notifications: Vec::new(),
+            sync_types: Vec::new(),
             errors: Vec::new(),
         };
 
@@ -144,6 +149,16 @@ impl Registry {
     /// Every block type, for describing them in the API document.
     pub fn blocks(&self) -> &[BlockSpec] {
         &self.blocks
+    }
+
+    /// Every notification kind with the `data` it carries.
+    pub fn notifications(&self) -> &[PayloadSpec] {
+        &self.notifications
+    }
+
+    /// Every type of entity the change stream carries.
+    pub fn sync_types(&self) -> &[PayloadSpec] {
+        &self.sync_types
     }
 
     pub fn into_routes(self) -> OpenApiRouter<AppState> {
@@ -392,6 +407,46 @@ impl Registrar<'_> {
         }
         spec.module = self.module;
         self.registry.blocks.push(spec);
+    }
+
+    /// Declares a kind of notification and the `data` it carries. Kinds are
+    /// in the module's namespace: `social.comment`.
+    pub fn notification(&mut self, mut spec: PayloadSpec) {
+        if !self.owns(spec.kind) || spec.kind == self.module {
+            self.registry.errors.push(format!(
+                "notification kind `{}` must start with `{}.`",
+                spec.kind, self.module
+            ));
+            return;
+        }
+        if self
+            .registry
+            .notifications
+            .iter()
+            .any(|n| n.kind == spec.kind)
+        {
+            self.registry.errors.push(format!(
+                "notification kind `{}` is registered twice",
+                spec.kind
+            ));
+            return;
+        }
+        spec.module = self.module;
+        self.registry.notifications.push(spec);
+    }
+
+    /// Declares a type of entity this module's `SyncSource` sends in the
+    /// change stream, as its own endpoint answers it. Types are short and
+    /// shared by clients (`activity`), so they aren't namespaced.
+    pub fn sync_type(&mut self, mut spec: PayloadSpec) {
+        if self.registry.sync_types.iter().any(|t| t.kind == spec.kind) {
+            self.registry
+                .errors
+                .push(format!("sync type `{}` is registered twice", spec.kind));
+            return;
+        }
+        spec.module = self.module;
+        self.registry.sync_types.push(spec);
     }
 
     /// Describes one of this module's mutation endpoints as a form.

@@ -37,6 +37,18 @@ impl Module for GraphModule {
                 period_secs: 3_600,
             }),
         });
+        r.notification(una_kernel::PayloadSpec::new::<una_kernel::NoData>(
+            "graph.followed",
+            "Someone followed the recipient.",
+        ));
+        r.notification(una_kernel::PayloadSpec::new::<una_kernel::NoData>(
+            "graph.friend_requested",
+            "Someone asked to be the recipient's friend.",
+        ));
+        r.notification(una_kernel::PayloadSpec::new::<una_kernel::NoData>(
+            "graph.befriended",
+            "Someone accepted the recipient's friend request.",
+        ));
         r.routes(api::routes());
         r.translations("en", include_str!("../i18n/en.json"));
         dashboard::install(r);

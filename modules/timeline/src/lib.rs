@@ -286,6 +286,14 @@ impl Module for TimelineModule {
         r.cron("timeline.rank_hot", "0 */5 * * * *", RankHot);
         r.job::<TrimInboxes>();
         r.cron("timeline.trim_inboxes", "0 10 4 * * *", TrimInboxes);
+        r.notification(una_kernel::PayloadSpec::new::<RepostNote>(
+            "timeline.reposted",
+            "Someone reposted the recipient's item.",
+        ));
+        r.sync_type(una_kernel::PayloadSpec::of::<view::Activity>(
+            "activity",
+            "A feed activity, as `getActivity` answers it.",
+        ));
         r.routes(
             OpenApiRouter::new()
                 .merge(api::routes())
@@ -577,4 +585,12 @@ impl Job for TrimInboxes {
         .await?;
         Ok(())
     }
+}
+
+/// What a `timeline.reposted` notification carries.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RepostNote {
+    /// The repost's activity.
+    pub activity_id: una_core::Id,
 }

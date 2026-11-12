@@ -173,6 +173,11 @@ pub trait SyncSource: Send + Sync + 'static {
     fn name(&self) -> &'static str;
     /// The held entity types it answers for.
     fn types(&self) -> &'static [&'static str];
+    /// Every entity type its changes carry: the held ones, and those it
+    /// sends only as part of a list.
+    fn sends(&self) -> &'static [&'static str] {
+        self.types()
+    }
     fn sync<'a>(&'a self, ctx: SyncCtx<'a>) -> BoxFuture<'a, Result<Part>>;
 
     /// What changed in the entities many viewers hold, for rounds started
@@ -222,6 +227,11 @@ impl SyncSources {
 
     fn all(&self) -> Vec<Arc<dyn SyncSource>> {
         self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Every entity type the installed sources send.
+    pub fn sends(&self) -> Vec<&'static str> {
+        self.all().iter().flat_map(|s| s.sends()).copied().collect()
     }
 }
 

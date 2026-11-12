@@ -324,8 +324,11 @@ export function GroupCard({ item: group }: { item: Schema<'Group'> }) {
     );
 }
 
-/** What happened, after the actor's name, by notification kind. */
-const NOTICES: Record<string, string> = {
+/**
+ * What happened, after the actor's name, by notification kind. Typed by the
+ * server's kinds, so a new one fails the type check until it has words.
+ */
+const NOTICES: Record<Schema<'Notification'>['kind'], string> = {
     'graph.followed': 'followed you',
     'graph.friend_requested': 'wants to be friends',
     'graph.befriended': 'accepted your friend request',
@@ -336,7 +339,8 @@ const NOTICES: Record<string, string> = {
     'social.reply': 'replied to your comment',
     'groups.invited': 'invited you to a group',
     'groups.join_requested': 'asked to join your group',
-    'groups.join_approved': 'let you into the group',
+    'groups.approved': 'let you into the group',
+    'timeline.reposted': 'reposted your post',
     'discussions.reply': 'replied in a discussion you follow',
 };
 
@@ -348,7 +352,7 @@ export function NotificationItem({ item: n }: { item: Schema<'Notification'> }) 
             <Profile {...profileProps(n.actor)} displayType="unit_wo_info" displaySize="sm" />
             <View className="flex-1 min-w-0">
                 <Text className="text-sm text-foreground">
-                    {(n.actor?.display_name ?? t('Someone')) + others + ' ' + t(NOTICES[n.kind] ?? 'sent you a notification')}
+                    {(n.actor?.display_name ?? t('Someone')) + others + ' ' + t((NOTICES as Record<string, string | undefined>)[n.kind] ?? 'sent you a notification')}
                 </Text>
                 <ElementTime ts={unix(n.updated_at)} addClassName="text-xs text-muted-foreground" />
             </View>

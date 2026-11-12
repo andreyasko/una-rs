@@ -31,7 +31,14 @@ pub fn app(kernel: &mut Kernel) -> Router {
     let state = kernel.state().clone();
     let config = state.config().clone();
     let (api, doc) = document(kernel.take_routes()).split_for_parts();
-    let doc = spec::finish(doc, state.blocks());
+    let doc = spec::finish(
+        doc,
+        &spec::Declared {
+            blocks: state.blocks(),
+            notifications: state.notifications(),
+            sync_types: state.sync_types(),
+        },
+    );
     let internal = ApiRouter(api.clone().with_state(state.clone()));
     state.set_internal_api(internal.clone());
     let doc_json: Arc<[u8]> = serde_json::to_vec(&doc).unwrap_or_default().into();
@@ -71,7 +78,16 @@ pub fn admin_app(state: AppState) -> Router {
 /// type each block's `data` as that endpoint's response.
 pub fn openapi(registry: Registry) -> serde_json::Value {
     let blocks = registry.blocks().to_vec();
-    spec::finish(document(registry.into_routes()).into_openapi(), &blocks)
+    let notifications = registry.notifications().to_vec();
+    let sync_types = registry.sync_types().to_vec();
+    spec::finish(
+        document(registry.into_routes()).into_openapi(),
+        &spec::Declared {
+            blocks: &blocks,
+            notifications: &notifications,
+            sync_types: &sync_types,
+        },
+    )
 }
 
 fn document(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

@@ -58,20 +58,10 @@ rules:
     severity: error
     given: "$.paths[*][get,put,post,delete,patch,options,head,trace].responses.default.content"
     then: { field: application/problem+json, function: truthy }
-  una-null-one-of-is-a-reference:
-    description: "A nullable with a type is `type: [<type>, \"null\"]`; `oneOf` with `{type: \"null\"}` is only for a `$ref`."
+  una-null-last:
+    description: "A nullable with a type is `type: [<type>, \"null\"]`. A nullable reference is `oneOf: [{$ref}, {type: \"null\"}]`: null once and last, beside a `$ref` only."
     severity: error
     resolved: false
-    given: "$..oneOf[?(@.type == 'null')]^"
-    then:
-      function: schema
-      functionOptions:
-        schema:
-          type: array
-          items: { anyOf: [{ required: ["$ref"] }, { properties: { type: { const: "null" } }, required: [type] }] }
-  una-null-last:
-    description: "In a oneOf, `{type: \"null\"}` appears once and comes last."
-    severity: error
     given: "$..oneOf"
     then: { function: nullLast }
   una-no-nullable-keyword:

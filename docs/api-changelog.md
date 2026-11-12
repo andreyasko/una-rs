@@ -15,6 +15,36 @@ before, and by reading the commits between them.
 
 ## Unreleased (0.5)
 
+### 0.5c
+
+Document only, except the two fixes at the end.
+
+- **Breaking for generated clients.** Unions are `oneOf` of named members
+  with a `discriminator` and a mapping: `Target` (`route`, `url`,
+  `action`), `ResolvedBlock` (a member per block kind, `<Kind>Block`, whose
+  `data` is what that block's route answers), `Notification` (a member per
+  kind, `<Kind>Notification`, whose `data` is that kind's payload) and
+  `Change` in sync answers (`ActivityChange`, `NotificationChange`,
+  `ConversationChange`). `Notification.data` and `Change.data` were
+  untyped. `x-una-notifications` and `x-una-sync-types` list the kinds with
+  a description each. A server newer than a client can send a kind the
+  client's union doesn't have; clients must skip it.
+- **Breaking for generated clients.** A nullable field of a plain type is
+  written `type: [T, "null"]`; a nullable reference stays `oneOf` with
+  `null` last. Every response has a description, the two shared problem
+  responses are `components.responses.Problem` and `.Unauthenticated`, and
+  `Page_<T>.items` refers to `<T>`.
+- The document states headers as the server behaves: no `Idempotency-Key`
+  on uploads, the chat stream, `/auth/...` and `/me/delete`; `Retry-After`
+  on every `429` and on `409` of keyed writes; `Idempotent-Replayed` on
+  replayed `4xx` answers too. The agents' webhook is documented with its
+  own scheme, `agentKey`.
+- Fixed: `/auth/...` routes were recorded under `Idempotency-Key` when a
+  signed-in client sent one, although their answers carry credentials. They
+  are no longer recorded or replayed.
+- Fixed: a notification of a kind no module declares, or with data that
+  doesn't fit its kind, is refused when it's made rather than delivered.
+
 ### 0.5b
 
 - **Breaking for clients that tell an absent field from `null`.** Optional

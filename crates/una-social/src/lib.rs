@@ -182,6 +182,22 @@ impl Module for SocialModule {
                 ]
             },
         ));
+        r.notification(una_kernel::PayloadSpec::new::<ReactionNote>(
+            "social.reacted",
+            "Someone reacted to the recipient's item.",
+        ));
+        r.notification(una_kernel::PayloadSpec::new::<una_kernel::NoData>(
+            "social.mentioned",
+            "Someone mentioned the recipient.",
+        ));
+        r.notification(una_kernel::PayloadSpec::new::<CommentNote>(
+            "social.comment",
+            "Someone commented on the recipient's item.",
+        ));
+        r.notification(una_kernel::PayloadSpec::new::<CommentNote>(
+            "social.reply",
+            "Someone replied to the recipient's comment.",
+        ));
         r.routes(
             OpenApiRouter::new()
                 .merge(comments::routes())
@@ -407,4 +423,19 @@ pub async fn visible_item(
         una_content::visible(state.db(), ctx, target).await?;
     }
     Ok(item)
+}
+
+/// What a `social.reacted` notification carries.
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReactionNote {
+    /// The reaction's name, one of the site's reaction kinds.
+    pub kind: String,
+}
+
+/// What a `social.comment` or `social.reply` notification carries.
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommentNote {
+    pub comment_id: una_core::Id,
 }

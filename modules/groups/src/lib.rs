@@ -233,6 +233,18 @@ impl Module for GroupsModule {
             )
             .source("/groups/{id}"),
         );
+        r.notification(una_kernel::PayloadSpec::new::<GroupNote>(
+            "groups.join_requested",
+            "Someone asked to join a group the recipient runs.",
+        ));
+        r.notification(una_kernel::PayloadSpec::new::<GroupNote>(
+            "groups.invited",
+            "Someone invited the recipient to a group.",
+        ));
+        r.notification(una_kernel::PayloadSpec::new::<GroupNote>(
+            "groups.approved",
+            "The recipient's request to join a group was approved.",
+        ));
         r.routes(
             OpenApiRouter::new()
                 .merge(api::routes())
@@ -398,4 +410,11 @@ pub(crate) fn effective_audience(visibility: Seen, requested: Audience) -> Audie
         (Seen::Public, Audience::Public | Audience::Members) => requested,
         _ => Audience::Context,
     }
+}
+
+/// What a group notification carries.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupNote {
+    pub group_id: una_core::Id,
 }

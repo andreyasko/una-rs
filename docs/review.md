@@ -35,7 +35,7 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.4**: Phase 1 is done. Phase 2, the API contract, is under way (0.5a to 0.5d done, 0.5e's documents written; its code is left). Scores move when the phase closes.
+Now at **0.4**, with 0.5a to 0.5d of Phase 2 (the API contract) deployed. The scores below are interim for 0.5: they count what is deployed, not 0.5e's code, and are set again when 0.5.0 is tagged.
 
 | Aspect | Score | One line |
 |---|---|---|
@@ -45,44 +45,44 @@ Now at **0.4**: Phase 1 is done. Phase 2, the API contract, is under way (0.5a t
 | Structure | 8/10 | Clean crate graph, one kernel, files split by concern, the long handlers over service functions; services not yet shared with jobs |
 | No duplicated systems | 8/10 | Kinds share their rules, listing, page loader, attachments, published event and helpers |
 | Code hygiene | 7.5/10 | No unwraps, TODOs or narrating comments in production code |
-| Tests | 7.5/10 | Excellent guardrails; the importer runs in CI against a UNA fixture; scenario tests still thin in places |
+| Tests | 7.5/10 | Excellent guardrails, now also over the document (security, always-sent fields, declared kinds); the importer runs in CI against a UNA fixture; scenario tests still thin in places |
 | Security | 9.5/10 | The authorization walk is done and its findings closed; two low items open; no outside review yet |
 | Performance: reads | 7.5/10 | Keyset everywhere, fixed query budgets, prebuilt documents |
 | Performance: writes and fan-out | 7.5/10 | Batched fan-out that skips accounts away, trims, a lane for heavy jobs, indexed deletes; not yet measured at scale |
 | Scale readiness | 5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
 | Operability | 5/10 | Six metrics, no tracing, no load shedding, no backup or migration policy |
-| API design | 7/10 | Consistent and typed; headers, auth and error codes absent from the spec |
-| Multi-client readiness | 4/10 | TypeScript works; Swift and Kotlin would hit untyped blobs and unions |
+| API design | 8.5/10 | The document states security, headers, error codes and typed unions, and a linter holds it; eleven open values, open enums and operation descriptions are left, and nothing yet guards it against breaking changes |
+| Multi-client readiness | 6/10 | Swift and Kotlin are generated and compiled from the document; Swift's unions are right, Kotlin's generator can't express them; no discovery, and push is not complete |
 | NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
-| Release and versioning | 2.5/10 | Tagged since 0.2 with this file as the record; no changelog, nothing published |
+| Release and versioning | 3.5/10 | Tagged since 0.2; a client changelog back to 0.1 and a proposed compatibility policy; nothing enforces either, nothing published |
 | Client-project extensibility | 3/10 | Adding a module means forking the monorepo |
-| CI/CD | 5.5/10 | Strong Rust gates with the importer; client builds from a lockfile; nothing runs for `neo/`; no release |
+| CI/CD | 6/10 | Strong Rust gates with the importer; a workflow lints the document and builds the Swift and Kotlin clients, not yet run in Actions; nothing runs for `neo/`; no release |
 
 Overall: about 7/10 as a codebase, about 3.5/10 as a successor that can be
 shipped to client projects today.
 
 ### History
 
-| Aspect | 0.1 | 0.2 | 0.3 | 0.4 |
-|---|---|---|---|---|
-| Parity: stock UNA install | 7 | 7 | 7 | 7 |
-| Parity: what NEO client sites run | 5 | 5 | 5 | 5 |
-| Parity: full catalogue | 2 | 2 | 2 | 2 |
-| Structure | 7 | 7 | 7.5 | 8 |
-| No duplicated systems | 4.5 | 5 | 7 | 8 |
-| Code hygiene | 7.5 | 7.5 | 7.5 | 7.5 |
-| Tests | 6.5 | 6.5 | 7 | 7.5 |
-| Security | 7.5 | 8.5 | 9 | 9.5 |
-| Performance: reads | 7.5 | 7.5 | 7.5 | 7.5 |
-| Performance: writes and fan-out | 5.5 | 5.5 | 7 | 7.5 |
-| Scale readiness | 4.5 | 4.5 | 5 | 5 |
-| Operability | 5 | 5 | 5 | 5 |
-| API design | 7 | 7 | 7 | 7 |
-| Multi-client readiness | 4 | 4 | 4 | 4 |
-| NEO adapter | 5 | 5 | 5 | 5 |
-| Release and versioning | 2 | 2 | 2.5 | 2.5 |
-| Client-project extensibility | 3 | 3 | 3 | 3 |
-| CI/CD | 5 | 5 | 5 | 5.5 |
+| Aspect | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 (interim) |
+|---|---|---|---|---|---|
+| Parity: stock UNA install | 7 | 7 | 7 | 7 | 7 |
+| Parity: what NEO client sites run | 5 | 5 | 5 | 5 | 5 |
+| Parity: full catalogue | 2 | 2 | 2 | 2 | 2 |
+| Structure | 7 | 7 | 7.5 | 8 | 8 |
+| No duplicated systems | 4.5 | 5 | 7 | 8 | 8 |
+| Code hygiene | 7.5 | 7.5 | 7.5 | 7.5 | 7.5 |
+| Tests | 6.5 | 6.5 | 7 | 7.5 | 7.5 |
+| Security | 7.5 | 8.5 | 9 | 9.5 | 9.5 |
+| Performance: reads | 7.5 | 7.5 | 7.5 | 7.5 | 7.5 |
+| Performance: writes and fan-out | 5.5 | 5.5 | 7 | 7.5 | 7.5 |
+| Scale readiness | 4.5 | 4.5 | 5 | 5 | 5 |
+| Operability | 5 | 5 | 5 | 5 | 5 |
+| API design | 7 | 7 | 7 | 7 | 8.5 |
+| Multi-client readiness | 4 | 4 | 4 | 4 | 6 |
+| NEO adapter | 5 | 5 | 5 | 5 | 5 |
+| Release and versioning | 2 | 2 | 2.5 | 2.5 | 3.5 |
+| Client-project extensibility | 3 | 3 | 3 | 3 | 3 |
+| CI/CD | 5 | 5 | 5 | 5.5 | 6 |
 
 | Version | Date | What changed |
 |---|---|---|
@@ -90,6 +90,7 @@ shipped to client projects today.
 | 0.2 | 10 Nov 2026 | Phase 0: the guest page cache leak, the development secret on public addresses, anonymous authors behind blocks, limits on password and two-factor guessing, step-up and audit for category changes, the moderation bypass by permission, the agents access check, stale docs |
 | 0.3 | 10 Nov 2026 | The low security findings; fan-out and trims in batches, a lane for heavy jobs, video through disk, indexes for every deleted row's foreign keys; one published event with approvals announced by the shared queue; the rules, listing and dashboard tile every content kind shares (`una_social::kind`); an `install` hook in place of marker types; guardrails for foreign-key indexes and bare-array routes; shared helpers in `una-core` |
 | 0.4 | 11 Nov 2026 | The second half of the content-kind layer (`kind::load`, shared attachments, `announce`, `set_shared`); files split by concern; service functions under the media, comment, conversation, sign-up and post and event update handlers; a tombstone and batched deletion for groups; the importer tested in CI against a UNA fixture; `yarn.lock` in git; the authorization walk (one high, four medium, five low closed); fan-out skips accounts away for `dormant_days` and rebuilds their home feed when they return |
+| 0.5 (interim) | 13 Nov 2026 | 0.5a to 0.5d, deployed and not yet tagged: the document states security, headers, the version prefix and every error code; answers always send their optional fields; `Target`, `LoginResult`, blocks, notifications and sync changes are discriminated unions, with modules declaring each notification kind and sync type; a Spectral lint; Swift and Kotlin clients generated and compiled; a client changelog and a proposed versioning policy; `/auth/...` answers no longer recorded under `Idempotency-Key`. Left for 0.5.0: discovery, deprecation headers, realtime protocol and close codes, the breaking-change check |
 
 ### What 10 means
 

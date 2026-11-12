@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::http::header::ORIGIN;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -48,9 +48,10 @@ use utoipa_axum::routes;
 
 pub use hub::Hub;
 use hub::{Job, Signal, batch_rounds, dispatch_envelope, dispatch_items, listen};
+pub use socket::MAX_TOPICS;
 pub use sync::{
-    Change, Held, HeldAsk, LIST_LIMIT, ListUpdate, Part, SyncCtx, SyncRequest, SyncResponse,
-    SyncSource, SyncSources, version_of,
+    Change, Held, HeldAsk, LIST_LIMIT, ListUpdate, MAX_CURSOR, MAX_HOLDS, Part, SyncCtx,
+    SyncRequest, SyncResponse, SyncSource, SyncSources, version_of,
 };
 pub use topics::{Authorize, Topics};
 pub use valkey::{RealtimeConfig, ValkeyStats, configure};
@@ -62,13 +63,67 @@ const ITEMS_CHANNEL: &str = "una_items";
 /// Changes arriving within this long of each other share a round.
 const DEBOUNCE: Duration = Duration::from_millis(250);
 /// Messages a client may send, such as `hello` with its holds.
-const MAX_MESSAGE: usize = 512 * 1024;
+pub const MAX_MESSAGE: usize = 512 * 1024;
 /// `NOTIFY` payloads are capped at 8000 bytes.
 const MAX_PAYLOAD: usize = 7_900;
 const QUEUE: usize = 64;
 /// Bytes read from a socket at a time; larger messages still arrive whole.
 const READ_BUFFER: usize = 8 * 1024;
-const PING_EVERY: Duration = Duration::from_secs(30);
+/// How often the server pings a connection, unless `[realtime]
+/// check_seconds` says otherwise: `ping_every` is what a socket uses.
+pub const PING_EVERY: Duration = Duration::from_secs(30);
+/// The version of the frames this server speaks (`hello`'s `protocol`).
+pub const PROTOCOL: u32 = 1;
+/// The oldest version still spoken: a `hello` below it is refused with
+/// `unsupported_protocol` (`docs/api-versioning.md`).
+pub const PROTOCOL_MIN: u32 = 1;
+/// The version of a client whose `hello` doesn't say one.
+const PROTOCOL_UNSAID: u32 = 1;
+
+/// Codes an `error` frame carries besides problem codes
+/// (`una_api::PROBLEM_CODES`): published in `docs/realtime.asyncapi.yaml`
+/// as `RealtimeErrorCode`, which a guardrail compares with this list.
+pub const INVALID_MESSAGE: &str = "invalid_message";
+pub const UNAVAILABLE: &str = "unavailable";
+pub const UNSUPPORTED_PROTOCOL: &str = "unsupported_protocol";
+pub const ERROR_CODES: &[&str] = &[INVALID_MESSAGE, UNAVAILABLE, UNSUPPORTED_PROTOCOL];
+
+/// Close codes a client can act on (`docs/api-versioning.md`): the session
+/// ended (signed out or expired, so the handshake would answer 401), and
+/// the session now acts as another profile.
+pub const CLOSE_SESSION_ENDED: u16 = 4401;
+pub const CLOSE_PROFILE_CHANGED: u16 = 4403;
+/// Sent after an `unsupported_protocol` error: the same build reconnecting
+/// would be refused again.
+pub const CLOSE_UNSUPPORTED_PROTOCOL: u16 = 4400;
+/// The session couldn't be read twice in a row (RFC 6455's "internal
+/// error"): the client reconnects with its usual backoff.
+pub const CLOSE_UNAVAILABLE: u16 = 1011;
+/// The close codes this server sends, as the AsyncAPI document lists them.
+pub const CLOSE_CODES: &[u16] = &[
+    CLOSE_UNAVAILABLE,
+    CLOSE_UNSUPPORTED_PROTOCOL,
+    CLOSE_SESSION_ENDED,
+    CLOSE_PROFILE_CHANGED,
+];
+
+/// A limit as discovery states it.
+fn limit(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// How often a socket is pinged and its session read again: `[realtime]
+/// check_seconds` when set, `PING_EVERY` otherwise. The socket and
+/// discovery both ask here, so discovery states what the socket does.
+pub(crate) fn ping_every(state: &AppState) -> Duration {
+    state
+        .config()
+        .section::<RealtimeConfig>("realtime")
+        .ok()
+        .and_then(|config| config.check_seconds)
+        // An interval of nothing panics.
+        .map_or(PING_EVERY, |seconds| Duration::from_secs(seconds.max(1)))
+}
 
 pub struct RealtimeModule;
 
@@ -92,6 +147,22 @@ impl Module for RealtimeModule {
         r.extension(|_state: AppState| async { Ok(SyncSources::default()) });
         r.extension(|_state: AppState| async { Ok(Topics::default()) });
         r.extension(|_state: AppState| async { Ok(ValkeyStats::default()) });
+        // Discovery reads the limits from here, so what it states is what
+        // the socket enforces.
+        r.extension(|state: AppState| async move {
+            Ok(una_kernel::RealtimeInfo {
+                path: "/realtime",
+                protocols: &[PROTOCOL],
+                limits: una_kernel::RealtimeLimits {
+                    max_frame_bytes: limit(MAX_MESSAGE),
+                    max_holds: limit(MAX_HOLDS),
+                    max_topics: limit(MAX_TOPICS),
+                    list_limit: limit(LIST_LIMIT),
+                    max_cursor_bytes: limit(MAX_CURSOR),
+                    ping_seconds: u32::try_from(ping_every(&state).as_secs()).unwrap_or(u32::MAX),
+                },
+            })
+        });
         r.background("realtime.listener", listen);
         r.background("realtime.rounds", batch_rounds);
         r.routes(

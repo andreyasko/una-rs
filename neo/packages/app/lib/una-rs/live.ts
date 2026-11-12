@@ -95,6 +95,9 @@ export function currentCursor(): string | undefined {
     return cursor;
 }
 
+/** The version of the socket's frames this app speaks (`hello`'s `protocol`). */
+const PROTOCOL = 1;
+
 /**
  * Says hello on a freshly opened socket: the cursor, the holds and the heads.
  * After a restart the cursor comes from the device's store, kept with the
@@ -107,6 +110,7 @@ export async function hello(qc: QueryClient) {
     announcedHead = head;
     sendRealtime({
         type: 'hello',
+        protocol: PROTOCOL,
         cursor,
         holds: toHolds(announced),
         heads: head ? { home: head } : {},

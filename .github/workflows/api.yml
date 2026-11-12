@@ -1,20 +1,29 @@
 name: API contract
 
-# Checks on the checked-in openapi.json: the lint, and a Kotlin and a Swift
-# client generated from it and compiled. The document itself is held current
-# by the "OpenAPI document is current" step in ci.yml. docs/api-clients.md
-# says how to run each of these locally. Generated code is never committed.
+# Checks on the checked-in openapi.json: the lint, a Kotlin and a Swift
+# client generated from it and compiled, and a comparison with the document
+# at the last tag. The document itself is held current by the "OpenAPI
+# document is current" step in ci.yml. docs/api-clients.md says how to run
+# each of these locally. Generated code is never committed.
+#
+# The changelog and Cargo.toml are in the paths because the comparison reads
+# the first for what a release admits to breaking, and the release check
+# reads both; a pull request that only adds the entry must run again.
 on:
   push:
     branches: [main]
     paths:
       - openapi.json
       - api/**
+      - docs/api-changelog.md
+      - Cargo.toml
       - .github/workflows/api.yml
   pull_request:
     paths:
       - openapi.json
       - api/**
+      - docs/api-changelog.md
+      - Cargo.toml
       - .github/workflows/api.yml
 
 defaults:
@@ -34,6 +43,25 @@ jobs:
       - run: npm ci
       - name: Lint the document
         run: npm run lint
+
+  # Needs no install: the scripts use Node alone, and never Rust.
+  breaking:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every tag and its tree: the comparison reads openapi.json at
+          # the last one, and a shallow clone has none.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The checks check
+        run: npm test
+      - name: Nothing breaks since the last tag, or the changelog says so
+        run: node breaking.mjs
+      - name: The changelog has the version's section
+        run: node release.mjs
 
   kotlin:
     runs-on: ubuntu-latest

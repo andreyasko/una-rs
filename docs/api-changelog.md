@@ -15,6 +15,76 @@ before, and by reading the commits between them.
 
 ## Unreleased (0.5)
 
+### 0.5e
+
+- New problem code `gone` (`410`): what a route answers for at least one
+  release after it was removed. Mounted with `una_kernel::http::gone`,
+  which leaves the route out of the document. No route answers it yet.
+- New: a deprecated operation carries `x-una-deprecation` in the document
+  (`deprecated` and `sunset`, both dates, and `link`, the changelog entry),
+  with `deprecated: true` and a line in its description made from it.
+  Every answer of such an operation, errors and `304` included, has the
+  headers `Deprecation` (`@` and Unix seconds, RFC 9745), `Sunset` (an HTTP
+  date, RFC 8594; the operation keeps answering until a release removes
+  it, which then answers `410 gone`) and `Link` with `rel="deprecation"`;
+  the document lists them on each of its responses, and CORS exposes them.
+  No operation is deprecated yet, so the document has none of this today.
+- New: `GET /system/discovery` (`getDiscovery`), open to guests, for a
+  client to read first. It answers `api` (the prefixes this server speaks,
+  each with `status` and `sunset`), `server` (the version), `modules` (the
+  enabled ones), `realtime` (the socket's path, its protocol versions and
+  its limits: frame size, holds, topics, list round size, cursor length,
+  ping interval; `null` on a server without the socket) and `min_client`
+  (per client family, the oldest version the server still works with).
+- New settings group `clients` with `min`, the map `min_client` answers.
+  Empty by default: no client is told to update.
+- `info.version` in `openapi.json` and in `docs/realtime.asyncapi.yaml` is
+  the server's version, the one `server` in discovery and `version` in
+  `/system/info` answer; a test fails when one of them differs.
+- Realtime: `hello` takes an optional `protocol`, the frames' version the
+  client speaks (an integer, `1` when left out). The first `sync` frame
+  after each `hello` carries `protocol` beside `type` and `data`: the
+  version the connection uses, `1` today. A version the server no longer
+  speaks is answered with an `error` frame, `unsupported_protocol`, and the
+  socket closes with `4400`; no version is refused today except `0`.
+- Realtime, **changed**: the `sync` frame that answers `hello` is always
+  sent, even when nothing changed. Before, a `hello` with nothing to report
+  got no answer.
+- Realtime: the socket closes with a code a client can act on. `4401`: the
+  session ended (signed out or expired, exactly when the handshake would
+  answer `401`), ask `/me` before reconnecting. A suspended account's
+  session keeps its socket with the roles it has left, as it keeps
+  answering requests. `4403`: the session acts as another profile, reconnect at
+  once. `1011`: the session couldn't be read twice in a row, reconnect with
+  backoff. Before, all three were a close with no code.
+- Realtime: the `error` frame's own codes, `invalid_message`, `unavailable`
+  and `unsupported_protocol`, are published as `RealtimeErrorCode` in
+  `docs/realtime.asyncapi.yaml`, and the close codes as `RealtimeCloseCode`;
+  a test fails when the document and the server differ. They are not
+  problem codes and are not in `ProblemCode`.
+- `[realtime] check_seconds` in the server's configuration sets how often a
+  socket is pinged and its session read again (30 by default); discovery's
+  `realtime.limits.ping_seconds` states the interval in use.
+- The document says which request bodies are strict: `SyncRequest`,
+  `NewConversation`, `ConversationChanges`, `ConversationMembersAdd`,
+  `ConversationRead`, `NewMessage` and `MessageEdit` refuse a field they
+  don't know with `422 invalid_body`, as they always have, and their
+  descriptions now say so. A client sends a field added to one of them
+  later only to a server whose version has it. `BlockDesign` and `Frame`,
+  inside the admin's page layout writes, are strict as well, and their
+  descriptions don't say so yet; every other body ignores what it doesn't
+  know. No behaviour changed.
+- From here on a release is compared with the one before by
+  `api/breaking.mjs`, in CI: a removed route, field, enum value or union
+  member, a retyped field, a new required request field, or a lenient
+  request body made strict fails unless a **Breaking** entry here ends with
+  `Allows:` and names it in backticks after that (`` `METHOD /path` ``,
+  `` `Schema.field` `` or `` `Schema` ``). Backticks in the rest of an entry
+  are prose and allow nothing, so none of 0.5's entries is an allowance. A
+  version can't be raised or tagged without its dated section in this file
+  (`api/release.mjs`), and the same check holds a new deprecation's
+  `deprecated` date to the date of the release that first carries it.
+
 ### 0.5c
 
 Document only, except the two fixes at the end.
@@ -109,7 +179,8 @@ No routes or fields were added or removed.
 
 - **Breaking.** `POST /posts/{id}/moderation` (`moderatePost`) is removed,
   with the schemas `Decision` and `ModerationRequest`. Posts are decided in
-  the shared moderation queue like every other kind.
+  the shared moderation queue like every other kind. Allows:
+  `POST /posts/{id}/moderation`.
 - **Breaking for agent triggers.** The events `posts.published` and
   `discussions.started` are gone. Every kind announces
   `content.item_published`, and an agent may listen for one kind of it, such

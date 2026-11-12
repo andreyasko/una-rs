@@ -23,6 +23,15 @@ export { BLOCK_ENDPOINTS, PAGED_BLOCKS, type BlockData, type BlockKind } from '.
 export type Schema<Name extends keyof components['schemas']> = components['schemas'][Name];
 
 /**
+ * A value of one of the document's enums, or one a newer server added:
+ * `Open<Schema<'Visibility'>>`. Nothing checks answers at run time, so a
+ * value this client wasn't built with arrives as it is; type the place that
+ * reads it with this, and a `switch` then needs its `default`. The enums
+ * `schema.ts` generates are closed, which is right for what a client sends.
+ */
+export type Open<T extends string> = T | (string & {});
+
+/**
  * A block of a resolved page with its `data` typed by `kind`; narrow on
  * `kind` to get that kind's data. A server newer than this client can send
  * kinds it doesn't list, so check `kind` against `BlockData` before casting.

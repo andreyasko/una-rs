@@ -50,6 +50,9 @@ items_seconds = 60             # feed cards, items' media and links, profiles
 # Postgres NOTIFY, which takes a lock for the whole cluster at every commit
 # that sends one. The compose file runs Valkey on 56379.
 # valkey_url = "redis://127.0.0.1:56379"
+# Seconds between a WebSocket's pings, when its session is read again (a
+# signed-out one is closed with 4401, a switched profile with 4403).
+# check_seconds = 30
 
 [mail]
 transport = "log"              # log | smtp | capture

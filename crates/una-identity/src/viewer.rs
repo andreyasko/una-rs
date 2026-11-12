@@ -226,14 +226,15 @@ fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
     }
 }
 
-/// The viewer a session is now, or `None` once it is signed out, expired or
-/// its account isn't active. For connections that outlive the request that
-/// opened them: roles and the active profile can change meanwhile.
+/// The viewer a session is now, or `None` once it is signed out or expired:
+/// exactly when a request with it would be answered 401. A suspended
+/// account's session answers with the roles it has left, as a request's
+/// does. For connections that outlive the request that opened them: roles
+/// and the active profile can change meanwhile.
 pub async fn viewer_for_session(state: &AppState, session: Id) -> Result<Option<Viewer>> {
     let settings = state.settings().get::<IdentitySettings>();
     Ok(lookup(state, &[], Some(session))
         .await?
-        .filter(|row| row.account_status == AccountStatus::Active)
         .map(|row| viewer_of(row, &settings)))
 }
 

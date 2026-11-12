@@ -3426,12 +3426,17 @@ export interface paths {
          * Opens a WebSocket that receives the acting profile's messages, as JSON
          *     text frames `{"type": ..., "data": ...}`. Reconnect after switching
          *     profiles.
-         * @description To receive the change stream, send `{"type": "hello", "cursor": ...,
-         *     "holds": [...], "heads": {...}}` (as `POST /sync` takes them). The answer
-         *     is a `sync` frame shaped like `POST /sync`'s, and more follow as things
-         *     change. Then `{"type": "hold", "holds": [...], "heads": {...}}` adds
-         *     entities and lists,
-         *     `{"type": "release", "holds": [...]}` drops them (versions ignored) and
+         * @description To receive the change stream, send `{"type": "hello", "protocol": 1,
+         *     "cursor": ..., "holds": [...], "heads": {...}}` (as `POST /sync` takes
+         *     them). The answer is always a `sync` frame shaped like `POST /sync`'s,
+         *     and more follow as things change. `protocol` is the frames' version the
+         *     client speaks, 1 when left out; that first `sync` frame says the version
+         *     the connection uses in its own `protocol`, beside `data`. A version the
+         *     server no longer speaks is answered with an `error` frame,
+         *     `unsupported_protocol`, and the socket closes with 4400.
+         *
+         *     Then `{"type": "hold", "holds": [...], "heads": {...}}` adds entities and
+         *     lists, `{"type": "release", "holds": [...]}` drops them (versions ignored) and
          *     `{"type": "sync"}` asks for a round now, such as when the app returns to
          *     the foreground. A refused message is answered with an `error` frame.
          *
@@ -3440,6 +3445,12 @@ export interface paths {
          *     asked and again every half minute; the answer is a `subscribed` frame
          *     listing what was accepted and refused. Topic messages arrive as
          *     `{"type": <topic>, "data": ...}`. `unsubscribe` takes the same shape.
+         *
+         *     The server closes with 4401 once the session ended (signed out or
+         *     expired: ask who is signed in before reconnecting) and with 4403 once
+         *     the session acts as another profile (reconnect at once). A suspended
+         *     account's session stays connected with the roles it has left, as the
+         *     handshake would admit it.
          */
         get: operations["connectRealtime"];
         put?: never;
@@ -3510,6 +3521,27 @@ export interface paths {
          *     arrive on the WebSocket too, once it has said `hello`.
          */
         post: operations["sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a client reads first: the API prefixes this server speaks, its
+         *     version, the enabled modules, the WebSocket's limits, and the oldest
+         *     client versions it still works with.
+         */
+        get: operations["getDiscovery"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3794,6 +3826,18 @@ export interface components {
             /** Format: int64 */
             views: number;
         };
+        /** @enum {string} */
+        ApiStatus: "stable" | "deprecated";
+        ApiVersion: {
+            /** @description For example `/api/v1`. */
+            prefix: string;
+            status: components["schemas"]["ApiStatus"];
+            /**
+             * Format: date
+             * @description The day a deprecated prefix stops working, `YYYY-MM-DD`.
+             */
+            sunset: string | null;
+        };
         AssignedRole: {
             role: string;
             /** Format: date-time */
@@ -4060,6 +4104,13 @@ export interface components {
              */
             version: string;
         };
+        /**
+         * @description What to change; a field left out stays as it is.
+         *
+         *     Strict: a field this server doesn't know is refused with
+         *     `422 invalid_body`, so check the server's version before sending a
+         *     field added after 0.5.
+         */
         ConversationChanges: {
             /** @description The group's name; `null` or blank removes it. Its owner only. */
             title?: string | null;
@@ -4080,9 +4131,23 @@ export interface components {
             created_at: string;
             deleted: boolean;
         };
+        /**
+         * @description Profiles to add to a group.
+         *
+         *     Strict: a field this server doesn't know is refused with
+         *     `422 invalid_body`, so check the server's version before sending a
+         *     field added after 0.5.
+         */
         ConversationMembersAdd: {
             profile_ids: components["schemas"]["Id"][];
         };
+        /**
+         * @description How far the viewer has read.
+         *
+         *     Strict: a field this server doesn't know is refused with
+         *     `422 invalid_body`, so check the server's version before sending a
+         *     field added after 0.5.
+         */
         ConversationRead: {
             /** @description The newest message read. Markers only move forward. */
             message_id: components["schemas"]["Id"];
@@ -4143,6 +4208,33 @@ export interface components {
         };
         DeleteAccountRequest: {
             current_password: string;
+        };
+        Discovery: {
+            /** @description The API prefixes this server speaks. */
+            api: components["schemas"]["ApiVersion"][];
+            /** @description Server software version, semver. */
+            server: string;
+            /** @description The enabled modules. */
+            modules: components["schemas"]["DiscoveryModule"][];
+            realtime: components["schemas"]["DiscoveryRealtime"] | null;
+            /**
+             * @description Per client family (`neo-web`, `neo-ios`, ...), the oldest version
+             *     this server still works with. A family not listed has no minimum.
+             */
+            min_client: {
+                [key: string]: string;
+            };
+        };
+        DiscoveryModule: {
+            name: string;
+            version: string;
+        };
+        DiscoveryRealtime: {
+            /** @description The socket's full path, for example `/api/v1/realtime`. */
+            path: string;
+            /** @description Protocol versions spoken, oldest first. */
+            protocols: number[];
+            limits: components["schemas"]["RealtimeLimits"];
         };
         Discussion: {
             id: components["schemas"]["Id"];
@@ -4818,6 +4910,13 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /**
+         * @description A message's new text.
+         *
+         *     Strict: a field this server doesn't know is refused with
+         *     `422 invalid_body`, so check the server's version before sending a
+         *     field added after 0.5.
+         */
         MessageEdit: {
             /** @description As for `sendMessage`. */
             text: string;
@@ -4916,6 +5015,13 @@ export interface components {
             body: string;
             parent_id?: components["schemas"]["Id"] | null;
         };
+        /**
+         * @description A conversation to start.
+         *
+         *     Strict: a field this server doesn't know is refused with
+         *     `422 invalid_body`, so check the server's version before sending a
+         *     field added after 0.5.
+         */
         NewConversation: {
             /**
              * @description Everyone else in it: one profile for a direct conversation, two or
@@ -5033,6 +5139,13 @@ export interface components {
             /** @description Email the invitation here; without one, share the link yourself. */
             email?: string | null;
         };
+        /**
+         * @description A message to send.
+         *
+         *     Strict: a field this server doesn't know is refused with
+         *     `422 invalid_body`, so check the server's version before sending a
+         *     field added after 0.5.
+         */
         NewMessage: {
             /**
              * @description Plain text, or rich text sanitized to a small allowlist of
@@ -5597,7 +5710,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "too_large" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unsupported_media_type" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "too_large" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unsupported_media_type" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -5671,6 +5784,42 @@ export interface components {
         };
         ReadPosition: {
             reply_id?: components["schemas"]["Id"] | null;
+        };
+        /**
+         * @description The WebSocket's limits. A client that stays inside them is never refused
+         *     for size.
+         */
+        RealtimeLimits: {
+            /**
+             * Format: int32
+             * @description Largest frame a client may send, in bytes.
+             */
+            max_frame_bytes: number;
+            /**
+             * Format: int32
+             * @description Entities one connection, or one `POST /sync`, may hold.
+             */
+            max_holds: number;
+            /**
+             * Format: int32
+             * @description Topics one connection may subscribe to at once.
+             */
+            max_topics: number;
+            /**
+             * Format: int32
+             * @description Changes one list sends in a round before asking for another.
+             */
+            list_limit: number;
+            /**
+             * Format: int32
+             * @description Longest sync cursor accepted, in bytes.
+             */
+            max_cursor_bytes: number;
+            /**
+             * Format: int32
+             * @description Seconds between the server's pings.
+             */
+            ping_seconds: number;
         };
         RecoveryCodes: {
             /** @description Shown once. Each works one time in place of an authenticator code. */
@@ -5970,6 +6119,11 @@ export interface components {
             /** @description Reaction kinds this site offers. */
             available_reactions: string[];
         };
+        /**
+         * @description What the client holds. Strict: a field this server doesn't know is
+         *     refused with `422 invalid_body`, so check the server's version before
+         *     sending a field added after 0.5.
+         */
         SyncRequest: {
             /** @description The cursor from the previous answer; absent the first time. */
             cursor?: string | null;
@@ -18493,6 +18647,39 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDiscovery: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Discovery"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

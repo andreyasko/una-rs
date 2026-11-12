@@ -1,9 +1,12 @@
 //! The middleware stack, outermost first: panic recovery, request ids,
 //! header redaction, tracing, security headers, CORS, compression, timeout,
 //! the default body limit, which upload routes raise for themselves, and
-//! `ETag`s on GETs.
+//! `ETag`s on GETs. Around each matched route: metrics. Outside all of it:
+//! the headers of a deprecated route, so the answers these layers make
+//! themselves carry them too.
 
 use std::any::Any;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,7 +14,7 @@ use axum::Router;
 use axum::body::{Body, HttpBody};
 use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::http::header::{
-    AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, COOKIE, ETAG, IF_NONE_MATCH, ORIGIN,
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, COOKIE, ETAG, IF_NONE_MATCH, LINK, ORIGIN,
     REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, STRICT_TRANSPORT_SECURITY, VARY,
     X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
@@ -33,11 +36,13 @@ use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 use una_kernel::AppState;
 use una_kernel::config::HttpConfig;
-use una_kernel::http::ApiError;
+use una_kernel::http::{ApiError, Deprecation};
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
 const CSRF_TOKEN: HeaderName = HeaderName::from_static("x-csrf-token");
+const DEPRECATION: HeaderName = HeaderName::from_static("deprecation");
+const SUNSET: HeaderName = HeaderName::from_static("sunset");
 /// Largest answer given an `ETag`; bigger ones, and streams, go as they are.
 const MAX_TAGGED_BYTES: u64 = 1024 * 1024;
 
@@ -198,6 +203,85 @@ async fn track(request: Request, next: Next) -> Response {
     response
 }
 
+/// The deprecated operations: by route as `MatchedPath` names it, the
+/// methods and what each one's answers carry.
+pub(crate) struct Deprecations(HashMap<String, Vec<(Method, DeprecationHeaders)>>);
+
+type DeprecationHeaders = [(HeaderName, HeaderValue); 3];
+
+impl Deprecations {
+    /// From the document before its paths lose the version prefix: its keys
+    /// are then the routes' full templates, and the headers come from the
+    /// same marker as `deprecated: true`.
+    pub(crate) fn of(doc: &utoipa::openapi::OpenApi) -> Self {
+        let mut routes: HashMap<String, Vec<(Method, DeprecationHeaders)>> = HashMap::new();
+        for (path, item) in &doc.paths.paths {
+            for (method, operation) in [
+                (Method::GET, &item.get),
+                (Method::PUT, &item.put),
+                (Method::POST, &item.post),
+                (Method::DELETE, &item.delete),
+                (Method::PATCH, &item.patch),
+            ] {
+                // A malformed marker never gets here: `Registrar::routes`
+                // refuses it at startup.
+                if let Some(Ok(deprecation)) = operation.as_ref().and_then(Deprecation::of) {
+                    routes
+                        .entry(path.clone())
+                        .or_default()
+                        .push((method, deprecation.headers()));
+                }
+            }
+        }
+        Self(routes)
+    }
+
+    fn headers(&self, route: &str, method: &Method) -> Option<&DeprecationHeaders> {
+        // A HEAD is answered by the GET handler.
+        let get = Method::GET;
+        let method = if method == Method::HEAD { &get } else { method };
+        self.0
+            .get(route)?
+            .iter()
+            .find_map(|(m, headers)| (m == method).then_some(headers))
+    }
+}
+
+/// `Deprecation`, `Sunset` and `Link` on every answer of a deprecated
+/// route: errors, replayed answers and `304`s too, and the `404` its module
+/// answers while disabled, since a client calling it should hear it's going
+/// away whatever the answer. It goes around what [`apply`] returns, not
+/// around the routes, so a timeout's `503`, a panic's `500` and a refused
+/// origin's `403` pass through it as well; `MatchedPath` is set by then,
+/// and a request that matched no route has none. With nothing deprecated
+/// no request pays for this.
+pub(crate) fn with_deprecations(
+    router: Router<AppState>,
+    deprecations: Deprecations,
+) -> Router<AppState> {
+    if deprecations.0.is_empty() {
+        return router;
+    }
+    let deprecations = Arc::new(deprecations);
+    router.layer(middleware::from_fn(move |request: Request, next: Next| {
+        let deprecations = deprecations.clone();
+        async move {
+            let method = request.method().clone();
+            let route = request.extensions().get::<MatchedPath>().cloned();
+            let mut response = next.run(request).await;
+            if let Some(headers) = route
+                .as_ref()
+                .and_then(|route| deprecations.headers(route.as_str(), &method))
+            {
+                for (name, value) in headers {
+                    response.headers_mut().insert(name.clone(), value.clone());
+                }
+            }
+            response
+        }
+    }))
+}
+
 /// Logs the path but never the query string, which can carry tokens.
 fn make_span(request: &Request<Body>) -> tracing::Span {
     let request_id = request
@@ -246,7 +330,9 @@ fn cors(http: &HttpConfig) -> Option<CorsLayer> {
                 CSRF_TOKEN,
                 REQUEST_ID,
             ])
-            .expose_headers([REQUEST_ID, RETRY_AFTER, ETAG])
+            // Without these a browser client on another origin can't read
+            // that the route it called is going away.
+            .expose_headers([REQUEST_ID, RETRY_AFTER, ETAG, DEPRECATION, SUNSET, LINK])
             .max_age(Duration::from_secs(3_600)),
     )
 }

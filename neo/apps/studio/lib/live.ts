@@ -43,10 +43,16 @@ function open() {
         if (!message?.type) return;
         for (const listener of listeners.get(message.type) ?? []) listener(message.data ?? null);
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
         if (socket === ws) socket = null;
         if (!listeners.size) return;
-        const delay = Math.min(60_000, 1000 * 2 ** attempts++);
+        // 4400: this build's frames are too old, so coming back wouldn't help. 4401: the session
+        // ended; the next request answers 401 and sign-in takes over, and until a screen stops
+        // listening the tries are slow (32 s, then a minute), so a session that is back is found.
+        // 4403: the session acts as another profile, so come back at once.
+        if (event.code === 4400) return;
+        if (event.code === 4401) attempts = Math.max(attempts, 5);
+        const delay = event.code === 4403 ? 0 : Math.min(60_000, 1000 * 2 ** attempts++);
         retry = setTimeout(() => {
             retry = null;
             open();

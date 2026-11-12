@@ -22,15 +22,19 @@ use utoipa_scalar::{Scalar, Servable};
 
 pub use doc::ApiDoc;
 pub use problem_codes::PROBLEM_CODES;
-pub use system::SystemModule;
+pub use system::{ClientSettings, SystemModule};
 
 pub const API_PREFIX: &str = "/api/v1";
+/// The server's version: the workspace's, which `openapi.json` carries as
+/// `info.version`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The public application.
 pub fn app(kernel: &mut Kernel) -> Router {
     let state = kernel.state().clone();
     let config = state.config().clone();
     let (api, doc) = document(kernel.take_routes()).split_for_parts();
+    let deprecations = layers::Deprecations::of(&doc);
     let doc = spec::finish(
         doc,
         &spec::Declared {
@@ -59,7 +63,8 @@ pub fn app(kernel: &mut Kernel) -> Router {
     }
 
     let router = layers::with_metrics(router).fallback(fallback);
-    layers::apply(router, &config.http)
+    // Outermost, so answers made by the stack itself are announced too.
+    layers::with_deprecations(layers::apply(router, &config.http), deprecations)
         .layer(axum::Extension(internal))
         .with_state(state)
 }

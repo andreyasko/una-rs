@@ -1,11 +1,14 @@
 {
   "name": "una-rs-api-tools",
   "private": true,
-  "description": "Checks on openapi.json: a lint, and Kotlin and Swift clients generated and compiled. See docs/api-clients.md.",
+  "description": "Checks on openapi.json: a lint, Kotlin and Swift clients generated and compiled, and a comparison with the last release. See docs/api-clients.md.",
   "scripts": {
     "lint": "spectral lint ../openapi.json --ruleset .spectral.yaml --fail-severity warn",
     "kotlin": "./kotlin.sh",
-    "swift": "./swift.sh"
+    "swift": "./swift.sh",
+    "breaking": "node breaking.mjs",
+    "release": "node release.mjs",
+    "test": "node --test breaking.test.mjs release.test.mjs"
   },
   "devDependencies": {
     "@openapitools/openapi-generator-cli": "2.42.2",

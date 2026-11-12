@@ -7,12 +7,17 @@ use super::*;
 /// text frames `{"type": ..., "data": ...}`. Reconnect after switching
 /// profiles.
 ///
-/// To receive the change stream, send `{"type": "hello", "cursor": ...,
-/// "holds": [...], "heads": {...}}` (as `POST /sync` takes them). The answer
-/// is a `sync` frame shaped like `POST /sync`'s, and more follow as things
-/// change. Then `{"type": "hold", "holds": [...], "heads": {...}}` adds
-/// entities and lists,
-/// `{"type": "release", "holds": [...]}` drops them (versions ignored) and
+/// To receive the change stream, send `{"type": "hello", "protocol": 1,
+/// "cursor": ..., "holds": [...], "heads": {...}}` (as `POST /sync` takes
+/// them). The answer is always a `sync` frame shaped like `POST /sync`'s,
+/// and more follow as things change. `protocol` is the frames' version the
+/// client speaks, 1 when left out; that first `sync` frame says the version
+/// the connection uses in its own `protocol`, beside `data`. A version the
+/// server no longer speaks is answered with an `error` frame,
+/// `unsupported_protocol`, and the socket closes with 4400.
+///
+/// Then `{"type": "hold", "holds": [...], "heads": {...}}` adds entities and
+/// lists, `{"type": "release", "holds": [...]}` drops them (versions ignored) and
 /// `{"type": "sync"}` asks for a round now, such as when the app returns to
 /// the foreground. A refused message is answered with an `error` frame.
 ///
@@ -21,6 +26,12 @@ use super::*;
 /// asked and again every half minute; the answer is a `subscribed` frame
 /// listing what was accepted and refused. Topic messages arrive as
 /// `{"type": <topic>, "data": ...}`. `unsubscribe` takes the same shape.
+///
+/// The server closes with 4401 once the session ended (signed out or
+/// expired: ask who is signed in before reconnecting) and with 4403 once
+/// the session acts as another profile (reconnect at once). A suspended
+/// account's session stays connected with the roles it has left, as the
+/// handshake would admit it.
 #[utoipa::path(
     get, path = "/realtime", tag = "realtime", operation_id = "connectRealtime",
     responses((status = 101, description = "Switched to the WebSocket protocol.")),
@@ -59,6 +70,8 @@ enum ClientMessage {
         holds: Vec<Held>,
         #[serde(default)]
         heads: BTreeMap<String, Id>,
+        /// The frames' version the client speaks; 1 when left out.
+        protocol: Option<u32>,
     },
     Hold {
         #[serde(default)]
@@ -80,7 +93,7 @@ enum ClientMessage {
 }
 
 /// Topics one connection may subscribe to at once.
-const MAX_TOPICS: usize = 16;
+pub const MAX_TOPICS: usize = 16;
 
 /// A connection's side of the change stream, once it said hello.
 #[derive(Default)]
@@ -91,6 +104,9 @@ struct Stream {
     /// Which held entities each watched item concerns.
     concerns: HashMap<Id, HashSet<(String, Id)>>,
     badges: BTreeMap<String, i64>,
+    /// The version to say on the next `sync` frame: set by `hello`, taken
+    /// when that frame is sent.
+    announce: Option<u32>,
 }
 
 /// What the next round covers.
@@ -119,7 +135,7 @@ async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
     };
     let hub = state.ext::<Hub>();
     let (id, mut signals, changed) = hub.join(profile);
-    let mut ping = tokio::time::interval(PING_EVERY);
+    let mut ping = tokio::time::interval(ping_every(&state));
     ping.tick().await;
     let mut stream: Option<Stream> = None;
     let mut due = Due::default();
@@ -128,6 +144,8 @@ async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
     let mut unchecked = 0;
     loop {
         let wake = due.at;
+        // Set to close the socket once this turn's frame is sent.
+        let mut closing: Option<(u16, &'static str)> = None;
         let outgoing: Option<String> = tokio::select! {
             signal = signals.recv() => match signal {
                 Some(Signal::Hint(text)) => {
@@ -177,11 +195,25 @@ async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
                             }
                             None
                         }
+                        Ok(ClientMessage::Hello { protocol, .. })
+                            if protocol.unwrap_or(PROTOCOL_UNSAID) < PROTOCOL_MIN =>
+                        {
+                            closing = Some((CLOSE_UNSUPPORTED_PROTOCOL, UNSUPPORTED_PROTOCOL));
+                            Some(error_frame(UNSUPPORTED_PROTOCOL))
+                        }
                         Ok(message) => {
                             let s = stream.get_or_insert_with(Stream::default);
                             match message {
-                                ClientMessage::Hello { cursor, holds, heads } => {
-                                    *s = Stream { cursor, heads, ..Stream::default() };
+                                ClientMessage::Hello { cursor, holds, heads, protocol } => {
+                                    // A newer client is spoken to in the
+                                    // newest version this server has.
+                                    let spoken = protocol.unwrap_or(PROTOCOL_UNSAID).min(PROTOCOL);
+                                    *s = Stream {
+                                        cursor,
+                                        heads,
+                                        announce: Some(spoken),
+                                        ..Stream::default()
+                                    };
                                     hold(s, holds);
                                     due.lists = true;
                                     due.all_holds = true;
@@ -220,7 +252,7 @@ async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
                                 ClientMessage::Subscribe { .. } | ClientMessage::Unsubscribe { .. } => None,
                             }
                         }
-                        Err(_) => Some(error_frame("invalid_message")),
+                        Err(_) => Some(error_frame(INVALID_MESSAGE)),
                     }
                 }
                 Some(Ok(_)) => None,
@@ -254,37 +286,42 @@ async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
                 }
             },
             _ = ping.tick() => {
-                // A signed-out or suspended session stops receiving, and the
+                // A signed-out or expired session stops receiving, and the
                 // viewer's roles and profile are read again: they can change
-                // while the connection stays open. One failed check is let
-                // pass; a second in a row closes, so the client reconnects.
+                // while the connection stays open (a suspended account keeps
+                // its socket with the roles it has left, since the handshake
+                // would let it straight back in). The close code says which
+                // happened, so the client knows whether to come back. One
+                // failed check is let pass; a second in a row closes, so the
+                // client reconnects.
                 match una_identity::viewer_for_session(&state, viewer.session_id).await {
                     Ok(Some(now)) if now.profile_id == viewer.profile_id => {
                         viewer = now;
                         unchecked = 0;
                     }
+                    Ok(Some(_)) => closing = Some((CLOSE_PROFILE_CHANGED, "profile_changed")),
+                    Ok(None) => closing = Some((CLOSE_SESSION_ENDED, "session_ended")),
                     Err(_) if unchecked == 0 => unchecked = 1,
-                    _ => {
-                        let _ = socket.send(Message::Close(None)).await;
-                        break;
+                    Err(_) => closing = Some((CLOSE_UNAVAILABLE, UNAVAILABLE)),
+                }
+                if closing.is_none() {
+                    // Permissions can be taken away while a topic stays open.
+                    let mut lost = Vec::new();
+                    for topic in &topics {
+                        if !state.ext::<Topics>().authorize(&state, &viewer, topic).await {
+                            lost.push(topic.clone());
+                        }
                     }
-                }
-                // Permissions can be taken away while a topic stays open.
-                let mut lost = Vec::new();
-                for topic in &topics {
-                    if !state.ext::<Topics>().authorize(&state, &viewer, topic).await {
-                        lost.push(topic.clone());
+                    for topic in &lost {
+                        hub.unsubscribe(id, topic);
+                        topics.remove(topic);
                     }
+                    if !lost.is_empty() {
+                        let frame = serde_json::json!({ "type": "unsubscribed", "data": { "topics": lost } });
+                        if socket.send(Message::Text(frame.to_string().into())).await.is_err() { break }
+                    }
+                    if socket.send(Message::Ping(Default::default())).await.is_err() { break }
                 }
-                for topic in &lost {
-                    hub.unsubscribe(id, topic);
-                    topics.remove(topic);
-                }
-                if !lost.is_empty() {
-                    let frame = serde_json::json!({ "type": "unsubscribed", "data": { "topics": lost } });
-                    if socket.send(Message::Text(frame.to_string().into())).await.is_err() { break }
-                }
-                if socket.send(Message::Ping(Default::default())).await.is_err() { break }
                 None
             },
         };
@@ -295,6 +332,14 @@ async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
         if let Some(text) = outgoing
             && socket.send(Message::Text(text.into())).await.is_err()
         {
+            break;
+        }
+        if let Some((code, reason)) = closing {
+            let frame = CloseFrame {
+                code,
+                reason: reason.into(),
+            };
+            let _ = socket.send(Message::Close(Some(frame))).await;
             break;
         }
     }
@@ -323,8 +368,8 @@ fn error_frame(code: &str) -> String {
 }
 
 /// Runs one round for an open connection and updates what it holds.
-/// Returns the frame to send, if anything changed, and whether more is
-/// waiting.
+/// Returns the frame to send, if anything changed or it answers `hello`,
+/// and whether more is waiting.
 async fn run_round(
     state: &AppState,
     viewer: &Viewer,
@@ -364,8 +409,8 @@ async fn run_round(
                     holds: request.holds.clone(),
                     reply,
                 })
-                .map_err(|_| "unavailable".to_owned())?;
-            let (changes, watch) = answer.await.map_err(|_| "unavailable".to_owned())??;
+                .map_err(|_| UNAVAILABLE.to_owned())?;
+            let (changes, watch) = answer.await.map_err(|_| UNAVAILABLE.to_owned())??;
             // Nothing but held items: the cursor, lists and badges stay.
             let response = SyncResponse {
                 cursor: stream.cursor.clone().unwrap_or_default(),
@@ -423,12 +468,43 @@ async fn run_round(
         .values()
         .any(|l| !l.entries.is_empty() || l.gap);
     let more = response.more;
-    if response.changes.is_empty() && !lists_changed && !badges_changed && !response.reset && !more
+    // The frame that answers `hello` is sent even when nothing changed: it
+    // says the version.
+    if stream.announce.is_none()
+        && response.changes.is_empty()
+        && !lists_changed
+        && !badges_changed
+        && !response.reset
+        && !more
     {
         return Ok((None, false));
     }
-    Ok((
-        Some(serde_json::json!({ "type": "sync", "data": response }).to_string()),
-        more,
-    ))
+    // `protocol` goes after `type` and `data`: clients may look for the
+    // frame's type at its start.
+    let mut frame = serde_json::json!({ "type": "sync", "data": response });
+    if let Some(protocol) = stream.announce.take() {
+        frame["protocol"] = protocol.into();
+    }
+    Ok((Some(frame.to_string()), more))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `ERROR_CODES` is what the AsyncAPI document publishes, so a code
+    /// written here as a literal would go unlisted.
+    #[test]
+    fn error_codes_are_named() {
+        let source = include_str!("socket.rs");
+        // Written in two halves so this line isn't itself one.
+        let literal = ["error_", "frame(\""].concat();
+        assert!(
+            !source.contains(&literal),
+            "an error frame's code is a constant listed in ERROR_CODES"
+        );
+        for code in ERROR_CODES {
+            assert!(error_frame(code).contains(code));
+        }
+    }
 }

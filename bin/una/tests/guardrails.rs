@@ -8,6 +8,10 @@
 //!   in [`BUDGETS`] and seeded data.
 //! - Every card source that's kept in memory and in prebuilt documents has
 //!   the triggers that keep those copies current.
+//!
+//! And for what the API promises its clients (docs/api-versioning.md): a
+//! deprecated operation says when it was deprecated and when it stops
+//! working, with at least six months between them.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -1149,6 +1153,54 @@ async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
     );
 }
 
+/// Discovery states the limits the socket enforces, from the same constants,
+/// and the ping interval the server is configured with.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn discovery_states_the_realtime_limits(pool: PgPool) {
+    // Not the default, so the answer can't be the constant by accident.
+    let app = TestApp::with_modules(&pool, modules::all(), |config| {
+        config
+            .sections
+            .insert("realtime".into(), json!({ "check_seconds": 7 }));
+    })
+    .await;
+    let reply = app
+        .call(
+            axum::http::Method::GET,
+            "/api/v1/system/discovery",
+            &Auth::None,
+            None,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let realtime = &reply.body["realtime"];
+    assert_eq!(realtime["path"], "/api/v1/realtime");
+    assert_eq!(realtime["protocols"], json!([una_realtime::PROTOCOL]));
+    assert_eq!(
+        realtime["limits"],
+        json!({
+            "max_frame_bytes": una_realtime::MAX_MESSAGE,
+            "max_holds": una_realtime::MAX_HOLDS,
+            "max_topics": una_realtime::MAX_TOPICS,
+            "list_limit": una_realtime::LIST_LIMIT,
+            "max_cursor_bytes": una_realtime::MAX_CURSOR,
+            "ping_seconds": 7,
+        })
+    );
+    // The socket is documented at the path discovery names.
+    let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
+    let servers = doc["servers"][0]["url"].as_str().unwrap();
+    let path = realtime["path"].as_str().unwrap();
+    assert!(doc["paths"][path.strip_prefix(servers).unwrap()].is_object());
+    let names: Vec<&str> = reply.body["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"realtime"), "{names:?}");
+}
+
 /// Every operation's documented security is what it does: a guest gets
 /// `401` from exactly the operations whose security doesn't allow anonymous
 /// access, so clients know which calls need a session without trying.
@@ -1198,4 +1250,115 @@ async fn documented_security_matches_what_routes_require(pool: PgPool) {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Operations given less than six months' notice, as `METHOD /path`, each
+/// with why: a security problem can shorten it, and the changelog says so
+/// too.
+const SHORT_NOTICE: &[(&str, &str)] = &[];
+
+/// What's wrong with the document's deprecations: an operation marked
+/// `deprecated` without `x-una-deprecation` (Rust's `#[deprecated]` on a
+/// handler does that, and it sends no headers) or the reverse, a marker
+/// that isn't one, and a sunset less than six months after the deprecation.
+fn deprecation_faults(doc: &Value, short_notice: &[(&str, &str)]) -> Vec<String> {
+    use una_kernel::http::Deprecation;
+    let mut faults = Vec::new();
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for (method, operation) in item.as_object().unwrap() {
+            if !["get", "post", "put", "patch", "delete"].contains(&method.as_str()) {
+                continue;
+            }
+            let name = format!("{} {path}", method.to_uppercase());
+            let deprecated = operation["deprecated"] == true;
+            let Some(marker) = operation.get(Deprecation::EXTENSION) else {
+                if deprecated {
+                    faults.push(format!(
+                        "{name} is deprecated without `{}`",
+                        Deprecation::EXTENSION
+                    ));
+                }
+                continue;
+            };
+            if !deprecated {
+                faults.push(format!(
+                    "{name} has `{}` but isn't deprecated",
+                    Deprecation::EXTENSION
+                ));
+            }
+            match Deprecation::parse(marker) {
+                Err(e) => faults.push(format!("{name}: {e}")),
+                Ok(d) if !d.gives_notice() && !short_notice.iter().any(|(op, _)| *op == name) => {
+                    faults.push(format!(
+                        "{name} is deprecated on {} and stops on {}: less than {} months",
+                        d.deprecated,
+                        d.sunset,
+                        Deprecation::NOTICE_MONTHS
+                    ));
+                }
+                Ok(_) => {}
+            }
+        }
+    }
+    faults
+}
+
+/// Deprecation is declared in the route's `#[utoipa::path]` with
+/// `extensions(("x-una-deprecation" = json!({...})))`, which the document's
+/// `deprecated` and the `Deprecation`, `Sunset` and `Link` headers are both
+/// made from, and clients get six months to move.
+#[test]
+fn deprecated_operations_have_dates_and_six_months_notice() {
+    let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
+    let faults = deprecation_faults(&doc, SHORT_NOTICE);
+    assert!(faults.is_empty(), "{faults:#?}");
+    for (operation, why) in SHORT_NOTICE {
+        assert!(!why.is_empty(), "{operation} needs a reason");
+    }
+}
+
+/// No route is deprecated most of the time, so the check above would pass
+/// whatever it did: this one shows it each fault.
+#[test]
+fn the_deprecation_guardrail_sees_each_fault() {
+    let marker = |deprecated: &str, sunset: &str| {
+        json!({
+            "deprecated": deprecated,
+            "sunset": sunset,
+            "link": "https://example.com/docs/api-changelog#old",
+        })
+    };
+    let doc = json!({ "paths": {
+        "/fine": {
+            "get": { "deprecated": true, "x-una-deprecation": marker("2026-01-31", "2026-07-31") },
+            "post": {},
+        },
+        "/unmarked": { "get": { "deprecated": true } },
+        "/unflagged": { "put": { "x-una-deprecation": marker("2026-01-01", "2027-01-01") } },
+        "/hasty": {
+            "delete": { "deprecated": true, "x-una-deprecation": marker("2026-01-31", "2026-07-30") },
+        },
+        "/excused": {
+            "patch": { "deprecated": true, "x-una-deprecation": marker("2026-01-01", "2026-02-01") },
+        },
+        "/undated": {
+            "post": { "deprecated": true, "x-una-deprecation": { "sunset": "2027-01-01" } },
+        },
+    }});
+    let faults = deprecation_faults(&doc, &[("PATCH /excused", "a security fix")]);
+    let found = |start: &str| faults.iter().filter(|f| f.starts_with(start)).count();
+    assert_eq!(faults.len(), 4, "{faults:#?}");
+    assert_eq!(
+        found("GET /unmarked is deprecated without"),
+        1,
+        "{faults:#?}"
+    );
+    assert_eq!(found("PUT /unflagged has"), 1, "{faults:#?}");
+    assert_eq!(found("DELETE /hasty is deprecated on"), 1, "{faults:#?}");
+    assert_eq!(found("POST /undated: "), 1, "{faults:#?}");
+    assert_eq!(
+        deprecation_faults(&doc, &[]).len(),
+        5,
+        "nothing is excused unless listed"
+    );
 }

@@ -24,6 +24,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "event_ended",
     "event_full",
     "event_not_published",
+    "gone",
     "group_limit",
     "handle_taken",
     "has_subcategories",

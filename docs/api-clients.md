@@ -1,18 +1,21 @@
 # The API contract's checks, and what Swift and Kotlin make of it
 
-`openapi.json` is checked three ways besides being kept current by `ci.yml`:
-a lint, and a Kotlin and a Swift client generated from it and compiled. The
-tooling is in `api/`, the workflow is `.github/workflows/api.yml`, and it
-runs when `openapi.json`, `api/` or the workflow changes. Generated code is
-never committed; it goes to `api/.build/`, which is ignored.
+`openapi.json` is checked four ways besides being kept current by `ci.yml`:
+a lint, a Kotlin and a Swift client generated from it and compiled, and a
+comparison with the document at the last release. The tooling is in `api/`,
+the workflow is `.github/workflows/api.yml`, and it runs when
+`openapi.json`, `api/`, `docs/api-changelog.md`, `Cargo.toml` or the
+workflow changes. Generated code is never committed; it goes to
+`api/.build/`, which is ignored.
 
 This is step 0.5d of Phase 2 in [review.md](review.md). The findings table
 below is written for 0.5c, which reshapes the unions.
 
 ## Running them
 
-Everything is run from `api/`. Node 24 for all three; a JDK 17 or later for
-Kotlin; Swift 5.10 or later for Swift.
+Everything is run from `api/`. Node 24 for all of them; a JDK 17 or later
+for Kotlin; Swift 5.10 or later for Swift. The last three below need no
+`npm ci`: they use Node alone.
 
 ```bash
 npm ci
@@ -30,11 +33,27 @@ npm run kotlin
 npm run swift
 ```
 
+```bash
+npm run breaking
+```
+
+```bash
+npm run release
+```
+
+```bash
+npm test
+```
+
 | Check | Tool, pinned in | What it does |
 | --- | --- | --- |
 | Lint | Spectral 6.17.1, `package.json` | Lints `../openapi.json` with `.spectral.yaml`. Warnings fail. |
 | Kotlin | openapi-generator 7.27.0, `openapitools.json` (its npm wrapper 2.42.2 in `package.json`) | `kotlin` generator, `jvm-ktor` library, kotlinx.serialization, kotlinx-datetime. Compiles with the Gradle wrapper the generator writes (Gradle 8.14.5, Kotlin 2.4.0, Ktor 3.5.1, all fixed by the generator version). Output: `.build/kotlin`. |
 | Swift | swift-openapi-generator 1.14.4 and swift-openapi-runtime 1.13.4, `swift/Package.swift` and `swift/Package.resolved` | Copies `swift/` to `.build/swift`, generates `types` and `client` with the build plugin, and runs `swift build`. Output: `.build/swift`, with the generated sources copied to `.build/swift/generated` for reading. CI uses the `swift:6.4.2` image. |
+
+| Breaking changes | `breaking.mjs`, no dependencies | Compares `../openapi.json` with the one at the last `v*` tag (`git show <tag>:openapi.json`) and fails for a breaking change that `../docs/api-changelog.md` doesn't name. See below. |
+| Release | `release.mjs`, no dependencies | The workspace version in `../Cargo.toml`, `info.version` and the changelog's headings agree. See below. |
+| `npm test` | `node --test` | The two scripts' own tests, `breaking.test.mjs` and `release.test.mjs`. |
 
 The first Swift run builds the generator from source (about five minutes
 here); later runs take about a minute. Kotlin takes about two minutes.
@@ -68,6 +87,106 @@ it knows is wrong and fails when the count changes in either direction:
   document untranslated it skips the nullable references, 179 of them (S1).
 
 When a field gets a type, lower `UNTYPED` in the same commit.
+
+## The comparison with the last release
+
+`breaking.mjs` holds the "breaking" list of
+[api-versioning.md](api-versioning.md) as far as the document can show it.
+It walks the operations of both documents, not the schemas, because the
+same change is breaking in one direction and harmless in the other: a
+field that goes from an answer breaks a reader, a field that becomes
+required breaks a writer.
+
+| Finding | In | Fires when |
+| --- | --- | --- |
+| `operation-removed` | | a method and path is gone |
+| `parameter-removed`, `parameter-required` | requests | a query or header parameter is gone, or must now be sent |
+| `body-required` | requests | a body must now be sent, or a content type is no longer taken |
+| `field-removed` | both | a property is gone. In a request that matters because a strict body refuses it |
+| `field-optional`, `field-nullable` | answers | a property that was always sent can be left out, or can be `null` |
+| `field-required`, `field-not-nullable` | requests | a property must now be sent, or no longer takes `null` |
+| `retyped` | both | the type changed. A request may widen (`integer` to `number`, or one more type); an answer may gain a type it didn't state. An array's `items` and a map's `additionalProperties` count: an answer that stops stating them, or a request that starts to, is retyped |
+| `enum-removed` | both | a value is gone |
+| `enum-added` | requests | a field that took any value, as a bare type or an open enum, takes a fixed set |
+| `body-strict` | requests | a body that ignored a field it didn't know has `additionalProperties: false` |
+| `member-removed` | both | a member of a union is gone |
+| `status-removed` | answers | a `2xx` status or its content type is gone |
+| `guests-refused` | | `security` no longer has `{}` |
+
+What it deliberately lets through: anything new and optional, a new value
+of an enum, a new member of a union, an answer's field that becomes
+required, descriptions, examples, tags, `operationId` and `x-una-*`.
+
+The document has been written three ways since 0.2, and the comparison
+reads them as one so that a change of style is not a finding:
+
+- **The prefix.** Up to 0.4 every path starts with `/api/v1`; since 0.5b it
+  is in `servers`. Operations are matched by the full path, with the
+  `servers` prefix put back, and without the names of path parameters. A
+  route that moves to another version prefix is therefore an
+  `operation-removed`.
+- **Nullables.** `type: [T, "null"]`, `oneOf` with a `null` member, and (up
+  to 0.4) a property of an answer left out of `required` all mean "can be
+  empty".
+- **Unions.** 0.4 wrote inline members with no discriminator; 0.5c names
+  them and adds a mapping. A member is known by its tag's value in both.
+  An object that became a union (`Notification`, `Change`, `ResolvedBlock`)
+  is compared by what every member has.
+- **Open enums.** `anyOf: [{$ref: <enum>}, {type: string}]`, the form L5
+  proposes, is read as that enum, so opening one is not a retyping.
+
+A finding is allowed by the changelog: a top-level bullet that starts
+`- **Breaking`, above the heading of the release compared with, naming the
+finding in backticks after the word `Allows:`, which closes the bullet
+(`... Allows: `` `Thing.cover` ``, `` `GET /things` ``.`). Backticks before
+`Allows:` are prose and allow nothing, so an entry that only mentions a
+schema doesn't excuse later changes to it. An operation is named
+`` `METHOD /path` `` (with or without `/api/v1`, parameters by any name) or
+by its `` `operationId` ``; a field `` `Schema.field` ``; an enum value or a
+union member `` `Schema.value` ``; and `` `Schema` `` alone allows
+everything in that schema, so name the field where one field changed. A
+bare field name allows nothing, since it would allow the same name
+everywhere. The script prints the bullet to add for each finding it doesn't
+find.
+
+Run on what exists: `v0.2.0` to `v0.3.0` reports the removal of
+`POST /posts/{id}/moderation`, which 0.3's entry names; `v0.3.0` to
+`v0.4.0` and `v0.4.0` to the 0.5c document report nothing. 0.5's
+**Breaking** entries are about what the document can't show (always-sent
+`null`s, the shape generated clients see), so none of them is an allowance
+the script needs.
+
+To compare other documents:
+
+```bash
+node breaking.mjs --base v0.2.0 --head /tmp/openapi-0.3.json
+```
+
+`--base` is a file or a git ref. The checkout needs its tags; CI fetches
+them with `fetch-depth: 0`, and the script fails rather than pass without
+one.
+
+## The release check
+
+`release.mjs` fails when:
+
+- `info.version` in `openapi.json` is not the workspace version;
+- the changelog has no `## X.Y.Z (D Month YYYY)` heading for that version;
+- the version is ahead of the last tag and `## Unreleased` still has
+  entries, which is what forces the rename to a dated heading when the
+  version is raised;
+- with `--tag vX.Y.Z`, the tag is not `v` plus the version;
+- an operation's `x-una-deprecation` is new since the last release (on a
+  tag push, the release before) and its `deprecated` date is earlier than
+  the date in the version's heading. The six months of notice count from
+  the release, and the guardrail in `bin/una/tests/guardrails.rs` measures
+  them from this date, so it can't be written in the past;
+- a deprecation that release already carried has another `deprecated`
+  date or an earlier `sunset`.
+
+It runs on pull requests with the comparison, so a pull request that raises
+the version is where a missing section shows. `.github/workflows/release.yml`
+runs both again when a `v*` tag is pushed, comparing with the tag before.
 
 ## The lint
 
@@ -254,6 +373,70 @@ operations that take them.
   for Swift, which drops them otherwise. `una-null-last` in the lint holds
   both forms.
 
+## Values a client wasn't built with
+
+[api-versioning.md](api-versioning.md) lets a server add a field, a value
+of an enum, a member of a union and a problem `code` in any release, and
+asks clients to tolerate them. This is what each generated client does when
+a newer server sends one, from reading the code generated from the 0.5c
+document. None of it was run against a server.
+
+| A newer server sends | TypeScript (openapi-typescript 7, openapi-fetch) | Swift (swift-openapi-generator 1.14.4) | Kotlin (openapi-generator 7.27.0, kotlinx.serialization) |
+| --- | --- | --- | --- |
+| a field the client doesn't know | kept on the object, untyped | ignored, except in the 16 schemas with `additionalProperties: false`, which throw (`ensureNoAdditionalProperties`) | **throws** with the client's default `Json`, which the generated `ApiClient` installs nothing over |
+| a value of an enum it doesn't know | arrives as the string it is; the type says it can't | **throws** `DecodingError.dataCorrupted` for the whole body: enums are `@frozen enum ...: String` with no other case | **throws** `SerializationException` for the whole body: `enum class` with a `@SerialName` per entry and no fallback |
+| a problem `code` it doesn't know | the same: a string | **throws**, so the app can't read the problem at all (`Problem.code` is `ProblemCode`) | **throws**, the same way (`val code: ProblemCode`) |
+| a member of a union it doesn't know (a new notification `kind`, block `kind`, sync `type`) | arrives as it is; narrowing on the tag finds no branch | **throws** `unknownOneOfDiscriminator`, for the whole body, a page of notifications included | the unions don't decode at all (U1) |
+
+**TypeScript.** `schema.ts` is types only and openapi-fetch checks nothing
+at run time, so nothing fails to decode. The risk is in the code that reads
+the value: a `switch` with no `default`, or a `Record<Schema<'X'>, ...>`
+lookup that answers `undefined`. `Open<T>` in `una-rs-client` is the type
+for such a place: `Open<Schema<'Visibility'>>` is the known values or any
+other string, so the compiler asks for the fallback. Unions are narrowed
+on their tag with a final `else`. NEO's forms look a problem's `code` up
+in the catalog (`problem.<code>`) and fall back to a generic message
+(`say` in `neo/packages/app/components/una-rs/form.tsx`).
+
+**Swift.** Three things to do, none done:
+
+- Open the enums in answers. The generator has no "unknown case" option;
+  what it understands is `anyOf: [{$ref: <enum>}, {type: string}]`, which
+  becomes a struct with `value1: <enum>?` and `value2: String?`. That can
+  be a translation in `api/prepare.mjs` for the Swift copy only, as the
+  nullables are (S1), for every enum reachable from an answer; or
+  `Problem.code` alone can be written that way in the document itself
+  (L5), which also changes what TypeScript and Kotlin generate.
+- Drop `additionalProperties: false` from the Swift copy for schemas that
+  only appear in answers: the notification payloads (`NoData`,
+  `ReactionNote`, `CommentNote`, `GroupNote`, `RepostNote`,
+  `DiscussionReplyNote`) and `SplashText`. The server is strict about them
+  when it makes them; a client has no reason to be when it reads them.
+- Unions can't be opened by the generator. An app decodes a list of
+  notifications, blocks or changes item by item and skips the ones that
+  throw, instead of decoding the page in one call.
+
+**Kotlin.** Two things to do, neither done or tried:
+
+- `enumUnknownDefaultCase=true` in `kotlin.sh`'s `--additional-properties`
+  adds an `unknown_default_open_api` entry to every enum. Whether the
+  kotlinx.serialization templates of 7.27.0 make decoding fall back to it
+  has to be read from the regenerated `Visibility.kt`; if it only adds the
+  entry, the fallback needs `coerceInputValues`, which works only for
+  properties with a default.
+- The app passes its own `Json` through `httpClientConfig`:
+  `Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }`.
+  Without `ignoreUnknownKeys` every new field of an answer is a failure.
+
+**The test** that feeds each client an answer with an extra field, an
+unknown enum value and an unknown problem code isn't written. It needs
+`swift test` and `./gradlew test` (a test target in `api/swift/Package.swift`,
+a test source copied into `.build/kotlin` after generation), and for
+TypeScript a runner that can load NEO's readers, which import
+`react-native`. With the document and settings as they are, the Swift and
+Kotlin tests would fail on the enum and on the problem code, which is the
+finding above; they belong in the change that makes the two clients open.
+
 Still open, and decisions rather than fixes:
 
 - **Kotlin's unions (U1).** openapi-generator emits a sealed class with no
@@ -261,8 +444,10 @@ Still open, and decisions rather than fixes:
   classes over the generated members, or generate Kotlin with another tool.
 - **Unknown members.** The unions are closed, and a newer server can send a
   kind an older client doesn't know. Clients must decode leniently and skip
-  it; neither generator does that by default.
-- **Open enums (L5)**, `ProblemCode` above all: the same problem.
+  it; neither generator does that by default. "Values a client wasn't built
+  with" above has what each does.
+- **Open enums (L5)**, `ProblemCode` above all: the same problem, and the
+  same section has the ways out.
 - **Clearing a field in `PATCH` (S2, K1):** absent and `null` mean
   different things and neither generated client can say both.
 

@@ -5,7 +5,7 @@
 //! document must look like for Swift and Kotlin generators to read it is in
 //! `docs/api-clients.md`.
 
-use una_kernel::http::SESSION_COOKIE;
+use una_kernel::http::{Deprecation, SESSION_COOKIE};
 use utoipa::openapi::path::Operation;
 use utoipa::openapi::schema::{Object, ObjectBuilder, Schema, Type};
 use utoipa::openapi::security::{
@@ -57,6 +57,7 @@ pub(crate) fn finish(doc: OpenApi, declared: &Declared<'_>) -> Value {
     );
     unions(&mut doc);
     headers(&mut doc);
+    deprecation_headers(&mut doc);
     responses(&mut doc);
     nullable(&mut doc);
     always_sent(&mut doc);
@@ -92,6 +93,19 @@ fn complete(mut doc: OpenApi) -> OpenApi {
 }
 
 fn complete_operation(operation: &mut Operation) {
+    // `deprecated` comes only from the marker, so the document and the
+    // headers `layers::with_deprecations` sends say the same.
+    if let Some(Ok(deprecation)) = Deprecation::of(operation) {
+        operation.deprecated = Some(utoipa::openapi::Deprecated::True);
+        let note = format!(
+            "Deprecated since {}; stops working on {}. See {}.",
+            deprecation.deprecated, deprecation.sunset, deprecation.link
+        );
+        operation.description = Some(match operation.description.take() {
+            Some(text) if !text.is_empty() => format!("{text}\n\n{note}"),
+            _ => note,
+        });
+    }
     let anonymous = SecurityRequirement::default();
     let open = match &operation.security {
         Some(requirements) => requirements.contains(&anonymous),
@@ -279,6 +293,52 @@ fn headers(doc: &mut Value) {
             }
         }
     }
+}
+
+/// Every answer of a deprecated operation carries `Deprecation`, `Sunset`
+/// and `Link` (docs/api-versioning.md). A pass of its own after
+/// [`headers`], which adds the `304` that carries them too. The header
+/// components are there only while something is deprecated.
+fn deprecation_headers(doc: &mut Value) {
+    const HEADERS: [&str; 3] = ["Deprecation", "Sunset", "Link"];
+    let mut any = false;
+    let Some(paths) = doc["paths"].as_object_mut() else {
+        return;
+    };
+    for operation in paths
+        .values_mut()
+        .filter_map(Value::as_object_mut)
+        .flat_map(|item| item.values_mut())
+    {
+        if operation.get("deprecated") != Some(&Value::Bool(true)) {
+            continue;
+        }
+        let Some(responses) = operation["responses"].as_object_mut() else {
+            continue;
+        };
+        for response in responses.values_mut() {
+            for name in HEADERS {
+                response["headers"][name] = header_ref(name);
+            }
+        }
+        any = true;
+    }
+    if !any {
+        return;
+    }
+    let headers = &mut doc["components"]["headers"];
+    headers["Deprecation"] = json!({
+        "description": "When this operation was deprecated: `@` and Unix seconds (RFC 9745).",
+        "schema": { "type": "string", "pattern": "^@[0-9]+$" },
+    });
+    headers["Sunset"] = json!({
+        "description": "The date after which this operation may stop working, an HTTP date (RFC 8594). The date alone changes nothing: the operation answers as before until a release that removes it, and from then on answers `410` with the code `gone`.",
+        "schema": { "type": "string" },
+    });
+    headers["Link"] = json!({
+        "description": "The changelog entry that says what to use instead, with `rel=\"deprecation\"`.",
+        "schema": { "type": "string" },
+    });
 }
 
 /// Whether `una_kernel::idempotency` records this write. It skips sign-in
@@ -490,6 +550,13 @@ fn responses(doc: &mut Value) {
         };
         for (status, response) in responses {
             let name = match response["description"].as_str() {
+                // A deprecated operation's answers carry its headers, so
+                // they stay its own and out of the shared ones.
+                Some(ANY_PROBLEM | NOT_SIGNED_IN)
+                    if response.pointer("/headers/Deprecation").is_some() =>
+                {
+                    continue;
+                }
                 Some(ANY_PROBLEM) => "Problem",
                 Some(NOT_SIGNED_IN) => "Unauthenticated",
                 Some(text) if !text.is_empty() => continue,

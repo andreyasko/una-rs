@@ -18795,7 +18795,7 @@
           "realtime"
         ],
         "summary": "Opens a WebSocket that receives the acting profile's messages, as JSON\ntext frames `{\"type\": ..., \"data\": ...}`. Reconnect after switching\nprofiles.",
-        "description": "To receive the change stream, send `{\"type\": \"hello\", \"cursor\": ...,\n\"holds\": [...], \"heads\": {...}}` (as `POST /sync` takes them). The answer\nis a `sync` frame shaped like `POST /sync`'s, and more follow as things\nchange. Then `{\"type\": \"hold\", \"holds\": [...], \"heads\": {...}}` adds\nentities and lists,\n`{\"type\": \"release\", \"holds\": [...]}` drops them (versions ignored) and\n`{\"type\": \"sync\"}` asks for a round now, such as when the app returns to\nthe foreground. A refused message is answered with an `error` frame.\n\n`{\"type\": \"subscribe\", \"topics\": [...]}` subscribes to topics such as\n`admin.dashboard`, each checked against the viewer's permissions when\nasked and again every half minute; the answer is a `subscribed` frame\nlisting what was accepted and refused. Topic messages arrive as\n`{\"type\": <topic>, \"data\": ...}`. `unsubscribe` takes the same shape.",
+        "description": "To receive the change stream, send `{\"type\": \"hello\", \"protocol\": 1,\n\"cursor\": ..., \"holds\": [...], \"heads\": {...}}` (as `POST /sync` takes\nthem). The answer is always a `sync` frame shaped like `POST /sync`'s,\nand more follow as things change. `protocol` is the frames' version the\nclient speaks, 1 when left out; that first `sync` frame says the version\nthe connection uses in its own `protocol`, beside `data`. A version the\nserver no longer speaks is answered with an `error` frame,\n`unsupported_protocol`, and the socket closes with 4400.\n\nThen `{\"type\": \"hold\", \"holds\": [...], \"heads\": {...}}` adds entities and\nlists, `{\"type\": \"release\", \"holds\": [...]}` drops them (versions ignored) and\n`{\"type\": \"sync\"}` asks for a round now, such as when the app returns to\nthe foreground. A refused message is answered with an `error` frame.\n\n`{\"type\": \"subscribe\", \"topics\": [...]}` subscribes to topics such as\n`admin.dashboard`, each checked against the viewer's permissions when\nasked and again every half minute; the answer is a `subscribed` frame\nlisting what was accepted and refused. Topic messages arrive as\n`{\"type\": <topic>, \"data\": ...}`. `unsubscribe` takes the same shape.\n\nThe server closes with 4401 once the session ended (signed out or\nexpired: ask who is signed in before reconnecting) and with 4403 once\nthe session acts as another profile (reconnect at once). A suspended\naccount's session stays connected with the roles it has left, as the\nhandshake would admit it.",
         "operationId": "connectRealtime",
         "responses": {
           "101": {
@@ -19123,6 +19123,57 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/system/discovery": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "What a client reads first: the API prefixes this server speaks, its\nversion, the enabled modules, the WebSocket's limits, and the oldest\nclient versions it still works with.",
+        "operationId": "getDiscovery",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discovery"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ]
       }
@@ -20380,6 +20431,38 @@
           }
         }
       },
+      "ApiStatus": {
+        "type": "string",
+        "enum": [
+          "stable",
+          "deprecated"
+        ]
+      },
+      "ApiVersion": {
+        "type": "object",
+        "required": [
+          "prefix",
+          "status",
+          "sunset"
+        ],
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "description": "For example `/api/v1`."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiStatus"
+          },
+          "sunset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day a deprecated prefix stops working, `YYYY-MM-DD`."
+          }
+        }
+      },
       "AssignedRole": {
         "type": "object",
         "required": [
@@ -21241,6 +21324,7 @@
       },
       "ConversationChanges": {
         "type": "object",
+        "description": "What to change; a field left out stays as it is.\n\nStrict: a field this server doesn't know is refused with\n`422 invalid_body`, so check the server's version before sending a\nfield added after 0.5.",
         "properties": {
           "title": {
             "type": [
@@ -21313,6 +21397,7 @@
       },
       "ConversationMembersAdd": {
         "type": "object",
+        "description": "Profiles to add to a group.\n\nStrict: a field this server doesn't know is refused with\n`422 invalid_body`, so check the server's version before sending a\nfield added after 0.5.",
         "required": [
           "profile_ids"
         ],
@@ -21328,6 +21413,7 @@
       },
       "ConversationRead": {
         "type": "object",
+        "description": "How far the viewer has read.\n\nStrict: a field this server doesn't know is refused with\n`422 invalid_body`, so check the server's version before sending a\nfield added after 0.5.",
         "required": [
           "message_id"
         ],
@@ -21522,6 +21608,98 @@
         "properties": {
           "current_password": {
             "type": "string"
+          }
+        }
+      },
+      "Discovery": {
+        "type": "object",
+        "required": [
+          "api",
+          "server",
+          "modules",
+          "min_client",
+          "realtime"
+        ],
+        "properties": {
+          "api": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiVersion"
+            },
+            "description": "The API prefixes this server speaks."
+          },
+          "server": {
+            "type": "string",
+            "description": "Server software version, semver."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryModule"
+            },
+            "description": "The enabled modules."
+          },
+          "realtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveryRealtime",
+                "description": "The WebSocket; `null` on a server without it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "min_client": {
+            "type": "object",
+            "description": "Per client family (`neo-web`, `neo-ios`, ...), the oldest version\nthis server still works with. A family not listed has no minimum.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "DiscoveryModule": {
+        "type": "object",
+        "required": [
+          "name",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoveryRealtime": {
+        "type": "object",
+        "required": [
+          "path",
+          "protocols",
+          "limits"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The socket's full path, for example `/api/v1/realtime`."
+          },
+          "protocols": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Protocol versions spoken, oldest first."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/RealtimeLimits"
           }
         }
       },
@@ -24030,6 +24208,7 @@
       },
       "MessageEdit": {
         "type": "object",
+        "description": "A message's new text.\n\nStrict: a field this server doesn't know is refused with\n`422 invalid_body`, so check the server's version before sending a\nfield added after 0.5.",
         "required": [
           "text"
         ],
@@ -24329,6 +24508,7 @@
       },
       "NewConversation": {
         "type": "object",
+        "description": "A conversation to start.\n\nStrict: a field this server doesn't know is refused with\n`422 invalid_body`, so check the server's version before sending a\nfield added after 0.5.",
         "required": [
           "member_ids"
         ],
@@ -24683,6 +24863,7 @@
       },
       "NewMessage": {
         "type": "object",
+        "description": "A message to send.\n\nStrict: a field this server doesn't know is refused with\n`422 invalid_body`, so check the server's version before sending a\nfield added after 0.5.",
         "properties": {
           "text": {
             "type": [
@@ -26721,6 +26902,7 @@
           "event_ended",
           "event_full",
           "event_not_published",
+          "gone",
           "group_limit",
           "handle_taken",
           "has_subcategories",
@@ -27044,6 +27226,56 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "RealtimeLimits": {
+        "type": "object",
+        "description": "The WebSocket's limits. A client that stays inside them is never refused\nfor size.",
+        "required": [
+          "max_frame_bytes",
+          "max_holds",
+          "max_topics",
+          "list_limit",
+          "max_cursor_bytes",
+          "ping_seconds"
+        ],
+        "properties": {
+          "max_frame_bytes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Largest frame a client may send, in bytes.",
+            "minimum": 0
+          },
+          "max_holds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Entities one connection, or one `POST /sync`, may hold.",
+            "minimum": 0
+          },
+          "max_topics": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Topics one connection may subscribe to at once.",
+            "minimum": 0
+          },
+          "list_limit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Changes one list sends in a round before asking for another.",
+            "minimum": 0
+          },
+          "max_cursor_bytes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Longest sync cursor accepted, in bytes.",
+            "minimum": 0
+          },
+          "ping_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds between the server's pings.",
+            "minimum": 0
           }
         }
       },
@@ -28128,6 +28360,7 @@
       },
       "SyncRequest": {
         "type": "object",
+        "description": "What the client holds. Strict: a field this server doesn't know is\nrefused with `422 invalid_body`, so check the server's version before\nsending a field added after 0.5.",
         "properties": {
           "cursor": {
             "type": [

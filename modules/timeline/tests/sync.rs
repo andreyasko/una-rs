@@ -481,10 +481,13 @@ async fn the_socket_catches_up_then_pushes(pool: PgPool) {
         };
         let frame: Value = serde_json::from_str(text).unwrap();
         if frame["type"] == "sync" {
-            return frame["data"].clone();
+            return frame;
         }
     };
-    let caught_up = next_sync().await;
+    // The frame that answers hello says the frames' version.
+    let answer = next_sync().await;
+    assert_eq!(answer["protocol"], 1, "{answer}");
+    let caught_up = &answer["data"];
     assert_eq!(caught_up["changes"][0]["id"], shown["id"]);
     assert_eq!(
         caught_up["changes"][0]["data"]["object"]["stats"]["reactions"],
@@ -501,7 +504,9 @@ async fn the_socket_catches_up_then_pushes(pool: PgPool) {
         )
         .await;
     assert!(comment.status.is_success(), "{}", comment.body);
-    let pushed = next_sync().await;
+    let later = next_sync().await;
+    assert!(later.get("protocol").is_none(), "only the answer: {later}");
+    let pushed = &later["data"];
     assert_eq!(pushed["changes"][0]["id"], shown["id"]);
     assert_eq!(
         pushed["changes"][0]["data"]["object"]["stats"]["comments"],
@@ -512,7 +517,7 @@ async fn the_socket_catches_up_then_pushes(pool: PgPool) {
     let newer = say(&app, &ana, "Newer").await;
     let entries = loop {
         let frame = next_sync().await;
-        let entries = frame["lists"]["home"]["entries"].clone();
+        let entries = frame["data"]["lists"]["home"]["entries"].clone();
         if entries.as_array().is_some_and(|e| !e.is_empty()) {
             break entries;
         }
@@ -812,6 +817,204 @@ async fn next_sync_frame(socket: &mut Socket) -> Value {
             return frame["data"].clone();
         }
     }
+}
+
+/// A socket for `who` that has said nothing yet.
+async fn connect(address: std::net::SocketAddr, who: &Member) -> Socket {
+    let Auth::Bearer(token) = &who.auth else {
+        unreachable!()
+    };
+    let mut request = format!("ws://{address}/api/v1/realtime")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    socket
+}
+
+async fn send_frame(socket: &mut Socket, frame: Value) {
+    socket.send(Message::text(frame.to_string())).await.unwrap();
+}
+
+/// The next frame of `kind`, whole. Pings are passed over.
+async fn next_frame(socket: &mut Socket, kind: &str) -> Value {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("a frame")
+            .unwrap()
+            .unwrap();
+        let Message::Text(text) = message else {
+            continue;
+        };
+        let frame: Value = serde_json::from_str(text.as_str()).unwrap();
+        if frame["type"] == kind {
+            return frame;
+        }
+    }
+}
+
+/// The code and reason the server closes `socket` with.
+async fn closed_with(socket: &mut Socket) -> (u16, String) {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("the server closes")
+            .expect("a close frame before the end")
+            .unwrap();
+        if let Message::Close(frame) = message {
+            let frame = frame.expect("a close code");
+            return (u16::from(frame.code), frame.reason.as_str().to_owned());
+        }
+    }
+}
+
+/// `hello` may say the frames' version; the first sync frame after it,
+/// always sent, says the one in use.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn hello_agrees_on_the_protocol(pool: PgPool) {
+    // Nothing but the socket: no source has anything to say, and hello is
+    // answered all the same.
+    let app = TestApp::new(&pool, vec![Arc::new(una_realtime::RealtimeModule)]).await;
+    let bob = app.member("bob").await;
+    let address = serve(&app).await;
+    let mut socket = connect(address, &bob).await;
+
+    // A client that says no version speaks 1.
+    send_frame(&mut socket, json!({ "type": "hello" })).await;
+    let answer = next_frame(&mut socket, "sync").await;
+    assert_eq!(answer["protocol"], 1, "{answer}");
+    assert_eq!(answer["data"]["changes"], json!([]));
+    assert!(answer["data"]["cursor"].is_string(), "{answer}");
+
+    // A newer client is answered in the newest version the server has, and
+    // a second hello is answered like the first.
+    send_frame(&mut socket, json!({ "type": "hello", "protocol": 7 })).await;
+    assert_eq!(next_frame(&mut socket, "sync").await["protocol"], 1);
+    send_frame(&mut socket, json!({ "type": "hello", "protocol": null })).await;
+    assert_eq!(next_frame(&mut socket, "sync").await["protocol"], 1);
+
+    // Only hello is answered when nothing changed.
+    send_frame(&mut socket, json!({ "type": "sync" })).await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), next_frame(&mut socket, "sync"))
+            .await
+            .is_err(),
+        "a round with nothing to say sends nothing"
+    );
+
+    // A version that isn't a number, and a frame of no known type, are
+    // refused; the socket stays open.
+    for refused in [
+        json!({ "type": "hello", "protocol": "1" }),
+        json!({ "type": "hello", "protocol": -1 }),
+        json!({ "type": "nope" }),
+    ] {
+        send_frame(&mut socket, refused).await;
+        let error = next_frame(&mut socket, "error").await;
+        assert_eq!(error["data"]["code"], "invalid_message", "{error}");
+    }
+    send_frame(&mut socket, json!({ "type": "hello", "protocol": 1 })).await;
+    assert_eq!(next_frame(&mut socket, "sync").await["protocol"], 1);
+
+    // A version the server doesn't speak any more: an error, then closed
+    // with a code that says not to come back.
+    send_frame(&mut socket, json!({ "type": "hello", "protocol": 0 })).await;
+    let error = next_frame(&mut socket, "error").await;
+    assert_eq!(error["data"]["code"], "unsupported_protocol", "{error}");
+    assert_eq!(
+        closed_with(&mut socket).await,
+        (4400, "unsupported_protocol".to_owned())
+    );
+    for code in ["invalid_message", "unsupported_protocol"] {
+        assert!(una_realtime::ERROR_CODES.contains(&code));
+    }
+}
+
+/// A socket whose session ended or switched profile is closed with a code
+/// that says which; other sockets stay open, a suspended account's too,
+/// since the handshake would admit it again.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_socket_closes_with_a_code_to_act_on(pool: PgPool) {
+    // Sessions are read again every second rather than every half minute.
+    let app = TestApp::with_config(
+        &pool,
+        vec![Arc::new(una_realtime::RealtimeModule)],
+        |config| {
+            config
+                .sections
+                .insert("realtime".into(), json!({ "check_seconds": 1 }));
+        },
+    )
+    .await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let address = serve(&app).await;
+    let mut anas = connect(address, &ana).await;
+    let mut bobs = connect(address, &bob).await;
+    let mut cyds = connect(address, &cyd).await;
+
+    // Ana switches to another profile of hers.
+    let studio = app
+        .post(
+            "/api/v1/profiles",
+            &ana.auth,
+            json!({ "kind": "organization", "display_name": "Ana's Studio", "handle": "ana_studio" }),
+        )
+        .await;
+    assert_eq!(studio.status, StatusCode::CREATED, "{}", studio.body);
+    let switched = app
+        .put(
+            "/api/v1/me/active-profile",
+            &ana.auth,
+            json!({ "profile_id": studio.body["id"] }),
+        )
+        .await;
+    assert_eq!(switched.status, StatusCode::NO_CONTENT, "{}", switched.body);
+    assert_eq!(
+        closed_with(&mut anas).await,
+        (4403, "profile_changed".to_owned())
+    );
+
+    // Bob signs out.
+    let out = app.post("/api/v1/auth/logout", &bob.auth, json!({})).await;
+    assert_eq!(out.status, StatusCode::NO_CONTENT, "{}", out.body);
+    assert_eq!(
+        closed_with(&mut bobs).await,
+        (4401, "session_ended".to_owned())
+    );
+
+    // Cyd's session went through the same checks and is still served.
+    send_frame(&mut cyds, json!({ "type": "hello" })).await;
+    assert_eq!(next_frame(&mut cyds, "sync").await["protocol"], 1);
+
+    // Cyd's account is suspended. Her session still answers requests, with
+    // the roles she has left, so the socket isn't closed with 4401: a client
+    // told the session ended would find it hadn't. Two checks go by.
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(cyd.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    send_frame(&mut cyds, json!({ "type": "hello" })).await;
+    assert_eq!(next_frame(&mut cyds, "sync").await["protocol"], 1);
+    // And the handshake agrees: the same session connects again.
+    let mut again = connect(address, &cyd).await;
+    send_frame(&mut again, json!({ "type": "hello" })).await;
+    assert_eq!(next_frame(&mut again, "sync").await["protocol"], 1);
+
+    // Ana's session comes back as the profile it acts as now.
+    let mut anas = connect(address, &ana).await;
+    send_frame(&mut anas, json!({ "type": "hello" })).await;
+    assert_eq!(next_frame(&mut anas, "sync").await["protocol"], 1);
 }
 
 /// Holds at the versions a socket has after `frame`, for the activities in `ids`.

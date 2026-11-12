@@ -1168,3 +1168,48 @@ async fn held_conversations_cost_the_same_however_many(pool: PgPool) {
     assert_eq!(conversation_changes(&answer).len(), 3);
     assert_eq!(one, three);
 }
+
+// The messages bodies and `POST /sync` are strict (docs/api-versioning.md,
+// "Strict request bodies"): a client that sends a field from a newer
+// release is told so, instead of having it dropped without a word.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn bodies_refuse_fields_they_do_not_know(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+
+    let reply = start(&app, &ana, &[&bob], json!({ "later": true })).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.code(), Some("invalid_body"));
+    // Nothing was started.
+    assert!(list(&app, &ana, "").await.is_empty());
+
+    let id = conversation(&app, &ana, &[&bob]).await;
+    let reply = send(&app, &ana, &id, json!({ "text": "Hi", "later": true })).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.code(), Some("invalid_body"));
+    let sent = messages(&app, &bob, &id).await;
+    assert_eq!(sent.status, StatusCode::OK, "{}", sent.body);
+    assert!(sent.body["items"].as_array().is_none_or(Vec::is_empty));
+
+    let later = json!({ "later": true });
+    let reply = app.post("/api/v1/sync", &ana.auth, later).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.code(), Some("invalid_body"));
+    // Without the field, the same request is taken.
+    sync(&app, &ana, json!({})).await;
+}

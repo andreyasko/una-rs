@@ -224,9 +224,9 @@ The WebSocket carries the same stream, so a connected client never polls
 and a reconnecting one catches up from its cursor. Slice 2 built the
 server side.
 
-- **Protocol.** The client sends `hello {cursor, holds, heads}` and gets
-  a `sync` frame shaped like `POST /sync`'s answer, then more as things
-  change. `hold` and `release` change what it holds; `sync` asks for a
+- **Protocol.** The client sends `hello {protocol, cursor, holds, heads}`
+  and always gets a `sync` frame shaped like `POST /sync`'s answer, which
+  says the frames' version in `protocol`, then more as things change. `hold` and `release` change what it holds; `sync` asks for a
   round now (the app returning to the foreground). Today's hints
   (`notification`, `feed.new`) still arrive as before. Server-sent events
   as a fallback where WebSockets are blocked are still to come; `POST

@@ -51,6 +51,9 @@ pub struct Held {
     pub version: String,
 }
 
+/// What the client holds. Strict: a field this server doesn't know is
+/// refused with `422 invalid_body`, so check the server's version before
+/// sending a field added after 0.5.
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SyncRequest {
@@ -251,7 +254,7 @@ struct CursorState {
 }
 
 /// Sync cursors carry each source's part, so they're longer than page cursors.
-const MAX_CURSOR: usize = 4_096;
+pub const MAX_CURSOR: usize = 4_096;
 
 fn decode(cursor: &str) -> Result<CursorState> {
     let invalid = || Error::invalid("cursor", "invalid_cursor", "The cursor is malformed.");

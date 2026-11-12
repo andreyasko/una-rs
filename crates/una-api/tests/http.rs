@@ -6,14 +6,15 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, Method, Request, StatusCode, header};
 use axum::response::Response;
+use axum::routing::MethodFilter;
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
-use una_api::SystemModule;
+use una_api::{ClientSettings, SystemModule};
 use una_db::Db;
-use una_kernel::http::{ApiResult, Json};
+use una_kernel::http::{ApiResult, Json, gone};
 use una_kernel::{
     Config, Environment, Kernel, KernelOptions, Manifest, Module, Registrar, Registry,
 };
@@ -46,6 +47,79 @@ async fn internal() -> ApiResult<Json<()>> {
     Err(anyhow::anyhow!("connection string postgres://secret").into())
 }
 
+/// Use `/probe/echo` instead.
+#[utoipa::path(
+    get,
+    path = "/probe/old",
+    extensions(("x-una-deprecation" = json!({
+        "deprecated": "2026-01-01",
+        "sunset": "2026-09-01",
+        "link": "https://example.com/docs/api-changelog#probe"
+    }))),
+    responses((status = 200, body = EchoOut)),
+)]
+async fn old() -> Json<EchoOut> {
+    Json(EchoOut {
+        echoed: "old".into(),
+    })
+}
+
+/// Deprecated like `/probe/old`, and able to fail on request: `panic`
+/// panics and `wait` never answers.
+#[utoipa::path(
+    post,
+    path = "/probe/fading",
+    request_body = EchoIn,
+    extensions(("x-una-deprecation" = json!({
+        "deprecated": "2026-01-01",
+        "sunset": "2026-09-01",
+        "link": "https://example.com/docs/api-changelog#probe"
+    }))),
+    responses((status = 200, body = EchoOut)),
+)]
+async fn fading(Json(body): Json<EchoIn>) -> Json<EchoOut> {
+    match body.text.as_str() {
+        "panic" => panic!("deprecated handler exploded"),
+        "wait" => std::future::pending::<()>().await,
+        _ => {}
+    }
+    Json(EchoOut { echoed: body.text })
+}
+
+/// Its sunset is before its deprecation.
+#[utoipa::path(
+    get,
+    path = "/misdated/old",
+    extensions(("x-una-deprecation" = json!({
+        "deprecated": "2026-09-01",
+        "sunset": "2026-01-01",
+        "link": "https://example.com/docs/api-changelog#misdated"
+    }))),
+    responses((status = 200, body = EchoOut)),
+)]
+async fn misdated() -> Json<EchoOut> {
+    Json(EchoOut {
+        echoed: "misdated".into(),
+    })
+}
+
+struct Misdated;
+
+impl Module for Misdated {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "misdated",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.routes(OpenApiRouter::new().routes(routes!(misdated)));
+    }
+}
+
 struct Probe;
 
 impl Module for Probe {
@@ -63,7 +137,10 @@ impl Module for Probe {
             OpenApiRouter::new()
                 .routes(routes!(echo))
                 .routes(routes!(explode))
-                .routes(routes!(internal)),
+                .routes(routes!(internal))
+                .routes(routes!(old))
+                .routes(routes!(fading))
+                .route("/probe/removed", gone(MethodFilter::POST)),
         );
     }
 }
@@ -137,6 +214,98 @@ async fn system_info_lists_modules(pool: PgPool) {
         .map(|m| m["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["kernel", "system", "probe"]);
+}
+
+/// A guest reads it, and a server without the realtime module still answers.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn discovery_names_the_prefix_and_version(pool: PgPool) {
+    let response = send(&app(&pool).await, get("/api/v1/system/discovery")).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json(response).await;
+    assert_eq!(
+        body["api"],
+        json!([{ "prefix": "/api/v1", "status": "stable", "sunset": null }])
+    );
+    assert_eq!(body["server"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(body["server"], una_api::VERSION);
+    assert!(body["realtime"].is_null());
+    assert_eq!(body["min_client"], json!({}));
+    assert_eq!(
+        body["modules"],
+        json!([
+            { "name": "kernel", "version": body["modules"][0]["version"] },
+            { "name": "system", "version": env!("CARGO_PKG_VERSION") },
+            { "name": "probe", "version": "1" },
+        ])
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn discovery_lists_only_enabled_modules(pool: PgPool) {
+    let mut kernel = kernel(&pool, |_| {}).await;
+    let state = kernel.state().clone();
+    let app = una_api::app(&mut kernel);
+    state
+        .modules()
+        .set_enabled(state.db(), "probe", false)
+        .await
+        .unwrap();
+    let body = json(send(&app, get("/api/v1/system/discovery")).await).await;
+    let names: Vec<&str> = body["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["kernel", "system"]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn discovery_states_the_oldest_clients_a_site_set(pool: PgPool) {
+    let mut kernel = kernel(&pool, |_| {}).await;
+    let state = kernel.state().clone();
+    let app = una_api::app(&mut kernel);
+    let min = |pairs: &[(&str, &str)]| ClientSettings {
+        min: pairs
+            .iter()
+            .map(|(family, version)| ((*family).to_owned(), (*version).to_owned()))
+            .collect(),
+    };
+
+    state
+        .settings()
+        .update(state.db(), min(&[("neo-ios", "1.2.0")]))
+        .await
+        .unwrap();
+    let body = json(send(&app, get("/api/v1/system/discovery")).await).await;
+    assert_eq!(body["min_client"], json!({ "neo-ios": "1.2.0" }));
+
+    // What can't be a family or a version is refused, and nothing changes.
+    let long = "1".repeat(41);
+    for refused in [
+        min(&[("Neo iOS", "1.2.0")]),
+        min(&[("", "1.2.0")]),
+        min(&[("neo-ios", "")]),
+        min(&[("neo-ios", "1.2 beta")]),
+        min(&[("neo-ios", long.as_str())]),
+    ] {
+        assert!(
+            state
+                .settings()
+                .update(state.db(), refused.clone())
+                .await
+                .is_err(),
+            "{refused:?}"
+        );
+    }
+    let too_many = ClientSettings {
+        min: (0..33)
+            .map(|n| (format!("client-{n}"), "1.0.0".to_owned()))
+            .collect(),
+    };
+    assert!(state.settings().update(state.db(), too_many).await.is_err());
+    let body = json(send(&app, get("/api/v1/system/discovery")).await).await;
+    assert_eq!(body["min_client"], json!({ "neo-ios": "1.2.0" }));
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -219,6 +388,228 @@ async fn unknown_routes_are_problem_documents(pool: PgPool) {
     assert_eq!(
         json(response).await,
         json!({ "type": "urn:una:problem:not_found", "title": "Not Found", "status": 404, "detail": null, "code": "not_found" })
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn deprecated_routes_say_so_in_headers_and_document(pool: PgPool) {
+    let app = app(&pool).await;
+    let announced = |response: &Response| {
+        assert_eq!(response.headers()["deprecation"], "@1767225600");
+        assert_eq!(
+            response.headers()["sunset"],
+            "Tue, 01 Sep 2026 00:00:00 GMT"
+        );
+        assert_eq!(
+            response.headers()[header::LINK],
+            "<https://example.com/docs/api-changelog#probe>; rel=\"deprecation\""
+        );
+    };
+
+    let first = send(&app, get("/api/v1/probe/old")).await;
+    assert_eq!(first.status(), StatusCode::OK);
+    announced(&first);
+    let tag = first.headers()[header::ETAG].clone();
+    assert_eq!(json(first).await, json!({ "echoed": "old" }));
+
+    // An answer without a body says it as well.
+    let unchanged = send(
+        &app,
+        Request::get("/api/v1/probe/old")
+            .header(header::IF_NONE_MATCH, tag)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
+    announced(&unchanged);
+    let head = send(
+        &app,
+        Request::head("/api/v1/probe/old")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(head.status(), StatusCode::OK);
+    announced(&head);
+
+    // Other routes, and another method on the same path, say nothing.
+    let others = [
+        post_json("/api/v1/probe/echo", r#"{"text":"hi"}"#),
+        get("/api/v1/system/info"),
+        get("/api/v1/nothing/here"),
+        post_json("/api/v1/probe/old", "{}"),
+    ];
+    for request in others {
+        let uri = request.uri().clone();
+        let response = send(&app, request).await;
+        for name in ["deprecation", "sunset", "link"] {
+            assert!(!response.headers().contains_key(name), "{name} on {uri}");
+        }
+    }
+
+    let doc = json(send(&app, get("/api/v1/openapi.json")).await).await;
+    let old = &doc["paths"]["/probe/old"]["get"];
+    assert_eq!(old["deprecated"], true);
+    assert_eq!(old["x-una-deprecation"]["deprecated"], "2026-01-01");
+    assert_eq!(old["x-una-deprecation"]["sunset"], "2026-09-01");
+    assert!(
+        old["description"]
+            .as_str()
+            .unwrap()
+            .ends_with("Deprecated since 2026-01-01; stops working on 2026-09-01. See https://example.com/docs/api-changelog#probe."),
+        "{}",
+        old["description"]
+    );
+    for status in ["200", "304", "401", "default"] {
+        let response = &old["responses"][status];
+        // Its problem answers stay its own: the shared ones have no such headers.
+        assert!(response.get("$ref").is_none(), "{status}: {response}");
+        for name in ["Deprecation", "Sunset", "Link"] {
+            assert_eq!(
+                response["headers"][name]["$ref"],
+                format!("#/components/headers/{name}"),
+                "{status}"
+            );
+        }
+    }
+    for name in ["Deprecation", "Sunset", "Link"] {
+        assert!(doc["components"]["headers"][name].is_object(), "{name}");
+        for shared in ["Problem", "Unauthenticated"] {
+            assert!(
+                doc["components"]["responses"][shared]["headers"]
+                    .get(name)
+                    .is_none(),
+                "{name} on {shared}"
+            );
+        }
+    }
+    let echo = &doc["paths"]["/probe/echo"]["post"];
+    assert!(echo.get("deprecated").is_none());
+    assert_eq!(
+        echo["responses"]["default"]["$ref"],
+        "#/components/responses/Problem"
+    );
+    assert!(echo["responses"]["200"]["headers"].get("Sunset").is_none());
+}
+
+/// The answers the middleware makes without the handler finishing, or
+/// without calling it, are a deprecated route's answers too.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn answers_made_by_the_layers_announce_a_deprecation_too(pool: PgPool) {
+    let app = una_api::app(&mut kernel(&pool, |c| c.http.request_timeout_ms = 50).await);
+    let announced = |response: &Response| {
+        let status = response.status();
+        assert_eq!(response.headers()["deprecation"], "@1767225600", "{status}");
+        assert_eq!(
+            response.headers()["sunset"],
+            "Tue, 01 Sep 2026 00:00:00 GMT",
+            "{status}"
+        );
+        assert_eq!(
+            response.headers()[header::LINK],
+            "<https://example.com/docs/api-changelog#probe>; rel=\"deprecation\"",
+            "{status}"
+        );
+    };
+
+    let answered = send(&app, post_json("/api/v1/probe/fading", r#"{"text":"hi"}"#)).await;
+    assert_eq!(answered.status(), StatusCode::OK);
+    announced(&answered);
+
+    let panicked = send(
+        &app,
+        post_json("/api/v1/probe/fading", r#"{"text":"panic"}"#),
+    )
+    .await;
+    assert_eq!(panicked.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    announced(&panicked);
+
+    let timed_out = send(
+        &app,
+        post_json("/api/v1/probe/fading", r#"{"text":"wait"}"#),
+    )
+    .await;
+    assert_eq!(timed_out.status(), StatusCode::SERVICE_UNAVAILABLE);
+    announced(&timed_out);
+
+    let mut foreign = post_json("/api/v1/probe/fading", r#"{"text":"hi"}"#);
+    foreign.headers_mut().insert(
+        header::ORIGIN,
+        HeaderValue::from_static("https://evil.example"),
+    );
+    let refused = send(&app, foreign).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    announced(&refused);
+    assert_eq!(json(refused).await["code"], "origin_not_allowed");
+
+    // The same failures on a route that isn't deprecated say nothing.
+    let plain = send(&app, get("/api/v1/probe/panic")).await;
+    assert_eq!(plain.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    for name in ["deprecation", "sunset", "link"] {
+        assert!(!plain.headers().contains_key(name), "{name}");
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn cors_exposes_the_deprecation_headers(pool: PgPool) {
+    let app = una_api::app(
+        &mut kernel(&pool, |c| {
+            c.http.cors_origins = vec!["https://app.example".into()]
+        })
+        .await,
+    );
+    let response = send(
+        &app,
+        Request::get("/api/v1/probe/old")
+            .header(header::ORIGIN, "https://app.example")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let exposed = response.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS]
+        .to_str()
+        .unwrap()
+        .to_ascii_lowercase();
+    for name in ["deprecation", "sunset", "link"] {
+        assert!(exposed.split(',').any(|h| h.trim() == name), "{exposed}");
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn removed_routes_answer_gone(pool: PgPool) {
+    let app = app(&pool).await;
+    let response = send(&app, post_json("/api/v1/probe/removed", "{}")).await;
+    assert_eq!(response.status(), StatusCode::GONE);
+    assert_eq!(content_type(&response), "application/problem+json");
+    assert_eq!(
+        json(response).await,
+        json!({ "type": "urn:una:problem:gone", "title": "Gone", "status": 410, "detail": null, "code": "gone" })
+    );
+
+    // Only the method that was removed, and it's out of the document.
+    assert_eq!(
+        send(&app, get("/api/v1/probe/removed")).await.status(),
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    let doc = json(send(&app, get("/api/v1/openapi.json")).await).await;
+    assert!(doc["paths"]["/probe/removed"].is_null());
+}
+
+#[test]
+fn a_malformed_deprecation_stops_the_server_starting() {
+    let modules: Vec<Arc<dyn Module>> = vec![Arc::new(SystemModule), Arc::new(Misdated)];
+    let Err(e) = Registry::build(&modules) else {
+        panic!("a sunset before its deprecation was accepted");
+    };
+    let message = e.to_string();
+    assert!(
+        message.contains("`x-una-deprecation` on /misdated/old is not a deprecation"),
+        "{message}"
+    );
+    assert!(
+        message.contains("sunset must be after deprecated"),
+        "{message}"
     );
 }
 

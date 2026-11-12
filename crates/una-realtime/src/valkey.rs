@@ -38,6 +38,10 @@ pub struct RealtimeConfig {
     /// `redis://host:port`: servers exchange realtime messages over Valkey
     /// (or Redis) instead of `NOTIFY`.
     pub valkey_url: Option<String>,
+    /// Seconds between a connection's pings and looks at its session, in
+    /// place of `PING_EVERY`; discovery states it as `ping_seconds`. Tests
+    /// set it too, as they can't wait half a minute.
+    pub check_seconds: Option<u64>,
 }
 
 /// Prepares the database connections for the configured transport: call it

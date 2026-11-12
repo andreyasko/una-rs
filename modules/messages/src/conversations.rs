@@ -283,6 +283,11 @@ async fn list_conversations(
     }))
 }
 
+/// A conversation to start.
+///
+/// Strict: a field this server doesn't know is refused with
+/// `422 invalid_body`, so check the server's version before sending a
+/// field added after 0.5.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewConversation {
@@ -560,6 +565,11 @@ async fn get_conversation(
     Ok(Json(view::one(&state, me, id).await?))
 }
 
+/// What to change; a field left out stays as it is.
+///
+/// Strict: a field this server doesn't know is refused with
+/// `422 invalid_body`, so check the server's version before sending a
+/// field added after 0.5.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConversationChanges {
@@ -726,6 +736,11 @@ async fn leave(conn: &mut PgConnection, conversation: Id, profile: Id) -> Result
     announce(conn, &told, conversation).await
 }
 
+/// Profiles to add to a group.
+///
+/// Strict: a field this server doesn't know is refused with
+/// `422 invalid_body`, so check the server's version before sending a
+/// field added after 0.5.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConversationMembersAdd {
@@ -846,6 +861,11 @@ async fn remove_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// How far the viewer has read.
+///
+/// Strict: a field this server doesn't know is refused with
+/// `422 invalid_body`, so check the server's version before sending a
+/// field added after 0.5.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConversationRead {

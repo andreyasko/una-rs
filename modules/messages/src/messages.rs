@@ -284,6 +284,11 @@ async fn list_messages(
     }))
 }
 
+/// A message to send.
+///
+/// Strict: a field this server doesn't know is refused with
+/// `422 invalid_body`, so check the server's version before sending a
+/// field added after 0.5.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewMessage {
@@ -342,6 +347,11 @@ async fn send_message(
     Ok((StatusCode::CREATED, Json(message)))
 }
 
+/// A message's new text.
+///
+/// Strict: a field this server doesn't know is refused with
+/// `422 invalid_body`, so check the server's version before sending a
+/// field added after 0.5.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MessageEdit {

@@ -189,7 +189,28 @@ impl Registrar<'_> {
 
     /// Adds HTTP routes, mounted under `/api/v1`. Every route must be
     /// declared with `#[utoipa::path]` so it appears in the API document.
+    ///
+    /// A route's `x-una-deprecation` must be a [`Deprecation`]: the headers
+    /// and the document are made from it, so a malformed one would
+    /// silently announce nothing.
+    ///
+    /// [`Deprecation`]: crate::http::Deprecation
     pub fn routes(&mut self, routes: OpenApiRouter<AppState>) {
+        use crate::http::Deprecation;
+        for (path, item) in &routes.get_openapi().paths.paths {
+            for operation in [&item.get, &item.put, &item.post, &item.delete, &item.patch]
+                .into_iter()
+                .flatten()
+            {
+                if let Some(Err(e)) = Deprecation::of(operation) {
+                    self.registry.errors.push(format!(
+                        "module `{}`: `{}` on {path} is not a deprecation: {e}",
+                        self.module,
+                        Deprecation::EXTENSION,
+                    ));
+                }
+            }
+        }
         self.registry.routes.push((self.module, routes));
     }
 

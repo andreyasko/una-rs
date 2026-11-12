@@ -354,6 +354,22 @@ fn write_openapi(out: &std::path::Path) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// The documents carry the release's version: `openapi.json` is
+    /// generated with it, `docs/realtime.asyncapi.yaml` is written by hand.
+    #[test]
+    fn documents_carry_the_workspace_version() {
+        let registry = una_kernel::Registry::build(&super::modules::all()).unwrap();
+        let doc = una_api::openapi(registry);
+        assert_eq!(doc["info"]["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(doc["info"]["version"], una_api::VERSION);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let asyncapi = std::fs::read_to_string(root.join("docs/realtime.asyncapi.yaml")).unwrap();
+        assert!(
+            asyncapi.contains(&format!("\n  version: {}\n", env!("CARGO_PKG_VERSION"))),
+            "docs/realtime.asyncapi.yaml: info.version is not the workspace version"
+        );
+    }
+
     /// Every `$ref` in the API document points at a schema it defines;
     /// client generators refuse documents that don't.
     #[test]
@@ -431,6 +447,45 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "add to PROBLEM_CODES: {missing:?}");
+    }
+
+    /// The socket's own error codes and close codes are published in
+    /// `docs/realtime.asyncapi.yaml` exactly as the server has them, so a
+    /// client written from the document knows every one.
+    #[test]
+    fn realtime_codes_are_published() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/realtime.asyncapi.yaml");
+        let document = std::fs::read_to_string(path).unwrap();
+        // The values of a schema's `enum`, one `- value` line each.
+        let listed = |schema: &str| -> std::collections::BTreeSet<String> {
+            let (_, after) = document
+                .split_once(&format!("\n    {schema}:\n"))
+                .unwrap_or_else(|| panic!("{schema} is missing from the AsyncAPI document"));
+            let (_, values) = after.split_once("enum:\n").unwrap();
+            values
+                .lines()
+                .map_while(|line| line.trim().strip_prefix("- "))
+                .map(|value| value.trim().to_owned())
+                .collect()
+        };
+        let errors: std::collections::BTreeSet<String> = una_realtime::ERROR_CODES
+            .iter()
+            .map(|code| (*code).to_owned())
+            .collect();
+        assert_eq!(listed("RealtimeErrorCode"), errors);
+        let closes: std::collections::BTreeSet<String> = una_realtime::CLOSE_CODES
+            .iter()
+            .map(u16::to_string)
+            .collect();
+        assert_eq!(listed("RealtimeCloseCode"), closes);
+        // Each close code is explained where clients read about closing.
+        for code in &closes {
+            assert!(
+                document.contains(&format!("| `{code}` |")),
+                "say what close code {code} means under \"Close codes\""
+            );
+        }
     }
 
     /// Types in the API document send every `Option` field, as `null` when

@@ -33,7 +33,8 @@ info:
       Unknown fields are ignored. A frame that isn't JSON, has an unknown
       `type` or a field of the wrong shape is answered with
       `{"type": "error", "data": {"code": "invalid_message"}}`; the
-      connection stays open.
+      connection stays open. That includes a `hello` whose `protocol` isn't a
+      non-negative integer.
     - Server frames are an envelope: `{"type": ..., "data": ...}`.
 
     The set of server frame types is open. Modules add hints and topics, and
@@ -56,22 +57,43 @@ info:
       `profile_required`.
 
     The connection belongs to the profile that was acting when it opened.
-    Reconnect after switching profiles.
+    Reconnect after switching profiles; a connection that doesn't is closed
+    with `4403`.
 
     ## Keeping it open
 
-    - The server sends a WebSocket ping every 30 seconds. There is no
-      application-level ping frame.
-    - On the same tick it reads the session again. A session that has ended,
-      been suspended or switched profile gets a close frame (no status code or
-      reason) and the socket closes. One failed check is let pass; the second
-      in a row closes. Reconnect with backoff; a `401` on the handshake means
-      sign in again.
+    - The server sends a WebSocket ping every 30 seconds unless it is
+      configured otherwise (`[realtime] check_seconds`):
+      `realtime.limits.ping_seconds` in `GET /system/discovery` states the
+      interval this server uses. There is no application-level ping frame.
+    - On the same tick it reads the session again, and closes the socket
+      with a code that says why (see "Close codes"). A sign-out or a switch
+      of profile is therefore noticed up to one interval late.
+    - A suspended account's session keeps its socket, as it keeps answering
+      requests, with the roles it has left: topics it may no longer hold are
+      dropped with an `unsubscribed` frame.
     - Delivery is best effort. Each connection has a queue of 64 frames; a
       client that doesn't read misses hints rather than slowing others. A
       hint larger than 7,900 bytes is dropped by the server before sending.
       Nothing is replayed after a reconnect: say `hello` with the last cursor
       and the first `sync` frame covers what was missed.
+
+    ## Close codes
+
+    The server closes the socket with one of these (`RealtimeCloseCode`). The
+    close frame's reason is a short word for logs; act on the code.
+
+    | Code | Reason | When | What the client does |
+    |---|---|---|---|
+    | `4400` | `unsupported_protocol` | `hello` asked for a version the server no longer speaks. An `error` frame with the same code comes first. | Don't reconnect: this build can't talk to the server. |
+    | `4401` | `session_ended` | The session was signed out or expired: the handshake would answer `401`. | Don't reconnect blindly: ask `GET /me` who is signed in, and try again no more often than every half minute while that can't be answered. |
+    | `4403` | `profile_changed` | The session now acts as another profile (`PUT /me/active-profile`). | Drop what was held for the old profile and reconnect at once. |
+    | `1011` | `unavailable` | The server couldn't read the session twice in a row (one failed check is let pass). | Reconnect with backoff. |
+
+    Any other close, or none (a dropped connection, a server restarting), is
+    a reason to reconnect with backoff. A `401` on the handshake means the
+    same as `4401`. The server doesn't close sockets with `1012` when it
+    shuts down today; they drop.
 
     ## Limits
 
@@ -82,10 +104,20 @@ info:
     | Topics per connection | 16 |
     | Rounds | changes within 250 ms share one `sync` frame |
 
+    `GET /system/discovery` answers the frame size, the holds, the topics
+    and the ping interval under `realtime.limits`, from the constants the
+    server enforces and, for the ping interval, its configuration. Read
+    them there rather than copying this table.
+
     ## Versioning
 
-    There is no version in the handshake or in `hello` today. See
-    `docs/api-versioning.md` for the rules and for what is proposed.
+    The frames have a version of their own, an integer; this server speaks
+    `1`. The client says the version it speaks in `hello`'s `protocol`; left
+    out, it means `1`. The first `sync` frame after each `hello` says the
+    version the connection uses in its own `protocol`, beside `data`: the
+    lower of the client's and the server's. A version the server no longer
+    speaks is answered with an `error` frame, `unsupported_protocol`, and
+    the socket closes with `4400`. `docs/api-versioning.md` has the rules.
 
 defaultContentType: application/json
 
@@ -171,8 +203,8 @@ operations:
       $ref: '#/channels/realtime'
     summary: The client starts, changes or asks for the change stream.
     description: |
-      `hello` starts the stream and is answered with a `sync` frame at once
-      (when there is anything to say). `hold`, `release` and `sync` change
+      `hello` starts the stream and is always answered with a `sync` frame,
+      which carries `protocol`, even when nothing changed. `hold`, `release` and `sync` change
       what later rounds cover. None of them has an answer of its own; what
       they cause arrives as `sync` frames, and a failed round as `error`.
     messages:
@@ -262,8 +294,12 @@ components:
       summary: The client's cursor, what it holds and the newest entry of each list it shows.
       description: |
         Takes what `POST /sync` takes. A second `hello` on the same
-        connection replaces everything the first one said. The answer is a
-        `sync` frame; none is sent when nothing changed.
+        connection replaces everything the first one said. The answer is
+        always a `sync` frame, even when nothing changed, and it carries
+        `protocol`: the version the connection uses. A second `hello` is
+        answered the same way. If the round that answers fails (an `error`
+        frame, such as `invalid_input` for a malformed cursor), `protocol`
+        is on the next `sync` frame instead.
       payload:
         $ref: '#/components/schemas/HelloFrame'
       examples:
@@ -271,11 +307,13 @@ components:
           summary: A client with no cursor yet
           payload:
             type: hello
+            protocol: 1
             holds: []
             heads: {}
         - name: returning
           payload:
             type: hello
+            protocol: 1
             cursor: eyJwIjoiMTIzIiwicyI6e319
             holds:
               - type: activity
@@ -331,8 +369,9 @@ components:
       description: |
         The answer of one round, shaped like `POST /sync`'s. Sent only when
         it carries something: a change, a list entry or gap, a badge that
-        differs from the last one sent, `reset` or `more`. Keep `cursor` for
-        the next `hello`.
+        differs from the last one sent, `reset` or `more`. The exception is
+        the frame that answers `hello`: it is always sent, and it alone
+        carries `protocol`. Keep `cursor` for the next `hello`.
 
         A round started by a held item changing carries `changes` only: its
         `lists` is empty, `more` and `reset` are false, and `cursor` and
@@ -348,12 +387,19 @@ components:
       name: error
       title: A refused frame or a failed round
       description: |
-        The connection stays open. `invalid_message` answers a client frame
-        that couldn't be read. Any other code is from a round that failed: a
-        problem code as the REST API sends them (`invalid_input` for a
-        malformed cursor, `internal`, ...), or `unavailable` when the server
-        couldn't run the round. `invalid_message` and `unavailable` are not in
-        `ProblemCode` today.
+        `invalid_message` answers a client frame that couldn't be read, and
+        `unsupported_protocol` a `hello` asking for a version the server no
+        longer speaks. Any other code is from a round that failed: a problem
+        code as the REST API sends them (`invalid_input` for a malformed
+        cursor, `internal`, ...), or `unavailable` when the server couldn't
+        run the round.
+
+        The connection stays open, except after `unsupported_protocol`: the
+        socket then closes with `4400`.
+
+        `invalid_message`, `unavailable` and `unsupported_protocol` are the
+        socket's own codes (`RealtimeErrorCode`); no problem document carries
+        them, so they aren't in `ProblemCode`.
       payload:
         $ref: '#/components/schemas/ErrorFrame'
     subscribed:
@@ -502,6 +548,10 @@ components:
           $ref: '#/components/schemas/Holds'
         heads:
           $ref: '#/components/schemas/Heads'
+        protocol:
+          description: The frames' version the client speaks. Left out or `null` means 1. Anything but a non-negative integer makes the frame an `invalid_message`.
+          type: [integer, 'null']
+          minimum: 0
     HoldFrame:
       type: object
       required: [type]
@@ -572,6 +622,10 @@ components:
           const: sync
         data:
           $ref: '../openapi.json#/components/schemas/SyncResponse'
+        protocol:
+          description: 'On the first `sync` frame after each `hello` only: the version the connection uses, the lower of the client''s and the server''s.'
+          type: integer
+          minimum: 1
     ErrorFrame:
       type: object
       required: [type, data]
@@ -583,8 +637,26 @@ components:
           required: [code]
           properties:
             code:
-              description: '`invalid_message`, `unavailable`, or a problem code (`ProblemCode` in `openapi.json`). Treat an unknown code as a failed round.'
+              description: 'One of the socket''s own codes (`RealtimeErrorCode`) or a problem code (`ProblemCode` in `openapi.json`). The set is open: treat an unknown code as a failed round.'
               type: string
+    # The codes of `error` frames that no problem document carries
+    # (`una_realtime::ERROR_CODES`; a guardrail compares the two lists).
+    RealtimeErrorCode:
+      type: string
+      enum:
+        - invalid_message
+        - unavailable
+        - unsupported_protocol
+    # The codes the server closes the socket with (`una_realtime::CLOSE_CODES`;
+    # the same guardrail). "Close codes" in the description says what each
+    # means.
+    RealtimeCloseCode:
+      type: integer
+      enum:
+        - 1011
+        - 4400
+        - 4401
+        - 4403
     SubscribedFrame:
       type: object
       required: [type, data]
@@ -783,27 +855,31 @@ components:
           type: string
 
 # Appendix: where each frame and event comes from (paths from the repository
-# root, lines as of 0.5b, commit f556a122a).
+# root, lines as of 0.5b, commit f556a122a; those of una-realtime's socket.rs
+# and lib.rs as of 0.5e).
 #
 # Handshake
-#   route, Origin check, profile required   crates/una-realtime/src/socket.rs:24-51
+#   route, Origin check, profile required   crates/una-realtime/src/socket.rs:33-60
 #   cookie or bearer                        crates/una-identity/src/viewer.rs:119-134
-#   limits and intervals                    crates/una-realtime/src/lib.rs:58-71, socket.rs:83, sync.rs:39
+#   limits and intervals                    crates/una-realtime/src/lib.rs:59-73, socket.rs:93, sync.rs:39
+#   protocol versions, error and close codes  crates/una-realtime/src/lib.rs:74-107
+#   check_seconds (fn ping_every)           crates/una-realtime/src/valkey.rs:41-44, lib.rs:115-126
 #
-# Client frames (enum ClientMessage, socket.rs:53-80)
-#   hello        socket.rs:183-190
-#   hold         socket.rs:191-200   (cap applied in fn hold, socket.rs:310-319)
-#   release      socket.rs:201-212
-#   sync         socket.rs:213-218
-#   subscribe    socket.rs:154-172
-#   unsubscribe  socket.rs:173-179
+# Client frames (enum ClientMessage, socket.rs:62-91)
+#   hello        socket.rs:212-227   (a protocol too old: socket.rs:203-208)
+#   hold         socket.rs:228-237   (cap applied in fn hold, socket.rs:358-367)
+#   release      socket.rs:238-249
+#   sync         socket.rs:250-255
+#   subscribe    socket.rs:177-195
+#   unsubscribe  socket.rs:196-202
 #
 # Server frames
-#   sync          socket.rs:431   (payload SyncResponse, sync.rs:117-130)
-#   error         socket.rs:321-323; sent at socket.rs:223 and :250; "unavailable" at :367-368
-#   subscribed    socket.rs:168-171
-#   unsubscribed  socket.rs:284
-#   ping, close   socket.rs:287, :268
+#   sync          socket.rs:487-491, protocol at :488-490   (payload SyncResponse, sync.rs:117-130)
+#   error         socket.rs:369-371; sent at socket.rs:207, :260 and :287; "unavailable" at :415-416
+#   subscribed    socket.rs:191-194
+#   unsubscribed  socket.rs:323
+#   ping          socket.rs:326
+#   close         socket.rs:340-347; the codes chosen at :203-208 and :300-309
 #   envelope      crates/una-realtime/src/hub.rs:129 (topics), :330-331 (profiles)
 #
 # Hints (una_realtime::publish and publish_many)

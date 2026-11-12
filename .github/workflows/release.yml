@@ -1,0 +1,33 @@
+name: Release
+
+# A tag pushed for a version whose changelog section is missing, or whose
+# document breaks clients without saying so, shows red here. api.yml runs
+# the same two checks on pull requests, which is where a version bump is
+# meant to be caught; this is the backstop, and it is a workflow of its own
+# because api.yml's path filters don't apply cleanly to a tag push.
+on:
+  push:
+    tags: ['v*']
+
+defaults:
+  run:
+    working-directory: api
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every tag and its tree: the comparison reads openapi.json at
+          # the release before this one.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The tag, the workspace, the document and the changelog agree
+        run: node release.mjs --tag "$GITHUB_REF_NAME"
+      - name: Nothing breaks since the release before, or the changelog says so
+        run: |
+          before=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$GITHUB_REF_NAME^")
+          node breaking.mjs --base "$before"

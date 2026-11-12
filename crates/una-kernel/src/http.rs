@@ -7,7 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{ConnectInfo, FromRequest, FromRequestParts};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use una_core::{Error, FieldError};
@@ -63,6 +63,11 @@ impl ApiError {
 
     pub fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found")
+    }
+
+    /// A route that was removed after its sunset date (docs/api-versioning.md).
+    pub fn gone() -> Self {
+        Self::new(StatusCode::GONE, "gone")
     }
 
     /// Asks the client to wait this long before retrying (`Retry-After`).
@@ -203,6 +208,101 @@ pub struct Path<T>(pub T);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientIp(pub Option<IpAddr>);
 
+/// What a removed route answers for a release after its sunset: `410 Gone`
+/// with the code `gone`. Mount it where the route was, with
+/// `OpenApiRouter::route`, so it leaves the API document:
+/// `.route("/posts/{id}/moderation", gone(MethodFilter::POST))`. Take the
+/// handler out of `routes!` first: two handlers for one method and path
+/// panic at startup.
+pub fn gone<S: Clone + Send + Sync + 'static>(
+    methods: axum::routing::MethodFilter,
+) -> axum::routing::MethodRouter<S> {
+    axum::routing::on(methods, || async { ApiError::gone() })
+}
+
+/// When a route was deprecated and when it stops working: the
+/// `x-una-deprecation` extension of its `#[utoipa::path]`. The API document
+/// and the `Deprecation`, `Sunset` and `Link` headers are both made from it,
+/// so they can't disagree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deprecation {
+    /// The day it was deprecated, UTC.
+    pub deprecated: chrono::NaiveDate,
+    /// The day it stops working, UTC.
+    pub sunset: chrono::NaiveDate,
+    /// The changelog entry that says what to use instead.
+    pub link: String,
+}
+
+impl Deprecation {
+    pub const EXTENSION: &'static str = "x-una-deprecation";
+    /// The least notice a deprecation gives (docs/api-versioning.md).
+    pub const NOTICE_MONTHS: u32 = 6;
+
+    /// The operation's marker: `None` without one, `Err` for one that is
+    /// malformed.
+    pub fn of(operation: &utoipa::openapi::path::Operation) -> Option<Result<Self, String>> {
+        let value = operation.extensions.as_ref()?.get(Self::EXTENSION)?;
+        Some(Self::parse(value))
+    }
+
+    /// The marker from its JSON, as the API document carries it.
+    pub fn parse(value: &serde_json::Value) -> Result<Self, String> {
+        let deprecation =
+            <Self as serde::Deserialize>::deserialize(value).map_err(|e| e.to_string())?;
+        if deprecation.sunset <= deprecation.deprecated {
+            return Err("sunset must be after deprecated".to_owned());
+        }
+        // The link goes into a header between `<` and `>`, so it may hold
+        // nothing that would end the value or the header.
+        let link = &deprecation.link;
+        if !link.starts_with("https://")
+            || !link.chars().all(|c| c.is_ascii_graphic())
+            || link.contains(['<', '>', '"'])
+        {
+            return Err("link must be an https URL".to_owned());
+        }
+        Ok(deprecation)
+    }
+
+    /// Whether the sunset is at least [`Self::NOTICE_MONTHS`] after the
+    /// deprecation.
+    pub fn gives_notice(&self) -> bool {
+        self.deprecated
+            .checked_add_months(chrono::Months::new(Self::NOTICE_MONTHS))
+            .is_some_and(|earliest| earliest <= self.sunset)
+    }
+
+    /// `Deprecation` (RFC 9745), `Sunset` (RFC 8594) and `Link`, with each
+    /// day taken as its first second, UTC.
+    pub fn headers(&self) -> [(HeaderName, HeaderValue); 3] {
+        let start = |day: chrono::NaiveDate| day.and_time(chrono::NaiveTime::MIN).and_utc();
+        // `parse` leaves nothing a header value can't hold.
+        let value = |text: String| {
+            HeaderValue::from_str(&text).unwrap_or_else(|_| HeaderValue::from_static(""))
+        };
+        [
+            (
+                HeaderName::from_static("deprecation"),
+                value(format!("@{}", start(self.deprecated).timestamp())),
+            ),
+            (
+                HeaderName::from_static("sunset"),
+                value(
+                    start(self.sunset)
+                        .format("%a, %d %b %Y %H:%M:%S GMT")
+                        .to_string(),
+                ),
+            ),
+            (
+                header::LINK,
+                value(format!("<{}>; rel=\"deprecation\"", self.link)),
+            ),
+        ]
+    }
+}
+
 /// The API routes without the outer HTTP layers, for in-process requests
 /// such as filling page blocks. The HTTP app puts it in every request's
 /// extensions; keeping it out of `AppState` avoids a reference cycle that
@@ -257,5 +357,82 @@ impl ClientIp {
     pub fn key(&self) -> String {
         self.0
             .map_or_else(|| "unknown".to_owned(), |ip| ip.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    fn marker(deprecated: &str, sunset: &str, link: &str) -> serde_json::Value {
+        json!({ "deprecated": deprecated, "sunset": sunset, "link": link })
+    }
+
+    #[test]
+    fn a_deprecation_makes_its_three_headers() {
+        let link = "https://example.com/docs/api-changelog#old";
+        let deprecation = Deprecation::parse(&marker("2026-01-01", "2026-09-01", link)).unwrap();
+        let [(d, at), (s, until), (l, see)] = deprecation.headers();
+        assert_eq!(
+            (d.as_str(), at.to_str().unwrap()),
+            ("deprecation", "@1767225600")
+        );
+        assert_eq!(
+            (s.as_str(), until.to_str().unwrap()),
+            ("sunset", "Tue, 01 Sep 2026 00:00:00 GMT")
+        );
+        assert_eq!(
+            (l.as_str(), see.to_str().unwrap()),
+            (
+                "link",
+                "<https://example.com/docs/api-changelog#old>; rel=\"deprecation\""
+            )
+        );
+    }
+
+    #[test]
+    fn a_malformed_deprecation_is_refused() {
+        let link = "https://example.com/changes";
+        let refused = [
+            marker("2026-09-01", "2026-01-01", link),
+            marker("2026-01-01", "2026-01-01", link),
+            marker("2026-01-01", "soon", link),
+            marker("2026-01-01", "2026-09-01", "http://example.com/changes"),
+            marker("2026-01-01", "2026-09-01", "/docs/api-changelog"),
+            // Would end the header's `<...>` early, or the header itself.
+            marker(
+                "2026-01-01",
+                "2026-09-01",
+                "https://example.com/>; rel=\"next\"",
+            ),
+            marker(
+                "2026-01-01",
+                "2026-09-01",
+                "https://example.com/a\r\nSet-Cookie: x",
+            ),
+            json!({ "deprecated": "2026-01-01", "sunset": "2026-09-01" }),
+            json!({ "deprecated": "2026-01-01", "sunset": "2026-09-01", "link": link, "note": "" }),
+        ];
+        for value in refused {
+            assert!(Deprecation::parse(&value).is_err(), "{value}");
+        }
+    }
+
+    #[test]
+    fn notice_is_six_calendar_months() {
+        let notice = |deprecated, sunset| {
+            Deprecation::parse(&marker(deprecated, sunset, "https://example.com/changes"))
+                .unwrap()
+                .gives_notice()
+        };
+        assert!(notice("2026-01-01", "2026-07-01"));
+        assert!(!notice("2026-01-01", "2026-06-30"));
+        // The end of a month counts from the end of the month.
+        assert!(notice("2025-08-31", "2026-02-28"));
+        assert!(!notice("2025-08-31", "2026-02-27"));
     }
 }

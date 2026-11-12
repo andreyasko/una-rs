@@ -1,14 +1,19 @@
-//! The `system` module: server information and message catalogs.
+//! The `system` module: server information, discovery and message catalogs.
 
 use std::collections::BTreeMap;
 
 use axum::extract::State;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use una_core::FieldError;
 use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem};
-use una_kernel::{AppState, Manifest, Module, Registrar};
+use una_kernel::{
+    AppState, Manifest, Module, RealtimeInfo, RealtimeLimits, Registrar, SettingsGroup,
+};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+
+use crate::{API_PREFIX, VERSION};
 
 pub struct SystemModule;
 
@@ -26,8 +31,10 @@ impl Module for SystemModule {
         r.routes(
             OpenApiRouter::new()
                 .routes(routes!(info))
+                .routes(routes!(discovery))
                 .routes(routes!(catalog)),
         );
+        r.settings::<ClientSettings>();
         r.translations("en", include_str!("../i18n/en.json"));
     }
 }
@@ -59,7 +66,7 @@ pub struct ModuleInfo {
 async fn info(State(state): State<AppState>) -> Json<SystemInfo> {
     let modules = state.modules();
     Json(SystemInfo {
-        version: env!("CARGO_PKG_VERSION"),
+        version: VERSION,
         modules: modules
             .manifests()
             .iter()
@@ -71,6 +78,150 @@ async fn info(State(state): State<AppState>) -> Json<SystemInfo> {
             })
             .collect(),
     })
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Discovery {
+    /// The API prefixes this server speaks.
+    pub api: Vec<ApiVersion>,
+    /// Server software version, semver.
+    pub server: &'static str,
+    /// The enabled modules.
+    pub modules: Vec<DiscoveryModule>,
+    /// The WebSocket; `null` on a server without it.
+    pub realtime: Option<DiscoveryRealtime>,
+    /// Per client family (`neo-web`, `neo-ios`, ...), the oldest version
+    /// this server still works with. A family not listed has no minimum.
+    pub min_client: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ApiVersion {
+    /// For example `/api/v1`.
+    pub prefix: &'static str,
+    pub status: ApiStatus,
+    /// The day a deprecated prefix stops working, `YYYY-MM-DD`.
+    #[schema(format = Date)]
+    pub sunset: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ApiStatus {
+    Stable,
+    /// No prefix is deprecated yet; clients are told the word in advance.
+    #[allow(dead_code)]
+    Deprecated,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiscoveryModule {
+    pub name: &'static str,
+    pub version: &'static str,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiscoveryRealtime {
+    /// The socket's full path, for example `/api/v1/realtime`.
+    pub path: String,
+    /// Protocol versions spoken, oldest first.
+    pub protocols: Vec<u32>,
+    pub limits: RealtimeLimits,
+}
+
+/// What a client reads first: the API prefixes this server speaks, its
+/// version, the enabled modules, the WebSocket's limits, and the oldest
+/// client versions it still works with.
+#[utoipa::path(
+    get,
+    path = "/system/discovery",
+    tag = "system",
+    operation_id = "getDiscovery", security((), ("session" = []), ("bearer" = [])),
+    responses((status = 200, body = Discovery)),
+)]
+async fn discovery(State(state): State<AppState>) -> Json<Discovery> {
+    let modules = state.modules();
+    let realtime = state.try_ext::<RealtimeInfo>().map(|r| DiscoveryRealtime {
+        path: format!("{API_PREFIX}{}", r.path),
+        protocols: r.protocols.to_vec(),
+        limits: r.limits,
+    });
+    Json(Discovery {
+        api: vec![ApiVersion {
+            prefix: API_PREFIX,
+            status: ApiStatus::Stable,
+            sunset: None,
+        }],
+        server: VERSION,
+        modules: modules
+            .manifests()
+            .iter()
+            .filter(|m| modules.is_enabled(m.name))
+            .map(|m| DiscoveryModule {
+                name: m.name,
+                version: m.version,
+            })
+            .collect(),
+        realtime,
+        min_client: state.settings().get::<ClientSettings>().min.clone(),
+    })
+}
+
+/// The oldest client versions this server still works with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ClientSettings {
+    /// Client family to its oldest supported version, for example
+    /// `{"neo-ios": "1.2.0"}`. A family not listed has no minimum.
+    pub min: BTreeMap<String, String>,
+}
+
+/// Families a site may set a minimum for.
+const MAX_CLIENT_FAMILIES: usize = 32;
+/// Longest family name and longest version, in bytes.
+const MAX_CLIENT_WORD: usize = 40;
+
+impl SettingsGroup for ClientSettings {
+    const KEY: &'static str = "clients";
+
+    fn validate(&self) -> Result<(), Vec<FieldError>> {
+        let mut errors = Vec::new();
+        if self.min.len() > MAX_CLIENT_FAMILIES {
+            errors.push(FieldError::new(
+                "min",
+                "too_many",
+                "At most 32 client families.",
+            ));
+        }
+        for (family, version) in &self.min {
+            let named = (1..=MAX_CLIENT_WORD).contains(&family.len())
+                && family
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            let versioned = (1..=MAX_CLIENT_WORD).contains(&version.len())
+                && version
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'));
+            if !named {
+                errors.push(FieldError::new(
+                    "min",
+                    "invalid_family",
+                    "A client family is 1 to 40 of a-z, 0-9 and '-'.",
+                ));
+            } else if !versioned {
+                errors.push(FieldError::new(
+                    format!("min.{family}"),
+                    "invalid_version",
+                    "A version is 1 to 40 of letters, digits, '.', '+' and '-'.",
+                ));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]

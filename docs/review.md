@@ -35,7 +35,7 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.4**: Phase 1 is done. Phase 2, the API contract, is under way (0.5a done).
+Now at **0.4**: Phase 1 is done. Phase 2, the API contract, is under way (0.5a to 0.5d done, 0.5e's documents written; its code is left). Scores move when the phase closes.
 
 | Aspect | Score | One line |
 |---|---|---|
@@ -353,6 +353,10 @@ shape, one page shape, ids as strings, 39 enums, no free-form
   calls every operation as a guest and fails when the documented security
   differs from what the route does, and a source scan fails for a code
   missing from the enum.
+- *Closed in 0.5b to 0.5d:* headers and `servers` are in the document,
+  blocks, notifications and sync changes are typed unions, both nullable
+  styles are one rule, and Swift and Kotlin are generated and compiled
+  from it. What follows is how it stood at the review.
 - **The most-used types are untyped.** `ResolvedBlock.data`,
   `Notification.data`, `Change.data`, `Form.schema`. Blocks are typed only
   through a vendor extension that one NEO script reads. Swift and Kotlin would
@@ -473,35 +477,31 @@ document complete and checked, ready for `/api/v2` to be held to it.
 
 - **0.5a (done):** security on every operation, a `default` problem
   response, the `ProblemCode` enum, and the guardrails that hold them.
-- **0.5b:** headers (`Idempotency-Key`, `If-None-Match`/`ETag`,
-  `Retry-After`), the version prefix in `servers`, one nullable style.
-- **0.5c:** discriminated unions for blocks, notifications, sync changes,
-  `Target` and `LoginResult`.
-- **0.5d:** a spec linter and Swift and Kotlin generated and compiled in CI.
-- **0.5e:** a discovery endpoint, a changelog and the deprecation policy;
-  realtime frames as a schema.
-
-
-- **One shared spec** as the source of truth for the core, with CI on both
-  sides: una-rs's `/api/v1` and UNA PHP's `/api/v2` must both conform. Move
-  the version prefix into `servers` so one generated client serves both.
-- **Complete the spec:** security schemes, headers, an enum of problem codes,
-  error responses on every operation, discriminated unions for blocks,
-  notifications and sync changes, discriminators on `Target` and
-  `LoginResult`, one nullable style.
-- **Realtime as a schema** (AsyncAPI or JSON Schema for frames and the agent
-  event stream).
-- **Codegen in CI:** lint the spec, then generate and compile TypeScript,
-  Swift and Kotlin on every change. This turns "would Swift work" into a
-  failing test.
-- **Auth for apps:** refresh tokens or a documented sliding session, scopes,
-  personal access tokens, OIDC discovery, token revocation, push-device
-  registration.
-- **Discovery and versioning:** an endpoint with the API version, enabled
-  modules, sign-in methods, limits and minimum client version; a deprecation
-  policy; semver tags and a changelog.
-- **A contract document for server-driven pages**, stating that resource-only
-  clients are supported.
+- **0.5b (done):** headers (`Idempotency-Key`, `If-None-Match`/`ETag`,
+  `Idempotent-Replayed`, `Retry-After`) documented as the middleware
+  behaves, the version prefix in `servers`, and every `Option` of an answer
+  always sent, as `null` when empty, with a source scan that holds it.
+- **0.5c (done):** `Target`, `LoginResult`, blocks, notifications and sync changes are
+  unions of named members with a discriminator. Modules declare each
+  notification kind and sync type with the type of its `data`
+  (`Registrar::notification`, `sync_type`); a notification that isn't
+  declared, or doesn't fit, is refused; a guardrail fails for a declared
+  kind missing from the document or a sync source sending an undeclared
+  type. Nullables are type arrays, or `oneOf` with `null` for references.
+  Found on the way and fixed: `/auth/...` answers were recorded under
+  `Idempotency-Key`. Left: `Form.schema` and ten other open values.
+- **0.5d (done):** a Spectral lint over the document, and Kotlin and Swift
+  clients generated and compiled (`api/`, `.github/workflows/api.yml`),
+  with a ratchet on what each still gets wrong. Swift's unions are right.
+  Kotlin's generator can't express any union; that is a decision to make
+  (`docs/api-clients.md`), not a document fix. The workflow has not yet run
+  in Actions.
+- **0.5e (documents done):** the changelog (`docs/api-changelog.md`), the
+  versioning and deprecation policy as proposed (`docs/api-versioning.md`)
+  and realtime frames as an AsyncAPI document
+  (`docs/realtime.asyncapi.yaml`). Left: the discovery endpoint,
+  deprecation headers, `info.version` following the release, realtime
+  close and error codes, and a breaking-change check in CI.
 
 ### Phase 3: shippable to client projects (three to four weeks)
 

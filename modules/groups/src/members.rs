@@ -665,7 +665,7 @@ async fn create_invite_link(
     let mut bytes = [0_u8; 24];
     getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("system RNG failed: {e}"))?;
     let token = URL_SAFE_NO_PAD.encode(bytes);
-    let link_id = state.new_id();
+    let link_id = state.new_id()?;
     let expires_at = sqlx::query_scalar!(
         "INSERT INTO group_invite_links (id, group_id, token_hash, created_by, max_uses, expires_at)
          VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6)) RETURNING expires_at",

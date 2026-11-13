@@ -118,6 +118,9 @@ impl From<Error> for ApiError {
                 retry_after_secs: Some(retry_after_secs),
                 ..Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited")
             },
+            Error::Unavailable { reason } => {
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, reason).retry_after(1)
+            }
             Error::Internal(e) => {
                 tracing::error!(error = format!("{e:#}"), "internal error");
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal")
@@ -128,7 +131,7 @@ impl From<Error> for ApiError {
 
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
-        Error::Internal(e).into()
+        Error::from(e).into()
     }
 }
 
@@ -370,6 +373,17 @@ mod tests {
 
     fn marker(deprecated: &str, sunset: &str, link: &str) -> serde_json::Value {
         json!({ "deprecated": deprecated, "sunset": sunset, "link": link })
+    }
+
+    /// Out of reserved ids: the client is told to try again, not that
+    /// the server is broken.
+    #[test]
+    fn no_id_is_a_503_to_retry() {
+        let error = ApiError::from(Error::from(una_core::NoId::Exhausted));
+        assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.code(), "ids_unavailable");
+        let response = error.into_response();
+        assert_eq!(response.headers()["retry-after"], "1");
     }
 
     #[test]

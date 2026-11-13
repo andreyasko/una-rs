@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE node_claims\n                     SET holder = NULL, reserved_ms = GREATEST(floor_ms, LEAST(reserved_ms, $3))\n                     WHERE node = $1 AND holder = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int2",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "79cdd08213551e34a739ca31a0afddbf8e9991b012c6a939f75f65d519b6b7a7"
+}

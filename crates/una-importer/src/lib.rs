@@ -300,7 +300,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "INSERT INTO import_runs (id, source, full_run, started_at, report) VALUES ($1, $2, $3, $4, $5)",
-        state.new_id().get(),
+        state.new_id()?.get(),
         redact(&options.source),
         options.full,
         started,

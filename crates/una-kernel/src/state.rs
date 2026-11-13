@@ -25,7 +25,7 @@ pub(crate) struct Inner {
     pub(crate) config: Config,
     pub(crate) db: Db,
     pub(crate) clock: Arc<dyn Clock>,
-    pub(crate) ids: IdGenerator,
+    pub(crate) ids: Arc<IdGenerator>,
     pub(crate) settings: Settings,
     pub(crate) modules: Modules,
     pub(crate) i18n: I18n,
@@ -78,8 +78,10 @@ impl AppState {
         &self.0.ids
     }
 
-    pub fn new_id(&self) -> Id {
-        self.0.ids.next_id()
+    /// A new id, or `ids_unavailable` in the rare moment this process has
+    /// no reserved millisecond left to stamp (`crate::node`).
+    pub fn new_id(&self) -> una_core::Result<Id> {
+        Ok(self.0.ids.next_id()?)
     }
 
     pub fn settings(&self) -> &Settings {
@@ -147,7 +149,7 @@ impl fmt::Debug for AppState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AppState")
             .field("environment", &self.0.config.environment)
-            .field("node_id", &self.0.config.node_id)
+            .field("node_id", &self.0.ids.node())
             .finish_non_exhaustive()
     }
 }

@@ -50,7 +50,7 @@ Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a and 0.6b are in. T
 | Performance: reads | 7.5/10 | Keyset everywhere, fixed query budgets, prebuilt documents |
 | Performance: writes and fan-out | 7.5/10 | Batched fan-out that skips accounts away, trims, a lane for heavy jobs, indexed deletes; not yet measured at scale |
 | Scale readiness | 5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
-| Operability | 6/10 | Gauges for pools, queues, outbox lag, sockets and caches; a complete example config held by a test; `una migrate --status` and `--dry-run`, and a migration connection that can build an index concurrently; listeners, the cron leader and migrations on a direct connection, so a pooler can sit in front; no tracing, no load shedding, no backup or rollback procedure; node ids still set by hand |
+| Operability | 6.5/10 | Gauges for pools, queues, outbox lag, sockets and caches; a complete example config held by a test; `una migrate --status` and `--dry-run`, and a migration connection that can build an index concurrently; listeners, the cron leader and migrations on a direct connection, so a pooler can sit in front; node ids claimed automatically; no tracing, no load shedding, no backup or rollback procedure |
 | API design | 9/10 | The document states security, headers, error codes, typed unions and deprecations; a linter holds it and a check against the last tag refuses an unannounced breaking change; eleven open values, open enums and operation descriptions are left |
 | Multi-client readiness | 6.5/10 | A client reads `/system/discovery` first (versions, modules, realtime limits, the oldest client supported) and the socket closes with codes to act on; Swift and Kotlin are generated and compiled, Swift's unions right, Kotlin's generator unable to express them; push is not complete |
 | NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
@@ -327,7 +327,7 @@ results. The 10k requests a second target is met only by the guest page cache.
   reactions to one item serialize on its counters row.
 - "PgBouncer-compatible" doesn't hold: LISTEN and the cron leader's advisory
   lock need a direct connection, and nothing provides one separately.
-- `node_id` is set by hand; two nodes with the same id collide on ids.
+- `node_id` was set by hand until 0.6; processes now claim one (`docs/operations.md`).
 - No migration uses `CONCURRENTLY`, and servers refuse to start on pending
   migrations, so every deploy is migrate-then-roll with no written rule for
   what old binaries must tolerate.
@@ -532,7 +532,17 @@ In sub-releases 0.6a to 0.6f, without a tag until the phase is done.
   taken out: a lease in real time can't keep two holders apart across a
   failover, clocks that differ or a suspended machine. They come back as
   their own slice, fenced by the range of ids a holder has reserved.
-- **0.6c:** node ids claimed automatically; queue wait and post-to-inbox lag; load shedding; socket caps;
+- **0.6c, first slice (done):** node ids claimed automatically, fenced by
+  the range of ids a holder has reserved in `node_claims`: a holder never
+  stamps a millisecond above what the database acknowledged, and a process
+  taking an id never stamps at or below its previous holder's reservation.
+  No lease, lock or clock comparison between machines. `new_id()` returns a
+  `Result`; out of reservation a request answers `503 ids_unavailable`,
+  workers stop claiming and `/readyz` says not ready. `node_id` stays as an
+  override. Reviewed for duplicate ids three times after the redesign, with
+  none found; what a failover that loses acknowledged writes can still do
+  is bounded and in `docs/operations.md`.
+- **0.6c, the rest:** queue wait and post-to-inbox lag; load shedding; socket caps;
   the release image with ffmpeg, built in CI.
 - **0.6d to 0.6f:** seed at scale; migrations owned by modules and a site
   binary outside the tree; NEO and Studio builds in CI; the client package

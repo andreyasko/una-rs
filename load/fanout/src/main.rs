@@ -158,7 +158,7 @@ async fn sessions(
         (vec![], vec![], vec![], vec![]);
     for (profile, account) in rows {
         let token = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
-        session_ids.push(ids.next_id().get());
+        session_ids.push(ids.next_id()?.get());
         accounts.push(account);
         hashes.push(Sha256::digest(token.as_bytes()).to_vec());
         profiles.push(profile);

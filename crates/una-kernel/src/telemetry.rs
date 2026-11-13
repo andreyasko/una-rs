@@ -155,6 +155,18 @@ pub const METRICS: &[MetricSpec] = &[
         "Age of the oldest such event, in seconds; 0 when none waits.",
     ),
     metric(
+        "una_node_id",
+        MetricKind::Gauge,
+        &[],
+        "The node id this process stamps into the ids it makes; -1 while it holds none and can make no id.",
+    ),
+    metric(
+        "una_node_reserved_seconds",
+        MetricKind::Gauge,
+        &[],
+        "How far past this process's clock its ids are reserved, in seconds: a little under 30 normally. At 0 or below it can make no id until its reservation is renewed.",
+    ),
+    metric(
         "una_cache_lookups_total",
         MetricKind::Counter,
         &["cache", "outcome"],
@@ -257,6 +269,13 @@ pub fn install_metrics() -> anyhow::Result<PrometheusHandle> {
 /// Reads the kernel's gauges: the pools from memory, the queue and the
 /// outbox with one bounded query each on the primary.
 pub(crate) async fn sample(state: &AppState) -> anyhow::Result<()> {
+    let ids = state.ids();
+    metrics::gauge!("una_node_id").set(ids.node().map_or(-1.0, f64::from));
+    let reserved_ms = ids
+        .ceiling_ms()
+        .map_or(0, |ceiling| ceiling - state.clock().now_ms());
+    metrics::gauge!("una_node_reserved_seconds").set(reserved_ms as f64 / 1000.0);
+
     for pool in state.db().pool_use() {
         metrics::gauge!("una_db_pool_connections", "pool" => pool.pool, "state" => "idle")
             .set(f64::from(pool.idle));

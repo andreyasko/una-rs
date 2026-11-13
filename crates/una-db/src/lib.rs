@@ -41,6 +41,10 @@ pub struct DbConfig {
     /// never queues behind traffic with every later query queueing behind
     /// it. Not applied to `-- no-transaction` files.
     pub migrate_lock_timeout_ms: u64,
+    /// How old an acknowledged write must be before the database is trusted
+    /// to still have it after a crash or a failover. A process stamps ids
+    /// only inside a reservation older than this.
+    pub lost_write_margin_ms: u64,
     /// Behind PgBouncer in transaction mode: no prepared-statement cache and
     /// no session parameters, which that mode can't carry.
     pub pgbouncer: bool,
@@ -61,6 +65,7 @@ impl Default for DbConfig {
             acquire_timeout_ms: 3_000,
             statement_timeout_ms: 15_000,
             migrate_lock_timeout_ms: 5_000,
+            lost_write_margin_ms: 1_000,
             pgbouncer: false,
             session: BTreeMap::new(),
         }
@@ -75,9 +80,10 @@ impl DbConfig {
     }
 }
 
-/// Sessions held at once on the direct pool outside listeners: the cron
-/// leader's, and one for the next holder or a read of migration status.
-const DIRECT_CONNECTIONS: u32 = 2;
+/// Connections open at once on the direct pool outside listeners: the cron
+/// leader's session, one for the next holder or a read of migration status,
+/// and one so that renewing the node id's reservation never waits for them.
+const DIRECT_CONNECTIONS: u32 = 3;
 
 /// Postgres's `lock_not_available`: a wait ended by `lock_timeout`.
 const LOCK_NOT_AVAILABLE: &str = "55P03";
@@ -87,6 +93,8 @@ pub struct Db {
     rw: PgPool,
     ro: PgPool,
     direct: PgPool,
+    /// One connection to where `rw` connects, which requests never take.
+    aside: PgPool,
     /// How a migration run connects: as the direct pool does, without the
     /// cap on a statement.
     migrate: PgConnectOptions,
@@ -136,8 +144,14 @@ impl Db {
             .min_connections(0)
             .acquire_timeout(Duration::from_millis(config.acquire_timeout_ms))
             .connect_lazy_with(direct_options(config, application_name)?);
+        let aside = PgPoolOptions::new()
+            .max_connections(1)
+            .min_connections(0)
+            .acquire_timeout(Duration::from_millis(config.acquire_timeout_ms))
+            .connect_lazy_with((*rw.connect_options()).clone());
         let db = Self {
             rw,
+            aside,
             ro,
             migrate: migrate_options(direct_options(config, application_name)?),
             migrate_lock_timeout: Duration::from_millis(config.migrate_lock_timeout_ms),
@@ -179,14 +193,21 @@ impl Db {
 
     /// Uses one pool for reads and writes; for tests and tools.
     pub fn from_pool(pool: PgPool) -> Self {
+        Self::from_pools(pool.clone(), pool)
+    }
+
+    /// As [`from_pool`](Self::from_pool), with sessions and migrations going
+    /// to `direct`: for tests of what happens when the two disagree.
+    pub fn from_pools(rw: PgPool, direct: PgPool) -> Self {
         Self {
-            rw: pool.clone(),
-            ro: pool.clone(),
-            migrate: migrate_options((*pool.connect_options()).clone()),
+            ro: rw.clone(),
+            aside: rw.clone(),
+            rw,
+            migrate: migrate_options((*direct.connect_options()).clone()),
             migrate_lock_timeout: Duration::from_millis(
                 DbConfig::default().migrate_lock_timeout_ms,
             ),
-            direct: pool,
+            direct,
             replica: false,
             own_direct: false,
         }
@@ -219,6 +240,13 @@ impl Db {
     /// in transaction mode can't carry. Not for requests.
     pub fn direct(&self) -> &PgPool {
         &self.direct
+    }
+
+    /// The database requests write to, over a connection they never
+    /// queue for: for the one check that must see what they see and can't
+    /// wait behind them. Through the pooler, when there is one.
+    pub fn aside(&self) -> &PgPool {
+        &self.aside
     }
 
     /// Applies the embedded migrations; see [`Db::migrate_with`].

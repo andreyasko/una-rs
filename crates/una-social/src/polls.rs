@@ -141,7 +141,7 @@ pub async fn create_poll(
     field: &str,
 ) -> Result<Id> {
     let valid = validate(poll, field)?;
-    let id = state.new_id();
+    let id = state.new_id()?;
     let inserted = sqlx::query!(
         "INSERT INTO polls (id, content_id, question, hidden_results) VALUES ($1, $2, $3, $4)
          ON CONFLICT (content_id) DO NOTHING",
@@ -155,7 +155,11 @@ pub async fn create_poll(
     if inserted.rows_affected() == 0 {
         return Err(Error::conflict("poll_exists"));
     }
-    let ids: Vec<i64> = valid.options.iter().map(|_| state.new_id().get()).collect();
+    let ids = valid
+        .options
+        .iter()
+        .map(|_| state.new_id().map(Id::get))
+        .collect::<una_core::Result<Vec<i64>>>()?;
     let positions: Vec<i16> = (0..valid.options.len() as i16).collect();
     sqlx::query!(
         "INSERT INTO poll_options (id, poll_id, position, title)

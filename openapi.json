@@ -26908,6 +26908,7 @@
           "has_subcategories",
           "idempotency_in_progress",
           "idempotency_key_reused",
+          "ids_unavailable",
           "internal",
           "invalid_body",
           "invalid_code",
@@ -27992,7 +27993,7 @@
           "node_id": {
             "type": "integer",
             "format": "int32",
-            "description": "This node's id; each node of a site has its own.",
+            "description": "The node id this process stamps into the ids it makes; no two\nrunning processes of a site share one. 0 in the moment it has none.",
             "minimum": 0
           },
           "database": {

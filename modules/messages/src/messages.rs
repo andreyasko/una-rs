@@ -126,7 +126,7 @@ pub(crate) async fn insert(
             ));
         }
     }
-    let id = state.new_id();
+    let id = state.new_id()?;
     let created_at = sqlx::query_scalar!(
         "INSERT INTO messages (id, conversation_id, author_id, body_html, body_text, reply_to_id)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at",

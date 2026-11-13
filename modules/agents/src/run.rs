@@ -116,7 +116,7 @@ pub(crate) async fn run(
     input: &str,
     progress: Option<mpsc::Sender<Progress>>,
 ) -> Result<Outcome> {
-    let run_id = state.new_id();
+    let run_id = state.new_id()?;
     sqlx::query!(
         "INSERT INTO agent_runs (id, agent_id, trigger, thread_id, input) VALUES ($1, $2, $3, $4, $5)",
         run_id.get(),
@@ -191,7 +191,7 @@ async fn history(state: &AppState, thread: Id) -> Result<Vec<Turn>> {
 async fn store(state: &AppState, thread: Id, role: &str, turn: &Turn) -> Result<()> {
     sqlx::query!(
         "INSERT INTO agent_messages (id, thread_id, role, content) VALUES ($1, $2, $3, $4)",
-        state.new_id().get(),
+        state.new_id()?.get(),
         thread.get(),
         role,
         serde_json::to_value(turn).map_err(|e| Error::Internal(e.into()))?,
@@ -294,7 +294,7 @@ async fn steps(
 
 /// A thread for one run that isn't a chat (events, schedules, webhooks).
 pub(crate) async fn new_thread(state: &AppState, agent: Id, account: Option<Id>) -> Result<Id> {
-    let id = state.new_id();
+    let id = state.new_id()?;
     sqlx::query!(
         "INSERT INTO agent_threads (id, agent_id, account_id) VALUES ($1, $2, $3)",
         id.get(),

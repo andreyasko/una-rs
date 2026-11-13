@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use una_core::SystemClock;
 use una_db::{Db, MigrationState, MigrationStatus};
-use una_kernel::{Config, Kernel, KernelOptions, Registry, Roles, telemetry};
+use una_kernel::{Config, IdSource, Kernel, KernelOptions, Registry, Roles, telemetry};
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
 
@@ -159,7 +159,9 @@ async fn main() -> anyhow::Result<()> {
                 posts,
                 groups,
             };
-            seed::seed(kernel.state(), &options).await
+            let seeded = seed::seed(kernel.state(), &options).await;
+            kernel.release_node().await;
+            seeded
         }
         Command::Import {
             source,
@@ -210,11 +212,7 @@ async fn run(
         db.migrate().await?;
     }
     let registry = Registry::build(&modules::all())?;
-    let options = KernelOptions {
-        clock: Some(Arc::new(SystemClock)),
-        metrics: Some(metrics),
-        redeliver: false,
-    };
+    let options = options(Some(metrics));
     let mut kernel = Kernel::new(config.clone(), registry, db, options).await?;
 
     // Built before jobs start, also in workers: jobs call the API in-process
@@ -222,7 +220,19 @@ async fn run(
     let app = una_api::app(&mut kernel);
 
     let shutdown = CancellationToken::new();
-    tokio::spawn(cancel_on_signal(shutdown.clone()));
+    cancel_on_signal(shutdown.clone());
+    // A process that can't get its configured node id back stops, as it
+    // would have refused to start: whatever supervises it then sees why.
+    let no_node = kernel.node_given_up();
+    tokio::spawn({
+        let (no_node, shutdown) = (no_node.clone(), shutdown.clone());
+        async move {
+            tokio::select! {
+                () = no_node.cancelled() => shutdown.cancel(),
+                () = shutdown.cancelled() => {}
+            }
+        }
+    });
     let mut tasks = kernel.spawn(roles, shutdown.clone());
 
     if let Some(addr) = config.http.admin_bind {
@@ -230,25 +240,51 @@ async fn run(
         tasks.spawn(serve_admin(addr, admin, shutdown.clone()));
     }
 
-    if http {
-        let listener = TcpListener::bind(config.http.bind)
-            .await
-            .with_context(|| format!("binding {}", config.http.bind))?;
-        info!(addr = %config.http.bind, worker = roles.worker, "serving the API");
-        axum::serve(
-            listener,
-            app.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .with_graceful_shutdown(shutdown.clone().cancelled_owned())
-        .await?;
+    // Nothing between the kernel and the release below returns early: a
+    // listener that can't bind or a server that fails still stops the
+    // tasks and gives the node id back.
+    let served = if http {
+        serve_api(&config, app, roles, shutdown.clone()).await
     } else {
         info!("worker running");
         shutdown.cancelled().await;
-    }
+        Ok(())
+    };
 
     shutdown.cancel();
     stop(tasks).await;
+    // Last: what was still draining needed ids until now.
+    let node = kernel.node_status();
+    kernel.release_node().await;
+    served?;
+    if no_node.is_cancelled() {
+        anyhow::bail!(
+            "stopped: this process lost its configured node_id and couldn't take it again ({}); \
+             unset node_id to take a free one",
+            node.unwrap_or_default()
+        );
+    }
     info!("stopped");
+    Ok(())
+}
+
+/// Serves the API until `shutdown` is cancelled.
+async fn serve_api(
+    config: &Config,
+    app: axum::Router,
+    roles: Roles,
+    shutdown: CancellationToken,
+) -> anyhow::Result<()> {
+    let listener = TcpListener::bind(config.http.bind)
+        .await
+        .with_context(|| format!("binding {}", config.http.bind))?;
+    info!(addr = %config.http.bind, worker = roles.worker, "serving the API");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown.cancelled_owned())
+    .await?;
     Ok(())
 }
 
@@ -259,7 +295,18 @@ async fn import(
     no_drain: bool,
 ) -> anyhow::Result<()> {
     let kernel = tool_kernel(path, "una-import").await?;
-    let report = una_importer::run(kernel.state(), &options).await?;
+    let imported = import_with(&kernel, &options, json, no_drain).await;
+    kernel.release_node().await;
+    imported
+}
+
+async fn import_with(
+    kernel: &Kernel,
+    options: &una_importer::Options,
+    json: bool,
+    no_drain: bool,
+) -> anyhow::Result<()> {
+    let report = una_importer::run(kernel.state(), options).await?;
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
@@ -386,15 +433,29 @@ async fn migration_plan(db: &Db) -> anyhow::Result<()> {
 
 /// A kernel for one-off commands: no HTTP, no background tasks.
 async fn tool_kernel(path: Option<&std::path::Path>, name: &str) -> anyhow::Result<Kernel> {
-    let config = init(path)?;
+    let config = for_command(init(path)?);
     let db = Db::connect(&config.database, name).await?;
     let registry = Registry::build(&modules::all())?;
-    let options = KernelOptions {
+    Kernel::new(config, registry, db, options(None)).await
+}
+
+/// A command reads the configuration its site's server does, and never
+/// needs that server's node id: asking for it would only make the command
+/// wait for an id the server holds, and then fail.
+fn for_command(mut config: Config) -> Config {
+    config.node_id = None;
+    config
+}
+
+/// How every command of this binary builds its kernel. The node id is
+/// always claimed: nothing in a configuration file can turn that off.
+fn options(metrics: Option<telemetry::PrometheusHandle>) -> KernelOptions {
+    KernelOptions {
         clock: Some(Arc::new(SystemClock)),
-        metrics: None,
+        metrics,
         redeliver: false,
-    };
-    Kernel::new(config, registry, db, options).await
+        ids: IdSource::Claimed,
+    }
 }
 
 async fn serve_admin(addr: SocketAddr, app: axum::Router, shutdown: CancellationToken) {
@@ -421,28 +482,44 @@ async fn stop(mut tasks: JoinSet<()>) {
     }
 }
 
-async fn cancel_on_signal(shutdown: CancellationToken) {
-    let ctrl_c = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
+/// Cancels `shutdown` at the first interrupt or terminate signal. The
+/// handlers are in place when this returns, not when a task first runs: a
+/// signal in between would end the process with its node id still held.
+fn cancel_on_signal(shutdown: CancellationToken) {
     #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
+    let signals = {
+        use tokio::signal::unix::{SignalKind, signal};
+        let received = |kind| {
+            let registered = signal(kind);
+            async move {
+                match registered {
+                    Ok(mut signal) => {
+                        signal.recv().await;
+                    }
+                    Err(_) => std::future::pending().await,
+                }
             }
-            Err(_) => std::future::pending().await,
+        };
+        let (interrupt, terminate) = (
+            received(SignalKind::interrupt()),
+            received(SignalKind::terminate()),
+        );
+        async move {
+            tokio::select! {
+                () = interrupt => {}
+                () = terminate => {}
+            }
         }
     };
     #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        () = ctrl_c => {}
-        () = terminate => {}
-    }
-    info!("shutting down");
-    shutdown.cancel();
+    let signals = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    tokio::spawn(async move {
+        signals.await;
+        info!("shutting down");
+        shutdown.cancel();
+    });
 }
 
 async fn admin(db: &Db, command: AdminCommand) -> anyhow::Result<()> {
@@ -485,6 +562,26 @@ fn write_openapi(out: &std::path::Path) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// A server or a command that didn't claim its node id would share one
+    /// with whatever else runs.
+    #[test]
+    fn a_command_takes_any_free_node_id() {
+        let config = una_kernel::Config {
+            node_id: Some(3),
+            ..una_kernel::Config::default()
+        };
+        assert_eq!(super::for_command(config).node_id, None);
+    }
+
+    #[test]
+    fn every_command_claims_its_node_id() {
+        assert_eq!(super::options(None).ids, una_kernel::IdSource::Claimed);
+        assert_eq!(
+            una_kernel::KernelOptions::default().ids,
+            una_kernel::IdSource::Claimed
+        );
+    }
+
     /// The documents carry the release's version: `openapi.json` is
     /// generated with it, `docs/realtime.asyncapi.yaml` is written by hand.
     #[test]

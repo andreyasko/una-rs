@@ -81,7 +81,7 @@ async fn report(
         )
         .await?;
 
-    let report_id = state.new_id();
+    let report_id = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let inserted = sqlx::query!(
         "INSERT INTO reports (id, target_id, reporter_id, reason, note) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",

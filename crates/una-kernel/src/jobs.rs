@@ -154,14 +154,15 @@ impl Enqueue {
         self,
         conn: &mut PgConnection,
         ids: &IdGenerator,
-    ) -> sqlx::Result<Option<Id>> {
+    ) -> una_core::Result<Option<Id>> {
+        let new_id = crate::node::patient_id(ids).await?;
         let id = sqlx::query_scalar!(
             r#"INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key)
                VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6)
                ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'
                DO NOTHING
                RETURNING id AS "id: Id""#,
-            ids.next_id().get(),
+            new_id.get(),
             &*self.kind,
             self.payload,
             self.run_at,
@@ -218,7 +219,8 @@ impl Worker {
         jobs: Arc<HashMap<String, JobEntry>>,
         wake: Arc<Notify>,
     ) -> Self {
-        let worker_id = format!("node{}-pid{}", state.config().node_id, std::process::id());
+        // Not the node id: a process can come to hold another one.
+        let worker_id = format!("{:08x}-pid{}", rand::random::<u32>(), std::process::id());
         let heavy = jobs
             .iter()
             .filter(|(_, entry)| entry.heavy)
@@ -257,6 +259,19 @@ impl Worker {
             if free == 0 {
                 tokio::select! {
                     done = running.join_next() => heavy_running -= heavy_done(done),
+                    () = shutdown.cancelled() => break,
+                }
+                continue;
+            }
+
+            // A job claimed now would fail at its first id and use up an
+            // attempt; left alone it runs here, or on another worker, later.
+            // Holding a node id isn't the question: one whose reservation
+            // ran out makes no ids either.
+            if self.state.ids().available().is_err() {
+                tokio::select! {
+                    () = tokio::time::sleep(poll) => {}
+                    done = running.join_next(), if !running.is_empty() => heavy_running -= heavy_done(done),
                     () = shutdown.cancelled() => break,
                 }
                 continue;

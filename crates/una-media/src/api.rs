@@ -235,7 +235,7 @@ async fn upload(
     let settings = state.settings().get::<MediaSettings>();
     let limit = SizeLimit::new(&settings, kind, &quota, used.bytes);
 
-    let id = state.new_id();
+    let id = state.new_id()?;
     let key = storage_key(id);
     let storage = state.ext::<Storage>();
     let size = store(&storage, &key, head, field, &limit).await?;

@@ -262,7 +262,8 @@ pub struct Dashboard {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ServerInfo {
     pub version: &'static str,
-    /// This node's id; each node of a site has its own.
+    /// The node id this process stamps into the ids it makes; no two
+    /// running processes of a site share one. 0 in the moment it has none.
     pub node_id: u16,
     pub database: String,
     pub migrations: i64,
@@ -383,7 +384,7 @@ async fn load_dashboard(state: &AppState) -> una_core::Result<Dashboard> {
     Ok(Dashboard {
         server: ServerInfo {
             version: env!("CARGO_PKG_VERSION"),
-            node_id: state.config().node_id,
+            node_id: state.ids().node().unwrap_or_default(),
             database: format!("PostgreSQL {}", row.pg),
             migrations: row.migrations,
             last_migration: row.last_migration,

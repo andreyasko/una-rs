@@ -34,7 +34,7 @@ pub async fn create_service_profile(
         r#"INSERT INTO accounts (id, email, email_verified_at) VALUES ($1, $2, now())
            ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
            RETURNING id AS "id: Id", password_hash IS NULL AS "service!""#,
-        state.new_id().get(),
+        state.new_id()?.get(),
         SERVICE_EMAIL,
     )
     .fetch_one(&mut *tx)
@@ -46,7 +46,7 @@ pub async fn create_service_profile(
         )));
     }
     let account = row.id;
-    let profile = state.new_id();
+    let profile = state.new_id()?;
     sqlx::query!(
         "INSERT INTO profiles (id, account_id, kind, display_name) VALUES ($1, $2, 'person', $3)",
         profile.get(),

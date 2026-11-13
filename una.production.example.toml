@@ -4,8 +4,8 @@
 # of the file: UNA_SECRET_KEY, UNA_DATABASE__URL and UNA_MAIL__SMTP_URL set
 # the same keys from the environment.
 #
-# Every process of a site reads the same values but one: node_id, which each
-# process that runs at once sets to a number of its own (UNA_NODE_ID).
+# Every process of a site reads the same values. None needs a node_id of its
+# own: each takes a free one when it starts.
 
 environment = "production"
 # Replace it: `openssl rand -base64 48` makes one. The server refuses to
@@ -28,10 +28,15 @@ trusted_proxy_hops = 1
 url = "postgres://una:CHANGE-ME@db.internal:5432/una"
 max_connections = 20
 # Behind PgBouncer in transaction mode, point url at the pooler and these at
-# the primary:
+# the primary. direct_url has to follow the primary through a failover as
+# url does: ids are reserved over it, and writes stop within 30 s without.
 # pgbouncer = true
 # direct_url = "postgres://una:CHANGE-ME@db.internal:5432/una"
 # read_url = "postgres://una:CHANGE-ME@replica.internal:5432/una"
+
+# With an asynchronous standby, the replication lag you would still fail
+# over at, 10000 at most; 0 with synchronous replication or a single server.
+# lost_write_margin_ms = 1000
 
 [telemetry]
 log_filter = "info,sqlx=warn"

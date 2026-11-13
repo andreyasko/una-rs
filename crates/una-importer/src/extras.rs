@@ -340,7 +340,7 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
                        VALUES ($1, $2, 'ready', $3, $4, COALESCE($5, now()))
                        ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url
                        RETURNING id"#,
-                    import.state.new_id().get(),
+                    import.state.new_id()?.get(),
                     url,
                     title,
                     description.trim(),

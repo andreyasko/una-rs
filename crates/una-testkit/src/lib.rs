@@ -27,8 +27,8 @@ use tower::ServiceExt;
 use una_core::{Clock, Id, ManualClock};
 use una_db::Db;
 use una_kernel::{
-    AppState, CacheConfig, Config, Kernel, KernelOptions, Manifest, Module, Registrar, Registry,
-    Roles,
+    AppState, CacheConfig, Config, IdSource, Kernel, KernelOptions, Manifest, Module, Registrar,
+    Registry, Roles,
 };
 use una_mail::{Mailer, SentEmail};
 
@@ -190,6 +190,9 @@ impl TestApp {
             clock: Some(clock.clone() as Arc<dyn Clock>),
             metrics,
             redeliver: true,
+            // The clock above stands still and jumps by days, and a keeper
+            // would write to the database while a test counts statements.
+            ids: IdSource::Fixed(0),
         };
         // Guests see each page as it is now, not as it was a moment ago.
         sqlx::query("INSERT INTO settings (key, value) VALUES ('layout', '{\"guest_cache_seconds\": 0}') ON CONFLICT DO NOTHING")

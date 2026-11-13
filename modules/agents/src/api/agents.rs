@@ -292,7 +292,7 @@ pub(super) async fn create_agent(
     check_agent(&state, &config).await?;
     let service = una_identity::create_service_profile(&state, &config.name).await?;
     let token = una_identity::seal_secret(&state, service.token.as_bytes())?;
-    let id = state.new_id();
+    let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
         "INSERT INTO agents (id, name, description, provider_id, profile_id, session_token, instructions, trigger,
@@ -517,8 +517,7 @@ pub(super) async fn run_now(
     })
     .map_err(Error::Internal)?
     .send(&mut tx, state.ids())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::ACCEPTED)
 }

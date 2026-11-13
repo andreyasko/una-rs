@@ -161,7 +161,7 @@ pub(crate) async fn create_session(
     client: &ClientInfo,
     ttl: Duration,
 ) -> Result<NewSession> {
-    let id = state.new_id();
+    let id = state.new_id()?;
     let token = crypto::random_token()?;
     let expires_at = sqlx::query_scalar!(
         r#"INSERT INTO sessions (id, account_id, token_hash, kind, active_profile_id, ip, user_agent, expires_at)
@@ -290,7 +290,7 @@ pub(crate) async fn issue_token(
     sqlx::query!(
         "INSERT INTO auth_tokens (id, account_id, purpose, token_hash, data, expires_at)
          VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
-        state.new_id().get(),
+        state.new_id()?.get(),
         account_id.get(),
         purpose as TokenPurpose,
         crypto::hash_token(&token),

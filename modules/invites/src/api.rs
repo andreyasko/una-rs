@@ -114,7 +114,7 @@ async fn create_invite(
         .await?;
     let settings = state.settings().get::<InvitesSettings>();
     let token = new_token()?;
-    let id = state.new_id();
+    let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let row = sqlx::query!(
         "INSERT INTO invites (id, inviter_id, email, token_hash, expires_at)
@@ -362,7 +362,7 @@ async fn request_invite(
     let inserted = sqlx::query!(
         "INSERT INTO invite_requests (id, name, email, note) VALUES ($1, $2, $3::text, $4)
          ON CONFLICT (email) WHERE status = 'pending' DO NOTHING",
-        state.new_id().get(),
+        state.new_id()?.get(),
         name,
         email,
         note,
@@ -521,7 +521,7 @@ async fn decide_request(
         Decision::Reject => (RequestStatus::Rejected, None),
         Decision::Approve => {
             let token = new_token()?;
-            let invite = state.new_id();
+            let invite = state.new_id()?;
             sqlx::query!(
                 "INSERT INTO invites (id, email, token_hash, expires_at)
                  VALUES ($1, $2::text, $3, now() + make_interval(days => $4))",

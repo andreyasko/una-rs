@@ -189,7 +189,7 @@ async fn create_discussion(
         )
         .await?;
 
-    let id = state.new_id();
+    let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
     // Sites don't review new discussions; only the spam check can hold one.

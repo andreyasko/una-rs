@@ -24,6 +24,7 @@ mod kernel;
 pub mod layout;
 mod listener;
 pub mod module;
+pub mod node;
 pub mod outbound;
 pub mod payload;
 pub mod permission;
@@ -34,7 +35,7 @@ pub mod telemetry;
 
 pub use builtin::{KernelSettings, SiteSettings};
 pub use cache::IdCache;
-pub use config::{CacheConfig, Config, Environment, SectionSpec};
+pub use config::{CacheConfig, Config, Environment, MAX_LOST_WRITE_MARGIN_MS, SectionSpec};
 pub use discovery::{RealtimeInfo, RealtimeLimits};
 pub use events::{AnyEvent, DomainEvent, Envelope, publish};
 pub use extension::{notify, notify_detail};
@@ -46,6 +47,7 @@ pub use layout::{
     Widget,
 };
 pub use module::{Manifest, Module, Modules, Registrar, Registry};
+pub use node::IdSource;
 pub use payload::{NoData, PayloadSpec};
 pub use permission::{PermissionSpec, Quota, roles};
 pub use settings::{Settings, SettingsGroup, SettingsGroupInfo};

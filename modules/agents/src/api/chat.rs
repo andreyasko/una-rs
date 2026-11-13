@@ -265,7 +265,7 @@ pub(super) async fn chat(
         .await?
         .ok_or(Error::not_found("agent"))?;
 
-    let message_id = state.new_id().to_string();
+    let message_id = state.new_id()?.to_string();
     let (sender, receiver) = mpsc::channel::<Value>(64);
     let thread_id = thread.to_string();
     let worker = state.clone();
@@ -372,8 +372,7 @@ pub(super) async fn webhook(
     })
     .map_err(Error::Internal)?
     .send(&mut tx, state.ids())
-    .await
-    .map_err(Error::from)?;
+    .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::ACCEPTED)
 }

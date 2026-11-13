@@ -169,7 +169,7 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
         "INSERT INTO outbox (id, event_type, payload, created_at)
          VALUES ($1, 'metrics.waiting', '{}', now() - interval '90 seconds')",
     )
-    .bind(app.state().new_id().get())
+    .bind(app.state().new_id().unwrap().get())
     .execute(db)
     .await
     .unwrap();
@@ -178,7 +178,7 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
             "INSERT INTO jobs (id, kind, status, run_at)
              VALUES ($1, 'metrics.nobody', $2::job_status, now() + make_interval(secs => $3))",
         )
-        .bind(app.state().new_id().get())
+        .bind(app.state().new_id().unwrap().get())
         .bind(status)
         .bind(due_in_seconds)
         .execute(db)

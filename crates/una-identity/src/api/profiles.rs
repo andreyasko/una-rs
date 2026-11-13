@@ -99,7 +99,7 @@ pub(crate) async fn create_profile(
     if owned >= i64::from(settings.max_profiles_per_account) {
         return Err(Error::conflict("profile_limit").into());
     }
-    let id = state.new_id();
+    let id = state.new_id()?;
     let profile = insert_profile(
         &mut tx,
         id,

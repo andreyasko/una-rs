@@ -390,7 +390,9 @@ async fn create(
         acl.consume(state.db(), viewer.account_id, &viewer.roles, permission)
             .await?;
     }
-    let ids: Vec<Id> = (0..uploads.len().max(1)).map(|_| state.new_id()).collect();
+    let ids = (0..uploads.len().max(1))
+        .map(|_| state.new_id())
+        .collect::<una_core::Result<Vec<Id>>>()?;
     // A description is checked once for the whole upload; titles alone
     // (often file names) aren't.
     let mut moderation = Moderation::Approved;
@@ -491,7 +493,7 @@ pub async fn add_to_album(
                 family.permissions().create,
             )
             .await?;
-        let id = state.new_id();
+        let id = state.new_id()?;
         insert_item(
             &mut *conn,
             state,

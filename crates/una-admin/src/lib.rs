@@ -233,7 +233,7 @@ pub async fn audit(
 ) -> Result<()> {
     sqlx::query!(
         "INSERT INTO admin_audit (id, account_id, action, target, details, ip) VALUES ($1, $2, $3, $4, $5, $6)",
-        state.new_id().get(),
+        state.new_id()?.get(),
         account.get(),
         action,
         target,

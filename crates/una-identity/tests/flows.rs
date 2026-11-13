@@ -44,6 +44,7 @@ async fn app(pool: &PgPool) -> App {
         clock: Some(clock.clone() as Arc<dyn Clock>),
         metrics: None,
         redeliver: true,
+        ids: una_kernel::IdSource::Fixed(0),
     };
     let mut kernel = Kernel::new(
         config,

@@ -27,6 +27,8 @@ const LEADER_LOCK: i64 = 0x0075_6e61_6372_6f6e;
 const FOLLOWER_RETRY: Duration = Duration::from_secs(15);
 /// Upper bound on one sleep, so a lost database session is noticed promptly.
 const MAX_IDLE: Duration = Duration::from_secs(30);
+/// How soon a fire time that got no id is tried again.
+const RETRY_QUEUEING: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone)]
 pub struct CronSpec {
@@ -121,26 +123,41 @@ impl Scheduler {
         shutdown: &CancellationToken,
     ) -> anyhow::Result<()> {
         let clock = self.state.clock();
-        let mut since = clock.now();
+        // Per entry: a fire time that couldn't be queued stays due.
+        let mut queued = vec![clock.now(); self.specs.len()];
         loop {
             let now = clock.now();
-            for spec in self.specs.iter() {
-                let mut t = since;
-                while let Some(fire_at) = spec.next_after(t).filter(|f| *f <= now) {
-                    spec.job_for(fire_at).send(conn, self.state.ids()).await?;
-                    t = fire_at;
+            let mut held_up = false;
+            for (spec, queued) in self.specs.iter().zip(&mut queued) {
+                while let Some(fire_at) = spec.next_after(*queued).filter(|f| *f <= now) {
+                    match spec.job_for(fire_at).send(conn, self.state.ids()).await {
+                        Ok(_) => *queued = fire_at,
+                        // No id to give the job right now. Ending
+                        // leadership over it would skip this fire time:
+                        // whoever leads next starts from its own present.
+                        Err(una_core::Error::Unavailable { .. }) => {
+                            held_up = true;
+                            break;
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                if !held_up {
+                    *queued = now.max(*queued);
                 }
             }
-            since = now;
 
-            let wait = self
-                .specs
-                .iter()
-                .filter_map(|s| s.next_after(now))
-                .min()
-                .and_then(|next| (next - clock.now()).to_std().ok())
-                .unwrap_or(MAX_IDLE)
-                .min(MAX_IDLE);
+            let wait = if held_up {
+                RETRY_QUEUEING
+            } else {
+                self.specs
+                    .iter()
+                    .filter_map(|s| s.next_after(now))
+                    .min()
+                    .and_then(|next| (next - clock.now()).to_std().ok())
+                    .unwrap_or(MAX_IDLE)
+                    .min(MAX_IDLE)
+            };
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 () = shutdown.cancelled() => return Ok(()),

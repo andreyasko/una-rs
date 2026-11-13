@@ -483,7 +483,7 @@ async fn find_or_create_direct(
 }
 
 async fn create_group(conn: &mut PgConnection, state: &AppState, start: &Start) -> Result<Id> {
-    let id = state.new_id();
+    let id = state.new_id()?;
     sqlx::query!(
         "INSERT INTO conversations (id, kind, title, created_by) VALUES ($1, 'group', $2, $3)",
         id.get(),
@@ -524,7 +524,7 @@ async fn create_direct(
     me: Id,
     pair: (Id, Id),
 ) -> Result<Option<Id>> {
-    let id = state.new_id();
+    let id = state.new_id()?;
     let created = sqlx::query_scalar!(
         r#"INSERT INTO conversations (id, kind, created_by, direct_low, direct_high)
            VALUES ($1, 'direct', $2, $3, $4)

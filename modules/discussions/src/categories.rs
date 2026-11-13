@@ -324,7 +324,7 @@ async fn create_category(
            VALUES ($1, $2, $3::text, $4, $5, $6, $7)
            RETURNING id AS "id: Id", parent_id AS "parent_id: Id", slug::text AS "slug!", name,
                      description, visible_to, position"#,
-        state.new_id().get(),
+        state.new_id()?.get(),
         input.parent_id.map(Id::get),
         input.slug,
         input.name.trim(),

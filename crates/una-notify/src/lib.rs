@@ -308,7 +308,7 @@ pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<
                last_event = GREATEST(notifications.last_event, EXCLUDED.last_event),
                updated_at = now()
            RETURNING id AS "id: Id""#,
-        state.new_id().get(),
+        state.new_id()?.get(),
         note.recipient.get(),
         note.kind,
         note.actor.get(),

@@ -293,7 +293,7 @@ pub(crate) async fn create(
             permissions::COMMENT,
         )
         .await?;
-    let comment_id = state.new_id();
+    let comment_id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
     let checked = crate::Checked {
         viewer,

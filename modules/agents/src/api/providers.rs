@@ -187,7 +187,7 @@ pub(super) async fn create_provider(
         Some(key) => Some(una_identity::seal_secret(&state, key.trim().as_bytes())?),
         None => None,
     };
-    let id = state.new_id();
+    let id = state.new_id()?;
     sqlx::query!(
         "INSERT INTO agent_providers (id, name, kind, base_url, model, api_key, effort, max_tokens, active)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",

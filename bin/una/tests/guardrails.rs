@@ -828,7 +828,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     .await);
     let agent_id: i64 = agent.parse().unwrap();
     for n in 0..3 {
-        let thread = app.state().new_id().get();
+        let thread = app.state().new_id().unwrap().get();
         sqlx::query("INSERT INTO agent_threads (id, agent_id, account_id, title, turns) VALUES ($1, $2, $3, $4, 1)")
             .bind(thread)
             .bind(agent_id)
@@ -841,7 +841,7 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             "INSERT INTO agent_runs (id, agent_id, trigger, thread_id, status, input, output, finished_at)
              VALUES ($1, $2, 'chat', $3, 'done', 'hi', 'hello', now())",
         )
-        .bind(app.state().new_id().get())
+        .bind(app.state().new_id().unwrap().get())
         .bind(agent_id)
         .bind(thread)
         .execute(pool)
@@ -1047,6 +1047,22 @@ async fn check_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
         report.join("\n")
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A test app's node id is fixed in code. One that claimed it would run a
+/// keeper that writes to the database every two seconds, and a statement
+/// of its could land inside a count below.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn test_apps_write_no_node_claim(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    assert!(app.state().new_id().is_ok());
+    let touched: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM node_claims WHERE holder IS NOT NULL OR round <> 0",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(touched, 0);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

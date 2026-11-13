@@ -261,7 +261,7 @@ pub async fn check_content(
     let log = sqlx::query!(
         "INSERT INTO spam_log (id, verdict, rule, account_id, content_id, detail)
          VALUES ($1, $2::text::spam_verdict, $3, $4, $5, $6)",
-        state.new_id().get(),
+        state.new_id()?.get(),
         verdict,
         rule.name(),
         checked.viewer.account_id.get(),
@@ -432,7 +432,7 @@ impl Job for RecheckSpam {
         if held.rows_affected() > 0 {
             sqlx::query!(
                 "INSERT INTO spam_log (id, verdict, rule, account_id, content_id, detail) VALUES ($1, 'held', $2, $3, $4, $5)",
-                state.new_id().get(),
+                state.new_id()?.get(),
                 rule,
                 self.account_id.get(),
                 self.content_id.get(),
@@ -814,7 +814,7 @@ impl SignupCheck for SpamSignupCheck {
 async fn log_signup(state: &AppState, rule: &str, detail: &str) -> Result<()> {
     sqlx::query!(
         "INSERT INTO spam_log (id, verdict, rule, detail) VALUES ($1, 'refused', $2, $3)",
-        state.new_id().get(),
+        state.new_id()?.get(),
         rule,
         detail,
     )

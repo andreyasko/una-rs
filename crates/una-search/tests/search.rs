@@ -23,7 +23,7 @@ async fn app(pool: &PgPool) -> TestApp {
 }
 
 async fn note(app: &TestApp, author: &Member, audience: Audience, text: &str) -> Id {
-    let id = app.state().new_id();
+    let id = app.state().new_id().unwrap();
     let mut tx = app.state().db().rw().begin().await.unwrap();
     let new = NewContent {
         kind: "note",
@@ -103,7 +103,7 @@ async fn finds_only_visible_content(pool: PgPool) {
 async fn hits_hide_anonymous_authors(pool: PgPool) {
     let app = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
-    let id = app.state().new_id();
+    let id = app.state().new_id().unwrap();
     let mut tx = app.state().db().rw().begin().await.unwrap();
     let new = NewContent {
         kind: "note",

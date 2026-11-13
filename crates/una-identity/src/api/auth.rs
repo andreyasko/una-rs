@@ -182,8 +182,8 @@ async fn create_account(
     password_hash: String,
 ) -> ApiResult<(Id, Profile)> {
     let settings = state.settings().get::<IdentitySettings>();
-    let account_id = state.new_id();
-    let profile_id = state.new_id();
+    let account_id = state.new_id()?;
+    let profile_id = state.new_id()?;
     let status = if settings.auto_approve_profiles {
         ProfileStatus::Active
     } else {

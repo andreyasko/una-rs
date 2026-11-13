@@ -15,10 +15,12 @@
 # either and not the other fails it.
 
 environment = "development"    # development | test | production
-# Part of every id this process makes, so no two processes that run at once
-# may share one: give each its own, 0-479. 480 and up are for imported and
-# seeded rows.
-node_id = 0
+# Part of every id this process makes. Unset, the process takes a free one
+# when it starts and gives it back when it stops, which is what every site
+# wants. Set (0-479), it takes that one only: after being killed its
+# replacement waits up to 45 s for it, and two processes given the same one
+# can't both run (docs/operations.md, "Node ids").
+# node_id = 0
 # Signs CSRF tokens and media URLs and seals 2FA secrets. Unset, a built-in
 # development key is used, which only serves 127.0.0.1 and never production:
 # there it must be 32 or more random characters. Changing it invalidates what
@@ -41,14 +43,22 @@ trusted_proxy_hops = 0         # proxies in front that append to X-Forwarded-For
 url = "postgres://una:una@localhost:55432/una"
 # read_url = "postgres://una:una@replica:5432/una"   # a read replica for read-heavy queries
 # The primary itself, past any pooler. LISTEN, the cron leader's lock and
-# migrations need a session of their own and use it; url when unset. It must
-# reach the database url does, or the server refuses to start.
+# migrations need a session of their own and use it, and so does the
+# reservation every process keeps for the ids it makes; url when unset. It
+# must reach the database url does, or the server refuses to start, and it
+# must follow the primary through a failover as url does, or every write
+# answers 503 within 30 s of one.
 # direct_url = "postgres://una:una@localhost:55432/una"
 max_connections = 20           # per process
 min_connections = 2
 acquire_timeout_ms = 3000      # a request waits this long for a connection, then fails
 statement_timeout_ms = 15000   # the server-side cap on one statement; migrations run without it
 migrate_lock_timeout_ms = 5000 # a migration waits this long for a lock, then fails instead of holding up traffic
+# How old an acknowledged write must be before ids rely on it: a process
+# makes its first id this long after it starts. 0 for a single server with
+# synchronous_commit on, or synchronous replication; with an asynchronous
+# standby, the replication lag you would still fail over at. At most 10000.
+lost_write_margin_ms = 1000
 pgbouncer = false              # true when url goes through PgBouncer in transaction mode; needs direct_url
 
 [telemetry]

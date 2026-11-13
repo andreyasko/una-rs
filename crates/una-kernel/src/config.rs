@@ -30,8 +30,9 @@ pub enum Environment {
 #[serde(default)]
 pub struct Config {
     pub environment: Environment,
-    /// Embedded in generated ids, so it must be unique per running process (0-511).
-    pub node_id: u16,
+    /// The node id this process stamps into the ids it makes, when it must
+    /// be a particular one. Unset, the process takes a free one itself.
+    pub node_id: Option<u16>,
     pub http: HttpConfig,
     pub database: DbConfig,
     pub telemetry: TelemetryConfig,
@@ -49,6 +50,10 @@ pub struct Config {
 /// A server that misses a change notification lags by at most this long.
 const MAX_SESSION_CACHE_SECS: u64 = 300;
 const MAX_ITEM_CACHE_SECS: u64 = 3_600;
+/// Ids start this long after a process does and come back this long after
+/// it was frozen or lost its node id, and queueing a job or an event waits
+/// that long for them: more would hold requests and their connections.
+pub const MAX_LOST_WRITE_MARGIN_MS: u64 = 10_000;
 
 /// How long servers answer from memory. Every change to cached data
 /// reaches every server through the database at once; these bound how long
@@ -124,7 +129,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             environment: Environment::default(),
-            node_id: 0,
+            node_id: None,
             http: HttpConfig::default(),
             database: DbConfig::default(),
             telemetry: TelemetryConfig::default(),
@@ -187,16 +192,24 @@ impl Config {
                 sessions_seconds: 0,
                 items_seconds: 0,
             },
+            // The test database loses no write, and a second per kernel
+            // adds up.
+            database: DbConfig {
+                lost_write_margin_ms: 0,
+                ..DbConfig::default()
+            },
             ..Self::default()
         }
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
-        if self.node_id >= IMPORT_NODES {
+        if let Some(node_id) = self.node_id.filter(|id| *id >= IMPORT_NODES) {
             bail!(
-                "node_id must be below {IMPORT_NODES} (higher ids are reserved for imports), got {}",
-                self.node_id
+                "node_id must be below {IMPORT_NODES} (higher ids are reserved for imports), got {node_id}"
             );
+        }
+        if self.database.lost_write_margin_ms > MAX_LOST_WRITE_MARGIN_MS {
+            bail!("database.lost_write_margin_ms must be at most {MAX_LOST_WRITE_MARGIN_MS}");
         }
         if self.cache.sessions_seconds > MAX_SESSION_CACHE_SECS {
             bail!("cache.sessions_seconds must be at most {MAX_SESSION_CACHE_SECS}");
@@ -392,6 +405,27 @@ mod tests {
         let mut tests = Config::for_tests();
         tests.http.bind = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0));
         tests.validate().expect("test environment");
+    }
+
+    /// A file written for 0.5 sets `node_id`; it still means that id.
+    #[test]
+    fn node_id_is_optional_and_bounded() {
+        assert_eq!(Config::default().node_id, None);
+        let pinned: Config = Figment::from(Serialized::defaults(Config::default()))
+            .merge(Toml::string("node_id = 3"))
+            .extract()
+            .expect("a configured node id");
+        assert_eq!(pinned.node_id, Some(3));
+        pinned.validate().expect("an id servers may use");
+
+        let mut config = Config {
+            node_id: Some(IMPORT_NODES),
+            ..Config::default()
+        };
+        assert!(config.validate().is_err(), "ids kept for imports");
+        config.node_id = None;
+        config.database.lost_write_margin_ms = MAX_LOST_WRITE_MARGIN_MS + 1;
+        assert!(config.validate().is_err());
     }
 
     #[derive(Debug, Default, Serialize, Deserialize)]

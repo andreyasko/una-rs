@@ -48,7 +48,7 @@ pub async fn publish<E: DomainEvent>(
     ids: &IdGenerator,
     event: &E,
 ) -> anyhow::Result<Id> {
-    let id = ids.next_id();
+    let id = crate::node::patient_id(ids).await?;
     let payload = serde_json::to_value(event).context("encoding event")?;
     sqlx::query!(
         "INSERT INTO outbox (id, event_type, payload) VALUES ($1, $2, $3)",

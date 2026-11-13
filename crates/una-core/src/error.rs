@@ -31,8 +31,30 @@ pub enum Error {
     #[error("rate limited, retry after {retry_after_secs}s")]
     RateLimited { retry_after_secs: u64 },
 
+    /// The server can't do this right now and the same request may
+    /// succeed in a moment: `ids_unavailable`.
+    #[error("unavailable: {reason}")]
+    Unavailable { reason: &'static str },
+
     #[error(transparent)]
-    Internal(#[from] anyhow::Error),
+    Internal(anyhow::Error),
+}
+
+/// A helper that answers `anyhow::Result` (recording an event, queueing an
+/// email) must not turn "try again in a moment" into a fault of the
+/// server's: that one kind is found again under whatever context it got.
+impl From<anyhow::Error> for Error {
+    fn from(e: anyhow::Error) -> Self {
+        for cause in e.chain() {
+            if let Some(Self::Unavailable { reason }) = cause.downcast_ref::<Self>() {
+                return Self::Unavailable { reason };
+            }
+            if let Some(no_id) = cause.downcast_ref::<crate::id::NoId>() {
+                return (*no_id).into();
+            }
+        }
+        Self::Internal(e)
+    }
 }
 
 impl Error {
@@ -78,6 +100,14 @@ impl Error {
     }
 }
 
+impl From<crate::id::NoId> for Error {
+    fn from(_: crate::id::NoId) -> Self {
+        Self::Unavailable {
+            reason: "ids_unavailable",
+        }
+    }
+}
+
 impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
         Self::Internal(e.into())
@@ -106,5 +136,39 @@ impl FieldError {
             code: code.into(),
             message: message.into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::Context;
+
+    use super::*;
+    use crate::id::NoId;
+
+    /// "Try again" stays that through a helper that answers `anyhow`;
+    /// everything else that comes that way is a fault, as before.
+    #[test]
+    fn unavailable_survives_anyhow() {
+        let no_id: anyhow::Result<()> = Err(NoId::Exhausted).context("recording an event");
+        assert!(matches!(
+            Error::from(no_id.unwrap_err()),
+            Error::Unavailable {
+                reason: "ids_unavailable"
+            }
+        ));
+        let wrapped = anyhow::Error::from(Error::from(NoId::NoNode)).context("queueing");
+        assert!(matches!(
+            Error::from(wrapped),
+            Error::Unavailable {
+                reason: "ids_unavailable"
+            }
+        ));
+        let not_found = anyhow::Error::from(Error::not_found("post"));
+        assert!(matches!(Error::from(not_found), Error::Internal(_)));
+        assert!(matches!(
+            Error::from(anyhow::anyhow!("broken")),
+            Error::Internal(_)
+        ));
     }
 }

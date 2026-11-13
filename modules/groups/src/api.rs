@@ -233,7 +233,7 @@ async fn create_group(
     if owned >= i64::from(limit) {
         return Err(Error::conflict("group_limit").into());
     }
-    let id = state.new_id();
+    let id = state.new_id()?;
     sqlx::query!(
         "INSERT INTO profiles (id, account_id, kind, handle, display_name, about) VALUES ($1, $2, 'group', $3::text, $4, $5)",
         id.get(),
@@ -414,8 +414,7 @@ async fn delete_group(
     .map_err(Error::from)?;
     Enqueue::new(&crate::DeleteGroup { group_id: id })?
         .send(&mut tx, state.ids())
-        .await
-        .map_err(Error::from)?;
+        .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }

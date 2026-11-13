@@ -20,6 +20,12 @@ before, and by reading the commits between them.
   (`UNA_BUILD_COMMIT` at compile time; the Dockerfiles take it as a build
   argument). Guests read it like the rest of the answer. `GET
   /system/discovery` is unchanged.
+- New problem code `ids_unavailable` (`503`, with `Retry-After: 1`): a
+  write that needs a new id while the server has none to give, which lasts
+  until it has renewed its node id's reservation (docs/operations.md, "Node
+  ids"). Nothing was changed by the request; send it again. `GET /readyz`
+  answers `503 not_ready` while a server could make no id: it holds no
+  node id, or the reservation of the one it holds has run out.
 
 ## 0.5.0 (13 November 2026)
 

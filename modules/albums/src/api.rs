@@ -167,7 +167,7 @@ async fn create_album(
             permissions::CREATE,
         )
         .await?;
-    let id = state.new_id();
+    let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let moderation = kind::check_new(
         &mut tx,

@@ -30,6 +30,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "has_subcategories",
     "idempotency_in_progress",
     "idempotency_key_reused",
+    "ids_unavailable",
     "internal",
     "invalid_body",
     "invalid_code",

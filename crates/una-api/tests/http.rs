@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::State;
 use axum::http::{HeaderValue, Method, Request, StatusCode, header};
 use axum::response::Response;
 use axum::routing::MethodFilter;
@@ -16,7 +17,7 @@ use una_api::{ClientSettings, SystemModule};
 use una_db::Db;
 use una_kernel::http::{ApiResult, Json, gone};
 use una_kernel::{
-    Config, Environment, Kernel, KernelOptions, Manifest, Module, Registrar, Registry,
+    AppState, Config, Environment, Kernel, KernelOptions, Manifest, Module, Registrar, Registry,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -45,6 +46,24 @@ async fn explode() -> &'static str {
 #[utoipa::path(get, path = "/probe/internal", responses((status = 500)))]
 async fn internal() -> ApiResult<Json<()>> {
     Err(anyhow::anyhow!("connection string postgres://secret").into())
+}
+
+#[derive(Serialize, Deserialize)]
+struct Announced {}
+
+impl una_kernel::DomainEvent for Announced {
+    const TYPE: &'static str = "probe.announced";
+}
+
+/// Makes no id of its own: the only one it needs is the event's.
+#[utoipa::path(post, path = "/probe/announce", responses((status = 200, body = EchoOut)))]
+async fn announce(State(state): State<AppState>) -> ApiResult<Json<EchoOut>> {
+    let mut tx = state.db().rw().begin().await?;
+    una_kernel::publish(&mut tx, state.ids(), &Announced {}).await?;
+    tx.commit().await?;
+    Ok(Json(EchoOut {
+        echoed: "announced".into(),
+    }))
 }
 
 /// Use `/probe/echo` instead.
@@ -138,6 +157,7 @@ impl Module for Probe {
                 .routes(routes!(echo))
                 .routes(routes!(explode))
                 .routes(routes!(internal))
+                .routes(routes!(announce))
                 .routes(routes!(old))
                 .routes(routes!(fading))
                 .route("/probe/removed", gone(MethodFilter::POST)),
@@ -146,6 +166,14 @@ impl Module for Probe {
 }
 
 async fn kernel(pool: &PgPool, configure: impl FnOnce(&mut Config)) -> Kernel {
+    kernel_with(pool, configure, KernelOptions::default()).await
+}
+
+async fn kernel_with(
+    pool: &PgPool,
+    configure: impl FnOnce(&mut Config),
+    options: KernelOptions,
+) -> Kernel {
     let mut config = Config::for_tests();
     configure(&mut config);
     let modules: Vec<Arc<dyn Module>> = vec![Arc::new(SystemModule), Arc::new(Probe)];
@@ -153,7 +181,7 @@ async fn kernel(pool: &PgPool, configure: impl FnOnce(&mut Config)) -> Kernel {
         config,
         Registry::build(&modules).unwrap(),
         Db::from_pool(pool.clone()),
-        KernelOptions::default(),
+        options,
     )
     .await
     .unwrap()
@@ -200,6 +228,74 @@ async fn health_and_readiness(pool: PgPool) {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(json(response).await, json!({ "status": "ok" }));
     }
+}
+
+/// A process that holds no node id can't make ids: it is taken out of
+/// rotation rather than answering writes with errors.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_process_without_a_node_id_is_not_ready(pool: PgPool) {
+    let mut kernel = kernel(&pool, |_| {}).await;
+    let app = una_api::app(&mut kernel);
+    kernel.state().ids().revoke();
+    let response = send(&app, get("/readyz")).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(json(response).await["code"], "not_ready");
+    assert_eq!(send(&app, get("/healthz")).await.status(), StatusCode::OK);
+}
+
+/// So is one whose reservation ran out: it still holds its node id, and
+/// every write would answer `ids_unavailable`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_process_out_of_reserved_ids_is_not_ready(pool: PgPool) {
+    // A node id nothing renews, so that only the test moves its ceiling.
+    let options = KernelOptions {
+        ids: una_kernel::IdSource::Fixed(5),
+        ..KernelOptions::default()
+    };
+    let mut kernel = kernel_with(&pool, |_| {}, options).await;
+    let app = una_api::app(&mut kernel);
+    let ids = kernel.state().ids();
+    let node = ids.node().expect("a node id");
+    assert_eq!(send(&app, get("/readyz")).await.status(), StatusCode::OK);
+
+    // A reservation that ended a minute ago, as with the database away,
+    // and its last millisecond used up.
+    let past = kernel.state().clock().now_ms() - 60_000;
+    ids.grant(node, past - 1, past);
+    while ids.next_id().is_ok() {}
+    assert_eq!(ids.node(), Some(node));
+    let response = send(&app, get("/readyz")).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = json(response).await;
+    assert_eq!(body["code"], "not_ready");
+    assert!(
+        body["detail"].as_str().unwrap().contains("run out"),
+        "{body}"
+    );
+
+    ids.raise(node, i64::MAX);
+    assert_eq!(send(&app, get("/readyz")).await.status(), StatusCode::OK);
+}
+
+/// Out of ids at the event a write records, not at an id of its own: the
+/// answer is still "try again", not a fault of the server's.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_write_whose_event_gets_no_id_answers_unavailable(pool: PgPool) {
+    let mut kernel = kernel(&pool, |_| {}).await;
+    let app = una_api::app(&mut kernel);
+    let announce = || {
+        Request::post("/api/v1/probe/announce")
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(send(&app, announce()).await.status(), StatusCode::OK);
+
+    kernel.state().ids().set_patience(std::time::Duration::ZERO);
+    kernel.state().ids().revoke();
+    let response = send(&app, announce()).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()[header::RETRY_AFTER], "1");
+    assert_eq!(json(response).await["code"], "ids_unavailable");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

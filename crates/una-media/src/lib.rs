@@ -786,9 +786,7 @@ pub(crate) async fn record(
         MediaKind::Audio | MediaKind::File => None,
     };
     if let Some(job) = job {
-        job.send(&mut *conn, state.ids())
-            .await
-            .map_err(Error::from)?;
+        job.send(&mut *conn, state.ids()).await?;
     }
     Ok(())
 }

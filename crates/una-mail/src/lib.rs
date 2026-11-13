@@ -171,7 +171,7 @@ impl SendEmail {
     /// Queues the email on `conn`, normally the transaction that warrants it.
     pub async fn queue(&self, conn: &mut PgConnection, ids: &IdGenerator) -> anyhow::Result<()> {
         let delivery = Delivery {
-            key: Some(ids.next_id()),
+            key: Some(ids.next_id()?),
             email: self.clone(),
         };
         Enqueue::new(&delivery)?.send(conn, ids).await?;

@@ -248,7 +248,7 @@ async fn create_post(
         permissions::CREATE,
     )
     .await?;
-    let id = state.new_id();
+    let id = state.new_id()?;
     let state_now: ContentState = input.status.into();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let moderation = kind::check_new(
@@ -658,7 +658,7 @@ async fn create_category(
         Category,
         r#"INSERT INTO post_categories (id, slug, name, position) VALUES ($1, $2::text, $3, $4)
            RETURNING id AS "id: Id", slug::text AS "slug!", name"#,
-        state.new_id().get(),
+        state.new_id()?.get(),
         input.slug,
         input.name.trim(),
         input.position,

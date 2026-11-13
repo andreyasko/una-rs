@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use axum::extract::{Request, State};
@@ -22,6 +23,7 @@ use crate::i18n::{DEFAULT_LOCALE, I18n};
 use crate::jobs::{JobEntry, Worker};
 use crate::listener::{self, Signals};
 use crate::module::{BackgroundTask, GaugeSampler, Modules, Registry};
+use crate::node::{IdSource, Keeper, Node};
 use crate::settings::Settings;
 use crate::state::{AppState, Inner};
 
@@ -37,6 +39,8 @@ pub struct KernelOptions {
     /// same payload, as at-least-once delivery may, and fails if that run
     /// fails. Tests turn it on so every handler proves it's idempotent.
     pub redeliver: bool,
+    /// Where the node id comes from: a claim, unless a test says otherwise.
+    pub ids: IdSource,
 }
 
 /// What a process runs besides HTTP.
@@ -58,6 +62,8 @@ pub struct Kernel {
     gauges: Arc<Vec<(&'static str, GaugeSampler)>>,
     signals: Signals,
     redeliver: bool,
+    /// The claim on this process's node id; `None` with a fixed one.
+    node: Option<Node>,
 }
 
 impl Kernel {
@@ -77,13 +83,69 @@ impl Kernel {
             );
         }
 
+        let clock = options.clock.unwrap_or_else(|| Arc::new(SystemClock));
+        // Taken first, so that it settles while the rest loads.
+        let (ids, node) = match options.ids {
+            IdSource::Fixed(node) => (Arc::new(IdGenerator::new(node, clock.clone())), None),
+            IdSource::Claimed => {
+                let ids = Arc::new(IdGenerator::unclaimed(clock.clone()));
+                let keeper = Keeper::new(
+                    db.clone(),
+                    clock.clone(),
+                    ids.clone(),
+                    config.node_id,
+                    Duration::from_millis(config.database.lost_write_margin_ms),
+                );
+                (ids, Some(Node::spawn(keeper)))
+            }
+        };
+
+        let built = Self::assemble(
+            config,
+            registry,
+            db,
+            clock,
+            ids,
+            node.as_ref(),
+            options.metrics,
+            options.redeliver,
+        )
+        .await;
+        match built {
+            Ok(mut kernel) => {
+                kernel.node = node;
+                Ok(kernel)
+            }
+            Err(e) => {
+                // A start that fails after it took a node id gives it back,
+                // whatever failed: the next start, a moment later, would
+                // otherwise wait for the row to look abandoned.
+                if let Some(node) = &node {
+                    node.release().await;
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Everything a start does once its node id is being taken. The claim
+    /// stays with the caller, which gives it back if this fails.
+    #[allow(clippy::too_many_arguments)]
+    async fn assemble(
+        config: Config,
+        registry: Registry,
+        db: Db,
+        clock: Arc<dyn Clock>,
+        ids: Arc<IdGenerator>,
+        node: Option<&Node>,
+        metrics: Option<PrometheusHandle>,
+        redeliver: bool,
+    ) -> anyhow::Result<Self> {
         let modules = Modules::new(registry.manifests.clone());
         modules.sync(&db).await?;
         let settings = Settings::new(registry.settings)?;
         settings.load_all(&db).await?;
         let i18n = I18n::new(DEFAULT_LOCALE, &registry.translations)?;
-        let clock = options.clock.unwrap_or_else(|| Arc::new(SystemClock));
-        let ids = IdGenerator::new(config.node_id, clock.clone());
         let state = AppState::new(Inner {
             config,
             db,
@@ -98,9 +160,13 @@ impl Kernel {
             notifications: registry.notifications,
             sync_types: registry.sync_types,
             extensions: Extensions::new(registry.change_hooks),
-            metrics: options.metrics,
+            metrics,
             internal_api: arc_swap::ArcSwapOption::empty(),
         });
+        // Before anything that can make an id.
+        if let Some(node) = node {
+            node.ready().await?;
+        }
         for extension in registry.extensions {
             let value = (extension.init)(state.clone())
                 .await
@@ -120,8 +186,33 @@ impl Kernel {
             background: registry.background,
             gauges: Arc::new(registry.gauges),
             signals: Signals::default(),
-            redeliver: options.redeliver,
+            redeliver,
+            node: None,
         })
+    }
+
+    /// Gives the node id back, so the next process to start can use it at
+    /// once. Call it last, after everything that makes ids has stopped: no
+    /// id is made afterwards. A process that ends without it only leaves
+    /// its id unusable for a moment.
+    pub async fn release_node(&self) {
+        if let Some(node) = &self.node {
+            node.release().await;
+        }
+    }
+
+    /// Cancelled when this process should stop because it can't have the
+    /// node id it was configured with: another process took it and kept it
+    /// (`node::Node::gave_up`). Never with an id it chose itself.
+    pub fn node_given_up(&self) -> CancellationToken {
+        self.node
+            .as_ref()
+            .map_or_else(CancellationToken::new, Node::gave_up)
+    }
+
+    /// Why this process makes no ids, when it doesn't.
+    pub fn node_status(&self) -> Option<String> {
+        self.node.as_ref().map(Node::status)
     }
 
     pub fn state(&self) -> &AppState {

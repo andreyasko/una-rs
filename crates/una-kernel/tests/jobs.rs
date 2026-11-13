@@ -340,3 +340,91 @@ async fn batches_run_until_one_comes_back_short() {
         .unwrap();
     assert_eq!(handled, 10);
 }
+
+/// A worker whose process holds no node id leaves jobs in the queue: one
+/// claimed then would fail at its first id and lose an attempt.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_worker_without_a_node_id_claims_nothing(pool: PgPool) {
+    common::create_log(&pool).await;
+    let kernel = una_kernel::Kernel::new(
+        una_kernel::Config::for_tests(),
+        una_kernel::Registry::build(&[Arc::new(TestModule) as Arc<dyn una_kernel::Module>])
+            .unwrap(),
+        una_db::Db::from_pool(pool.clone()),
+        una_kernel::KernelOptions {
+            ids: una_kernel::IdSource::Fixed(2),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let ids = kernel.state().ids();
+    let mut conn = pool.acquire().await.unwrap();
+    record("later").send(&mut conn, ids).await.unwrap();
+    ids.revoke();
+
+    let shutdown = CancellationToken::new();
+    let mut tasks = kernel.spawn(Roles { worker: true }, shutdown.clone());
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let job = only_job(&pool).await;
+    assert!(
+        matches!(job.status, JobStatus::Queued) && job.attempts == 0,
+        "{job:?}"
+    );
+
+    ids.grant(2, 0, i64::MAX);
+    let done = common::eventually(Duration::from_secs(10), || async {
+        common::entries(&pool).await == ["later"]
+    })
+    .await;
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+    assert!(done, "the job never ran once the id was back");
+}
+
+/// Nor does one whose reservation ran out: it still holds its node id, and
+/// has no millisecond left to stamp.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_worker_out_of_reserved_ids_claims_nothing(pool: PgPool) {
+    common::create_log(&pool).await;
+    let kernel = una_kernel::Kernel::new(
+        una_kernel::Config::for_tests(),
+        una_kernel::Registry::build(&[Arc::new(TestModule) as Arc<dyn una_kernel::Module>])
+            .unwrap(),
+        una_db::Db::from_pool(pool.clone()),
+        una_kernel::KernelOptions {
+            ids: una_kernel::IdSource::Fixed(2),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let ids = kernel.state().ids();
+    let mut conn = pool.acquire().await.unwrap();
+    record("later").send(&mut conn, ids).await.unwrap();
+    // A reservation that ended a minute ago, as with the database the
+    // keeper renews over away.
+    let past = kernel.state().clock().now_ms() - 60_000;
+    ids.grant(2, past - 1, past);
+    assert_eq!(ids.node(), Some(2));
+    assert_eq!(ids.next_id(), Err(una_core::NoId::Exhausted));
+
+    let shutdown = CancellationToken::new();
+    let mut tasks = kernel.spawn(Roles { worker: true }, shutdown.clone());
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let job = only_job(&pool).await;
+    assert!(
+        matches!(job.status, JobStatus::Queued) && job.attempts == 0,
+        "{job:?}"
+    );
+    assert!(common::entries(&pool).await.is_empty());
+
+    ids.raise(2, i64::MAX);
+    let done = common::eventually(Duration::from_secs(10), || async {
+        common::entries(&pool).await == ["later"]
+    })
+    .await;
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+    assert!(done, "the job never ran once ids were back");
+}

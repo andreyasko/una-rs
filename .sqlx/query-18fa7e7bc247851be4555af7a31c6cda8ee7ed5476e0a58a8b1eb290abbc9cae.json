@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH old AS (\n                         SELECT round, reserved_ms FROM node_claims\n                         WHERE node = $1 AND holder = $2 AND round < $3\n                         FOR UPDATE\n                       )\n                       UPDATE node_claims c\n                       SET round = $3, reserved_ms = GREATEST(old.reserved_ms, $4),\n                           renewed_at = clock_timestamp()\n                       FROM old\n                       WHERE c.node = $1\n                       RETURNING old.round AS \"old_round!\", old.reserved_ms AS \"old_reserved!\",\n                                 c.reserved_ms",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "old_round!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "node_claims",
+            "name": "round"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "old_reserved!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "node_claims",
+            "name": "reserved_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reserved_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "node_claims",
+            "name": "reserved_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int2",
+        "Text",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "18fa7e7bc247851be4555af7a31c6cda8ee7ed5476e0a58a8b1eb290abbc9cae"
+}

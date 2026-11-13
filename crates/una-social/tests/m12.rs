@@ -27,7 +27,7 @@ async fn app(pool: &PgPool) -> TestApp {
 }
 
 async fn item(app: &TestApp, author: &Member, audience: Audience) -> Id {
-    let id = app.state().new_id();
+    let id = app.state().new_id().unwrap();
     let mut conn = app.state().db().rw().acquire().await.unwrap();
     let new = NewContent {
         kind: "note",

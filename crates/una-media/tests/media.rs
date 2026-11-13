@@ -195,7 +195,7 @@ async fn attached_media_follows_content_visibility(pool: PgPool) {
         StatusCode::NOT_FOUND
     );
 
-    let content = app.state().new_id();
+    let content = app.state().new_id().unwrap();
     let mut tx = app.state().db().rw().begin().await.unwrap();
     let new = NewContent {
         kind: "note",

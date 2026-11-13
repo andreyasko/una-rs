@@ -235,3 +235,65 @@ async fn the_cron_leader_holds_a_direct_connection(pool: PgPool) {
     assert_eq!(direct, 1, "the leader's session");
     assert_eq!(shared, 0, "nothing held from the requests' pool");
 }
+
+/// A fire time that comes due while the process has no id to give its job
+/// is queued when ids are back, not skipped: the scheduler keeps leading.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_fire_time_without_an_id_is_queued_later(pool: PgPool) {
+    let kernel = Kernel::new(
+        Config::for_tests(),
+        Registry::build(&[Arc::new(Ticker) as Arc<dyn Module>]).unwrap(),
+        Db::from_pool(pool.clone()),
+        KernelOptions {
+            ids: una_kernel::IdSource::Fixed(3),
+            ..KernelOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    let ids = kernel.state().ids();
+    let seconds = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT unique_key FROM jobs WHERE kind = 'ticker.tick' ORDER BY unique_key",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+        .iter()
+        .map(|k| {
+            k.strip_prefix("cron:ticker.every_second:")
+                .unwrap()
+                .parse()
+                .unwrap()
+        })
+        .collect::<Vec<i64>>()
+    };
+
+    let shutdown = CancellationToken::new();
+    let observe = async {
+        assert!(
+            common::eventually(Duration::from_secs(10), || async {
+                !seconds().await.is_empty()
+            })
+            .await,
+            "the scheduler never queued anything"
+        );
+        ids.revoke();
+        tokio::time::sleep(Duration::from_millis(2_500)).await;
+        let without = seconds().await;
+        ids.grant(3, 0, i64::MAX);
+        let caught_up = common::eventually(Duration::from_secs(10), || async {
+            seconds().await.len() >= without.len() + 3
+        })
+        .await;
+        shutdown.cancel();
+        assert!(caught_up, "nothing was queued after ids came back");
+    };
+    tokio::join!(kernel.run_scheduler(shutdown.clone()), observe);
+
+    let queued = seconds().await;
+    assert!(
+        queued.windows(2).all(|w| w[1] == w[0] + 1),
+        "fire times were skipped: {queued:?}"
+    );
+}

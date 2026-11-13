@@ -204,7 +204,10 @@ pub(crate) async fn index_links(
     let rows = if urls.is_empty() {
         Vec::new()
     } else {
-        let ids: Vec<i64> = urls.iter().map(|_| state.new_id().get()).collect();
+        let ids = urls
+            .iter()
+            .map(|_| state.new_id().map(Id::get))
+            .collect::<Result<Vec<i64>>>()?;
         sqlx::query!(
             "INSERT INTO link_previews (id, url) SELECT * FROM unnest($1::bigint[], $2::text[])
              ON CONFLICT (url) DO NOTHING",
@@ -720,7 +723,7 @@ async fn preview(
             let id = match existing {
                 Some(row) => row.id,
                 None => {
-                    let id = state.new_id();
+                    let id = state.new_id()?;
                     sqlx::query!(
                         "INSERT INTO link_previews (id, url) VALUES ($1, $2) ON CONFLICT (url) DO NOTHING",
                         id.get(),

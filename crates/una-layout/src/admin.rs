@@ -364,7 +364,7 @@ async fn write_blocks(
         sqlx::query!(
             "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, title, title_key, visible_to, platforms, design, enabled)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-            state.new_id().get(),
+            state.new_id()?.get(),
             page.get(),
             block.cell,
             *position,
@@ -483,7 +483,7 @@ async fn create_page(
 ) -> ApiResult<(StatusCode, Json<PageDefinition>)> {
     let account = require_admin_change(&state, &viewer).await?;
     let params = validate_page(&state, &input)?;
-    let id = state.new_id();
+    let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
         "INSERT INTO pages (id, uri, layout, title, title_key, visible_to, design) VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -879,10 +879,10 @@ async fn put_menu(
         .await
         .map_err(Error::from)?;
     for (i, item) in input.items.iter().enumerate() {
-        let id = state.new_id();
+        let id = state.new_id()?;
         insert_link(&mut tx, id, &name, None, i, &item.link).await?;
         for (j, child) in item.children.iter().enumerate() {
-            insert_link(&mut tx, state.new_id(), &name, Some(id), j, child).await?;
+            insert_link(&mut tx, state.new_id()?, &name, Some(id), j, child).await?;
         }
     }
     tx.commit().await.map_err(Error::from)?;

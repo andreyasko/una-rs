@@ -135,7 +135,7 @@ async fn index(
                    INSERT INTO tags (id, name) VALUES ($1, $2::text) ON CONFLICT (name) DO NOTHING RETURNING id
                )
                SELECT id AS "id!" FROM new UNION ALL SELECT id FROM tags WHERE name = ($2::text)::citext LIMIT 1"#,
-            state.new_id().get(),
+            state.new_id()?.get(),
             tag,
         )
         .fetch_one(&mut *conn)

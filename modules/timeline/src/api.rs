@@ -162,8 +162,8 @@ async fn create_feed_post(
         .await?;
     let (_, ctx) = ctx_of(&state, &viewer).await?;
 
-    let id = state.new_id();
-    let activity = state.new_id();
+    let id = state.new_id()?;
+    let activity = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let checked = una_social::Checked {
         viewer: &viewer,
@@ -481,7 +481,7 @@ async fn repost(
             permissions::REPOST,
         )
         .await?;
-    let activity = state.new_id();
+    let activity = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let inserted = sqlx::query!(
         "INSERT INTO activities (id, verb, actor_id, object_id, owner_id) VALUES ($1, 'reposted', $2, $3, $2)

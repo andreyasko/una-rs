@@ -334,7 +334,7 @@ async fn create_event(
         permissions::CREATE,
     )
     .await?;
-    let id = state.new_id();
+    let id = state.new_id()?;
     let state_now: ContentState = input.status.into();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let moderation = kind::check_new(

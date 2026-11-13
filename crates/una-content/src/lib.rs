@@ -51,6 +51,7 @@ impl Module for ContentModule {
         r.extension(|state: AppState| async move { Ok(Cards::new(state.config().cache.items())) });
         r.extension(|state: AppState| async move {
             Ok(ViewerContexts(una_kernel::IdCache::new(
+                "content.viewers",
                 state.config().cache.sessions(),
             )))
         });

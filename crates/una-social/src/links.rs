@@ -78,7 +78,7 @@ impl SettingsGroup for LinkPreviewSettings {
 }
 
 /// The `[link_previews]` configuration section.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct LinkPreviewConfig {
     /// Fetch pages at all; off in tests that don't serve them.

@@ -21,7 +21,7 @@ use crate::http::ApiError;
 use crate::i18n::{DEFAULT_LOCALE, I18n};
 use crate::jobs::{JobEntry, Worker};
 use crate::listener::{self, Signals};
-use crate::module::{BackgroundTask, Modules, Registry};
+use crate::module::{BackgroundTask, GaugeSampler, Modules, Registry};
 use crate::settings::Settings;
 use crate::state::{AppState, Inner};
 
@@ -55,6 +55,7 @@ pub struct Kernel {
     any_subscribers: Arc<Vec<AnySubscriber>>,
     cron: Arc<Vec<CronSpec>>,
     background: Vec<(&'static str, BackgroundTask)>,
+    gauges: Arc<Vec<(&'static str, GaugeSampler)>>,
     signals: Signals,
     redeliver: bool,
 }
@@ -117,6 +118,7 @@ impl Kernel {
             any_subscribers: Arc::new(registry.any_subscribers),
             cron: Arc::new(registry.cron),
             background: registry.background,
+            gauges: Arc::new(registry.gauges),
             signals: Signals::default(),
             redeliver: options.redeliver,
         })
@@ -168,6 +170,15 @@ impl Kernel {
             tracing::debug!(task = name, "starting background task");
             tasks.spawn(task(self.state.clone(), shutdown.clone()));
         }
+        // Without a recorder nothing would read them: tests and one-off
+        // commands make none of these queries.
+        if self.state.metrics().is_some() {
+            tasks.spawn(sample_gauges(
+                self.state.clone(),
+                self.gauges.clone(),
+                shutdown.clone(),
+            ));
+        }
         if roles.worker {
             tasks.spawn(self.worker().run(shutdown.clone()));
             tasks.spawn(self.dispatcher().run(shutdown.clone()));
@@ -198,6 +209,12 @@ impl Kernel {
             }
         }
         bail!("jobs were still producing work after {MAX_PENDING_ROUNDS} rounds")
+    }
+
+    /// Reads every gauge once, as the background task does on its
+    /// interval: for tests, which can't wait for it.
+    pub async fn sample_metrics(&self) -> anyhow::Result<()> {
+        sample_once(&self.state, &self.gauges).await
     }
 
     /// Cron entries, for inspection.
@@ -233,6 +250,48 @@ impl Kernel {
         }
         .run(shutdown)
         .await;
+    }
+}
+
+/// The kernel's gauges, then each module's. One that fails doesn't stop
+/// the others; the first failure is returned.
+async fn sample_once(
+    state: &AppState,
+    gauges: &[(&'static str, GaugeSampler)],
+) -> anyhow::Result<()> {
+    let mut result = crate::telemetry::sample(state)
+        .await
+        .context("sampling kernel gauges");
+    for (name, sample) in gauges {
+        let sampled = sample(state.clone())
+            .await
+            .with_context(|| format!("sampling {name} gauges"));
+        if result.is_ok() {
+            result = sampled;
+        }
+    }
+    result
+}
+
+async fn sample_gauges(
+    state: AppState,
+    gauges: Arc<Vec<(&'static str, GaugeSampler)>>,
+    shutdown: CancellationToken,
+) {
+    let mut tick = tokio::time::interval(crate::telemetry::SAMPLE_EVERY);
+    // A database that was slow to answer isn't asked twice to catch up.
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            () = shutdown.cancelled() => return,
+        }
+        if let Err(e) = sample_once(&state, &gauges).await {
+            warn!(
+                error = format!("{e:#}"),
+                "failed to read gauges; they keep their last values"
+            );
+        }
     }
 }
 

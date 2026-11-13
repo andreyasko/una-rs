@@ -45,6 +45,7 @@ impl Module for AgentsModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<AgentsSettings>();
+        r.config::<AgentsConfig>("agents");
         r.permission(PermissionSpec {
             key: permissions::CHAT,
             description: "Chat with the site's agents.",
@@ -94,7 +95,7 @@ impl Module for AgentsModule {
 }
 
 /// The `[agents]` configuration section.
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct AgentsConfig {
     /// Let providers' base URLs name this machine or a private network, for

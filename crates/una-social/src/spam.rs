@@ -172,7 +172,7 @@ impl SettingsGroup for SpamSettings {
 }
 
 /// The `[spam]` configuration section: what the settings can't hold.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct SpamConfig {
     /// Ask block lists, Akismet and the domain list over the network. Off

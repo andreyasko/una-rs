@@ -35,6 +35,7 @@ struct Inner {
 }
 
 pub(crate) struct SessionCache {
+    metrics: una_kernel::cache::CacheMetrics,
     ttl: Duration,
     inner: RwLock<Inner>,
     /// Bumped by every forget, so a lookup that raced a change isn't kept.
@@ -44,6 +45,7 @@ pub(crate) struct SessionCache {
 impl SessionCache {
     pub(crate) fn new(ttl: Duration) -> Self {
         Self {
+            metrics: una_kernel::cache::CacheMetrics::new("identity.sessions"),
             ttl,
             inner: RwLock::default(),
             generation: AtomicU64::new(0),
@@ -59,9 +61,16 @@ impl SessionCache {
             return None;
         }
         let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        let cached = inner.by_token.get(token_hash)?;
-        (cached.fetched.elapsed() < self.ttl && Utc::now() < cached.row.valid_until)
-            .then(|| cached.row.clone())
+        let found = inner
+            .by_token
+            .get(token_hash)
+            .filter(|cached| {
+                cached.fetched.elapsed() < self.ttl && Utc::now() < cached.row.valid_until
+            })
+            .map(|cached| cached.row.clone());
+        self.metrics
+            .looked_up(usize::from(found.is_some()), usize::from(found.is_none()));
+        found
     }
 
     /// Taken before a lookup and handed to [`SessionCache::insert`].
@@ -79,6 +88,7 @@ impl SessionCache {
             return;
         }
         if inner.by_token.len() >= MAX_SESSIONS {
+            self.metrics.evicted(inner.by_token.len());
             *inner = Inner::default();
         }
         let account = row.account_id;
@@ -99,6 +109,7 @@ impl SessionCache {
                 .or_default()
                 .push(token_hash);
         }
+        self.metrics.holds(inner.by_token.len());
     }
 
     /// Records that a session slid forward, so it isn't slid again at once.
@@ -117,12 +128,14 @@ impl SessionCache {
                 inner.by_token.remove(&token);
             }
         }
+        self.metrics.holds(inner.by_token.len());
     }
 
     pub(crate) fn forget_all(&self) {
         let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
         self.generation.fetch_add(1, Ordering::AcqRel);
         *inner = Inner::default();
+        self.metrics.holds(0);
     }
 
     /// Applies a change notification: an account id, or `None` for everyone.

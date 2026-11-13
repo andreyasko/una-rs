@@ -77,10 +77,13 @@ impl Module for SocialModule {
         r.settings::<SocialSettings>();
         r.settings::<LinkPreviewSettings>();
         r.settings::<SpamSettings>();
+        r.config::<links::LinkPreviewConfig>("link_previews");
+        r.config::<spam::SpamConfig>("spam");
         r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
         r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
         r.extension(|state: AppState| async move {
             Ok(links::ContentLinks(una_kernel::IdCache::new(
+                "social.links",
                 state.config().cache.items(),
             )))
         });

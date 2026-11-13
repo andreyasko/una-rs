@@ -46,7 +46,12 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+figment = { workspace = true }
+futures = { workspace = true }
+http-body-util = { workspace = true }
 image = { workspace = true }
+tokio-tungstenite = "0.30.0"
+tower = { workspace = true }
 una-testkit = { workspace = true }
 
 [lints]

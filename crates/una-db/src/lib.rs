@@ -5,7 +5,7 @@
 //! Migrations are a release step (`una migrate`), never something a request
 //! or a booting server does implicitly.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::str::FromStr;
 use std::time::Duration;
@@ -13,9 +13,9 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
-use sqlx::migrate::Migrator;
+use sqlx::migrate::{Migrate, MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{ConnectOptions, Connection, PgConnection, PgExecutor, PgPool};
 
 pub use sqlx;
 
@@ -37,6 +37,10 @@ pub struct DbConfig {
     pub acquire_timeout_ms: u64,
     /// Server-side cap on any single statement.
     pub statement_timeout_ms: u64,
+    /// How long a migration waits for a lock before it fails, so that DDL
+    /// never queues behind traffic with every later query queueing behind
+    /// it. Not applied to `-- no-transaction` files.
+    pub migrate_lock_timeout_ms: u64,
     /// Behind PgBouncer in transaction mode: no prepared-statement cache and
     /// no session parameters, which that mode can't carry.
     pub pgbouncer: bool,
@@ -56,6 +60,7 @@ impl Default for DbConfig {
             min_connections: 2,
             acquire_timeout_ms: 3_000,
             statement_timeout_ms: 15_000,
+            migrate_lock_timeout_ms: 5_000,
             pgbouncer: false,
             session: BTreeMap::new(),
         }
@@ -71,14 +76,48 @@ impl DbConfig {
 }
 
 /// Sessions held at once on the direct pool outside listeners: the cron
-/// leader's, and one for a migration run or the next holder.
+/// leader's, and one for the next holder or a read of migration status.
 const DIRECT_CONNECTIONS: u32 = 2;
+
+/// Postgres's `lock_not_available`: a wait ended by `lock_timeout`.
+const LOCK_NOT_AVAILABLE: &str = "55P03";
 
 #[derive(Debug, Clone)]
 pub struct Db {
     rw: PgPool,
     ro: PgPool,
     direct: PgPool,
+    /// How a migration run connects: as the direct pool does, without the
+    /// cap on a statement.
+    migrate: PgConnectOptions,
+    migrate_lock_timeout: Duration,
+    /// Whether `ro` and `direct` are pools of their own rather than `rw`
+    /// again, so each pool is reported once.
+    replica: bool,
+    own_direct: bool,
+}
+
+/// How full a pool is, for the gauges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolUse {
+    /// `rw`, `ro` or `direct`.
+    pub pool: &'static str,
+    pub max: u32,
+    pub idle: u32,
+    pub in_use: u32,
+}
+
+impl PoolUse {
+    fn of(pool: &'static str, from: &PgPool) -> Self {
+        let idle = u32::try_from(from.num_idle()).unwrap_or(u32::MAX);
+        Self {
+            pool,
+            max: from.options().get_max_connections(),
+            idle,
+            // The two are read one after the other, so they may disagree.
+            in_use: from.size().saturating_sub(idle),
+        }
+    }
 }
 
 impl Db {
@@ -97,7 +136,15 @@ impl Db {
             .min_connections(0)
             .acquire_timeout(Duration::from_millis(config.acquire_timeout_ms))
             .connect_lazy_with(direct_options(config, application_name)?);
-        let db = Self { rw, ro, direct };
+        let db = Self {
+            rw,
+            ro,
+            migrate: migrate_options(direct_options(config, application_name)?),
+            migrate_lock_timeout: Duration::from_millis(config.migrate_lock_timeout_ms),
+            direct,
+            replica: config.read_url.is_some(),
+            own_direct: true,
+        };
         if config.direct_url().is_some() {
             db.check_direct().await?;
         }
@@ -135,8 +182,26 @@ impl Db {
         Self {
             rw: pool.clone(),
             ro: pool.clone(),
+            migrate: migrate_options((*pool.connect_options()).clone()),
+            migrate_lock_timeout: Duration::from_millis(
+                DbConfig::default().migrate_lock_timeout_ms,
+            ),
             direct: pool,
+            replica: false,
+            own_direct: false,
         }
+    }
+
+    /// Each pool this process holds and how much of it is taken.
+    pub fn pool_use(&self) -> Vec<PoolUse> {
+        let mut pools = vec![PoolUse::of("rw", &self.rw)];
+        if self.replica {
+            pools.push(PoolUse::of("ro", &self.ro));
+        }
+        if self.own_direct {
+            pools.push(PoolUse::of("direct", &self.direct));
+        }
+        pools
     }
 
     /// The primary. Use for writes and for reads that must see them.
@@ -156,12 +221,89 @@ impl Db {
         &self.direct
     }
 
-    /// Runs on the direct pool: the migrator holds a session advisory lock.
+    /// Applies the embedded migrations; see [`Db::migrate_with`].
     pub async fn migrate(&self) -> anyhow::Result<()> {
-        MIGRATOR
-            .run(&self.direct)
+        self.migrate_with(&MIGRATOR).await
+    }
+
+    /// Applies `migrator`'s pending migrations over a connection of the
+    /// run's own, to where the direct pool connects: the migrator holds a
+    /// session advisory lock, and an index build outlasts what a request's
+    /// statement may take.
+    pub async fn migrate_with(&self, migrator: &Migrator) -> anyhow::Result<()> {
+        let mut conn = self
+            .migrate
+            .connect()
             .await
-            .context("applying migrations")
+            .context("connecting to apply migrations")?;
+        let result = self.apply(migrator, &mut conn).await;
+        // The end of the session releases the lock a failed run still holds.
+        conn.close().await.ok();
+        result
+    }
+
+    async fn apply(&self, migrator: &Migrator, conn: &mut PgConnection) -> anyhow::Result<()> {
+        // Taken before any lock timeout is set: a run that finds another
+        // one working waits for it and then has nothing left to do. The
+        // migrator takes the same lock again for each call below, which a
+        // session may.
+        conn.lock()
+            .await
+            .context("locking the database to migrate")?;
+
+        let applied = applied_versions(conn).await?;
+        let pending: Vec<_> = migrator
+            .iter()
+            .filter(|m| !m.migration_type.is_down_migration() && !applied.contains(&m.version))
+            .collect();
+        if pending.is_empty() {
+            // Still checks what was applied against what this binary has.
+            return migrator
+                .run_direct(None, conn, false)
+                .await
+                .context("applying migrations");
+        }
+
+        for group in pending.chunk_by(|a, b| a.no_tx == b.no_tx) {
+            let (no_tx, target) = (group[0].no_tx, group[group.len() - 1].version);
+            if no_tx {
+                // `CREATE INDEX CONCURRENTLY IF NOT EXISTS` takes what a
+                // failed build left behind for the index and would be
+                // recorded as applied with nothing answering queries.
+                let invalid = invalid_indexes(&mut *conn).await?;
+                if let Some(index) = invalid.first() {
+                    bail!(
+                        "index `{}` on `{}.{}` is invalid, as a failed concurrent build leaves one                          ({} in all; `una migrate --status` lists them). Drop it with                          `DROP INDEX CONCURRENTLY IF EXISTS`, then run `una migrate` again",
+                        index.index,
+                        index.schema,
+                        index.table,
+                        invalid.len()
+                    );
+                }
+            }
+            // A concurrent build takes no lock that stops traffic, and it
+            // waits out every transaction that was open when it began: a
+            // timeout there only fails the build and leaves an invalid
+            // index. Elsewhere a waiting `ALTER TABLE` stops every query
+            // that comes after it, so it gives up instead.
+            let lock_timeout = if no_tx {
+                Duration::ZERO
+            } else {
+                self.migrate_lock_timeout
+            };
+            sqlx::query_scalar!(
+                "SELECT set_config('lock_timeout', $1, false)",
+                lock_timeout.as_millis().to_string()
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .context("setting the lock timeout")?;
+            migrator
+                .run_direct(Some(target), conn, false)
+                .await
+                .map_err(|error| migrate_error(error, no_tx, lock_timeout))?;
+        }
+        Ok(())
     }
 
     /// What `una migrate` would have to do, and what it has done. Reads
@@ -169,20 +311,7 @@ impl Db {
     /// from asking. Runs on the direct pool, where migrations run.
     pub async fn migration_status(&self) -> anyhow::Result<MigrationStatus> {
         let migrations = self.migrations().await?;
-        let invalid_indexes = sqlx::query_as!(
-            InvalidIndex,
-            r#"SELECT n.nspname::text AS "schema!", t.relname::text AS "table!",
-                      c.relname::text AS "index!"
-               FROM pg_index i
-               JOIN pg_class c ON c.oid = i.indexrelid
-               JOIN pg_class t ON t.oid = i.indrelid
-               JOIN pg_namespace n ON n.oid = c.relnamespace
-               WHERE NOT i.indisvalid
-               ORDER BY 1, 2, 3"#,
-        )
-        .fetch_all(&self.direct)
-        .await
-        .context("reading invalid indexes")?;
+        let invalid_indexes = invalid_indexes(&self.direct).await?;
         Ok(MigrationStatus {
             migrations,
             invalid_indexes,
@@ -387,6 +516,75 @@ async fn identity(pool: &PgPool) -> Result<Identity, sqlx::Error> {
     )
     .fetch_one(pool)
     .await
+}
+
+async fn invalid_indexes(db: impl PgExecutor<'_>) -> anyhow::Result<Vec<InvalidIndex>> {
+    sqlx::query_as!(
+        InvalidIndex,
+        r#"SELECT n.nspname::text AS "schema!", t.relname::text AS "table!",
+                  c.relname::text AS "index!"
+           FROM pg_index i
+           JOIN pg_class c ON c.oid = i.indexrelid
+           JOIN pg_class t ON t.oid = i.indrelid
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE NOT i.indisvalid
+           ORDER BY 1, 2, 3"#,
+    )
+    .fetch_all(db)
+    .await
+    .context("reading invalid indexes")
+}
+
+/// Versions with a row in the bookkeeping table, finished or not; none in
+/// a database that was never migrated.
+async fn applied_versions(conn: &mut PgConnection) -> anyhow::Result<HashSet<i64>> {
+    let table_exists =
+        sqlx::query_scalar!(r#"SELECT to_regclass('_sqlx_migrations') IS NOT NULL AS "exists!""#)
+            .fetch_one(&mut *conn)
+            .await?;
+    if !table_exists {
+        return Ok(HashSet::new());
+    }
+    let versions = sqlx::query_scalar!("SELECT version FROM _sqlx_migrations")
+        .fetch_all(conn)
+        .await
+        .context("reading applied migrations")?;
+    Ok(versions.into_iter().collect())
+}
+
+fn migrate_error(error: MigrateError, no_tx: bool, lock_timeout: Duration) -> anyhow::Error {
+    let hint = match &error {
+        MigrateError::ExecuteMigration(cause, version) => {
+            let timed_out = cause
+                .as_database_error()
+                .is_some_and(|e| e.code().as_deref() == Some(LOCK_NOT_AVAILABLE));
+            if no_tx {
+                Some(format!(
+                    "migration {version} runs outside a transaction, so what it did before                      failing stays: `una migrate --status` lists an invalid index it left"
+                ))
+            } else if timed_out {
+                Some(format!(
+                    "migration {version} waited {} ms (database.migrate_lock_timeout_ms) for a                      lock that another session holds and was rolled back; run `una migrate` again",
+                    lock_timeout.as_millis()
+                ))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    let error = anyhow::Error::new(error);
+    match hint {
+        Some(hint) => error.context(hint),
+        None => error,
+    }
+    .context("applying migrations")
+}
+
+/// A statement of a migration may take as long as it needs; the lock
+/// timeout is set as the run goes, by the kind of each file.
+fn migrate_options(direct: PgConnectOptions) -> PgConnectOptions {
+    direct.options([("statement_timeout", "0")])
 }
 
 fn session_options(config: &DbConfig, options: PgConnectOptions) -> PgConnectOptions {

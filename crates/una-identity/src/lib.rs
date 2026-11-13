@@ -233,7 +233,7 @@ impl Identity {
             keys: crypto::Keys::derive(&state.config().secret_key),
             dummy_hash: crypto::hash_password(crypto::random_token()?).await?,
             sessions: session_cache::SessionCache::new(cache.sessions()),
-            profiles: una_kernel::IdCache::new(cache.items()),
+            profiles: una_kernel::IdCache::new("identity.profiles", cache.items()),
         })
     }
 }

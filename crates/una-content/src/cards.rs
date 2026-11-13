@@ -74,7 +74,7 @@ impl Cards {
     pub fn new(ttl: std::time::Duration) -> Self {
         Self {
             sources: RwLock::default(),
-            cache: una_kernel::IdCache::new(ttl),
+            cache: una_kernel::IdCache::new("content.cards", ttl),
         }
     }
 

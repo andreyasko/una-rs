@@ -52,7 +52,7 @@ Then open:
 - `http://localhost:8080/docs` for the interactive API reference (outside production only)
 - `http://localhost:8080/api/v1/openapi.json` for the OpenAPI document
 - `http://localhost:8080/healthz` and `http://localhost:8080/readyz` for the health probes
-- `http://127.0.0.1:9464/metrics` for Prometheus metrics (on the admin listener only)
+- `http://127.0.0.1:9464/metrics` for Prometheus metrics (on the admin listener only); [docs/operations.md](docs/operations.md) lists them
 
 ## Commands
 
@@ -60,7 +60,7 @@ Then open:
 |---|---|
 | `una serve [--with-worker] [--migrate]` | HTTP API, optionally with background work in the same process |
 | `una worker` | Jobs, event dispatch and the cron scheduler |
-| `una migrate` | Applies pending migrations. Servers refuse to start while any are pending. |
+| `una migrate` | Applies pending migrations over a connection of its own, without the statement timeout requests have ([docs/upgrade.md](docs/upgrade.md)). Servers refuse to start while any are pending. |
 | `una migrate --status` | Lists every migration as applied, pending, failed, changed since it was applied or unknown to this binary, and any invalid index. Changes nothing; exits non-zero unless the database is at this binary's schema. |
 | `una migrate --dry-run` | Prints the migrations a run would apply, in order, and whether each runs in a transaction. Changes nothing. |
 | `una openapi [--out openapi.json]` | Writes the OpenAPI document. No database needed. |
@@ -69,7 +69,7 @@ Then open:
 | `una import --source mysql://… [--files <storage>] [--full] [--json]` | Imports a UNA site's database; safe to run again, and later runs bring over only what changed. `--files` is UNA's `storage/` directory, for the files of photos, videos, files and albums. See [parity/](parity/README.md). |
 | `una seed [--people N --follows N --posts N --groups N]` | Fills an empty database with synthetic data for load tests ([load/](load/README.md)) |
 
-Configuration is layered: compiled defaults, then `una.toml` (see [una.example.toml](una.example.toml)), then environment variables such as `UNA_DATABASE__URL` or `UNA_HTTP__BIND`.
+Configuration is layered: compiled defaults, then `una.toml` (or the file named by `--config` or `UNA_CONFIG`), then environment variables such as `UNA_DATABASE__URL` or `UNA_HTTP__BIND`. [una.example.toml](una.example.toml) lists every key with its default and what it does, and [una.production.example.toml](una.production.example.toml) is a production site's file. A test (`bin/una/tests/example_config.rs`) fails when a key is in the code and not in the example, or the reverse.
 
 ## Layout
 

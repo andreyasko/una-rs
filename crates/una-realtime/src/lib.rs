@@ -138,6 +138,7 @@ impl Module for RealtimeModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.config::<RealtimeConfig>("realtime");
         // Half the pool for rounds at most; requests keep the rest.
         r.extension(|state: AppState| async move {
             Ok(Hub::new(
@@ -165,12 +166,39 @@ impl Module for RealtimeModule {
         });
         r.background("realtime.listener", listen);
         r.background("realtime.rounds", batch_rounds);
+        r.gauges("realtime", gauges);
         r.routes(
             OpenApiRouter::new()
                 .routes(routes!(socket::connect))
                 .routes(routes!(sync::sync, sync::poll)),
         );
     }
+}
+
+/// Rows counted in the outbox at most, as the kernel's gauges stop.
+const COUNT_CAP: i64 = una_kernel::telemetry::COUNT_CAP;
+
+async fn gauges(state: AppState) -> anyhow::Result<()> {
+    metrics::gauge!("una_realtime_connections").set(state.ext::<Hub>().connections() as f64);
+    // A server without Valkey never adds to these: they're exported at
+    // zero from the start, so a query over them needs no special case.
+    for name in [
+        "una_realtime_relayed_rows_total",
+        "una_realtime_published_total",
+        "una_realtime_received_total",
+    ] {
+        metrics::counter!(name).increment(0);
+    }
+    // Asked on every server, with Valkey or not: rows written by servers
+    // that have it wait for ever where no server relays them.
+    let rows = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "rows!" FROM (SELECT 1 FROM realtime_outbox LIMIT $1) waiting"#,
+        COUNT_CAP,
+    )
+    .fetch_one(state.db().rw())
+    .await?;
+    metrics::gauge!("una_realtime_outbox_rows").set(rows as f64);
+    Ok(())
 }
 
 #[derive(Debug, Serialize, Deserialize)]

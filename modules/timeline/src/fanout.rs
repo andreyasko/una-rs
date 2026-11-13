@@ -14,9 +14,9 @@ use una_kernel::AppState;
 use crate::TimelineSettings;
 
 /// The `[timeline]` configuration section.
-#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-struct TimelineConfig {
+pub(crate) struct TimelineConfig {
     /// Inbox rows written per transaction when fanning out.
     fan_out_batch: u32,
 }

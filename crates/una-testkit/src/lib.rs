@@ -136,6 +136,27 @@ impl TestApp {
         modules: Vec<Arc<dyn Module>>,
         configure: impl FnOnce(&mut Config),
     ) -> Self {
+        Self::build(pool, modules, configure, None).await
+    }
+
+    /// Like [`TestApp::with_modules`], exporting metrics through `metrics`
+    /// as a server does, so its gauges are read in the background too.
+    /// The recorder is the process's: a test binary that uses this keeps
+    /// its counts apart by having nothing else in it.
+    pub async fn with_metrics(
+        pool: &PgPool,
+        modules: Vec<Arc<dyn Module>>,
+        metrics: una_kernel::telemetry::PrometheusHandle,
+    ) -> Self {
+        Self::build(pool, modules, |_| {}, Some(metrics)).await
+    }
+
+    async fn build(
+        pool: &PgPool,
+        modules: Vec<Arc<dyn Module>>,
+        configure: impl FnOnce(&mut Config),
+        metrics: Option<una_kernel::telemetry::PrometheusHandle>,
+    ) -> Self {
         let mut config = Config::for_tests();
         // The caches as servers run them; the listener keeps them current.
         config.cache = CacheConfig::default();
@@ -167,7 +188,7 @@ impl TestApp {
         ));
         let options = KernelOptions {
             clock: Some(clock.clone() as Arc<dyn Clock>),
-            metrics: None,
+            metrics,
             redeliver: true,
         };
         // Guests see each page as it is now, not as it was a moment ago.

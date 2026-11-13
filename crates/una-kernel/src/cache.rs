@@ -30,7 +30,44 @@ pub struct Lookup<K, V> {
     generation: u64,
 }
 
+/// A cache's counters and gauge, labelled with its name
+/// (`una_cache_*` in `telemetry::METRICS`).
+pub struct CacheMetrics {
+    hits: metrics::Counter,
+    misses: metrics::Counter,
+    entries: metrics::Gauge,
+    evictions: metrics::Counter,
+}
+
+impl CacheMetrics {
+    /// `name` is the `cache` label: `<module>.<what>`, one per cache.
+    pub fn new(name: &'static str) -> Self {
+        Self {
+            hits: metrics::counter!("una_cache_lookups_total", "cache" => name, "outcome" => "hit"),
+            misses: metrics::counter!("una_cache_lookups_total", "cache" => name, "outcome" => "miss"),
+            entries: metrics::gauge!("una_cache_entries", "cache" => name),
+            evictions: metrics::counter!("una_cache_evictions_total", "cache" => name),
+        }
+    }
+
+    pub fn looked_up(&self, hits: usize, misses: usize) {
+        self.hits.increment(hits as u64);
+        self.misses.increment(misses as u64);
+    }
+
+    /// The cache now holds `len` entries.
+    pub fn holds(&self, len: usize) {
+        self.entries.set(len as f64);
+    }
+
+    /// A full cache dropped `entries` to start over.
+    pub fn evicted(&self, entries: usize) {
+        self.evictions.increment(entries as u64);
+    }
+}
+
 pub struct IdCache<V, K = Id> {
+    metrics: CacheMetrics,
     ttl: Duration,
     capacity: usize,
     entries: RwLock<HashMap<K, (Instant, V)>>,
@@ -40,12 +77,14 @@ pub struct IdCache<V, K = Id> {
 
 impl<V: Clone, K: Copy + Eq + Hash> IdCache<V, K> {
     /// A cache whose entries live for `ttl`; a zero `ttl` keeps nothing.
-    pub fn new(ttl: Duration) -> Self {
-        Self::with_capacity(ttl, DEFAULT_CAPACITY)
+    /// `name` labels its metrics: `<module>.<what>`.
+    pub fn new(name: &'static str, ttl: Duration) -> Self {
+        Self::with_capacity(name, ttl, DEFAULT_CAPACITY)
     }
 
-    pub fn with_capacity(ttl: Duration, capacity: usize) -> Self {
+    pub fn with_capacity(name: &'static str, ttl: Duration, capacity: usize) -> Self {
         Self {
+            metrics: CacheMetrics::new(name),
             ttl,
             capacity: capacity.max(1),
             entries: RwLock::default(),
@@ -87,6 +126,7 @@ impl<V: Clone, K: Copy + Eq + Hash> IdCache<V, K> {
                 _ => missing.push(*id),
             }
         }
+        self.metrics.looked_up(found.len(), missing.len());
         Lookup {
             found,
             missing,
@@ -106,22 +146,26 @@ impl<V: Clone, K: Copy + Eq + Hash> IdCache<V, K> {
         let now = Instant::now();
         for (id, value) in values {
             if entries.len() >= self.capacity {
+                self.metrics.evicted(entries.len());
                 entries.clear();
             }
             entries.insert(id, (now, value));
         }
+        self.metrics.holds(entries.len());
     }
 
     pub fn forget(&self, id: K) {
         let mut entries = self.entries.write().unwrap_or_else(|e| e.into_inner());
         self.generation.fetch_add(1, Ordering::AcqRel);
         entries.remove(&id);
+        self.metrics.holds(entries.len());
     }
 
     pub fn forget_all(&self) {
         let mut entries = self.entries.write().unwrap_or_else(|e| e.into_inner());
         self.generation.fetch_add(1, Ordering::AcqRel);
         entries.clear();
+        self.metrics.holds(0);
     }
 
     pub fn len(&self) -> usize {
@@ -190,7 +234,7 @@ mod tests {
 
     #[tokio::test]
     async fn loads_only_what_is_missing() {
-        let cache: IdCache<String> = IdCache::new(Duration::from_secs(60));
+        let cache: IdCache<String> = IdCache::new("test", Duration::from_secs(60));
         let first = cache
             .get_or_load(&[id(1), id(2)], None, |ids| async move {
                 assert_eq!(ids, vec![id(1), id(2)]);
@@ -212,7 +256,7 @@ mod tests {
 
     #[tokio::test]
     async fn absent_values_are_kept_when_given() {
-        let cache: IdCache<Vec<u8>> = IdCache::new(Duration::from_secs(60));
+        let cache: IdCache<Vec<u8>> = IdCache::new("test", Duration::from_secs(60));
         cache
             .get_or_load(&[id(1)], Some(Vec::new()), |_| async {
                 Ok::<_, ()>(HashMap::new())
@@ -232,7 +276,7 @@ mod tests {
 
     #[test]
     fn changes_forget_one_or_all_and_void_racing_loads() {
-        let cache: IdCache<u8> = IdCache::new(Duration::from_secs(60));
+        let cache: IdCache<u8> = IdCache::new("test", Duration::from_secs(60));
         let lookup = cache.lookup(&[id(1), id(2), id(3)]);
         cache.store(&lookup, [(id(1), 1), (id(2), 2)]);
         cache.changed(Some("1"));
@@ -246,7 +290,7 @@ mod tests {
 
     #[test]
     fn zero_lifetime_keeps_nothing() {
-        let cache: IdCache<u8> = IdCache::new(Duration::ZERO);
+        let cache: IdCache<u8> = IdCache::new("test", Duration::ZERO);
         let lookup = cache.lookup(&[id(1)]);
         cache.store(&lookup, [(id(1), 1)]);
         assert!(cache.is_empty());
@@ -254,7 +298,7 @@ mod tests {
 
     #[test]
     fn a_full_cache_starts_over() {
-        let cache: IdCache<u8> = IdCache::with_capacity(Duration::from_secs(60), 2);
+        let cache: IdCache<u8> = IdCache::with_capacity("test", Duration::from_secs(60), 2);
         let lookup = cache.lookup(&[]);
         cache.store(&lookup, [(id(1), 1), (id(2), 2), (id(3), 3)]);
         assert_eq!(cache.len(), 1);

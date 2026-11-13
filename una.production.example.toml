@@ -1,0 +1,60 @@
+# A production site's configuration: what differs from the defaults in
+# una.example.toml, which explains every key. Copy it, replace the
+# placeholders, and pass it with --config or UNA_CONFIG. Secrets can stay out
+# of the file: UNA_SECRET_KEY, UNA_DATABASE__URL and UNA_MAIL__SMTP_URL set
+# the same keys from the environment.
+#
+# Every process of a site reads the same values but one: node_id, which each
+# process that runs at once sets to a number of its own (UNA_NODE_ID).
+
+environment = "production"
+# Replace it: `openssl rand -base64 48` makes one. The server refuses to
+# start with fewer than 32 characters. Back it up with the database: it seals
+# the 2FA secrets stored there.
+secret_key = "CHANGE-ME"
+
+[http]
+bind = "0.0.0.0:8080"
+admin_bind = "127.0.0.1:9464"  # to scrape /metrics, an address only the monitoring network reaches
+public_url = "https://api.example.com"
+app_url = "https://example.com"
+cors_origins = ["https://example.com"]
+# One for a single proxy or load balancer that appends to X-Forwarded-For.
+# The client's address is read from that header; too high a number lets
+# clients choose their own.
+trusted_proxy_hops = 1
+
+[database]
+url = "postgres://una:CHANGE-ME@db.internal:5432/una"
+max_connections = 20
+# Behind PgBouncer in transaction mode, point url at the pooler and these at
+# the primary:
+# pgbouncer = true
+# direct_url = "postgres://una:CHANGE-ME@db.internal:5432/una"
+# read_url = "postgres://una:CHANGE-ME@replica.internal:5432/una"
+
+[telemetry]
+log_filter = "info,sqlx=warn"
+
+[realtime]
+valkey_url = "redis://valkey.internal:6379"
+
+[mail]
+transport = "smtp"
+smtp_url = "smtps://una:CHANGE-ME@smtp.example.com"
+from = "Example <no-reply@example.com>"
+
+[media]
+# Files in S3 or a service that speaks it, so every server and worker sees
+# them. The credentials are AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in
+# the environment. With one machine, backend = "local" and a local_path on a
+# volume that is backed up does as well.
+backend = "s3"
+s3_bucket = "example-media"
+s3_region = "us-east-1"
+# s3_endpoint = "https://s3.example.com"
+# Workers need ffmpeg and ffprobe installed; without them videos are served
+# as uploaded.
+
+[spam]
+# akismet_key = "CHANGE-ME"

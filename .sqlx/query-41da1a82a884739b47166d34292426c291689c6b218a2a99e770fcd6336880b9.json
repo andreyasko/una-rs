@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT count(*) FROM (SELECT 1 FROM outbox\n               WHERE dispatched_at IS NULL LIMIT $1) pending) AS \"pending!\",\n             COALESCE((SELECT GREATEST(EXTRACT(EPOCH FROM now() - created_at), 0)\n                         FROM outbox WHERE dispatched_at IS NULL\n                        ORDER BY id LIMIT 1), 0)::float8 AS \"oldest!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pending!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "oldest!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "41da1a82a884739b47166d34292426c291689c6b218a2a99e770fcd6336880b9"
+}

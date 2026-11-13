@@ -1,0 +1,299 @@
+//! What `/metrics` exports is what `una_kernel::telemetry::METRICS` lists
+//! and `docs/operations.md` documents: operators build dashboards and
+//! alerts on those names and labels.
+//!
+//! One test, alone in its binary: the recorder is the process's, and a
+//! second app would set the same gauges from another database.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+#[path = "../src/modules.rs"]
+mod modules;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{HeaderValue, Request, StatusCode};
+use futures::{SinkExt, StreamExt};
+use http_body_util::BodyExt;
+use serde_json::json;
+use sqlx::PgPool;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tower::ServiceExt;
+use una_kernel::telemetry::{METRICS, MetricKind};
+use una_testkit::{Auth, TestApp};
+
+/// One sample of the text format: its name, labels and value.
+#[derive(Debug)]
+struct Sample {
+    name: String,
+    labels: BTreeMap<String, String>,
+    value: f64,
+}
+
+/// What a scrape of the admin listener answers.
+struct Scrape {
+    text: String,
+    samples: Vec<Sample>,
+}
+
+impl Scrape {
+    async fn of(app: &TestApp) -> Self {
+        let response = una_api::admin_app(app.state().clone())
+            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        let samples = text
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.is_empty())
+            .map(sample)
+            .collect();
+        Self { text, samples }
+    }
+
+    /// The one sample of `name` with exactly these labels.
+    fn value(&self, name: &str, labels: &[(&str, &str)]) -> f64 {
+        let wanted: BTreeMap<String, String> = labels
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        let found: Vec<&Sample> = self
+            .samples
+            .iter()
+            .filter(|s| s.name == name && s.labels == wanted)
+            .collect();
+        assert_eq!(found.len(), 1, "{name}{labels:?} in:\n{}", self.text);
+        found[0].value
+    }
+
+    fn named(&self, name: &str) -> Vec<&Sample> {
+        self.samples.iter().filter(|s| s.name == name).collect()
+    }
+}
+
+/// Parses `name{a="b",c="d"} 1.5`; a label's value may hold braces and
+/// commas, as a route template does.
+fn sample(line: &str) -> Sample {
+    let (head, value) = line.rsplit_once(' ').expect(line);
+    let (name, mut rest) = match head.split_once('{') {
+        Some((name, rest)) => (name, rest),
+        None => (head, ""),
+    };
+    let mut labels = BTreeMap::new();
+    while let Some((key, after)) = rest.split_once("=\"") {
+        let mut end = 0;
+        let bytes = after.as_bytes();
+        while bytes[end] != b'"' {
+            end += if bytes[end] == b'\\' { 2 } else { 1 };
+        }
+        labels.insert(key.to_owned(), after[..end].to_owned());
+        rest = after[end + 1..].trim_start_matches([',', '}']);
+    }
+    Sample {
+        name: name.to_owned(),
+        labels,
+        value: value.parse().expect(line),
+    }
+}
+
+/// The caches `docs/operations.md` names, from its table of them.
+fn documented_caches() -> BTreeSet<String> {
+    let doc = include_str!("../../../docs/operations.md");
+    let (_, caches) = doc.split_once("### Caches").unwrap();
+    caches
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `"))
+        .filter_map(|line| line.split_once('`'))
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: PgPool) {
+    let handle = una_kernel::telemetry::install_metrics().unwrap();
+    let app = TestApp::with_metrics(&pool, modules::all(), handle).await;
+
+    // A request, a second one that finds its session in memory, and the
+    // jobs they caused.
+    let ana = app.member("ana").await;
+    for _ in 0..2 {
+        let me = app.get("/api/v1/me/dashboard", &ana.auth).await;
+        assert_eq!(me.status, StatusCode::OK, "{}", me.body);
+    }
+    assert!(app.kernel.run_pending().await.unwrap() > 0);
+
+    app.kernel.sample_metrics().await.unwrap();
+    let before = Scrape::of(&app).await;
+    assert_eq!(before.value("una_realtime_connections", &[]), 0.0);
+    assert_eq!(before.value("una_realtime_outbox_rows", &[]), 0.0);
+    assert_eq!(before.value("una_outbox_pending", &[]), 0.0);
+    assert_eq!(before.value("una_outbox_oldest_pending_seconds", &[]), 0.0);
+    assert_eq!(before.value("una_jobs_oldest_due_seconds", &[]), 0.0);
+
+    // An open socket.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = app.router.clone();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let Auth::Bearer(token) = &ana.auth else {
+        unreachable!()
+    };
+    let mut request = format!("ws://{address}/api/v1/realtime")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    socket
+        .send(Message::text(json!({ "type": "hello" }).to_string()))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), socket.next())
+        .await
+        .expect("the socket answers hello")
+        .unwrap()
+        .unwrap();
+
+    // Work nobody is doing: an event no dispatcher took, a job due two
+    // minutes ago, one due tomorrow, a dead one and a realtime message no
+    // server relays.
+    let db = app.state().db().rw();
+    sqlx::query(
+        "INSERT INTO outbox (id, event_type, payload, created_at)
+         VALUES ($1, 'metrics.waiting', '{}', now() - interval '90 seconds')",
+    )
+    .bind(app.state().new_id().get())
+    .execute(db)
+    .await
+    .unwrap();
+    for (status, due_in_seconds) in [("queued", -120.0), ("queued", 86_400.0), ("dead", -3_600.0)] {
+        sqlx::query(
+            "INSERT INTO jobs (id, kind, status, run_at)
+             VALUES ($1, 'metrics.nobody', $2::job_status, now() + make_interval(secs => $3))",
+        )
+        .bind(app.state().new_id().get())
+        .bind(status)
+        .bind(due_in_seconds)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+    sqlx::query("INSERT INTO realtime_outbox (channel, payload) VALUES ('una_realtime', '{}')")
+        .execute(db)
+        .await
+        .unwrap();
+
+    app.kernel.sample_metrics().await.unwrap();
+    let scrape = Scrape::of(&app).await;
+
+    // Every listed metric is exported under its name, type and labels,
+    // with its description.
+    for spec in METRICS {
+        assert!(
+            scrape
+                .text
+                .contains(&format!("# TYPE {} {}\n", spec.name, spec.kind.as_str())),
+            "{} isn't exported as a {}:\n{}",
+            spec.name,
+            spec.kind.as_str(),
+            scrape.text
+        );
+        assert!(
+            scrape.text.contains(&format!("# HELP {} ", spec.name)),
+            "{} has no description",
+            spec.name
+        );
+        let series = match spec.kind {
+            MetricKind::Histogram => scrape.named(&format!("{}_count", spec.name)),
+            _ => scrape.named(spec.name),
+        };
+        assert!(!series.is_empty(), "{} has no samples", spec.name);
+        let listed: BTreeSet<&str> = spec.labels.iter().copied().collect();
+        for sample in series {
+            let exported: BTreeSet<&str> = sample.labels.keys().map(String::as_str).collect();
+            assert_eq!(exported, listed, "labels of {}", spec.name);
+        }
+    }
+    // And nothing is exported that isn't listed.
+    let listed: BTreeSet<&str> = METRICS.iter().map(|m| m.name).collect();
+    let exported: BTreeSet<&str> = scrape
+        .text
+        .lines()
+        .filter_map(|line| line.strip_prefix("# TYPE "))
+        .filter_map(|line| line.split(' ').next())
+        .collect();
+    assert_eq!(
+        exported, listed,
+        "add new metrics to telemetry::METRICS and docs/operations.md"
+    );
+
+    // The caches are the documented ones.
+    let caches: BTreeSet<String> = scrape
+        .named("una_cache_entries")
+        .iter()
+        .map(|s| s.labels["cache"].clone())
+        .collect();
+    assert_eq!(caches, documented_caches());
+    let sessions = [("cache", "identity.sessions")];
+    let hit = [("cache", "identity.sessions"), ("outcome", "hit")];
+    let miss = [("cache", "identity.sessions"), ("outcome", "miss")];
+    assert!(scrape.value("una_cache_lookups_total", &hit) >= 1.0);
+    assert!(scrape.value("una_cache_lookups_total", &miss) >= 1.0);
+    assert!(scrape.value("una_cache_entries", &sessions) >= 1.0);
+    assert_eq!(scrape.value("una_cache_evictions_total", &sessions), 0.0);
+
+    // What waits is counted, and how long it has waited.
+    let grew = |name: &str, labels: &[(&str, &str)]| {
+        scrape.value(name, labels) - before.value(name, labels)
+    };
+    assert_eq!(grew("una_jobs", &[("status", "queued")]), 1.0);
+    assert_eq!(grew("una_jobs", &[("status", "scheduled")]), 1.0);
+    assert_eq!(grew("una_jobs", &[("status", "dead")]), 1.0);
+    assert_eq!(grew("una_jobs", &[("status", "running")]), 0.0);
+    let due = scrape.value("una_jobs_oldest_due_seconds", &[]);
+    assert!((120.0..180.0).contains(&due), "{due}");
+    assert_eq!(scrape.value("una_outbox_pending", &[]), 1.0);
+    let pending = scrape.value("una_outbox_oldest_pending_seconds", &[]);
+    assert!((90.0..150.0).contains(&pending), "{pending}");
+    assert_eq!(scrape.value("una_realtime_connections", &[]), 1.0);
+    assert_eq!(scrape.value("una_realtime_outbox_rows", &[]), 1.0);
+
+    // The pool is reported once, under the name of the primary's.
+    let pools: BTreeSet<&str> = scrape
+        .named("una_db_pool_max_connections")
+        .iter()
+        .map(|s| s.labels["pool"].as_str())
+        .collect();
+    assert_eq!(pools, BTreeSet::from(["rw"]));
+    let max = scrape.value("una_db_pool_max_connections", &[("pool", "rw")]);
+    assert_eq!(max, f64::from(pool.options().get_max_connections()));
+    let open = scrape.value(
+        "una_db_pool_connections",
+        &[("pool", "rw"), ("state", "idle")],
+    ) + scrape.value(
+        "una_db_pool_connections",
+        &[("pool", "rw"), ("state", "in_use")],
+    );
+    assert!((1.0..=max).contains(&open), "{open}");
+
+    // Requests and jobs were counted where they ran.
+    let dashboard = [
+        ("method", "GET"),
+        ("route", "/api/v1/me/dashboard"),
+        ("status", "200"),
+    ];
+    assert_eq!(scrape.value("una_http_requests_total", &dashboard), 2.0);
+    assert!(
+        scrape
+            .named("una_jobs_total")
+            .iter()
+            .any(|s| s.labels["outcome"] == "ok" && s.value >= 1.0)
+    );
+}

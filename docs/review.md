@@ -35,7 +35,7 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a is in. The scores below are interim for 0.6.
+Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a and 0.6b are in. The scores below are interim for 0.6.
 
 | Aspect | Score | One line |
 |---|---|---|
@@ -50,7 +50,7 @@ Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a is in. The scores 
 | Performance: reads | 7.5/10 | Keyset everywhere, fixed query budgets, prebuilt documents |
 | Performance: writes and fan-out | 7.5/10 | Batched fan-out that skips accounts away, trims, a lane for heavy jobs, indexed deletes; not yet measured at scale |
 | Scale readiness | 5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
-| Operability | 5.5/10 | `una migrate --status` and `--dry-run`; listeners, the cron leader and migrations on a direct connection, so a pooler can sit in front; six metrics, no tracing, no load shedding, no backup or migration policy |
+| Operability | 6/10 | Gauges for pools, queues, outbox lag, sockets and caches; a complete example config held by a test; `una migrate --status` and `--dry-run`, and a migration connection that can build an index concurrently; listeners, the cron leader and migrations on a direct connection, so a pooler can sit in front; no tracing, no load shedding, no backup or rollback procedure; node ids still set by hand |
 | API design | 9/10 | The document states security, headers, error codes, typed unions and deprecations; a linter holds it and a check against the last tag refuses an unannounced breaking change; eleven open values, open enums and operation descriptions are left |
 | Multi-client readiness | 6.5/10 | A client reads `/system/discovery` first (versions, modules, realtime limits, the oldest client supported) and the socket closes with codes to act on; Swift and Kotlin are generated and compiled, Swift's unions right, Kotlin's generator unable to express them; push is not complete |
 | NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
@@ -520,10 +520,19 @@ In sub-releases 0.6a to 0.6f, without a tag until the phase is done.
   `database.url`, and required with `pgbouncer`; `una migrate --status` and
   `--dry-run`; `.github/workflows/neo.yml` running NEO's tests and checking
   the generated client against `openapi.json`.
-- **0.6b:** the example config complete and held by a test; a migration
-  connection without the request timeout; node ids claimed automatically;
-  metrics for pools, queues, outbox lag, sockets and caches.
-- **0.6c:** queue wait and post-to-inbox lag; load shedding; socket caps;
+- **0.6b (done):** `una.example.toml` names every key with its default and
+  `una.production.example.toml` is a production starting point, both held
+  by a test that fails when the code and the examples disagree, with
+  modules declaring their sections (`Registrar::config`); migrations run on
+  a connection without the request timeout and with
+  `migrate_lock_timeout_ms`, so an index can be built concurrently
+  (`docs/upgrade.md`); gauges for pools, queues, outbox lag, sockets and
+  caches, each described, listed in `docs/operations.md` and held by a
+  test of the names. Automatic node ids were written, reviewed twice and
+  taken out: a lease in real time can't keep two holders apart across a
+  failover, clocks that differ or a suspended machine. They come back as
+  their own slice, fenced by the range of ids a holder has reserved.
+- **0.6c:** node ids claimed automatically; queue wait and post-to-inbox lag; load shedding; socket caps;
   the release image with ffmpeg, built in CI.
 - **0.6d to 0.6f:** seed at scale; migrations owned by modules and a site
   binary outside the tree; NEO and Studio builds in CI; the client package

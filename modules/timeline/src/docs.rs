@@ -63,7 +63,7 @@ pub(crate) struct Docs(IdCache<(i64, Arc<ItemDoc>)>);
 
 impl Docs {
     pub(crate) fn new(ttl: std::time::Duration) -> Self {
-        Self(IdCache::with_capacity(ttl, CAPACITY))
+        Self(IdCache::with_capacity("timeline.docs", ttl, CAPACITY))
     }
 }
 

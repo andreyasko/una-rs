@@ -24,7 +24,7 @@ use fred::error::Error;
 use fred::interfaces::{ClientLike, EventInterface, PubsubInterface};
 use fred::types::Builder;
 use fred::types::config::{Config, ReconnectPolicy};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 use una_kernel::{AppState, Config as ServerConfig};
@@ -32,7 +32,7 @@ use una_kernel::{AppState, Config as ServerConfig};
 use crate::{CHANNEL, Hub, ITEMS_CHANNEL, dispatch_envelope, dispatch_items};
 
 /// `[realtime]` in the server's configuration.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RealtimeConfig {
     /// `redis://host:port`: servers exchange realtime messages over Valkey
@@ -69,7 +69,8 @@ const BYTES_PER_MESSAGE: usize = 256 * 1024;
 const IDLE_MAX: Duration = Duration::from_millis(50);
 const IDLE_MIN: Duration = Duration::from_millis(5);
 
-/// What this server sent and heard over Valkey, for tests and metrics.
+/// What this server sent and heard over Valkey, for tests; the metrics
+/// count the same.
 #[derive(Debug, Default)]
 pub struct ValkeyStats {
     /// Outbox rows this server took and published.
@@ -259,6 +260,7 @@ async fn receive(
                     continue;
                 };
                 stats.received.fetch_add(1, Ordering::Relaxed);
+                metrics::counter!("una_realtime_received_total").increment(1);
                 if *message.channel == *items_channel {
                     dispatch_items(&hub, &payload);
                 } else if *message.channel == *hints_channel {

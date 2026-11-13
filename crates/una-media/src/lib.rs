@@ -62,9 +62,11 @@ impl Module for MediaModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<MediaSettings>();
+        r.config::<MediaConfig>("media");
         r.extension(|state: AppState| async move { Storage::new(&state) });
         r.extension(|state: AppState| async move {
             Ok(ContentMedia(una_kernel::IdCache::new(
+                "media.items",
                 state.config().cache.items(),
             )))
         });

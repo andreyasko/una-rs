@@ -1,50 +1,72 @@
-# Copy to una.toml (git-ignored) or point UNA_CONFIG at it.
-# Every key can also be set from the environment: UNA_<SECTION>__<KEY>,
-# for example UNA_DATABASE__URL or UNA_HTTP__BIND. DATABASE_URL is honored too.
+# Every key the server reads, with its default. Copy to una.toml (git-ignored)
+# and change what differs; una.production.example.toml is the same file with
+# a production site's values. A key that is commented out here is unset by
+# default, and its line shows what a value looks like.
+#
+# The file is una.toml in the working directory, or the one named by --config
+# or UNA_CONFIG. Every key can also be set from the environment, as
+# UNA_<SECTION>__<KEY>: UNA_DATABASE__URL, UNA_HTTP__BIND, UNA_SECRET_KEY.
+# The environment wins over the file. Three more variables are read:
+#   DATABASE_URL  database.url, as sqlx's tools name it; UNA_DATABASE__URL wins
+#   PORT          the port of http.bind, unless UNA_HTTP__BIND is set
+#   RUST_LOG      telemetry.log_filter, when set
+#
+# bin/una/tests/example_config.rs holds this file to the code: a key added to
+# either and not the other fails it.
 
-environment = "development"   # development | test | production
-node_id = 0                   # 0-511, unique per running process
-# Signs CSRF tokens and encrypts 2FA secrets. Required (32+ chars) in production.
-# secret_key = "..."
+environment = "development"    # development | test | production
+# Part of every id this process makes, so no two processes that run at once
+# may share one: give each its own, 0-479. 480 and up are for imported and
+# seeded rows.
+node_id = 0
+# Signs CSRF tokens and media URLs and seals 2FA secrets. Unset, a built-in
+# development key is used, which only serves 127.0.0.1 and never production:
+# there it must be 32 or more random characters. Changing it invalidates what
+# it signed and sealed.
+# secret_key = "at-least-32-random-characters-here"
 
 [http]
 bind = "127.0.0.1:8080"        # other addresses need secret_key set
-admin_bind = "127.0.0.1:9464"  # /metrics; keep it off the public network
-public_url = "http://localhost:8080"
-# app_url = "http://localhost:3000"   # web app, for links in emails; defaults to public_url
-# trusted_proxy_hops = 1             # proxies that append to X-Forwarded-For
-# secure_cookies = true              # defaults to on when public_url is https
-cors_origins = []
+admin_bind = "127.0.0.1:9464"  # /metrics and /healthz, without sign-in: keep it off the public network
+public_url = "http://localhost:8080"   # how clients reach this server; https turns secure cookies on
+# app_url = "http://localhost:3000"    # the web app, for links in emails; public_url when unset
+cors_origins = []              # other origins whose pages may call the API with cookies
 request_timeout_ms = 30000
-body_limit_bytes = 2097152
-# docs = true                  # Scalar UI at /docs; defaults to on outside production
+body_limit_bytes = 2097152     # JSON bodies; uploads have media.max_upload_mb
+# docs = true                  # the API reference at /docs; on outside production when unset
+trusted_proxy_hops = 0         # proxies in front that append to X-Forwarded-For; 0 ignores the header
+# secure_cookies = true        # on when public_url is https, when unset
 
 [database]
 url = "postgres://una:una@localhost:55432/una"
-# read_url = "postgres://..."  # optional read replica
-max_connections = 20
+# read_url = "postgres://una:una@replica:5432/una"   # a read replica for read-heavy queries
+# The primary itself, past any pooler. LISTEN, the cron leader's lock and
+# migrations need a session of their own and use it; url when unset. It must
+# reach the database url does, or the server refuses to start.
+# direct_url = "postgres://una:una@localhost:55432/una"
+max_connections = 20           # per process
 min_connections = 2
-acquire_timeout_ms = 3000
-statement_timeout_ms = 15000
+acquire_timeout_ms = 3000      # a request waits this long for a connection, then fails
+statement_timeout_ms = 15000   # the server-side cap on one statement; migrations run without it
+migrate_lock_timeout_ms = 5000 # a migration waits this long for a lock, then fails instead of holding up traffic
 pgbouncer = false              # true when url goes through PgBouncer in transaction mode; needs direct_url
-# direct_url = "postgres://..." # the primary itself, past the pooler: LISTEN, the cron leader and migrations use it; must reach the database url does, or the server refuses to start
 
 [telemetry]
-log_filter = "info,una=debug,sqlx=warn"
-# log_format = "json"          # json | pretty; defaults to json in production
+log_filter = "info,una=debug,sqlx=warn"   # tracing directives
+# log_format = "json"          # json | pretty; json in production and pretty elsewhere when unset
 
 [worker]
-concurrency = 16
-heavy_concurrency = 2          # of those, video and image processing at once
-poll_interval_ms = 1000
-lease_secs = 300
+concurrency = 16               # jobs one worker process runs at once
+heavy_concurrency = 2          # of those, video and image processing
+poll_interval_ms = 1000        # the fallback; new work normally wakes a worker at once
+lease_secs = 300               # a job whose worker died is retried after this long
 
 [cache]
 # How long servers answer from memory. Changes reach every server at once
 # through the database; these bound how long a server that lost that
 # connection could lag. 0 turns a cache off.
-sessions_seconds = 30          # who is asking: sign-outs, roles, suspensions
-items_seconds = 60             # feed cards, items' media and links, profiles
+sessions_seconds = 30          # who is asking: sign-outs, roles, suspensions; at most 300
+items_seconds = 60             # feed cards, items' media and links, profiles; at most 3600
 
 [realtime]
 # Servers exchange realtime messages over Valkey (or Redis) instead of
@@ -52,19 +74,46 @@ items_seconds = 60             # feed cards, items' media and links, profiles
 # that sends one. The compose file runs Valkey on 56379.
 # valkey_url = "redis://127.0.0.1:56379"
 # Seconds between a WebSocket's pings, when its session is read again (a
-# signed-out one is closed with 4401, a switched profile with 4403).
+# signed-out one is closed with 4401, a switched profile with 4403). 30 when
+# unset.
 # check_seconds = 30
 
 [mail]
-transport = "log"              # log | smtp | capture
-# smtp_url = "smtp://localhost:51025"   # the compose Mailpit; UI at http://localhost:58025
+transport = "log"              # log (writes emails to the log) | smtp | capture (tests)
+# smtp://user:pass@host:587 (STARTTLS), smtps://... (TLS) or a local catcher.
+# This one is the compose Mailpit; its UI is at http://localhost:58025.
+# smtp_url = "smtp://localhost:51025"
 from = "UNA <no-reply@localhost>"
 
+[media]
+backend = "local"              # local | s3 (any S3-compatible service)
+local_path = "data/media"      # where the local backend keeps files
+# With backend = "s3". The credentials are not in this file: they come from
+# the environment as AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or the
+# instance's role).
+# s3_bucket = "una-media"
+# s3_endpoint = "https://s3.example.com"   # for services other than AWS
+# s3_region = "us-east-1"
+max_upload_mb = 200            # the largest upload request
+url_ttl_secs = 3600            # how long a signed file URL works
+transcode_videos = true        # an MP4 copy and a poster of every video; off or without ffmpeg, videos are served as uploaded
+ffmpeg = "ffmpeg"              # the programs, by name on PATH or by path
+ffprobe = "ffprobe"
+video_max_height = 720         # the tallest MP4 copy made, in lines
+video_timeout_secs = 1800      # a longer transcode fails
+
 [link_previews]
-# fetch = true                   # read the pages people link to
-# allow_private_networks = false # only for closed installations: lets members make the server fetch internal URLs
+fetch = true                   # read the pages people link to
+allow_private_networks = false # only for closed installations: lets members make the server fetch internal URLs
+
+[spam]
+network_checks = true          # ask block lists, Akismet and the domain list over the network
+# akismet_key = "0123456789ab" # with one, new items are checked by Akismet right after they're posted
 
 [agents]
 # A provider's base URL is held to the public internet, like any address the
 # server is asked to call. Turn this on for a model server beside the site.
-# allow_private_networks = false
+allow_private_networks = false
+
+[timeline]
+fan_out_batch = 1000           # inbox rows written per transaction when a post goes out; 1-10000

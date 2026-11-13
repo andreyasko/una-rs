@@ -82,6 +82,42 @@ impl CacheConfig {
     }
 }
 
+/// A module's section of the configuration file, as declared with
+/// `Registrar::config`: its name, the values it has when the file says
+/// nothing, and a check that a value fits it.
+#[derive(Debug, Clone)]
+pub struct SectionSpec {
+    pub name: &'static str,
+    pub module: &'static str,
+    /// Every key the section has, with its default (`null` for one that's
+    /// unset by default).
+    pub defaults: serde_json::Value,
+    check: fn(&serde_json::Value) -> anyhow::Result<()>,
+}
+
+impl SectionSpec {
+    pub(crate) fn of<T>(name: &'static str, module: &'static str) -> anyhow::Result<Self>
+    where
+        T: DeserializeOwned + Default + Serialize,
+    {
+        Ok(Self {
+            name,
+            module,
+            defaults: serde_json::to_value(T::default())
+                .with_context(|| format!("the defaults of [{name}]"))?,
+            check: |value| {
+                serde_json::from_value::<T>(value.clone())?;
+                Ok(())
+            },
+        })
+    }
+
+    /// Whether `value` is a valid `[name]` table.
+    pub fn check(&self, value: &serde_json::Value) -> anyhow::Result<()> {
+        (self.check)(value).with_context(|| format!("invalid [{}] configuration", self.name))
+    }
+}
+
 const DEV_SECRET: &str = "una-development-secret-do-not-use-in-production";
 
 impl Default for Config {
@@ -101,7 +137,9 @@ impl Default for Config {
 }
 
 impl Config {
-    /// A module's configuration section, or its defaults when absent.
+    /// A module's configuration section, or its defaults when absent. The
+    /// module declares it with `Registrar::config`, which is how
+    /// `una.example.toml` is held to list its keys.
     pub fn section<T: DeserializeOwned + Default>(&self, name: &str) -> anyhow::Result<T> {
         match self.sections.get(name) {
             Some(value) => serde_json::from_value(value.clone())
@@ -354,6 +392,68 @@ mod tests {
         let mut tests = Config::for_tests();
         tests.http.bind = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0));
         tests.validate().expect("test environment");
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Knobs {
+        size: u32,
+        label: Option<String>,
+    }
+
+    struct Declares(&'static str);
+
+    impl crate::Module for Declares {
+        fn manifest(&self) -> crate::Manifest {
+            crate::Manifest {
+                name: self.0,
+                version: "0",
+                core: true,
+                depends_on: &[],
+            }
+        }
+
+        fn register(&self, r: &mut crate::Registrar<'_>) {
+            r.config::<Knobs>("knobs");
+        }
+    }
+
+    #[test]
+    fn a_declared_section_lists_its_keys_and_checks_values() {
+        let registry =
+            crate::Registry::build(&[std::sync::Arc::new(Declares("one"))]).expect("a registry");
+        let [section] = registry.config_sections() else {
+            panic!("one section");
+        };
+        assert_eq!((section.name, section.module), ("knobs", "one"));
+        // An unset key is listed too, or the example could leave it out.
+        assert_eq!(
+            section.defaults,
+            serde_json::json!({ "size": 0, "label": null })
+        );
+        section
+            .check(&serde_json::json!({ "size": 3 }))
+            .expect("a table that fits");
+        let error = section
+            .check(&serde_json::json!({ "size": "large" }))
+            .expect_err("a string where a number goes");
+        assert!(format!("{error:#}").contains("invalid [knobs] configuration"));
+    }
+
+    #[test]
+    fn a_section_has_one_owner() {
+        let error = crate::Registry::build(&[
+            std::sync::Arc::new(Declares("one")),
+            std::sync::Arc::new(Declares("two")),
+        ])
+        .err()
+        .expect("two modules declaring one section");
+        assert!(
+            error
+                .to_string()
+                .contains("configuration section `knobs` is declared twice"),
+            "{error}"
+        );
     }
 
     #[test]

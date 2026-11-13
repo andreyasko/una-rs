@@ -82,6 +82,7 @@ impl Module for TimelineModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<TimelineSettings>();
+        r.config::<fanout::TimelineConfig>("timeline");
         r.extension(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(FeedPostCards));
             state

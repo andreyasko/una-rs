@@ -16,6 +16,7 @@ use una_db::Db;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::builtin::KernelModule;
+use crate::config::SectionSpec;
 use crate::cron::CronSpec;
 use crate::events::{AnyEvent, AnySubscriber, DomainEvent, Envelope, Subscriber, subscriber_entry};
 use crate::extension::{ChangeHook, ExtensionInit};
@@ -50,6 +51,9 @@ pub trait Module: Send + Sync + 'static {
 pub(crate) type BackgroundTask =
     Arc<dyn Fn(AppState, CancellationToken) -> BoxFuture<'static, ()> + Send + Sync>;
 
+pub(crate) type GaugeSampler =
+    Arc<dyn Fn(AppState) -> BoxFuture<'static, anyhow::Result<()>> + Send + Sync>;
+
 /// What a module registers, collected before the server connects to anything.
 pub struct Registry {
     pub(crate) manifests: Vec<Manifest>,
@@ -64,10 +68,12 @@ pub struct Registry {
     pub(crate) extensions: Vec<ExtensionInit>,
     pub(crate) change_hooks: HashMap<&'static str, Vec<ChangeHook>>,
     pub(crate) background: Vec<(&'static str, BackgroundTask)>,
+    pub(crate) gauges: Vec<(&'static str, GaugeSampler)>,
     pub(crate) blocks: Vec<BlockSpec>,
     pub(crate) forms: Vec<FormSpec>,
     pub(crate) notifications: Vec<PayloadSpec>,
     pub(crate) sync_types: Vec<PayloadSpec>,
+    pub(crate) config_sections: Vec<SectionSpec>,
     errors: Vec<String>,
 }
 
@@ -91,10 +97,12 @@ impl Registry {
             extensions: Vec::new(),
             change_hooks: HashMap::new(),
             background: Vec::new(),
+            gauges: Vec::new(),
             blocks: Vec::new(),
             forms: Vec::new(),
             notifications: Vec::new(),
             sync_types: Vec::new(),
+            config_sections: Vec::new(),
             errors: Vec::new(),
         };
 
@@ -159,6 +167,11 @@ impl Registry {
     /// Every type of entity the change stream carries.
     pub fn sync_types(&self) -> &[PayloadSpec] {
         &self.sync_types
+    }
+
+    /// Every section of the configuration file a module reads.
+    pub fn config_sections(&self) -> &[SectionSpec] {
+        &self.config_sections
     }
 
     pub fn into_routes(self) -> OpenApiRouter<AppState> {
@@ -315,6 +328,26 @@ impl Registrar<'_> {
                 .registry
                 .errors
                 .push(format!("cron entry `{name}`: {e:#}")),
+        }
+    }
+
+    /// Declares a section of the configuration file this module reads with
+    /// `Config::section`. Every key is a field of `T`, and each one has to
+    /// be in `una.example.toml` (`bin/una/tests/example_config.rs`).
+    pub fn config<T>(&mut self, name: &'static str)
+    where
+        T: serde::de::DeserializeOwned + Default + serde::Serialize,
+    {
+        if self.registry.config_sections.iter().any(|s| s.name == name) {
+            self.registry.errors.push(format!(
+                "configuration section `{name}` is declared twice (again by module `{}`)",
+                self.module
+            ));
+            return;
+        }
+        match SectionSpec::of::<T>(name, self.module) {
+            Ok(spec) => self.registry.config_sections.push(spec),
+            Err(e) => self.registry.errors.push(format!("{e:#}")),
         }
     }
 
@@ -491,6 +524,19 @@ impl Registrar<'_> {
     {
         let task: BackgroundTask = Arc::new(move |state, shutdown| Box::pin(task(state, shutdown)));
         self.registry.background.push((name, task));
+    }
+
+    /// Sets this module's gauges each time the kernel reads its own, every
+    /// few seconds in a process that exports metrics. `sample` reads what
+    /// is in memory, or asks the primary one bounded question per table;
+    /// the metrics it sets are listed in `telemetry::METRICS`.
+    pub fn gauges<F, Fut>(&mut self, name: &'static str, sample: F)
+    where
+        F: Fn(AppState) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        let sample: GaugeSampler = Arc::new(move |state| Box::pin(sample(state)));
+        self.registry.gauges.push((name, sample));
     }
 }
 

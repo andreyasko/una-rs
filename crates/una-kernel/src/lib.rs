@@ -34,7 +34,7 @@ pub mod telemetry;
 
 pub use builtin::{KernelSettings, SiteSettings};
 pub use cache::IdCache;
-pub use config::{CacheConfig, Config, Environment};
+pub use config::{CacheConfig, Config, Environment, SectionSpec};
 pub use discovery::{RealtimeInfo, RealtimeLimits};
 pub use events::{AnyEvent, DomainEvent, Envelope, publish};
 pub use extension::{notify, notify_detail};

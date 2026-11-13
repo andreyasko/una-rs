@@ -29,6 +29,7 @@ impl Module for MailModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.config::<MailConfig>("mail");
         r.extension(|state: AppState| async move {
             let config: MailConfig = state.config().section("mail")?;
             Mailer::new(&config, state.config().environment)

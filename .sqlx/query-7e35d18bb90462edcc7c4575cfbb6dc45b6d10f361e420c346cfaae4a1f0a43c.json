@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT count(*) FROM (SELECT 1 FROM jobs\n               WHERE status = 'queued' AND run_at <= now() LIMIT $1) due) AS \"queued!\",\n             (SELECT count(*) FROM (SELECT 1 FROM jobs\n               WHERE status = 'queued' AND run_at > now() LIMIT $1) later) AS \"scheduled!\",\n             (SELECT count(*) FROM (SELECT 1 FROM jobs\n               WHERE status = 'running' LIMIT $1) running) AS \"running!\",\n             (SELECT count(*) FROM (SELECT 1 FROM jobs\n               WHERE status = 'dead' LIMIT $1) dead) AS \"dead!\",\n             COALESCE((SELECT GREATEST(EXTRACT(EPOCH FROM now() - min(run_at)), 0)\n                         FROM jobs WHERE status = 'queued'), 0)::float8 AS \"oldest_due!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "queued!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "scheduled!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "running!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "dead!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "oldest_due!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7e35d18bb90462edcc7c4575cfbb6dc45b6d10f361e420c346cfaae4a1f0a43c"
+}

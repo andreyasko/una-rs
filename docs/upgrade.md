@@ -61,3 +61,7 @@ A 0.6 process therefore makes no id until its own host's clock has passed that t
 Leaving `node_id` set afterwards is safe but slower to recover: a process that was killed is replaced only after its id's reservation has run out, up to 45 seconds and the margin, where one without `node_id` starts at once on another id.
 
 `una.toml` files copied from the 0.5 example have `node_id = 0`. Delete the line: at step 3, or before step 2 on a site where several processes read that file.
+
+## From 0.5: the image's volume
+
+The 0.5 image ran in `/home/nonroot` and the 0.6 one runs in `/var/lib/una`, and `media.local_path` is relative to it. A site that keeps media on a local volume mounts that volume at `/var/lib/una/data` from 0.6, where it was at `/home/nonroot/data` (docs/operations.md, "The image"). Sites on S3 have nothing to do.

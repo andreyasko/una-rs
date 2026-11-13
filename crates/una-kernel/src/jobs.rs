@@ -186,6 +186,8 @@ struct Claimed {
     kind: String,
     payload: Value,
     attempts: i32,
+    /// Seconds between the job becoming due and this claim.
+    waited: f64,
 }
 
 /// Which jobs a claim takes.
@@ -390,7 +392,8 @@ impl Worker {
                    LIMIT $3
                    FOR UPDATE SKIP LOCKED
                )
-               RETURNING id AS "id: Id", kind, payload, attempts"#,
+               RETURNING id AS "id: Id", kind, payload, attempts,
+                         GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS "waited!""#,
             self.worker_id,
             lease,
             limit as i64,
@@ -416,7 +419,9 @@ async fn execute(
         kind,
         payload,
         attempts,
+        waited,
     } = job;
+    metrics::histogram!("una_job_wait_seconds", "kind" => kind.clone()).record(waited);
     // Dropped (and so stopped) even if this task is aborted mid-job.
     let heartbeat = AbortOnDrop(tokio::spawn(heartbeat(
         state.clone(),

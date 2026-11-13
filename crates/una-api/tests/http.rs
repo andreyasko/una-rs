@@ -11,7 +11,7 @@ use axum::routing::MethodFilter;
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{ConnectOptions, PgPool};
 use tower::ServiceExt;
 use una_api::{ClientSettings, SystemModule};
 use una_db::Db;
@@ -46,6 +46,13 @@ async fn explode() -> &'static str {
 #[utoipa::path(get, path = "/probe/internal", responses((status = 500)))]
 async fn internal() -> ApiResult<Json<()>> {
     Err(anyhow::anyhow!("connection string postgres://secret").into())
+}
+
+/// What a query answers when every connection stayed busy for as long as
+/// the pool waits.
+#[utoipa::path(get, path = "/probe/no-connection", responses((status = 200)))]
+async fn no_connection() -> ApiResult<Json<()>> {
+    Err(sqlx::Error::PoolTimedOut.into())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -157,6 +164,7 @@ impl Module for Probe {
                 .routes(routes!(echo))
                 .routes(routes!(explode))
                 .routes(routes!(internal))
+                .routes(routes!(no_connection))
                 .routes(routes!(announce))
                 .routes(routes!(old))
                 .routes(routes!(fading))
@@ -635,6 +643,7 @@ async fn answers_made_by_the_layers_announce_a_deprecation_too(pool: PgPool) {
     .await;
     assert_eq!(timed_out.status(), StatusCode::SERVICE_UNAVAILABLE);
     announced(&timed_out);
+    assert_eq!(json(timed_out).await["code"], "timeout");
 
     let mut foreign = post_json("/api/v1/probe/fading", r#"{"text":"hi"}"#);
     foreign.headers_mut().insert(
@@ -651,6 +660,97 @@ async fn answers_made_by_the_layers_announce_a_deprecation_too(pool: PgPool) {
     assert_eq!(plain.status(), StatusCode::INTERNAL_SERVER_ERROR);
     for name in ["deprecation", "sunset", "link"] {
         assert!(!plain.headers().contains_key(name), "{name}");
+    }
+}
+
+/// Requests holding every connection of their pool don't make the process
+/// unready: it is busy, not broken, and a balancer that dropped it would
+/// drop every process under the same load.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn readiness_doesnt_wait_behind_requests(pool: PgPool) {
+    let config = una_db::DbConfig {
+        url: pool.connect_options().to_url_lossy().to_string(),
+        max_connections: 1,
+        min_connections: 0,
+        ..una_db::DbConfig::default()
+    };
+    let db = Db::connect(&config, "una-test").await.unwrap();
+    let modules: Vec<Arc<dyn Module>> = vec![Arc::new(SystemModule), Arc::new(Probe)];
+    let mut kernel = Kernel::new(
+        Config::for_tests(),
+        Registry::build(&modules).unwrap(),
+        db.clone(),
+        KernelOptions::default(),
+    )
+    .await
+    .unwrap();
+    let app = una_api::app(&mut kernel);
+    let _busy = db.rw().acquire().await.unwrap();
+    assert_eq!(send(&app, get("/readyz")).await.status(), StatusCode::OK);
+}
+
+/// A request the handler never answers is given up on with a problem
+/// document that says so, not with an empty `503`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_request_that_takes_too_long_answers_a_timeout_problem(pool: PgPool) {
+    let app = una_api::app(&mut kernel(&pool, |c| c.http.request_timeout_ms = 50).await);
+    let response = send(
+        &app,
+        post_json("/api/v1/probe/fading", r#"{"text":"wait"}"#),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(content_type(&response), "application/problem+json");
+    assert_eq!(response.headers()[header::RETRY_AFTER], "5");
+    assert!(response.headers().contains_key("x-request-id"));
+    let problem = json(response).await;
+    assert_eq!(problem["code"], "timeout");
+    assert_eq!(problem["status"], 503);
+    assert_eq!(problem["type"], "urn:una:problem:timeout");
+
+    // One that answers in time is untouched.
+    let answered = send(&app, post_json("/api/v1/probe/fading", r#"{"text":"hi"}"#)).await;
+    assert_eq!(answered.status(), StatusCode::OK);
+}
+
+/// A handler that finds no database connection free answers that the
+/// server is busy, which a client retries, not that it is broken.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_pool_with_no_connection_free_answers_overloaded(pool: PgPool) {
+    let app = app(&pool).await;
+    let response = send(&app, get("/api/v1/probe/no-connection")).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()[header::RETRY_AFTER], "1");
+    assert_eq!(json(response).await["code"], "overloaded");
+}
+
+/// Every operation documents the `503` any of them can answer, once, with
+/// its `Retry-After`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_document_describes_the_unavailable_answer(pool: PgPool) {
+    let app = app(&pool).await;
+    let doc = json(send(&app, get("/api/v1/openapi.json")).await).await;
+    for (path, method) in [("/probe/echo", "post"), ("/system/info", "get")] {
+        assert_eq!(
+            doc["paths"][path][method]["responses"]["503"]["$ref"],
+            "#/components/responses/Unavailable",
+            "{method} {path}"
+        );
+    }
+    let shared = &doc["components"]["responses"]["Unavailable"];
+    assert_eq!(
+        shared["headers"]["Retry-After"]["$ref"],
+        "#/components/headers/RetryAfter"
+    );
+    assert_eq!(
+        shared["content"]["application/problem+json"]["schema"]["$ref"],
+        "#/components/schemas/Problem"
+    );
+    let codes = doc["components"]["schemas"]["ProblemCode"]["enum"]
+        .as_array()
+        .unwrap();
+    for code in ["overloaded", "timeout"] {
+        assert!(codes.contains(&json!(code)), "{code}");
     }
 }
 

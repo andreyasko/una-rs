@@ -32,7 +32,7 @@ pub enum Error {
     RateLimited { retry_after_secs: u64 },
 
     /// The server can't do this right now and the same request may
-    /// succeed in a moment: `ids_unavailable`.
+    /// succeed in a moment: `ids_unavailable`, `overloaded`.
     #[error("unavailable: {reason}")]
     Unavailable { reason: &'static str },
 
@@ -51,6 +51,9 @@ impl From<anyhow::Error> for Error {
             }
             if let Some(no_id) = cause.downcast_ref::<crate::id::NoId>() {
                 return (*no_id).into();
+            }
+            if let Some(sqlx::Error::PoolTimedOut) = cause.downcast_ref::<sqlx::Error>() {
+                return Self::overloaded();
             }
         }
         Self::Internal(e)
@@ -90,6 +93,14 @@ impl Error {
         }
     }
 
+    /// Every database connection stayed busy for as long as the pool
+    /// waits: the server has more work than it can do.
+    fn overloaded() -> Self {
+        Self::Unavailable {
+            reason: "overloaded",
+        }
+    }
+
     /// A single-field validation error.
     pub fn invalid(
         field: impl Into<String>,
@@ -110,7 +121,12 @@ impl From<crate::id::NoId> for Error {
 
 impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
-        Self::Internal(e.into())
+        match e {
+            // Nothing is broken and nothing was done: the next try may
+            // find a connection free.
+            sqlx::Error::PoolTimedOut => Self::overloaded(),
+            e => Self::Internal(e.into()),
+        }
     }
 }
 
@@ -164,10 +180,38 @@ mod tests {
                 reason: "ids_unavailable"
             }
         ));
+        let no_connection =
+            anyhow::Error::from(sqlx::Error::PoolTimedOut).context("loading the page");
+        assert!(matches!(
+            Error::from(no_connection),
+            Error::Unavailable {
+                reason: "overloaded"
+            }
+        ));
         let not_found = anyhow::Error::from(Error::not_found("post"));
         assert!(matches!(Error::from(not_found), Error::Internal(_)));
         assert!(matches!(
             Error::from(anyhow::anyhow!("broken")),
+            Error::Internal(_)
+        ));
+    }
+
+    /// A pool with no connection to give is the server being busy, not
+    /// broken; any other database error is still a fault.
+    #[test]
+    fn a_pool_timeout_is_overload() {
+        assert!(matches!(
+            Error::from(sqlx::Error::PoolTimedOut),
+            Error::Unavailable {
+                reason: "overloaded"
+            }
+        ));
+        assert!(matches!(
+            Error::from(sqlx::Error::PoolClosed),
+            Error::Internal(_)
+        ));
+        assert!(matches!(
+            Error::from(sqlx::Error::RowNotFound),
             Error::Internal(_)
         ));
     }

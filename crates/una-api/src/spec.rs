@@ -69,8 +69,9 @@ pub(crate) fn finish(doc: OpenApi, declared: &Declared<'_>) -> Value {
 /// - Security schemes, and every operation's security. An operation whose
 ///   route names none requires a session; open ones say so in their route
 ///   (`security((), ("session" = []), ("bearer" = []))`).
-/// - A `default` problem response on every operation, and `401` on those
-///   that require a session.
+/// - A `default` problem response on every operation, `401` on those that
+///   require a session, and the `503` any of them answers when the server
+///   can't take the request now.
 /// - `ProblemCode`, the enum of every `code`, which `Problem.code` refers to.
 fn complete(mut doc: OpenApi) -> OpenApi {
     let components = doc.components.get_or_insert_with(Components::default);
@@ -123,6 +124,9 @@ fn complete_operation(operation: &mut Operation) {
             .entry("401".to_owned())
             .or_insert_with(|| problem(NOT_SIGNED_IN));
     }
+    responses
+        .entry("503".to_owned())
+        .or_insert_with(|| problem(UNAVAILABLE));
     responses
         .entry("default".to_owned())
         .or_insert_with(|| problem(ANY_PROBLEM));
@@ -204,7 +208,8 @@ const UNSAFE: [&str; 4] = ["post", "put", "patch", "delete"];
 /// - Writes take `Idempotency-Key`, except those the middleware never
 ///   records ([`recorded`]), and a replayed answer says so with
 ///   `Idempotent-Replayed`.
-/// - `429`, and `409` on a write that takes a key, carry `Retry-After`.
+/// - `429`, `503`, and `409` on a write that takes a key, carry
+///   `Retry-After`.
 fn headers(doc: &mut Value) {
     let components = &mut doc["components"];
     components["parameters"] = json!({
@@ -238,7 +243,7 @@ fn headers(doc: &mut Value) {
             "schema": { "type": "string", "enum": ["true"] },
         },
         "RetryAfter": {
-            "description": "Seconds to wait before trying again: with `429`, and with `409 idempotency_in_progress`.",
+            "description": "Seconds to wait before trying again: with `429`, with `503`, and with `409 idempotency_in_progress`.",
             "schema": { "type": "integer", "minimum": 1 },
         },
     });
@@ -259,8 +264,10 @@ fn headers(doc: &mut Value) {
                 default["headers"]["Retry-After"] = header_ref("RetryAfter");
                 default["headers"]["Idempotent-Replayed"] = header_ref("IdempotentReplayed");
             }
-            if let Some(limited) = responses.get_mut("429") {
-                limited["headers"]["Retry-After"] = header_ref("RetryAfter");
+            for status in ["429", "503"] {
+                if let Some(response) = responses.get_mut(status) {
+                    response["headers"]["Retry-After"] = header_ref("RetryAfter");
+                }
             }
             if get {
                 if responses["200"]["content"]["application/json"].is_null() {
@@ -531,9 +538,12 @@ fn page_items(doc: &mut Value) {
 const ANY_PROBLEM: &str = "Any other error, as a problem document.";
 const NOT_SIGNED_IN: &str =
     "Not signed in, or the session has ended: `unauthenticated`, `invalid_token`.";
+const UNAVAILABLE: &str = "The server can't take the request now: `overloaded` (too many at once), \
+                           `timeout` (no answer in time; a write may have happened), \
+                           `ids_unavailable`. Try again after `Retry-After`.";
 
 /// Every response has a description, which OpenAPI requires and generators
-/// insist on, and the two problem responses every operation shares are
+/// insist on, and the problem responses every operation shares are
 /// components, not a copy per operation.
 fn responses(doc: &mut Value) {
     let mut shared = Map::new();
@@ -552,13 +562,14 @@ fn responses(doc: &mut Value) {
             let name = match response["description"].as_str() {
                 // A deprecated operation's answers carry its headers, so
                 // they stay its own and out of the shared ones.
-                Some(ANY_PROBLEM | NOT_SIGNED_IN)
+                Some(ANY_PROBLEM | NOT_SIGNED_IN | UNAVAILABLE)
                     if response.pointer("/headers/Deprecation").is_some() =>
                 {
                     continue;
                 }
                 Some(ANY_PROBLEM) => "Problem",
                 Some(NOT_SIGNED_IN) => "Unauthenticated",
+                Some(UNAVAILABLE) => "Unavailable",
                 Some(text) if !text.is_empty() => continue,
                 _ => {
                     let reason = status

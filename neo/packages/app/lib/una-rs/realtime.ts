@@ -12,6 +12,9 @@
  * another profile) reconnects at once, and 4401 (the session ended) slows it
  * to once in half a minute or more: whoever listens asks who is signed in and
  * unsubscribes if nobody is, which ends it.
+ * 1013 (the profile has too many connections) slows it the same way. Any
+ * other close, 1012 (the server is stopping) among them, and a refused
+ * handshake (503 from a full server) reconnect with the usual backoff.
  */
 import { Platform } from 'react-native';
 import { UNA_RS_URL } from 'app/config';
@@ -24,6 +27,8 @@ export type RealtimeMessage = { type: string; data: any; protocol?: number };
 export const CLOSE_UNSUPPORTED_PROTOCOL = 4400;
 export const CLOSE_SESSION_ENDED = 4401;
 export const CLOSE_PROFILE_CHANGED = 4403;
+/** The profile has as many connections on that server as one profile may. */
+export const CLOSE_TRY_LATER = 1013;
 type Listener = (message: RealtimeMessage) => void;
 
 const listeners = new Set<Listener>();
@@ -70,6 +75,9 @@ async function open() {
         // for good would leave the app without the stream if nothing here notices the new
         // sign-in (another tab's, say), so it keeps trying, slowly.
         if (code === CLOSE_SESSION_ENDED) attempts = Math.max(attempts, ENDED_ATTEMPTS);
+        // The handshake succeeded and reset the backoff, yet the next one would be closed the same
+        // way until another of this profile's connections (a tab, a device) goes: slowly too.
+        if (code === CLOSE_TRY_LATER) attempts = Math.max(attempts, ENDED_ATTEMPTS);
         // After a switch of profile at once; otherwise 1 s, 2 s, 4 s … up to a minute.
         const delay = code === CLOSE_PROFILE_CHANGED ? 0 : Math.min(60_000, 1000 * 2 ** attempts++);
         retry = setTimeout(() => {

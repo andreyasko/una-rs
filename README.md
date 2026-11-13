@@ -54,6 +54,14 @@ Then open:
 - `http://localhost:8080/healthz` and `http://localhost:8080/readyz` for the health probes
 - `http://127.0.0.1:9464/metrics` for Prometheus metrics (on the admin listener only); [docs/operations.md](docs/operations.md) lists them
 
+## The image
+
+```bash
+docker build --build-arg UNA_BUILD_COMMIT=$(git rev-parse HEAD) -t una .
+```
+
+One image runs `serve`, `worker` and `migrate`, with ffmpeg for video and a user that isn't root. [docs/operations.md](docs/operations.md#the-image) says how to configure it and where it keeps files. It isn't published anywhere yet.
+
 ## Commands
 
 | Command | What it does |

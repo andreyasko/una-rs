@@ -872,6 +872,140 @@ async fn closed_with(socket: &mut Socket) -> (u16, String) {
     }
 }
 
+/// An app with nothing but the socket, and `[realtime]` as given.
+async fn sockets_only(pool: &PgPool, realtime: Value) -> TestApp {
+    TestApp::with_config(
+        pool,
+        vec![Arc::new(una_realtime::RealtimeModule)],
+        move |config| {
+            config.sections.insert("realtime".into(), realtime);
+        },
+    )
+    .await
+}
+
+/// A server holding as many sockets as it may refuses the next handshake
+/// as a request, so the client is told when to come back, and takes one
+/// again when a place comes free.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_full_server_refuses_the_handshake(pool: PgPool) {
+    let app = sockets_only(&pool, json!({ "max_connections": 1 })).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let address = serve(&app).await;
+    let mut anas = connect(address, &ana).await;
+
+    let Auth::Bearer(token) = &bob.auth else {
+        unreachable!()
+    };
+    let mut request = format!("ws://{address}/api/v1/realtime")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let refused = tokio_tungstenite::connect_async(request)
+        .await
+        .expect_err("the server is full");
+    let tokio_tungstenite::tungstenite::Error::Http(response) = refused else {
+        panic!("refused some other way: {refused:?}")
+    };
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()["retry-after"], "5");
+    let problem: Value = serde_json::from_slice(response.body().as_deref().unwrap()).unwrap();
+    assert_eq!(problem["code"], "overloaded");
+
+    // The socket that was open is none the worse for it.
+    send_frame(&mut anas, json!({ "type": "hello" })).await;
+    assert_eq!(next_frame(&mut anas, "sync").await["protocol"], 1);
+
+    // Its place is given back when it closes, and Bob gets it.
+    anas.close(None).await.unwrap();
+    let hub = app.state().ext::<una_realtime::Hub>();
+    assert!(
+        app.listen()
+            .await
+            .until(|| async { hub.connections() == 0 })
+            .await
+    );
+    let mut bobs = connect(address, &bob).await;
+    send_frame(&mut bobs, json!({ "type": "hello" })).await;
+    assert_eq!(next_frame(&mut bobs, "sync").await["protocol"], 1);
+}
+
+/// One profile may have only so many sockets: the next is closed with
+/// 1013, the ones it has stay, and other profiles connect as before.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profile_with_too_many_sockets_is_closed_with_1013(pool: PgPool) {
+    let app = sockets_only(&pool, json!({ "max_connections_per_profile": 1 })).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let discovery = app.get("/api/v1/system/discovery", &Auth::None).await;
+    assert_eq!(
+        discovery.body["realtime"]["limits"]["max_connections_per_profile"],
+        1
+    );
+    let address = serve(&app).await;
+    let mut first = connect(address, &ana).await;
+
+    let mut second = connect(address, &ana).await;
+    assert_eq!(
+        closed_with(&mut second).await,
+        (1013, "too_many_connections".to_owned())
+    );
+    // The refused socket never took a place.
+    let hub = app.state().ext::<una_realtime::Hub>();
+    assert_eq!(hub.connections(), 1);
+
+    let mut bobs = connect(address, &bob).await;
+    send_frame(&mut bobs, json!({ "type": "hello" })).await;
+    assert_eq!(next_frame(&mut bobs, "sync").await["protocol"], 1);
+    send_frame(&mut first, json!({ "type": "hello" })).await;
+    assert_eq!(next_frame(&mut first, "sync").await["protocol"], 1);
+
+    // Closing the first makes room for another of Ana's.
+    first.close(None).await.unwrap();
+    assert!(
+        app.listen()
+            .await
+            .until(|| async { hub.connections() == 1 })
+            .await
+    );
+    let mut third = connect(address, &ana).await;
+    send_frame(&mut third, json!({ "type": "hello" })).await;
+    assert_eq!(next_frame(&mut third, "sync").await["protocol"], 1);
+}
+
+/// A server that is stopping tells its sockets so, every one of them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn stopping_closes_sockets_with_1012(pool: PgPool) {
+    let app = sockets_only(&pool, json!({})).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let address = serve(&app).await;
+    // One that has said hello and one that has said nothing.
+    let (mut anas, _) = hello(address, &ana, json!([])).await;
+    let mut bobs = connect(address, &bob).await;
+
+    app.shut_down();
+    assert_eq!(
+        closed_with(&mut anas).await,
+        (1012, "restarting".to_owned())
+    );
+    assert_eq!(
+        closed_with(&mut bobs).await,
+        (1012, "restarting".to_owned())
+    );
+    // Their places are given back. The change listener has stopped with
+    // everything else, so this waits by itself.
+    let hub = app.state().ext::<una_realtime::Hub>();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while hub.connections() != 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("every socket left the hub");
+}
+
 /// `hello` may say the frames' version; the first sync frame after it,
 /// always sent, says the one in use.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

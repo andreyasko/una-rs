@@ -52,6 +52,9 @@ function open() {
         // 4403: the session acts as another profile, so come back at once.
         if (event.code === 4400) return;
         if (event.code === 4401) attempts = Math.max(attempts, 5);
+        // 1013: the profile has as many sockets as it may, and the handshake that just succeeded
+        // reset the backoff; the next is closed the same way until another tab goes, so slowly too.
+        if (event.code === 1013) attempts = Math.max(attempts, 5);
         const delay = event.code === 4403 ? 0 : Math.min(60_000, 1000 * 2 ** attempts++);
         retry = setTimeout(() => {
             retry = null;

@@ -47,7 +47,10 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 pub use hub::Hub;
-use hub::{Job, Signal, batch_rounds, dispatch_envelope, dispatch_items, listen};
+use hub::{
+    Full, Job, Seat, Signal, batch_rounds, close_on_shutdown, dispatch_envelope, dispatch_items,
+    listen,
+};
 pub use socket::MAX_TOPICS;
 pub use sync::{
     Change, Held, HeldAsk, LIST_LIMIT, ListUpdate, MAX_CURSOR, MAX_HOLDS, Part, SyncCtx,
@@ -99,9 +102,19 @@ pub const CLOSE_UNSUPPORTED_PROTOCOL: u16 = 4400;
 /// The session couldn't be read twice in a row (RFC 6455's "internal
 /// error"): the client reconnects with its usual backoff.
 pub const CLOSE_UNAVAILABLE: u16 = 1011;
+/// The server is stopping (RFC 6455's "service restart"): another server,
+/// or this one once it is back, takes the connection.
+pub const CLOSE_RESTARTING: u16 = 1012;
+/// The profile has as many connections as one profile may (RFC 6455's "try
+/// again later"): the next try is taken once one of them has closed.
+pub const CLOSE_TRY_LATER: u16 = 1013;
+/// The reason sent with `CLOSE_TRY_LATER`.
+const TOO_MANY_CONNECTIONS: &str = "too_many_connections";
 /// The close codes this server sends, as the AsyncAPI document lists them.
 pub const CLOSE_CODES: &[u16] = &[
     CLOSE_UNAVAILABLE,
+    CLOSE_RESTARTING,
+    CLOSE_TRY_LATER,
     CLOSE_UNSUPPORTED_PROTOCOL,
     CLOSE_SESSION_ENDED,
     CLOSE_PROFILE_CHANGED,
@@ -141,8 +154,11 @@ impl Module for RealtimeModule {
         r.config::<RealtimeConfig>("realtime");
         // Half the pool for rounds at most; requests keep the rest.
         r.extension(|state: AppState| async move {
+            let limits = state.config().section::<RealtimeConfig>("realtime")?;
             Ok(Hub::new(
                 state.config().database.max_connections as usize / 2,
+                limits.max_connections,
+                limits.max_connections_per_profile,
             ))
         });
         r.extension(|_state: AppState| async { Ok(SyncSources::default()) });
@@ -151,6 +167,7 @@ impl Module for RealtimeModule {
         // Discovery reads the limits from here, so what it states is what
         // the socket enforces.
         r.extension(|state: AppState| async move {
+            let limits = state.config().section::<RealtimeConfig>("realtime")?;
             Ok(una_kernel::RealtimeInfo {
                 path: "/realtime",
                 protocols: &[PROTOCOL],
@@ -161,11 +178,13 @@ impl Module for RealtimeModule {
                     list_limit: limit(LIST_LIMIT),
                     max_cursor_bytes: limit(MAX_CURSOR),
                     ping_seconds: u32::try_from(ping_every(&state).as_secs()).unwrap_or(u32::MAX),
+                    max_connections_per_profile: limit(limits.max_connections_per_profile),
                 },
             })
         });
         r.background("realtime.listener", listen);
         r.background("realtime.rounds", batch_rounds);
+        r.background("realtime.close", close_on_shutdown);
         r.gauges("realtime", gauges);
         r.routes(
             OpenApiRouter::new()

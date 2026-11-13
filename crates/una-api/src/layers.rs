@@ -1,13 +1,15 @@
 //! The middleware stack, outermost first: panic recovery, request ids,
-//! header redaction, tracing, security headers, CORS, compression, timeout,
-//! the default body limit, which upload routes raise for themselves, and
-//! `ETag`s on GETs. Around each matched route: metrics. Outside all of it:
+//! header redaction, tracing, security headers, CORS, compression, the cap
+//! on requests in flight, timeout, the default body limit, which upload
+//! routes raise for themselves, and `ETag`s on GETs. Around each matched route: metrics. Outside all of it:
 //! the headers of a deprecated route, so the answers these layers make
 //! themselves carry them too.
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::net::{IpAddr, Ipv6Addr};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -31,12 +33,11 @@ use tower_http::sensitive_headers::{
     SetSensitiveRequestHeadersLayer, SetSensitiveResponseHeadersLayer,
 };
 use tower_http::set_header::SetResponseHeaderLayer;
-use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 use una_kernel::AppState;
 use una_kernel::config::HttpConfig;
-use una_kernel::http::{ApiError, Deprecation};
+use una_kernel::http::{ApiError, ClientIp, Deprecation};
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
@@ -85,13 +86,11 @@ pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppSt
             )
         }))
         .option_layer(cors(http))
-        .layer(CompressionLayer::new())
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::SERVICE_UNAVAILABLE,
-            Duration::from_millis(http.request_timeout_ms),
-        ));
+        .layer(CompressionLayer::new());
 
     let origins = Arc::new(http.clone());
+    let in_flight = Arc::new(InFlight::new(http));
+    let patience = Duration::from_millis(http.request_timeout_ms);
     router
         .layer(middleware::from_fn(conditional))
         .layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -99,7 +98,208 @@ pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppSt
             async move { check_origin(&origins, request, next).await }
         }))
         .layer(DefaultBodyLimit::max(http.body_limit_bytes))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            time_limit(patience, request, next)
+        }))
+        // Outside the timeout, so a refusal costs no timer, and inside the
+        // stack, so it is logged and carries a request id and CORS headers
+        // like any other answer.
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            let in_flight = in_flight.clone();
+            async move { admit(&in_flight, request, next).await }
+        }))
         .layer(stack)
+}
+
+/// The requests being answered now, and the most there may be: in all,
+/// and from one client.
+struct InFlight {
+    now: AtomicUsize,
+    /// 0 for no limit.
+    max: usize,
+    /// Places held by each client that holds any.
+    clients: Mutex<HashMap<IpAddr, usize>>,
+    /// 0 for no limit.
+    max_per_client: usize,
+    /// `http.trusted_proxy_hops`, to tell clients apart behind a proxy.
+    hops: usize,
+}
+
+/// Why a request got no place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refused {
+    /// The process is answering as many as it takes.
+    Process,
+    /// The client holds as many places as one client may.
+    Client,
+}
+
+impl Refused {
+    /// Counted here, the one place every refusal passes.
+    fn count(self) {
+        let reason = match self {
+            Self::Process => "process",
+            Self::Client => "client",
+        };
+        metrics::counter!("una_http_shed_total", "reason" => reason).increment(1);
+    }
+}
+
+impl InFlight {
+    fn new(http: &HttpConfig) -> Self {
+        // Exported from the start, so the first refusal is an increase
+        // from zero and not a series that appears already at one.
+        for reason in ["process", "client"] {
+            metrics::counter!("una_http_shed_total", "reason" => reason).increment(0);
+        }
+        metrics::gauge!("una_http_in_flight").increment(0.0);
+        Self {
+            now: AtomicUsize::new(0),
+            max: http.max_in_flight,
+            clients: Mutex::new(HashMap::new()),
+            max_per_client: http.max_in_flight_per_client,
+            hops: http.trusted_proxy_hops,
+        }
+    }
+
+    fn clients(&self) -> MutexGuard<'_, HashMap<IpAddr, usize>> {
+        // The map is counts only: whatever a panicking holder left is as
+        // good as any other state.
+        self.clients.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A place among them. The client's share is looked at first, so one
+    /// that is over it hears that it is the one to slow down, whether or
+    /// not the process is full as well.
+    fn enter(self: &Arc<Self>, client: Option<IpAddr>) -> Result<Admitted, Refused> {
+        let client = client.filter(|_| self.max_per_client > 0).map(share);
+        if let Some(client) = client {
+            let mut clients = self.clients();
+            let held = clients.entry(client).or_insert(0);
+            if *held >= self.max_per_client {
+                return Err(Refused::Client);
+            }
+            *held += 1;
+        }
+        let entered = self
+            .now
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |now| {
+                (self.max == 0 || now < self.max).then_some(now + 1)
+            });
+        if entered.is_err() {
+            self.leave(client);
+            return Err(Refused::Process);
+        }
+        metrics::gauge!("una_http_in_flight").increment(1.0);
+        Ok(Admitted {
+            among: self.clone(),
+            client,
+        })
+    }
+
+    /// Gives a client's place back; an address that holds none is
+    /// forgotten, so the map is never larger than the requests in flight.
+    fn leave(&self, client: Option<IpAddr>) {
+        let Some(client) = client else { return };
+        let mut clients = self.clients();
+        if let Some(held) = clients.get_mut(&client) {
+            *held -= 1;
+            if *held == 0 {
+                clients.remove(&client);
+            }
+        }
+    }
+}
+
+/// What counts as one client: an IPv4 address, or an IPv6 /64, which is
+/// what one subscriber is given and can take any address in.
+fn share(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (!0u128 << 64))),
+        v4 => v4,
+    }
+}
+
+/// A request's place among those in flight, given back when it is dropped:
+/// answered, timed out or abandoned by its client.
+struct Admitted {
+    among: Arc<InFlight>,
+    client: Option<IpAddr>,
+}
+
+impl Drop for Admitted {
+    fn drop(&mut self) {
+        self.among.now.fetch_sub(1, Ordering::AcqRel);
+        self.among.leave(self.client);
+        metrics::gauge!("una_http_in_flight").decrement(1.0);
+    }
+}
+
+/// Seconds a refused client is asked to wait: long enough for requests in
+/// flight to finish, short enough that it is still there to try again.
+const OVERLOADED_RETRY_SECS: u64 = 1;
+/// After a timeout the same request would likely run as long again.
+const TIMEOUT_RETRY_SECS: u64 = 5;
+
+/// Refuses a request at once when as many as `http.max_in_flight` are
+/// being answered: waiting its turn would make every answer late, and a
+/// client told to come back does better than one left hanging.
+///
+/// One client address gets `http.max_in_flight_per_client` of them and no
+/// more. A place is taken before the handler runs, so before any rate
+/// limit of its own and while a slow body is still arriving: without a
+/// share, one client that opens enough requests and never finishes them
+/// would have everyone else refused.
+///
+/// The probes always pass, or an overloaded server would be taken for a
+/// dead one and restarted. A place is held until the answer starts, not
+/// until its body ends, so an open WebSocket or a long download doesn't
+/// hold one.
+async fn admit(in_flight: &Arc<InFlight>, request: Request, next: Next) -> Response {
+    if matches!(request.uri().path(), "/healthz" | "/readyz") {
+        return next.run(request).await;
+    }
+    let client = ClientIp::of(request.headers(), request.extensions(), in_flight.hops).0;
+    let _admitted = match in_flight.enter(client) {
+        Ok(admitted) => admitted,
+        Err(refused) => {
+            refused.count();
+            let error = match refused {
+                Refused::Process => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "overloaded")
+                    .with_detail(
+                        "The server is answering as many requests as it can. Try again shortly.",
+                    ),
+                // Not a 503: the server is well, and a balancer that counts
+                // those against a backend shouldn't count this.
+                Refused::Client => ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited")
+                    .with_detail("Too many requests from this address at once."),
+            };
+            let response = error.retry_after(OVERLOADED_RETRY_SECS).into_response();
+            // `track` sits inside this layer and never sees the request.
+            answered(&Seen::of(&request), response.status());
+            return response;
+        }
+    };
+    next.run(request).await
+}
+
+/// Gives up on a request that hasn't started its answer in time. The
+/// handler is dropped where it stands and what it had committed stays, so
+/// the answer doesn't say whether a write happened.
+async fn time_limit(patience: Duration, request: Request, next: Next) -> Response {
+    let seen = Seen::of(&request);
+    match tokio::time::timeout(patience, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => {
+            let response = ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "timeout")
+                .with_detail("The server didn't answer in time.")
+                .retry_after(TIMEOUT_RETRY_SECS)
+                .into_response();
+            // `track` was dropped with the handler before it could count.
+            answered(&seen, response.status());
+            response
+        }
+    }
 }
 
 /// Browsers send `Origin` on cross-site unsafe requests; refusing foreign
@@ -188,19 +388,41 @@ pub(crate) fn with_metrics(router: Router<AppState>) -> Router<AppState> {
 }
 
 async fn track(request: Request, next: Next) -> Response {
-    let started = Instant::now();
-    let method = request.method().to_string();
-    let route = request
-        .extensions()
-        .get::<MatchedPath>()
-        .map_or_else(|| "unmatched".to_owned(), |p| p.as_str().to_owned());
+    let seen = Seen::of(&request);
     let response = next.run(request).await;
-    let status = response.status().as_u16().to_string();
-    metrics::counter!("una_http_requests_total", "method" => method.clone(), "route" => route.clone(), "status" => status.clone())
-        .increment(1);
-    metrics::histogram!("una_http_request_duration_seconds", "method" => method, "route" => route, "status" => status)
-        .record(started.elapsed().as_secs_f64());
+    answered(&seen, response.status());
     response
+}
+
+/// What the request metrics say of a request, kept from before it is
+/// handed on.
+struct Seen {
+    started: Instant,
+    method: String,
+    route: String,
+}
+
+impl Seen {
+    fn of(request: &Request) -> Self {
+        Self {
+            started: Instant::now(),
+            method: request.method().to_string(),
+            route: request
+                .extensions()
+                .get::<MatchedPath>()
+                .map_or_else(|| "unmatched".to_owned(), |p| p.as_str().to_owned()),
+        }
+    }
+}
+
+/// Counts one answer. Each request is counted once: by `track` when its
+/// handler answered, by the layer that answered in its place otherwise.
+fn answered(seen: &Seen, status: StatusCode) {
+    let status = status.as_u16().to_string();
+    metrics::counter!("una_http_requests_total", "method" => seen.method.clone(), "route" => seen.route.clone(), "status" => status.clone())
+        .increment(1);
+    metrics::histogram!("una_http_request_duration_seconds", "method" => seen.method.clone(), "route" => seen.route.clone(), "status" => status)
+        .record(seen.started.elapsed().as_secs_f64());
 }
 
 /// The deprecated operations: by route as `MatchedPath` names it, the

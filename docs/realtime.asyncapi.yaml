@@ -55,6 +55,19 @@ info:
     - Guests get `401 unauthenticated` (or `invalid_token` for a bearer token
       that isn't a live session). A session without an acting profile gets
       `profile_required`.
+    - A server answering as many requests as it takes at once refuses the
+      handshake like any other request: `503 overloaded` with `Retry-After`.
+      Reconnect with backoff, no sooner than that. An open connection isn't
+      counted among them and is never closed for it.
+    - A server holding as many connections as it takes (20,000 for each
+      server process unless a site sets otherwise) refuses the handshake
+      the same way, with `Retry-After: 5`. A browser's `WebSocket` can't
+      read the status and sees only a failed connection: back off as after
+      any other.
+    - A profile may have 8 connections open on one server process unless a
+      site sets otherwise (`realtime.limits.max_connections_per_profile` in
+      `GET /system/discovery`; 0 there means no limit). One more is
+      upgraded and closed at once with `1013`, before any frame.
 
     The connection belongs to the profile that was acting when it opened.
     Reconnect after switching profiles; a connection that doesn't is closed
@@ -89,11 +102,13 @@ info:
     | `4401` | `session_ended` | The session was signed out or expired: the handshake would answer `401`. | Don't reconnect blindly: ask `GET /me` who is signed in, and try again no more often than every half minute while that can't be answered. |
     | `4403` | `profile_changed` | The session now acts as another profile (`PUT /me/active-profile`). | Drop what was held for the old profile and reconnect at once. |
     | `1011` | `unavailable` | The server couldn't read the session twice in a row (one failed check is let pass). | Reconnect with backoff. |
+    | `1012` | `restarting` | The server is stopping, for a deploy or a restart. | Reconnect with backoff, from its first step, and with some randomness: every client of that server was told the same thing at the same moment. Say `hello` with the last cursor. |
+    | `1013` | `too_many_connections` | The profile already has as many connections on this server as one profile may. Sent at once after the handshake, before any frame. | Try again slowly, as after `4401`: a place comes free only when one of the profile's other connections closes. A handshake that succeeded isn't a reason to start the backoff over. |
 
     Any other close, or none (a dropped connection, a server restarting), is
     a reason to reconnect with backoff. A `401` on the handshake means the
-    same as `4401`. The server doesn't close sockets with `1012` when it
-    shuts down today; they drop.
+    same as `4401`. A server given time to stop closes with `1012`; one that
+    is killed, or whose connection is cut on the way, still just drops.
 
     ## Limits
 
@@ -102,12 +117,14 @@ info:
     | Client frame size | 512 KiB |
     | Held entities per connection | 2,000 (further ones are dropped silently) |
     | Topics per connection | 16 |
+    | Connections per profile, on one server process | 8 unless a site sets otherwise |
     | Rounds | changes within 250 ms share one `sync` frame |
 
-    `GET /system/discovery` answers the frame size, the holds, the topics
-    and the ping interval under `realtime.limits`, from the constants the
-    server enforces and, for the ping interval, its configuration. Read
-    them there rather than copying this table.
+    `GET /system/discovery` answers the frame size, the holds, the topics,
+    the ping interval and the connections per profile under
+    `realtime.limits`, from the constants the server enforces and, for the
+    last two, its configuration. Read them there rather than copying this
+    table.
 
     ## Versioning
 
@@ -654,6 +671,8 @@ components:
       type: integer
       enum:
         - 1011
+        - 1012
+        - 1013
         - 4400
         - 4401
         - 4403

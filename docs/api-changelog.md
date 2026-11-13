@@ -26,6 +26,41 @@ before, and by reading the commits between them.
   ids"). Nothing was changed by the request; send it again. `GET /readyz`
   answers `503 not_ready` while a server could make no id: it holds no
   node id, or the reservation of the one it holds has run out.
+- New problem code `overloaded` (`503`, with `Retry-After: 1`): the server
+  is answering as many requests as it takes at once (`http.max_in_flight`,
+  512 per process unless a site sets otherwise), or had no database
+  connection free in time. The request was refused before it did anything;
+  send it again after `Retry-After`. Any route can answer it, the WebSocket
+  handshake included; `GET /healthz` and `GET /readyz` never do. A request
+  that found no connection free used to answer `500 internal`.
+- New: one client address may have 64 requests in flight on one server
+  process unless a site sets otherwise (`http.max_in_flight_per_client`).
+  One more from it answers `429 rate_limited` with `Retry-After: 1`, on any
+  route, before the request did anything. Clients that send many requests
+  at once should bound how many they have open.
+- New problem code `timeout` (`503`, with `Retry-After: 5`): the server
+  gave up on a request it hadn't answered within its time limit (30 s
+  unless a site sets otherwise). This answer used to be a `503` with an
+  empty body. A write may or may not have happened: repeat it with the same
+  `Idempotency-Key`, or read before writing again.
+- New: every operation in the document lists `503` as the shared response
+  `Unavailable`, a problem with `Retry-After`. `ids_unavailable` is one of
+  its codes.
+- New: a server that is stopping closes every WebSocket with `1012`
+  (reason `restarting`) instead of dropping it. Reconnect with backoff and
+  say `hello` with the last cursor.
+- New: one profile may have 8 WebSocket connections open on one server
+  process unless a site sets otherwise. One more is upgraded and closed at
+  once with `1013` (reason `too_many_connections`); the ones already open
+  stay. `GET /system/discovery` states the number as
+  `realtime.limits.max_connections_per_profile`, 0 for no limit. A client
+  that opens a socket per tab should retry slowly after `1013`, and not
+  start its backoff over because the handshake succeeded.
+- New: a server process holding as many WebSocket connections as it takes
+  (20,000 unless a site sets otherwise) answers the handshake `503
+  overloaded` with `Retry-After: 5`. Open connections aren't closed for it.
+- `RealtimeCloseCode` in `docs/realtime.asyncapi.yaml` gains `1012` and
+  `1013`.
 
 ## 0.5.0 (13 November 2026)
 

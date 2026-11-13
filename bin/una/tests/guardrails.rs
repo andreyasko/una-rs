@@ -1201,6 +1201,7 @@ async fn discovery_states_the_realtime_limits(pool: PgPool) {
             "list_limit": una_realtime::LIST_LIMIT,
             "max_cursor_bytes": una_realtime::MAX_CURSOR,
             "ping_seconds": 7,
+            "max_connections_per_profile": 8,
         })
     );
     // The socket is documented at the path discovery names.

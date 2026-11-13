@@ -107,6 +107,18 @@ pub const METRICS: &[MetricSpec] = &[
         "Time taken to answer a request, in seconds.",
     ),
     metric(
+        "una_http_in_flight",
+        MetricKind::Gauge,
+        &[],
+        "Requests this process is answering now, up to `http.max_in_flight`. `/healthz` and `/readyz` aren't counted, nor is a request once its answer has started: an open WebSocket or a download in progress.",
+    ),
+    metric(
+        "una_http_shed_total",
+        MetricKind::Counter,
+        &["reason"],
+        "Requests refused before a handler ran, by `reason`: `process` when `http.max_in_flight` others were being answered (`503 overloaded`), `client` when their address alone held `http.max_in_flight_per_client` places (`429 rate_limited`).",
+    ),
+    metric(
         "una_db_pool_connections",
         MetricKind::Gauge,
         &["pool", "state"],
@@ -129,6 +141,12 @@ pub const METRICS: &[MetricSpec] = &[
         MetricKind::Histogram,
         &["kind"],
         "Time one run of a job took, in seconds.",
+    ),
+    metric(
+        "una_job_wait_seconds",
+        MetricKind::Histogram,
+        &["kind"],
+        "Time between a job becoming due and a worker starting it, in seconds, by job kind. A retry counts from the end of its backoff; a job taken back from a worker that stopped counts from when it was first due.",
     ),
     metric(
         "una_jobs",
@@ -185,10 +203,28 @@ pub const METRICS: &[MetricSpec] = &[
         "Entries dropped because the cache was full; a full cache starts over. Entries forgotten because their row changed aren't counted.",
     ),
     metric(
+        "una_timeline_fan_out_lag_seconds",
+        MetricKind::Histogram,
+        &[],
+        "Time from an activity being recorded to its last home inbox row being committed, in seconds. Recorded once for each run of the fan-out job, so a run that is retried or delivered twice counts again.",
+    ),
+    metric(
+        "una_timeline_inbox_rows_total",
+        MetricKind::Counter,
+        &["reason"],
+        "Home inbox rows fan-out wrote, by why the recipient gets the activity: `self` (its author), `followed` or `context` (a member of its group). A row is counted once however often the job runs.",
+    ),
+    metric(
         "una_realtime_connections",
         MetricKind::Gauge,
         &[],
         "WebSocket connections open on this process.",
+    ),
+    metric(
+        "una_realtime_refused_total",
+        MetricKind::Counter,
+        &["reason"],
+        "WebSocket connections this process turned away: `node` when it held `realtime.max_connections` (the handshake answered `503 overloaded`), `profile` when the profile had `realtime.max_connections_per_profile` (closed with 1013).",
     ),
     metric(
         "una_realtime_outbox_rows",
@@ -219,6 +255,13 @@ pub const METRICS: &[MetricSpec] = &[
 const DURATION_BUCKETS: &[f64] = &[
     0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0,
 ];
+
+/// Waits behind a queue: a backlog is minutes long, and buckets that stop
+/// at 30 s would say only that there is one.
+const WAIT_BUCKETS: &[f64] = &[
+    0.005, 0.025, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 300.0, 900.0, 3600.0,
+];
+const WAITS: &[&str] = &["una_job_wait_seconds", "una_timeline_fan_out_lag_seconds"];
 
 pub fn init_tracing(config: &TelemetryConfig, environment: Environment) -> anyhow::Result<()> {
     let filter = match std::env::var("RUST_LOG") {
@@ -252,8 +295,13 @@ pub fn init_tracing(config: &TelemetryConfig, environment: Environment) -> anyho
 /// Installs the process-wide Prometheus recorder and describes every
 /// metric to it.
 pub fn install_metrics() -> anyhow::Result<PrometheusHandle> {
-    let handle = PrometheusBuilder::new()
-        .set_buckets_for_metric(Matcher::Suffix("_seconds".into()), DURATION_BUCKETS)?
+    let mut builder = PrometheusBuilder::new()
+        .set_buckets_for_metric(Matcher::Suffix("_seconds".into()), DURATION_BUCKETS)?;
+    // A full name is matched before a suffix.
+    for name in WAITS {
+        builder = builder.set_buckets_for_metric(Matcher::Full((*name).into()), WAIT_BUCKETS)?;
+    }
+    let handle = builder
         .install_recorder()
         .context("installing the metrics recorder")?;
     for spec in METRICS {

@@ -73,3 +73,75 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The release image builds and runs: nothing else compiles the Dockerfile,
+  # so without this it rots until someone needs it. Nothing is pushed.
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: una
+          POSTGRES_PASSWORD: una
+          POSTGRES_DB: una
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U una -d una"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      # The job's containers share the host's network so they reach the
+      # service on localhost. The key is for this throwaway database only.
+      RUN: >-
+        docker run --network host
+        -e UNA_DATABASE__URL=postgres://una:una@localhost:5432/una
+        -e UNA_SECRET_KEY=ci-only-0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: una:ci
+          build-args: |
+            UNA_BUILD_COMMIT=${{ github.sha }}
+            UNA_BUILD_SOURCE=${{ github.server_url }}/${{ github.repository }}
+          # Layers only: the apt and toolchain layers come back, the cargo
+          # build runs again whenever the source changed.
+          cache-from: type=gha,scope=image
+          cache-to: type=gha,scope=image,mode=max
+      - name: The server and ffmpeg start, and not as root
+        # No pipes: a pipeline's status is its last command's, so a missing
+        # ffmpeg piped into `head` would pass.
+        run: |
+          docker run --rm una:ci --version
+          for tool in ffmpeg ffprobe; do
+            docker run --rm --entrypoint "$tool" una:ci -version > version.txt
+            head -n 1 version.txt
+          done
+          test "$(docker run --rm --entrypoint id una:ci -u)" != 0
+          docker run --rm --entrypoint sh una:ci -c 'touch data/writable'
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' una:ci)" = "${{ github.sha }}"
+      - name: It migrates, serves and reports its commit
+        run: |
+          $RUN --rm una:ci migrate
+          # Without --rm: a server that exits at start leaves its container,
+          # and with it the log the last step prints.
+          $RUN -d --name una una:ci serve
+          ready=
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/readyz > /dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          test -n "$ready"
+          curl -fsS http://localhost:8080/api/v1/system/info | tee info.json
+          test "$(jq -r .commit info.json)" = "${{ github.sha }}"
+      - name: Server log
+        if: failure()
+        run: docker logs una || true

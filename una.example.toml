@@ -33,7 +33,19 @@ admin_bind = "127.0.0.1:9464"  # /metrics and /healthz, without sign-in: keep it
 public_url = "http://localhost:8080"   # how clients reach this server; https turns secure cookies on
 # app_url = "http://localhost:3000"    # the web app, for links in emails; public_url when unset
 cors_origins = []              # other origins whose pages may call the API with cookies
-request_timeout_ms = 30000
+request_timeout_ms = 30000     # a request still unanswered by then gets 503 timeout
+# The most requests one process answers at once. One more is refused at once
+# with 503 overloaded and Retry-After, so a server that can't keep up answers
+# quickly instead of slowly. /healthz and /readyz are never refused, and an
+# open WebSocket or a download in progress doesn't count. 0 turns it off.
+max_in_flight = 512
+# The most of those one client address may hold (an IPv6 /64 is one client),
+# so a single client that opens many requests and never finishes them can't
+# have everyone else refused: one more from it gets 429 rate_limited. Behind
+# a proxy set trusted_proxy_hops, or every visitor is the proxy and shares
+# this. Many addresses together can still fill max_in_flight: limit
+# connections per address at the proxy as well. 0 turns it off.
+max_in_flight_per_client = 64
 body_limit_bytes = 2097152     # JSON bodies; uploads have media.max_upload_mb
 # docs = true                  # the API reference at /docs; on outside production when unset
 trusted_proxy_hops = 0         # proxies in front that append to X-Forwarded-For; 0 ignores the header
@@ -87,6 +99,15 @@ items_seconds = 60             # feed cards, items' media and links, profiles; a
 # signed-out one is closed with 4401, a switched profile with 4403). 30 when
 # unset.
 # check_seconds = 30
+# The most WebSocket connections one process holds. A handshake past it is
+# refused with 503 overloaded and Retry-After; open ones stay. Each costs
+# memory and a file descriptor, so raise the process's descriptor limit with
+# it. 0 for no limit.
+max_connections = 20000
+# The most of them one profile may have on one process (a tab or a device
+# each). One more is closed with 1013. Discovery states it to clients. 0 for
+# no limit.
+max_connections_per_profile = 8
 
 [mail]
 transport = "log"              # log (writes emails to the log) | smtp | capture (tests)

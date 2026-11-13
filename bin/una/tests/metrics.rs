@@ -125,6 +125,15 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
         let me = app.get("/api/v1/me/dashboard", &ana.auth).await;
         assert_eq!(me.status, StatusCode::OK, "{}", me.body);
     }
+    // A feed post, for what fan-out records.
+    let posted = app
+        .post(
+            "/api/v1/feed-posts",
+            &ana.auth,
+            json!({ "body_html": "<p>Hello</p>" }),
+        )
+        .await;
+    assert_eq!(posted.status, StatusCode::CREATED, "{}", posted.body);
     assert!(app.kernel.run_pending().await.unwrap() > 0);
 
     app.kernel.sample_metrics().await.unwrap();
@@ -264,6 +273,22 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
     assert!((90.0..150.0).contains(&pending), "{pending}");
     assert_eq!(scrape.value("una_realtime_connections", &[]), 1.0);
     assert_eq!(scrape.value("una_realtime_outbox_rows", &[]), 1.0);
+    // The socket was taken: nothing was turned away.
+    for reason in ["node", "profile"] {
+        assert_eq!(
+            scrape.value("una_realtime_refused_total", &[("reason", reason)]),
+            0.0
+        );
+    }
+    // The open socket holds no place among the requests in flight: its
+    // handshake was one, and is over.
+    assert_eq!(scrape.value("una_http_in_flight", &[]), 0.0);
+    for reason in ["process", "client"] {
+        assert_eq!(
+            scrape.value("una_http_shed_total", &[("reason", reason)]),
+            0.0
+        );
+    }
 
     // The pool is reported once, under the name of the primary's.
     let pools: BTreeSet<&str> = scrape
@@ -290,6 +315,18 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
         ("status", "200"),
     ];
     assert_eq!(scrape.value("una_http_requests_total", &dashboard), 2.0);
+    // Each job that ran had its wait recorded, and the post reached its
+    // author's inbox.
+    let waits: f64 = scrape
+        .named("una_job_wait_seconds_count")
+        .iter()
+        .map(|s| s.value)
+        .sum();
+    let runs: f64 = scrape.named("una_jobs_total").iter().map(|s| s.value).sum();
+    assert_eq!(waits, runs);
+    let own = [("reason", "self")];
+    assert_eq!(scrape.value("una_timeline_inbox_rows_total", &own), 1.0);
+    assert!(scrape.value("una_timeline_fan_out_lag_seconds_count", &[]) >= 1.0);
     assert!(
         scrape
             .named("una_jobs_total")

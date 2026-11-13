@@ -266,6 +266,13 @@ pub struct HttpConfig {
     /// Origins allowed to call the API from a browser with credentials.
     pub cors_origins: Vec<String>,
     pub request_timeout_ms: u64,
+    /// The most requests answered at once; one more is refused with `503
+    /// overloaded` rather than queued behind them. 0 means no limit.
+    pub max_in_flight: usize,
+    /// The most of them one client address may hold, so that no single
+    /// client fills the process: one more from it is refused with `429
+    /// rate_limited`. 0 means no limit.
+    pub max_in_flight_per_client: usize,
     pub body_limit_bytes: usize,
     /// Serve the interactive API reference at `/docs`. Defaults to on outside production.
     pub docs: Option<bool>,
@@ -315,6 +322,8 @@ impl Default for HttpConfig {
             public_url: "http://localhost:8080".into(),
             cors_origins: Vec::new(),
             request_timeout_ms: 30_000,
+            max_in_flight: 512,
+            max_in_flight_per_client: 64,
             body_limit_bytes: 2 * 1024 * 1024,
             docs: None,
             app_url: None,

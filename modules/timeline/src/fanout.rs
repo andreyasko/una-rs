@@ -103,6 +103,7 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
     };
     hint(&mut tx, &reached).await?;
     tx.commit().await?;
+    wrote("self", reached.len());
 
     // Then the inboxes, a batch per transaction: no statement writes more
     // than a batch of rows, and a retry writes only what is still missing.
@@ -141,6 +142,7 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
             let reached: Vec<Id> = page.reached.into_iter().map(Id::from_raw).collect();
             hint(&mut tx, &reached).await?;
             tx.commit().await?;
+            wrote("followed", reached.len());
             after = page.last_at.zip(page.last_id);
             if page.seen < batch || after.is_none() {
                 break;
@@ -169,9 +171,42 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
             .await?;
             hint(&mut tx, &reached).await?;
             tx.commit().await?;
+            wrote("context", reached.len());
         }
     }
+
+    record_lag(state.db().rw(), activity).await;
     Ok(())
+}
+
+/// Records how long after the activity its last inbox row was committed.
+/// The rows are in by now, so a failure here isn't the job's: failing it
+/// would run every batch again for a number, and the retry would report a
+/// lag with its own backoff in it.
+async fn record_lag(db: &sqlx::PgPool, activity: Id) {
+    // The database's clock for both ends, as the queue's ages use: a
+    // worker whose clock is off reports the same lag as the others.
+    let lag = sqlx::query_scalar!(
+        r#"SELECT GREATEST(EXTRACT(EPOCH FROM clock_timestamp() - created_at), 0)::float8 AS "lag!"
+           FROM activities WHERE id = $1"#,
+        activity.get()
+    )
+    .fetch_optional(db)
+    .await;
+    match lag {
+        Ok(Some(lag)) => metrics::histogram!("una_timeline_fan_out_lag_seconds").record(lag),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "fan-out lag not recorded"),
+    }
+}
+
+/// Counts inbox rows a committed batch added; rows that were already
+/// there aren't returned, so a second run adds nothing.
+fn wrote(reason: &'static str, rows: usize) {
+    if rows > 0 {
+        metrics::counter!("una_timeline_inbox_rows_total", "reason" => reason)
+            .increment(rows as u64);
+    }
 }
 
 /// Tells the reached profiles their home feed has something new. A hint

@@ -46,6 +46,49 @@ pub struct Hub {
     /// Where connections send item rounds to be answered in batches, while
     /// the batcher runs ([`batch_rounds`]).
     batcher: Mutex<Option<mpsc::UnboundedSender<Job>>>,
+    /// The most connections this node holds (`[realtime] max_connections`)
+    /// and the most of them one profile may have; 0 for no limit.
+    max: usize,
+    max_per_profile: usize,
+    /// Cancelled when the server stops: every connection then closes.
+    closing: CancellationToken,
+    /// Woken when the last connection leaves.
+    emptied: tokio::sync::Notify,
+}
+
+/// Why a connection wasn't taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Full {
+    /// This node holds as many connections as it may.
+    Node,
+    /// The profile has as many as one profile may.
+    Profile,
+}
+
+impl Full {
+    /// The `reason` label of `una_realtime_refused_total`.
+    pub(crate) fn reason(self) -> &'static str {
+        match self {
+            Self::Node => "node",
+            Self::Profile => "profile",
+        }
+    }
+}
+
+/// A connection's place in the hub, given back when it is dropped: when
+/// its session ends, or when the upgrade it was taken for never happens.
+pub(crate) struct Seat {
+    hub: Arc<Hub>,
+    profile: Id,
+    pub(crate) id: u64,
+    pub(crate) signals: mpsc::Receiver<Signal>,
+    pub(crate) changed: Arc<Changed>,
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        self.hub.leave(self.profile, self.id);
+    }
 }
 
 /// An item round for the batcher: what one connection holds that changed.
@@ -57,32 +100,105 @@ pub(crate) struct Job {
 
 impl Default for Hub {
     fn default() -> Self {
-        Self::new(8)
+        let limits = RealtimeConfig::default();
+        Self::new(
+            8,
+            limits.max_connections,
+            limits.max_connections_per_profile,
+        )
     }
 }
 
 impl Hub {
-    pub(crate) fn new(rounds: usize) -> Self {
+    pub(crate) fn new(rounds: usize, max: usize, max_per_profile: usize) -> Self {
+        // Exported from the start, so the first refusal is an increase
+        // from zero.
+        for full in [Full::Node, Full::Profile] {
+            metrics::counter!("una_realtime_refused_total", "reason" => full.reason()).increment(0);
+        }
         Self {
             next: AtomicU64::new(0),
             connections: Mutex::new(Connections::default()),
             rounds: Arc::new(tokio::sync::Semaphore::new(rounds.max(1))),
             batcher: Mutex::new(None),
+            max,
+            max_per_profile,
+            closing: CancellationToken::new(),
+            emptied: tokio::sync::Notify::new(),
         }
     }
 
-    pub(crate) fn join(&self, profile: Id) -> (u64, mpsc::Receiver<Signal>, Arc<Changed>) {
-        let (sender, receiver) = mpsc::channel(QUEUE);
+    /// Takes a place for a connection of `profile`, unless the node or the
+    /// profile has as many as it may. Counted and taken under one lock, so
+    /// handshakes arriving together can't pass a limit between them.
+    pub(crate) fn join(self: &Arc<Self>, profile: Id) -> std::result::Result<Seat, Full> {
+        let (sender, signals) = mpsc::channel(QUEUE);
         let changed = Arc::new(Changed::default());
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let mut c = self.lock();
-        c.senders.insert(id, sender);
-        c.changed.insert(id, changed.clone());
-        c.by_profile.entry(profile).or_default().insert(id);
-        (id, receiver, changed)
+        let id = {
+            let mut c = self.lock();
+            let full = if self.max != 0 && c.senders.len() >= self.max {
+                Some(Full::Node)
+            } else if self.max_per_profile != 0
+                && c.by_profile.get(&profile).map_or(0, HashSet::len) >= self.max_per_profile
+            {
+                Some(Full::Profile)
+            } else {
+                None
+            };
+            if let Some(full) = full {
+                drop(c);
+                metrics::counter!("una_realtime_refused_total", "reason" => full.reason())
+                    .increment(1);
+                return Err(full);
+            }
+            let id = self.next.fetch_add(1, Ordering::Relaxed);
+            c.senders.insert(id, sender);
+            c.changed.insert(id, changed.clone());
+            c.by_profile.entry(profile).or_default().insert(id);
+            id
+        };
+        Ok(Seat {
+            hub: self.clone(),
+            profile,
+            id,
+            signals,
+            changed,
+        })
     }
 
-    pub(crate) fn leave(&self, profile: Id, id: u64) {
+    /// The most connections one profile may have on this node; 0 for no
+    /// limit.
+    pub fn max_per_profile(&self) -> usize {
+        self.max_per_profile
+    }
+
+    /// Resolves once the server is stopping.
+    pub(crate) async fn closing(&self) {
+        self.closing.cancelled().await;
+    }
+
+    /// Tells every connection to close, and waits until they have, for as
+    /// long as `patience`: one in the middle of a round, or whose client
+    /// has stopped reading, isn't waited for beyond that.
+    pub(crate) async fn close_all(&self, patience: Duration) {
+        self.closing.cancel();
+        let emptied = async {
+            loop {
+                let left = self.emptied.notified();
+                tokio::pin!(left);
+                // Registered before counting, so a last leave between the
+                // count and the wait isn't missed.
+                left.as_mut().enable();
+                if self.connections() == 0 {
+                    return;
+                }
+                left.await;
+            }
+        };
+        let _ = tokio::time::timeout(patience, emptied).await;
+    }
+
+    fn leave(&self, profile: Id, id: u64) {
         let mut c = self.lock();
         c.senders.remove(&id);
         c.changed.remove(&id);
@@ -97,6 +213,9 @@ impl Hub {
             subscribers.remove(&id);
             !subscribers.is_empty()
         });
+        if c.senders.is_empty() {
+            self.emptied.notify_waiters();
+        }
     }
 
     pub(crate) fn subscribe(&self, id: u64, topic: &str) {
@@ -208,6 +327,18 @@ impl Hub {
     fn lock(&self) -> std::sync::MutexGuard<'_, Connections> {
         self.connections.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// How long a stopping server waits for its connections to take their
+/// close frame. Well inside the time a process is given to stop.
+const CLOSE_PATIENCE: Duration = Duration::from_secs(5);
+
+/// Closes every connection with 1012 when the server stops, so clients
+/// know to come back rather than find out from a dead socket. The process
+/// waits for this task, which is what gives the frames time to be written.
+pub(crate) async fn close_on_shutdown(state: AppState, shutdown: CancellationToken) {
+    shutdown.cancelled().await;
+    state.ext::<Hub>().close_all(CLOSE_PATIENCE).await;
 }
 
 pub(crate) async fn listen(state: AppState, shutdown: CancellationToken) {
@@ -334,5 +465,70 @@ pub(crate) fn dispatch_envelope(hub: &Hub, payload: &str) {
             }
         }
         Err(e) => tracing::warn!(error = %e, "ignoring a malformed realtime message"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn profile(n: i64) -> Id {
+        Id::from_raw(n)
+    }
+
+    /// The node's limit and the profile's are each held, a place given
+    /// back is taken again, and 0 is no limit.
+    #[test]
+    fn places_are_limited_by_node_and_by_profile() {
+        let hub = Arc::new(Hub::new(1, 3, 2));
+        let first = hub.join(profile(1)).ok().unwrap();
+        let _second = hub.join(profile(1)).ok().unwrap();
+        assert_eq!(hub.join(profile(1)).err(), Some(Full::Profile));
+        let _other = hub.join(profile(2)).ok().unwrap();
+        // The node is full now, which is said before the profile's limit:
+        // the handshake can still be answered then.
+        assert_eq!(hub.join(profile(2)).err(), Some(Full::Node));
+        assert_eq!(hub.join(profile(1)).err(), Some(Full::Node));
+        assert_eq!(hub.connections(), 3);
+
+        drop(first);
+        assert_eq!(hub.connections(), 2);
+        let _again = hub.join(profile(1)).ok().unwrap();
+        assert_eq!(hub.join(profile(3)).err(), Some(Full::Node));
+
+        let open = Arc::new(Hub::new(1, 0, 0));
+        let seats: Vec<Seat> = (0..50)
+            .map(|_| open.join(profile(1)).ok().unwrap())
+            .collect();
+        assert_eq!(open.connections(), seats.len());
+    }
+
+    /// Stopping waits for the connections to leave, and no longer than it
+    /// was told to for one that doesn't.
+    #[tokio::test(start_paused = true)]
+    async fn closing_waits_for_connections_to_leave() {
+        let hub = Arc::new(Hub::new(1, 0, 0));
+        let seat = hub.join(profile(1)).ok().unwrap();
+        let leaving = tokio::spawn({
+            let hub = hub.clone();
+            async move {
+                hub.closing().await;
+                drop(seat);
+            }
+        });
+        let started = Instant::now();
+        hub.close_all(Duration::from_secs(5)).await;
+        leaving.await.unwrap();
+        assert_eq!(hub.connections(), 0);
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        let stuck = Arc::new(Hub::new(1, 0, 0));
+        let _seat = stuck.join(profile(1)).ok().unwrap();
+        let started = Instant::now();
+        stuck.close_all(Duration::from_secs(5)).await;
+        assert_eq!(started.elapsed(), Duration::from_secs(5));
+        assert_eq!(stuck.connections(), 1);
     }
 }

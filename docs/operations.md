@@ -1,5 +1,25 @@
 # Operating a server
 
+## The image
+
+The root `Dockerfile` builds the one server image: `una` on Debian slim with `ffmpeg` and `ffprobe` beside it, for `linux/amd64`. CI builds it on every pull request, starts it against a database and pushes nothing; no registry holds it yet.
+
+```bash
+docker build \
+  --build-arg UNA_BUILD_COMMIT=$(git rev-parse HEAD) \
+  --build-arg UNA_BUILD_VERSION=0.5.0 \
+  -t una .
+```
+
+- **The commit is an argument** because `.git` isn't in the build context. With it, `/api/v1/system/info` answers `commit` and the image carries `org.opencontainers.image.revision`; without it both are empty. `UNA_BUILD_VERSION` and `UNA_BUILD_SOURCE` only fill the `version` and `source` labels.
+- **One image, three commands.** The command is `serve` unless you give another: run `migrate` once per release before the new servers start, `serve` for the API and `worker` for jobs, events and cron. `serve --with-worker --migrate` does all three in one process, for a site on one machine.
+- **Configuration is the environment**: `UNA_DATABASE__URL`, `UNA_SECRET_KEY` and the rest of `una.production.example.toml` as `UNA_<SECTION>__<KEY>`, or a file mounted and named by `UNA_CONFIG`. The image sets `UNA_ENVIRONMENT=production`, `UNA_HTTP__BIND=0.0.0.0:8080` and keeps the admin listener on loopback.
+- **It doesn't run as root.** The user is `una`, uid and gid 65532, and the working directory is `/var/lib/una`. With `media.backend = "local"` files land in `/var/lib/una/data/media`: mount a volume at `/var/lib/una/data`. A named volume takes the directory's owner from the image; a host directory must be writable by 65532.
+- **Coming from the 0.5 image, move the volume.** That image ran in `/home/nonroot`, so a site with local media has its files in a volume mounted at `/home/nonroot/data`. Mount the same volume at `/var/lib/una/data` instead, or set `UNA_MEDIA__LOCAL_PATH` to an absolute path inside wherever it is mounted. The uid is the same, so the files stay writable. Left where it was, the server finds none of the old files and writes new ones into the container, where they go with it.
+- **Probes.** `serve` answers `GET /healthz` (liveness) and `GET /readyz` (readiness: the database answers and the process can make ids) on port 8080. A `worker` has no such port: its only probe is `GET /healthz` on the admin listener, which the image binds to loopback, so set `UNA_HTTP__ADMIN_BIND` to an address the orchestrator reaches (and nobody else: `/metrics` is there too). The image has no `HEALTHCHECK` and no `curl` or `wget` to write one with; probe from outside the container.
+- **Video needs the worker to have ffmpeg**, which this image does. A worker without it logs a warning and serves the uploaded file as it came.
+- **Railway builds `deploy/railway/una.Dockerfile` instead.** It differs in running as root, because Railway mounts volumes as root, and in its command, `serve --with-worker --migrate`.
+
 ## Metrics
 
 Every `una serve` and `una worker` process exports Prometheus metrics at `/metrics` on the admin listener (`http.admin_bind`, `127.0.0.1:9464` by default). The listener asks for no sign-in, so bind it to an address only the monitoring network reaches. One-off commands (`una migrate`, `una import`, `una seed`) export nothing.
@@ -10,10 +30,13 @@ The names and labels below are what dashboards and alerts are built on. A releas
 |---|---|---|---|
 | `una_http_requests_total` | counter | `method`, `route`, `status` | Requests answered, by method, route template (`unmatched` when no route fits) and status code. |
 | `una_http_request_duration_seconds` | histogram | `method`, `route`, `status` | Time taken to answer a request, in seconds. |
+| `una_http_in_flight` | gauge | - | Requests this process is answering now, up to `http.max_in_flight`. `/healthz` and `/readyz` aren't counted, nor is a request once its answer has started: an open WebSocket or a download in progress. |
+| `una_http_shed_total` | counter | `reason` | Requests refused before a handler ran, by `reason`: `process` when `http.max_in_flight` others were being answered (`503 overloaded`), `client` when their address alone held `http.max_in_flight_per_client` places (`429 rate_limited`). |
 | `una_db_pool_connections` | gauge | `pool`, `state` | Open connections of this process's pools: `pool` is `rw` (the primary), `ro` (the replica, when one is configured) or `direct` (past the pooler), `state` is `idle` or `in_use`. |
 | `una_db_pool_max_connections` | gauge | `pool` | The most connections the pool opens. Requests wait for a connection once `in_use` reaches it. |
 | `una_jobs_total` | counter | `kind`, `outcome` | Job runs by job kind and outcome: `ok`, `retry` (failed and queued again) or `dead` (failed for the last time). |
 | `una_job_duration_seconds` | histogram | `kind` | Time one run of a job took, in seconds. |
+| `una_job_wait_seconds` | histogram | `kind` | Time between a job becoming due and a worker starting it, in seconds, by job kind. A retry counts from the end of its backoff; a job taken back from a worker that stopped counts from when it was first due. |
 | `una_jobs` | gauge | `status` | Jobs in the queue: `queued` (due now), `scheduled` (due later, among them retries waiting out their backoff), `running` and `dead`. Each count stops at 100000. |
 | `una_jobs_oldest_due_seconds` | gauge | - | How long the job that has been due longest has waited for a worker, in seconds; 0 when nothing is due. |
 | `una_outbox_pending` | gauge | - | Events written and not yet handed to their subscribers as jobs. The count stops at 100000. |
@@ -23,7 +46,10 @@ The names and labels below are what dashboards and alerts are built on. A releas
 | `una_cache_lookups_total` | counter | `cache`, `outcome` | Entries asked of an in-memory cache, by cache and outcome: `hit` or `miss`. A cache that is turned off counts nothing. |
 | `una_cache_entries` | gauge | `cache` | Entries the cache holds in this process. |
 | `una_cache_evictions_total` | counter | `cache` | Entries dropped because the cache was full; a full cache starts over. Entries forgotten because their row changed aren't counted. |
+| `una_timeline_fan_out_lag_seconds` | histogram | - | Time from an activity being recorded to its last home inbox row being committed, in seconds. Recorded once for each run of the fan-out job, so a run that is retried or delivered twice counts again. |
+| `una_timeline_inbox_rows_total` | counter | `reason` | Home inbox rows fan-out wrote, by why the recipient gets the activity: `self` (its author), `followed` or `context` (a member of its group). A row is counted once however often the job runs. |
 | `una_realtime_connections` | gauge | - | WebSocket connections open on this process. |
+| `una_realtime_refused_total` | counter | `reason` | WebSocket connections this process turned away: `node` when it held `realtime.max_connections` (the handshake answered `503 overloaded`), `profile` when the profile had `realtime.max_connections_per_profile` (closed with 1013). |
 | `una_realtime_outbox_rows` | gauge | - | Realtime messages waiting in the database to be relayed over Valkey; 0 without Valkey. The count stops at 100000. |
 | `una_realtime_relayed_rows_total` | counter | - | Rows this process took from that table and published. |
 | `una_realtime_published_total` | counter | - | Messages this process published over Valkey. |
@@ -31,10 +57,10 @@ The names and labels below are what dashboards and alerts are built on. A releas
 
 ### Reading them
 
-- **Counters and histograms are per process.** Add them up across processes: `sum(rate(una_http_requests_total[5m]))`. A histogram's buckets run from 1 ms to 30 s.
+- **Counters and histograms are per process.** Add them up across processes: `sum(rate(una_http_requests_total[5m]))`. A histogram's buckets run from 1 ms to 30 s; those of the two waits, `una_job_wait_seconds` and `una_timeline_fan_out_lag_seconds`, from 5 ms to an hour.
 - **Pool, cache and connection gauges are per process too.** Each process has its own pools, caches and sockets; add them up or look at the worst one.
 - **Queue gauges describe the database, and every process reports the same numbers.** Take `max`, not `sum`, of `una_jobs`, `una_jobs_oldest_due_seconds`, `una_outbox_pending`, `una_outbox_oldest_pending_seconds` and `una_realtime_outbox_rows`.
-- **Gauges are read every 15 seconds.** Two scrapes inside that interval see the same value. If the database doesn't answer, the queue gauges keep their last values and the process logs a warning.
+- **Gauges are read every 15 seconds**, except `una_http_in_flight`, which is exact at every scrape. Two scrapes inside that interval see the same value. If the database doesn't answer, the queue gauges keep their last values and the process logs a warning.
 - **Counts stop at 100000.** A queue gauge at 100000 means "at least that many". The ages keep growing, so alert on the ages.
 - **Ages use the database's clock** for both ends, so a process whose clock is off reports the same age as the others.
 - **`route` is the route's template**, such as `/api/v1/posts/{id}`, never the path someone asked for. No label carries an id.
@@ -42,12 +68,31 @@ The names and labels below are what dashboards and alerts are built on. A releas
 ### What to watch
 
 - `una_jobs_oldest_due_seconds` rising means the workers aren't keeping up, or none is running. Jobs are normally claimed within a second of being due.
+- `una_job_wait_seconds` says the same per job kind and after the fact: which kinds waited, and for how long, once they ran.
+- `una_timeline_fan_out_lag_seconds` is how far home feeds run behind posting: the event's wait in the outbox, the fan-out job's wait in the queue and the writing of the inbox rows together. An activity sent to nobody but its author still counts, so the low buckets are mostly those; look at the high quantiles. `rate(una_timeline_inbox_rows_total[5m])` is the inbox write rate that goes with it.
 - `una_outbox_oldest_pending_seconds` rising means events aren't becoming jobs: feeds, notifications and search fall behind writes by that much. Only worker processes dispatch events.
 - `una_jobs{status="dead"}` above zero means a job failed every attempt. The rows stay in `jobs` with their `last_error`.
-- `una_db_pool_connections{pool="rw",state="in_use"}` staying at `una_db_pool_max_connections` means requests wait for a connection, up to `database.acquire_timeout_ms`.
+- `una_db_pool_connections{pool="rw",state="in_use"}` staying at `una_db_pool_max_connections` means requests wait for a connection, up to `database.acquire_timeout_ms`, and those that get none answer `503 overloaded`.
+- `rate(una_http_shed_total{reason="process"}[5m])` above zero means the process is refusing requests: `una_http_in_flight` has reached `http.max_in_flight`. With `reason="client"` it is one address being held to its share while the others are answered. See [Overload](#overload).
 - `una_cache_evictions_total` rising steadily means a cache is too small for the site: it empties itself each time it fills.
 - `una_realtime_outbox_rows` staying above zero means no process relays to Valkey; clients still catch up on their next round.
 - `una_node_reserved_seconds` falling below 20 means the process can't renew its node id's reservation. Either it can't reach the database at `database.direct_url` (after a failover, check that the address followed the primary as `database.url` did), or the database isn't answering, or `database.url` doesn't show what `direct_url` acknowledged (the two reach different servers, or the pooler isn't letting the one connection kept for this check through). The log says which: `can't renew the node id reservation` with the host it tried, or `database.url doesn't show the node id reservation`. `una_node_id` at -1 means it holds no node id and answers writes with `503 ids_unavailable`. `/readyz` answers 503 for as long as the process could make no id: without a node id, and with one whose reservation has run out. See [Node ids](#node-ids).
+
+### Overload
+
+A process answers at most `http.max_in_flight` requests at once (512 unless set; 0 for no limit). One more is refused at once with `503`, code `overloaded` and `Retry-After: 1`, and counted in `una_http_shed_total`; it isn't queued, so the requests already in flight aren't slowed further and the client knows within milliseconds to come back or go to another process.
+
+- `/healthz` and `/readyz` are never refused, and `/readyz` asks the database over a connection requests never take, so it doesn't wait behind them. A busy process stays in rotation and isn't restarted for being busy. A database that doesn't answer `/readyz` within 2 seconds still makes the process unready.
+- **One client address holds at most `http.max_in_flight_per_client` places** (64 unless set; 0 for no limit). One more request from it is refused with `429`, code `rate_limited` and `Retry-After: 1`, while everyone else is still answered. A place is taken before a handler runs, so before a route's own rate limit and while a request body is still arriving; without the share, one client opening requests it never finishes would have every other refused. An IPv6 /64 counts as one client.
+- **The share is by address, so the address has to be the client's.** Behind a proxy set `http.trusted_proxy_hops`, or every visitor arrives from the proxy's address and they share 64 places between them. Many addresses together can still fill the process: limit connections per address at the proxy too, and have it time out a request whose body doesn't arrive.
+- A place is held until the answer starts. An open WebSocket holds none after its handshake, and a download holds none while its body is sent.
+- The same `503 overloaded` is what a request answers when no database connection came free within `database.acquire_timeout_ms`.
+- A request not answered within `http.request_timeout_ms` gets `503`, code `timeout`, `Retry-After: 5`. Its handler is stopped where it was; what it had committed stays.
+- Requests show in `una_http_requests_total` with their status in all four cases (`503`, and `429` for a client over its share), under the route they asked for, or `route="unmatched"` when the path fits no route.
+- WebSockets have their own limits, since an open one is no request in flight. A process holds at most `realtime.max_connections` (20000 unless set; 0 for no limit): a handshake past it answers `503 overloaded` with `Retry-After: 5`, and open sockets stay. One profile has at most `realtime.max_connections_per_profile` on a process (8 unless set): one more is closed with 1013. Both are counted in `una_realtime_refused_total`, and `una_realtime_connections` shows how near the first limit a process is. Each socket holds a file descriptor: the process's limit (`ulimit -n`) has to be above `max_connections` with room for the database and the requests.
+- A process told to stop (SIGTERM or an interrupt) closes its sockets with 1012 and waits up to 5 seconds for them to take it, inside the 35 seconds it gives its background work. Clients reconnect to whichever process is up; one that is killed outright just drops them, and they reconnect all the same.
+
+Pick `max_in_flight` from what the database can serve: each request in flight holds a connection for part of its time, so a cap far above `database.max_connections` only moves the wait from this limit to the pool. Shedding that doesn't stop means more processes or a larger database, not a higher cap.
 
 ### Caches
 
@@ -80,7 +125,7 @@ What keeps ids unique is the two bounds, both of them values the database return
 
 Where a row starts is part of that. `una migrate` creates the rows; on a database no process ever started on they start at zero, since nothing was stamped, and the first start waits for no clock. On a site upgraded from 0.5 they start at the database's time when the migration ran, which bounds what the processes with hand-set node ids stamped before it (docs/upgrade.md). A process on a host whose clock is behind that, or behind what an earlier holder reserved, waits for its clock to pass it; when the wait is longer than a start is given, the start fails and says how far `this host's clock is … behind the database server's`. Correct the clock; nothing in the table needs changing.
 
-The statements go to `database.direct_url` when it is set (to `database.url` otherwise), one short statement each on a connection from the direct pool, with a 1.5 second limit. Before a reservation is used it is read back over `database.url` as well, and only what that answer shows is used: if the two addresses ever reach different servers, the process stops getting new reservations rather than stamp ids one server reserved into another. The read-back has a connection of its own to `database.url`, one per process beside `database.max_connections` and through the pooler when there is one, so requests waiting for connections in the process never hold it up.
+The statements go to `database.direct_url` when it is set (to `database.url` otherwise), one short statement each on a connection from the direct pool, with a 1.5 second limit. Before a reservation is used it is read back over `database.url` as well, and only what that answer shows is used: if the two addresses ever reach different servers, the process stops getting new reservations rather than stamp ids one server reserved into another. The read-back has a connection of its own to `database.url`, and `/readyz` has another: two per process beside `database.max_connections`, through the pooler when there is one, so requests waiting for connections in the process never hold either up.
 
 Behind PgBouncer in transaction mode that connection is a client like any other: its statement queues for the same server connections requests use. The read-back only gates moving the reservation forward, so a late answer is waited for rather than given up: renewals go on every 2 seconds meanwhile, and the answer is used when it comes, for what had been acknowledged when it was sent. That holds while the process has 15 seconds or more reserved; with less, or after 15 seconds without an answer, the read is given up at the 1.5 second limit and sent again on a new connection, which is what a connection that died needs and what a queue punishes. So a pooler whose clients wait up to about 13 seconds for a server connection costs nothing but a shorter reservation (`una_node_reserved_seconds` falls by the wait), and one where they wait longer stops ids, `503 ids_unavailable`, until the queue is shorter: by then requests have been failing at `database.acquire_timeout_ms` for a while. If that can happen, give `una`'s database user a `reserve_pool_size` in PgBouncer, or size `default_pool_size` so the processes' `database.max_connections` together, and one more each, fit.
 

@@ -32,7 +32,7 @@ use una_kernel::{AppState, Config as ServerConfig};
 use crate::{CHANNEL, Hub, ITEMS_CHANNEL, dispatch_envelope, dispatch_items};
 
 /// `[realtime]` in the server's configuration.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RealtimeConfig {
     /// `redis://host:port`: servers exchange realtime messages over Valkey
@@ -42,6 +42,23 @@ pub struct RealtimeConfig {
     /// place of `PING_EVERY`; discovery states it as `ping_seconds`. Tests
     /// set it too, as they can't wait half a minute.
     pub check_seconds: Option<u64>,
+    /// The most WebSocket connections one process holds; a handshake past
+    /// it answers `503 overloaded`. 0 for no limit.
+    pub max_connections: usize,
+    /// The most of them one profile may have on one process; one more is
+    /// closed with 1013. 0 for no limit.
+    pub max_connections_per_profile: usize,
+}
+
+impl Default for RealtimeConfig {
+    fn default() -> Self {
+        Self {
+            valkey_url: None,
+            check_seconds: None,
+            max_connections: 20_000,
+            max_connections_per_profile: 8,
+        }
+    }
 }
 
 /// Prepares the database connections for the configured transport: call it

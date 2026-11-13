@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
-# una-rs on Railway. Unlike the root Dockerfile: no BuildKit cache mounts
-# (Railway wants its own cache ids), ffmpeg in the image for video
-# transcoding, and root, so the process can write to a mounted volume.
+# una-rs on Railway. Unlike the root Dockerfile, which is the release image:
+# no BuildKit cache mounts (Railway wants its own cache ids), root, so the
+# process can write to a volume Railway mounts as root, and one process that
+# serves, runs jobs and migrates.
 
 FROM rust:1.99-slim-bookworm AS build
 RUN apt-get update \

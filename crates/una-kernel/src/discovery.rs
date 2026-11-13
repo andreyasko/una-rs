@@ -20,6 +20,9 @@ pub struct RealtimeLimits {
     pub max_cursor_bytes: u32,
     /// Seconds between the server's pings.
     pub ping_seconds: u32,
+    /// Connections one profile may have open on one server; 0 for no
+    /// limit. One more is closed at once with 1013.
+    pub max_connections_per_profile: u32,
 }
 
 /// Registered by the realtime module with `Registrar::extension`.

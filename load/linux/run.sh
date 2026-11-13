@@ -5,7 +5,8 @@
 set -e
 DB=${DB:-postgres://una:una@postgres:5432/una_seed}
 export UNA_ENVIRONMENT=development UNA_DATABASE__URL=$DB UNA_DATABASE__MAX_CONNECTIONS=40 \
-    UNA_TELEMETRY__LOG_FILTER=warn UNA_MAIL__TRANSPORT=capture
+    UNA_TELEMETRY__LOG_FILTER=warn UNA_MAIL__TRANSPORT=capture \
+    UNA_HTTP__MAX_IN_FLIGHT_PER_CLIENT=0
 if [ "$TRANSPORT" = valkey ]; then export UNA_REALTIME__VALKEY_URL=redis://valkey:6379; fi
 UNA_NODE_ID=21 UNA_HTTP__BIND=127.0.0.1:8181 UNA_HTTP__ADMIN_BIND=127.0.0.1:9481 una serve --with-worker --migrate &
 P1=$!

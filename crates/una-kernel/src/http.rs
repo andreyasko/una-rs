@@ -7,7 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{ConnectInfo, FromRequest, FromRequestParts};
 use axum::http::request::Parts;
-use axum::http::{HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{Extensions, HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use una_core::{Error, FieldError};
@@ -320,13 +320,24 @@ impl FromRequestParts<AppState> for ClientIp {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let peer = parts
-            .extensions
+        Ok(Self::of(
+            &parts.headers,
+            &parts.extensions,
+            state.config().http.trusted_proxy_hops,
+        ))
+    }
+}
+
+impl ClientIp {
+    /// The address a request came from, read from its parts: for
+    /// middleware, which runs before any extractor does. `hops` is
+    /// `http.trusted_proxy_hops`.
+    pub fn of(headers: &HeaderMap, extensions: &Extensions, hops: usize) -> Self {
+        let peer = extensions
             .get::<ConnectInfo<SocketAddr>>()
             .map(|c| c.0.ip());
-        let hops = state.config().http.trusted_proxy_hops;
         if hops == 0 {
-            if parts.headers.contains_key("x-forwarded-for") {
+            if headers.contains_key("x-forwarded-for") {
                 static WARNED: std::sync::Once = std::sync::Once::new();
                 WARNED.call_once(|| {
                     tracing::warn!(
@@ -335,10 +346,9 @@ impl FromRequestParts<AppState> for ClientIp {
                     );
                 });
             }
-            return Ok(Self(peer));
+            return Self(peer);
         }
-        let forwarded: Vec<&str> = parts
-            .headers
+        let forwarded: Vec<&str> = headers
             .get_all("x-forwarded-for")
             .iter()
             .filter_map(|v| v.to_str().ok())
@@ -351,11 +361,9 @@ impl FromRequestParts<AppState> for ClientIp {
             .and_then(|i| forwarded.get(i))
             .and_then(|v| v.parse().ok())
             .or(peer);
-        Ok(Self(ip))
+        Self(ip)
     }
-}
 
-impl ClientIp {
     /// A stable string for rate-limit keys.
     pub fn key(&self) -> String {
         self.0

@@ -32,6 +32,14 @@ use super::*;
 /// the session acts as another profile (reconnect at once). A suspended
 /// account's session stays connected with the roles it has left, as the
 /// handshake would admit it.
+///
+/// A server holding as many connections as it may (`[realtime]
+/// max_connections`) answers the handshake `503 overloaded` with
+/// `Retry-After`. A profile that already has as many as one profile may
+/// (discovery's `max_connections_per_profile`) is upgraded and closed at
+/// once with 1013: a browser can't read a refused handshake's status, and
+/// this refusal is one its client must tell from a server that is down. A
+/// server that is stopping closes every socket with 1012.
 #[utoipa::path(
     get, path = "/realtime", tag = "realtime", operation_id = "connectRealtime",
     responses((status = 101, description = "Switched to the WebSocket protocol.")),
@@ -51,14 +59,43 @@ pub(crate) async fn connect(
     {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "origin_not_allowed"));
     }
-    viewer.require_profile()?;
-    Ok(upgrade
+    let profile = viewer.require_profile()?;
+    // The place is taken now, not after the upgrade: handshakes arriving
+    // together are counted one by one, and none is admitted here to be
+    // turned away a moment later.
+    let seat = match state.ext::<Hub>().join(profile) {
+        Ok(seat) => Ok(seat),
+        Err(Full::Node) => {
+            return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "overloaded")
+                .with_detail("This server has as many connections open as it takes.")
+                .retry_after(FULL_RETRY_SECS));
+        }
+        Err(Full::Profile) => Err(()),
+    };
+    let upgrade = upgrade
         .max_message_size(MAX_MESSAGE)
         // Frames are small and written as they're made: the library's
         // 128 KiB buffers would cost each connection a quarter megabyte.
         .read_buffer_size(READ_BUFFER)
-        .write_buffer_size(0)
-        .on_upgrade(move |socket| session(state, viewer, socket)))
+        .write_buffer_size(0);
+    Ok(match seat {
+        Ok(seat) => upgrade.on_upgrade(move |socket| session(state, viewer, seat, socket)),
+        Err(()) => {
+            upgrade.on_upgrade(|socket| close(socket, CLOSE_TRY_LATER, TOO_MANY_CONNECTIONS))
+        }
+    })
+}
+
+/// Seconds a client refused by a full server is asked to wait: places come
+/// free as others disconnect, which is slower than a request finishing.
+const FULL_RETRY_SECS: u64 = 5;
+
+async fn close(mut socket: WebSocket, code: u16, reason: &'static str) {
+    let frame = CloseFrame {
+        code,
+        reason: reason.into(),
+    };
+    let _ = socket.send(Message::Close(Some(frame))).await;
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,12 +166,11 @@ impl Due {
     }
 }
 
-async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
-    let Some(profile) = viewer.profile_id else {
-        return;
-    };
+async fn session(state: AppState, mut viewer: Viewer, mut seat: Seat, mut socket: WebSocket) {
     let hub = state.ext::<Hub>();
-    let (id, mut signals, changed) = hub.join(profile);
+    let id = seat.id;
+    let changed = seat.changed.clone();
+    let signals = &mut seat.signals;
     let mut ping = tokio::time::interval(ping_every(&state));
     ping.tick().await;
     let mut stream: Option<Stream> = None;
@@ -147,6 +183,10 @@ async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
         // Set to close the socket once this turn's frame is sent.
         let mut closing: Option<(u16, &'static str)> = None;
         let outgoing: Option<String> = tokio::select! {
+            () = hub.closing() => {
+                closing = Some((CLOSE_RESTARTING, "restarting"));
+                None
+            },
             signal = signals.recv() => match signal {
                 Some(Signal::Hint(text)) => {
                     if stream.is_some() {
@@ -335,15 +375,10 @@ async fn session(state: AppState, mut viewer: Viewer, mut socket: WebSocket) {
             break;
         }
         if let Some((code, reason)) = closing {
-            let frame = CloseFrame {
-                code,
-                reason: reason.into(),
-            };
-            let _ = socket.send(Message::Close(Some(frame))).await;
+            close(socket, code, reason).await;
             break;
         }
     }
-    hub.leave(profile, id);
 }
 
 async fn sleep_until(at: Option<Instant>) {

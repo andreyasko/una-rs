@@ -11,7 +11,9 @@ UNA_DATABASE__URL=postgres://una:una@localhost:55432/una_load una seed --people 
 ```
 
 Then run the server against that database (a release build, with a worker)
-and a scenario:
+and a scenario. A load tool is one client address, so start the server with
+`UNA_HTTP__MAX_IN_FLIGHT_PER_CLIENT=0`: otherwise more than 64 requests at
+once from it answer `429`, and what is measured is that limit.
 
 ```bash
 k6 run -e BASE=http://localhost:8080 -e PEOPLE=1000000 feeds.js

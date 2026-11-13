@@ -5,3 +5,14 @@ una.toml
 # The clients build their own images.
 neo
 .claude
+# Local media, and tooling the server isn't compiled from; api/node_modules
+# alone is over a hundred megabytes of context.
+data
+api
+parity
+# Read by tests only, so an edit to them needn't rebuild the server.
+docs
+.github
+deploy
+Dockerfile
+.dockerignore

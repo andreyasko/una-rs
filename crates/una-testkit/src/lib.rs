@@ -304,6 +304,12 @@ impl TestApp {
         self.kernel.state()
     }
 
+    /// Tells the background tasks to stop, as a signal tells a server's:
+    /// for tests of what stopping does. Nothing runs them again.
+    pub fn shut_down(&self) {
+        self.shutdown.cancel();
+    }
+
     /// Runs queued jobs, then returns every email sent so far.
     pub async fn emails(&self) -> Vec<SentEmail> {
         self.kernel.run_pending().await.unwrap();

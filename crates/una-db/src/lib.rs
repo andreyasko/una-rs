@@ -93,7 +93,9 @@ pub struct Db {
     rw: PgPool,
     ro: PgPool,
     direct: PgPool,
-    /// One connection to where `rw` connects, which requests never take.
+    /// Connections to where `rw` connects, which requests never take: one
+    /// for the node id's read-back and one for readiness, so neither waits
+    /// for the other.
     aside: PgPool,
     /// How a migration run connects: as the direct pool does, without the
     /// cap on a statement.
@@ -145,7 +147,7 @@ impl Db {
             .acquire_timeout(Duration::from_millis(config.acquire_timeout_ms))
             .connect_lazy_with(direct_options(config, application_name)?);
         let aside = PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(2)
             .min_connections(0)
             .acquire_timeout(Duration::from_millis(config.acquire_timeout_ms))
             .connect_lazy_with((*rw.connect_options()).clone());
@@ -243,7 +245,7 @@ impl Db {
     }
 
     /// The database requests write to, over a connection they never
-    /// queue for: for the one check that must see what they see and can't
+    /// queue for: for the checks that must see what they see and can't
     /// wait behind them. Through the pooler, when there is one.
     pub fn aside(&self) -> &PgPool {
         &self.aside
@@ -429,8 +431,15 @@ impl Db {
             .connect_lazy_with((*self.direct.connect_options()).clone())
     }
 
+    /// Whether the database requests write to answers. Asked aside from
+    /// them: a pool with every connection taken means a busy process, and
+    /// readiness that queued behind requests would take it out of rotation
+    /// for being busy.
     pub async fn ping(&self) -> Result<(), sqlx::Error> {
-        sqlx::query("SELECT 1").execute(&self.rw).await.map(|_| ())
+        sqlx::query("SELECT 1")
+            .execute(&self.aside)
+            .await
+            .map(|_| ())
     }
 }
 

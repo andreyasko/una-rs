@@ -73,8 +73,8 @@ The promise only holds for clients that are written to tolerate additions.
   what each one does today. Never send back a value the server didn't give
   you.
 - **Unknown problem codes:** act on the HTTP status. `4xx` means don't
-  retry unchanged, `409` and `429` mean retry later (honour `Retry-After`),
-  `5xx` means retry with backoff. Show a generic message for the status;
+  retry unchanged, `409`, `429` and `503` mean retry later (honour
+  `Retry-After`), other `5xx` mean retry with backoff. Show a generic message for the status;
   localize by `code` only when the code is known. `ProblemCode` in the
   document lists the codes of the release it was generated from, not every
   code a later server can send.
@@ -217,7 +217,11 @@ una-rs `/api/v2`.
   act on (0.5e): `4401` session ended (signed out or expired, so the
   handshake would answer `401`: ask `/me`), `4403` profile changed (reconnect at once), `4400` after
   `unsupported_protocol` (don't reconnect), `1011` when the session couldn't
-  be read twice in a row (reconnect with backoff).
+  be read twice in a row (reconnect with backoff). Since 0.6: `1012` when
+  the server is stopping (reconnect with backoff) and `1013` when the
+  profile has as many connections on that server as one profile may
+  (reconnect slowly). A server holding as many connections as it takes
+  refuses the handshake with `503 overloaded` and `Retry-After`.
 - Server frames are an open set, `{"type": ..., "data": ...}`. NEO and
   Studio already ignore types they don't know.
 - The `sync` frame's `data` is `SyncResponse` from `openapi.json`, so it
@@ -243,7 +247,7 @@ una-rs `/api/v2`.
   policy they stay as they are in `/api/v1`; renaming them means sending
   both names for a deprecation period.
 - A server that shuts down closes its sockets with `1012` (reconnect with
-  backoff). Not done: sockets drop when the server stops.
+  backoff). Done in 0.6.
 
 ## Discovery
 
@@ -261,7 +265,7 @@ to ask. It answers:
 - `server`: the semver version.
 - `modules`: the enabled ones.
 - `realtime`: the path, the protocol versions and the limits (frame size,
-  holds, topics).
+  holds, topics, connections per profile).
 - `min_client`: per client family, the oldest version the server still
   works with, so an old app can tell its user to update instead of
   failing oddly.
@@ -368,9 +372,10 @@ done". Item 11 is written down but not fixed, and item 12 is open.
    `bin/una/src/main.rs` fails when the document and the list differ.
 10. **Close codes.** *Done in 0.5e*: `4401` when the session ended, `4403`
     when its profile changed, `1011` after two failed session checks
-    (`una_realtime::CLOSE_CODES`, published as `RealtimeCloseCode`). Not
-    done: `1012` on shutdown, which needs the server to close its sockets
-    when it stops.
+    (`una_realtime::CLOSE_CODES`, published as `RealtimeCloseCode`).
+    *Done in 0.6*: `1012` on shutdown, sent to every open socket when the
+    server is told to stop, and `1013` for a profile's connection past
+    `[realtime] max_connections_per_profile`.
 11. **Generated clients.** *Recorded in 0.5e, not fixed*: what each
     generated client does with an extra field, an unknown enum value, an
     unknown union member and an unknown problem code is in

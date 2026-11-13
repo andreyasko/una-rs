@@ -39,6 +39,21 @@ jobs:
           --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
+      # A service container takes no command, so the settings docker-compose.yml
+      # passes on the command line are set here and the server restarted. The
+      # query budgets in the guardrails count statements with pg_stat_statements.
+      - name: Postgres as docker-compose.yml runs it
+        run: |
+          pg=${{ job.services.postgres.id }}
+          docker exec "$pg" psql -U una -d una -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" \
+            -c "ALTER SYSTEM SET max_connections = 300"
+          docker restart "$pg"
+          for i in $(seq 1 30); do
+            docker exec "$pg" pg_isready -U una -d una && break
+            sleep 1
+          done
+          docker exec "$pg" psql -U una -d una -v ON_ERROR_STOP=1 -Atc "SHOW shared_preload_libraries" | grep -q pg_stat_statements
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2

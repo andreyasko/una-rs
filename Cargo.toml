@@ -118,6 +118,22 @@ utoipa-scalar = { version = "0.4.0", features = ["axum"] }
 insta = { version = "1.49.0", features = ["json"] }
 proptest = "1.12.0"
 
+# Local builds and tests. Dependencies carry no debug info and are lightly
+# optimised: the test binaries link faster, leave far fewer object files in
+# `target`, and the slow parts of a test run (password hashing, images, SQL
+# decoding) are not unoptimised. Workspace crates keep line numbers for
+# backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[profile.dev.build-override]
+debug = false
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 debug = "line-tables-only"

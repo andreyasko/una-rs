@@ -28445,12 +28445,20 @@
         "type": "object",
         "required": [
           "version",
-          "modules"
+          "modules",
+          "commit"
         ],
         "properties": {
           "version": {
             "type": "string",
             "description": "Server software version."
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The full hash of the commit the server was built from; `null` when\nthe build wasn't told it."
           },
           "modules": {
             "type": "array",

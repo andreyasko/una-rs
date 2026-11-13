@@ -15,7 +15,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use una_core::SystemClock;
-use una_db::Db;
+use una_db::{Db, MigrationState, MigrationStatus};
 use una_kernel::{Config, Kernel, KernelOptions, Registry, Roles, telemetry};
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
@@ -45,7 +45,16 @@ enum Command {
     /// Run jobs, event dispatch and cron.
     Worker,
     /// Apply pending database migrations.
-    Migrate,
+    Migrate {
+        /// List every migration and where it stands, and apply nothing.
+        /// Exits non-zero when any is pending, failed or changed since it
+        /// was applied, so a deploy can wait on it.
+        #[arg(long, conflicts_with = "dry_run")]
+        status: bool,
+        /// Print what a run would apply, in order, and apply nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Write the OpenAPI document.
     Openapi {
         #[arg(long, short, default_value = "openapi.json")]
@@ -109,9 +118,15 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Openapi { out } => write_openapi(&out),
-        Command::Migrate => {
+        Command::Migrate { status, dry_run } => {
             let config = init(cli.config.as_deref())?;
             let db = Db::connect(&config.database, "una-migrate").await?;
+            if status {
+                return migration_status(&db).await;
+            }
+            if dry_run {
+                return migration_plan(&db).await;
+            }
             db.migrate().await?;
             info!("migrations applied");
             Ok(())
@@ -183,6 +198,11 @@ async fn run(
     migrate: bool,
 ) -> anyhow::Result<()> {
     let config = init(path)?;
+    info!(
+        version = una_api::VERSION,
+        commit = una_api::commit().unwrap_or("unknown"),
+        "starting"
+    );
     let metrics = telemetry::install_metrics()?;
     let application_name = if http { "una-serve" } else { "una-worker" };
     let db = Db::connect(&config.database, application_name).await?;
@@ -250,6 +270,117 @@ async fn import(
         let ran = kernel.run_pending().await?;
         info!(jobs = ran, "home feeds filled");
     }
+    Ok(())
+}
+
+fn transaction_mode(no_tx: Option<bool>) -> &'static str {
+    match no_tx {
+        Some(false) => "transaction",
+        Some(true) => "no transaction",
+        None => "-",
+    }
+}
+
+/// What stops a run before it applies anything, as the migrator itself
+/// would refuse: it checks every applied row against its own files first.
+fn refusals(status: &MigrationStatus) -> Vec<String> {
+    [
+        (
+            MigrationState::Failed,
+            "failed part-way and must be repaired by hand",
+        ),
+        (
+            MigrationState::ChecksumMismatch,
+            "changed after being applied",
+        ),
+        (
+            MigrationState::Unknown,
+            "applied by a newer binary; this one can't migrate its database",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(state, why)| {
+        let versions: Vec<String> = status
+            .in_state(state)
+            .map(|m| m.version.to_string())
+            .collect();
+        (!versions.is_empty()).then(|| format!("{}: {why}", versions.join(", ")))
+    })
+    .collect()
+}
+
+async fn migration_status(db: &Db) -> anyhow::Result<()> {
+    let status = db.migration_status().await?;
+    println!(
+        "{:<14}  {:<18}  {:<14}  {:<20}  {:>9}  description",
+        "version", "state", "runs in", "installed", "took"
+    );
+    for m in &status.migrations {
+        let installed = m
+            .installed_on
+            .map(|at| at.format("%Y-%m-%d %H:%M:%SZ").to_string())
+            .unwrap_or_else(|| "-".into());
+        let took = m
+            .execution_time
+            .map(|took| format!("{:.1} ms", took.as_secs_f64() * 1000.0))
+            .unwrap_or_else(|| "-".into());
+        println!(
+            "{:<14}  {:<18}  {:<14}  {:<20}  {:>9}  {}",
+            m.version,
+            m.state.to_string(),
+            transaction_mode(m.no_tx),
+            installed,
+            took,
+            m.description
+        );
+    }
+    println!();
+    let count = |state| status.count(state);
+    println!(
+        "{} applied, {} pending, {} failed, {} with a checksum mismatch, {} not in this binary",
+        count(MigrationState::Applied),
+        count(MigrationState::Pending),
+        count(MigrationState::Failed),
+        count(MigrationState::ChecksumMismatch),
+        count(MigrationState::Unknown),
+    );
+    if !status.invalid_indexes.is_empty() {
+        println!();
+        println!("invalid indexes (a concurrent build failed or is still running):");
+        for index in &status.invalid_indexes {
+            println!("  {}.{} on {}", index.schema, index.index, index.table);
+        }
+    }
+    if !status.is_current() {
+        anyhow::bail!("the database is not at this binary's schema");
+    }
+    Ok(())
+}
+
+async fn migration_plan(db: &Db) -> anyhow::Result<()> {
+    let status = db.migration_status().await?;
+    let refusals = refusals(&status);
+    if !refusals.is_empty() {
+        for refusal in &refusals {
+            println!("{refusal}");
+        }
+        anyhow::bail!("`una migrate` would refuse to run; see `una migrate --status`");
+    }
+    let pending: Vec<_> = status.in_state(MigrationState::Pending).collect();
+    if pending.is_empty() {
+        println!("nothing to apply");
+        return Ok(());
+    }
+    println!("would apply {} migration(s), in this order:", pending.len());
+    for m in pending {
+        println!(
+            "  {:<14}  {:<14}  {}",
+            m.version,
+            transaction_mode(m.no_tx),
+            m.description
+        );
+    }
+    println!("nothing was applied");
     Ok(())
 }
 

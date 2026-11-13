@@ -53,7 +53,7 @@ una-rs is meant to stay fast as modules are added. These rules are enforced by t
 - **Names are namespaced.** Job kinds, cron entries and permissions start with `<module>.`; registration fails otherwise.
 - **Foreign keys are indexed.** A key to a row that can be deleted needs an index leading on its column (full, or `WHERE <column> IS NOT NULL`), or deleting the row reads the whole referencing table. `foreign_keys_to_deleted_rows_are_indexed` in the guardrails fails for a new table until it has one or an entry saying why not.
 - **Arrays are for short, fixed sets.** A GET route that answers a bare array must be listed in `SHORT_LISTS` in the guardrails with what bounds it; a list that grows with people or content is a `Page<T>`.
-- **Listeners have their own connection.** `LISTEN` uses `Db::listener_pool()`, never the shared pools.
+- **Listeners have their own connection.** `LISTEN` uses `Db::listener_pool()`, never the shared pools. Anything else that holds a session (a session advisory lock, as the cron leader and migrations do) takes its connection from `Db::direct()`: the shared pools may go through a pooler in transaction mode, and both of these connect to `database.direct_url` when it is set.
 - **Measure what you change.** Performance work records before-and-after numbers in `load/results.md` (method in `load/README.md`).
 
 ## Clients

@@ -11,9 +11,15 @@ WORKDIR /src
 # Queries are checked against the committed .sqlx data; no database needed.
 ENV SQLX_OFFLINE=true
 COPY . .
+# Railway passes the deployed commit as a build argument of this name; .git
+# isn't in the context.
+ARG RAILWAY_GIT_COMMIT_SHA=""
+ENV UNA_BUILD_COMMIT=$RAILWAY_GIT_COMMIT_SHA
 RUN cargo build --release --locked -p una
 
 FROM debian:bookworm-slim
+ARG RAILWAY_GIT_COMMIT_SHA=""
+LABEL org.opencontainers.image.revision=$RAILWAY_GIT_COMMIT_SHA
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/*

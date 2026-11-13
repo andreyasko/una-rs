@@ -6,10 +6,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{ConnectOptions, PgPool};
 use tokio_util::sync::CancellationToken;
 use una_core::Error;
-use una_kernel::{AppState, Job, Manifest, Module, PermissionSpec, Registrar, Registry};
+use una_db::Db;
+use una_kernel::{
+    AppState, Config, Job, Kernel, KernelOptions, Manifest, Module, PermissionSpec, Registrar,
+    Registry,
+};
 
 struct Feature;
 
@@ -187,4 +191,47 @@ async fn one_scheduler_queues_each_occurrence_once(pool: PgPool) {
         seconds.windows(2).all(|w| w[1] == w[0] + 1),
         "gaps or repeats: {seconds:?}"
     );
+}
+
+/// The leader's lock belongs to its session, which a pooler in transaction
+/// mode would hand to someone else: it has to come from the direct pool.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_cron_leader_holds_a_direct_connection(pool: PgPool) {
+    let config = una_db::DbConfig {
+        url: pool.connect_options().to_url_lossy().to_string(),
+        min_connections: 0,
+        ..una_db::DbConfig::default()
+    };
+    let db = Db::connect(&config, "una-test").await.unwrap();
+    let registry = Registry::build(&[Arc::new(Ticker) as Arc<dyn Module>]).unwrap();
+    let kernel = Kernel::new(
+        Config::for_tests(),
+        registry,
+        db.clone(),
+        KernelOptions::default(),
+    )
+    .await
+    .unwrap();
+
+    let shutdown = CancellationToken::new();
+    let observe = async {
+        let held = |pool: &PgPool| pool.size() as usize - pool.num_idle();
+        let leading = common::eventually(Duration::from_secs(5), || async {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = 'ticker.tick')",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        })
+        .await;
+        let counts = (held(db.direct()), held(db.rw()));
+        shutdown.cancel();
+        (leading, counts)
+    };
+    let ((leading, (direct, shared)), ()) =
+        tokio::join!(observe, kernel.run_scheduler(shutdown.clone()));
+    assert!(leading, "the scheduler queued an occurrence");
+    assert_eq!(direct, 1, "the leader's session");
+    assert_eq!(shared, 0, "nothing held from the requests' pool");
 }

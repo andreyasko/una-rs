@@ -6157,6 +6157,11 @@ export interface components {
         SystemInfo: {
             /** @description Server software version. */
             version: string;
+            /**
+             * @description The full hash of the commit the server was built from; `null` when
+             *     the build wasn't told it.
+             */
+            commit: string | null;
             modules: components["schemas"]["ModuleInfo"][];
         };
         TaggedItem: {

@@ -175,6 +175,15 @@ impl Config {
         if self.database.url.is_empty() {
             bail!("database.url is required");
         }
+        // A pooler in transaction mode delivers no notifications and keeps
+        // no session locks, so listeners, cron and migrations need a way
+        // around it.
+        if self.database.pgbouncer && self.database.direct_url().is_none() {
+            bail!(
+                "database.direct_url is required with database.pgbouncer = true: \
+                 set it to the primary's own address, past the pooler"
+            );
+        }
         let weak_secret = self.secret_key.len() < 32 || self.secret_key == DEV_SECRET;
         if self.environment == Environment::Production && weak_secret {
             bail!("secret_key must be set to at least 32 random characters in production");
@@ -345,5 +354,22 @@ mod tests {
         let mut tests = Config::for_tests();
         tests.http.bind = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0));
         tests.validate().expect("test environment");
+    }
+
+    #[test]
+    fn a_pooler_needs_a_direct_url() {
+        let mut config = Config::default();
+        config.database.pgbouncer = true;
+        let error = config.validate().expect_err("no way around the pooler");
+        assert!(error.to_string().contains("database.direct_url"));
+
+        config.database.direct_url = Some(String::new());
+        assert!(config.validate().is_err(), "an empty URL is none");
+
+        config.database.direct_url = Some("postgres://una:una@db:5432/una".into());
+        config.validate().expect("a pooler with a direct URL");
+
+        config.database.pgbouncer = false;
+        config.validate().expect("a direct URL without a pooler");
     }
 }

@@ -61,6 +61,8 @@ Then open:
 | `una serve [--with-worker] [--migrate]` | HTTP API, optionally with background work in the same process |
 | `una worker` | Jobs, event dispatch and the cron scheduler |
 | `una migrate` | Applies pending migrations. Servers refuse to start while any are pending. |
+| `una migrate --status` | Lists every migration as applied, pending, failed, changed since it was applied or unknown to this binary, and any invalid index. Changes nothing; exits non-zero unless the database is at this binary's schema. |
+| `una migrate --dry-run` | Prints the migrations a run would apply, in order, and whether each runs in a transaction. Changes nothing. |
 | `una openapi [--out openapi.json]` | Writes the OpenAPI document. No database needed. |
 | `una admin grant-role <email> <role> [--verify-email]` | Gives an account a role, for example the first `admin` |
 | `una admin revoke-role <email> <role>` | Takes a role away |

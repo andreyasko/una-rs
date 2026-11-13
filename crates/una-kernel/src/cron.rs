@@ -83,7 +83,9 @@ impl Scheduler {
             return;
         }
         while !shutdown.is_cancelled() {
-            match self.state.db().rw().acquire().await {
+            // The lock belongs to a session, so the leader keeps one for as
+            // long as it leads: from the direct pool, not the requests'.
+            match self.state.db().direct().acquire().await {
                 Ok(mut conn) => {
                     let leader = sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
                         .bind(LEADER_LOCK)

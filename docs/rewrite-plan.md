@@ -31,7 +31,7 @@ UNA's PHP server (`/Users/yasko/Projects/UNA`) works, but its architecture limit
 ## Tech stack
 
 - **Runtime and HTTP:** Rust stable (edition 2024), tokio, axum 0.8, tower and tower-http (trace, request-id, CORS, compression, timeouts, body limits, concurrency limits).
-- **Database:** Postgres 17+ through `sqlx` (compile-time checked queries, offline mode in CI, migrations in `migrations/`). No ORM. Separate primary and read-replica pools; PgBouncer-compatible.
+- **Database:** Postgres 17+ through `sqlx` (compile-time checked queries, offline mode in CI, migrations in `migrations/`). No ORM. Separate primary and read-replica pools. Requests can go through PgBouncer in transaction mode (`database.pgbouncer`); listeners, the cron leader and migrations then connect to the primary itself through `database.direct_url`, which that setting requires.
 - **Cache, pub/sub and rate limits:** Redis/Valkey through `fred` (realtime between servers uses it since slice 5 of the sync design; caches and rate limits still don't).
 - **API contract:** `utoipa` and `utoipa-axum` generate OpenAPI 3.1, served with a Scalar UI in dev. Validation with `garde`. Errors are RFC 9457 `application/problem+json`.
 - **Security libraries:**

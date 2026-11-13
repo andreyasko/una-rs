@@ -29,6 +29,18 @@ pub const API_PREFIX: &str = "/api/v1";
 /// `info.version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The commit this binary was built from, when the build was told:
+/// `UNA_BUILD_COMMIT` at compile time, which the Dockerfiles take as a build
+/// argument because `.git` isn't in the image's context.
+pub fn commit() -> Option<&'static str> {
+    given(option_env!("UNA_BUILD_COMMIT"))
+}
+
+/// A build argument nobody passed arrives as an empty string, not as nothing.
+fn given(value: Option<&'static str>) -> Option<&'static str> {
+    value.map(str::trim).filter(|v| !v.is_empty())
+}
+
 /// The public application.
 pub fn app(kernel: &mut Kernel) -> Router {
     let state = kernel.state().clone();
@@ -101,4 +113,18 @@ fn document(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
 
 async fn fallback() -> impl IntoResponse {
     ApiError::not_found()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::given;
+
+    #[test]
+    fn an_empty_build_commit_is_none() {
+        assert_eq!(given(None), None);
+        assert_eq!(given(Some("")), None);
+        assert_eq!(given(Some(" \n")), None);
+        assert_eq!(given(Some("abc123")), Some("abc123"));
+        assert_eq!(given(Some(" abc123\n")), Some("abc123"));
+    }
 }

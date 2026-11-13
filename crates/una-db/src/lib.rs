@@ -1,14 +1,17 @@
-//! Postgres connectivity: a read/write pool, an optional read-replica pool and
-//! the embedded migrations.
+//! Postgres connectivity: a read/write pool, an optional read-replica pool,
+//! a direct pool for what needs a session of its own, and the embedded
+//! migrations.
 //!
 //! Migrations are a release step (`una migrate`), never something a request
 //! or a booting server does implicitly.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
+use std::fmt;
 use std::str::FromStr;
 use std::time::Duration;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
@@ -25,6 +28,10 @@ pub struct DbConfig {
     pub url: String,
     /// Read replica for read-heavy queries; the primary is used when absent.
     pub read_url: Option<String>,
+    /// The primary itself, past any pooler, for what needs a session of its
+    /// own: `LISTEN`, the cron leader's lock and migrations. `url` is used
+    /// when absent; required with `pgbouncer`.
+    pub direct_url: Option<String>,
     pub max_connections: u32,
     pub min_connections: u32,
     pub acquire_timeout_ms: u64,
@@ -44,6 +51,7 @@ impl Default for DbConfig {
         Self {
             url: "postgres://una:una@localhost:55432/una".into(),
             read_url: None,
+            direct_url: None,
             max_connections: 20,
             min_connections: 2,
             acquire_timeout_ms: 3_000,
@@ -54,10 +62,23 @@ impl Default for DbConfig {
     }
 }
 
+impl DbConfig {
+    /// The direct URL when one is set. An empty value counts as unset, so a
+    /// deployment can pass the variable through whether or not it has one.
+    pub fn direct_url(&self) -> Option<&str> {
+        self.direct_url.as_deref().filter(|url| !url.is_empty())
+    }
+}
+
+/// Sessions held at once on the direct pool outside listeners: the cron
+/// leader's, and one for a migration run or the next holder.
+const DIRECT_CONNECTIONS: u32 = 2;
+
 #[derive(Debug, Clone)]
 pub struct Db {
     rw: PgPool,
     ro: PgPool,
+    direct: PgPool,
 }
 
 impl Db {
@@ -71,14 +92,50 @@ impl Db {
                 .context("connecting to the read replica")?,
             None => rw.clone(),
         };
-        Ok(Self { rw, ro })
+        let direct = PgPoolOptions::new()
+            .max_connections(DIRECT_CONNECTIONS)
+            .min_connections(0)
+            .acquire_timeout(Duration::from_millis(config.acquire_timeout_ms))
+            .connect_lazy_with(direct_options(config, application_name)?);
+        let db = Self { rw, ro, direct };
+        if config.direct_url().is_some() {
+            db.check_direct().await?;
+        }
+        Ok(db)
+    }
+
+    /// A direct URL that names a replica would only fail later, at the cron
+    /// leader's first insert or a migration, and one that names another
+    /// database would never fail: migrations, the pending-migrations check,
+    /// cron and listeners would all work on a database requests don't use.
+    /// Say so at startup instead.
+    async fn check_direct(&self) -> anyhow::Result<()> {
+        let direct = identity(&self.direct)
+            .await
+            .context("connecting to database.direct_url")?;
+        if direct.replica {
+            bail!("database.direct_url must name the primary, but it answers as a replica");
+        }
+        let shared = identity(&self.rw)
+            .await
+            .context("identifying the primary database")?;
+        if (direct.started, direct.oid) != (shared.started, shared.oid) {
+            bail!(
+                "database.direct_url must name the database that database.url does, \
+                 but it reaches `{}` on another server or another database (database.url reaches `{}`)",
+                direct.name,
+                shared.name
+            );
+        }
+        Ok(())
     }
 
     /// Uses one pool for reads and writes; for tests and tools.
     pub fn from_pool(pool: PgPool) -> Self {
         Self {
             rw: pool.clone(),
-            ro: pool,
+            ro: pool.clone(),
+            direct: pool,
         }
     }
 
@@ -92,39 +149,127 @@ impl Db {
         &self.ro
     }
 
-    pub async fn migrate(&self) -> anyhow::Result<()> {
-        MIGRATOR.run(&self.rw).await.context("applying migrations")
+    /// The primary past any pooler, a couple of connections for whoever
+    /// holds a session: a session advisory lock, or anything else a pooler
+    /// in transaction mode can't carry. Not for requests.
+    pub fn direct(&self) -> &PgPool {
+        &self.direct
     }
 
-    /// Versions of embedded migrations not yet applied to the primary.
+    /// Runs on the direct pool: the migrator holds a session advisory lock.
+    pub async fn migrate(&self) -> anyhow::Result<()> {
+        MIGRATOR
+            .run(&self.direct)
+            .await
+            .context("applying migrations")
+    }
+
+    /// What `una migrate` would have to do, and what it has done. Reads
+    /// only: a database that was never migrated gets no bookkeeping table
+    /// from asking. Runs on the direct pool, where migrations run.
+    pub async fn migration_status(&self) -> anyhow::Result<MigrationStatus> {
+        let migrations = self.migrations().await?;
+        let invalid_indexes = sqlx::query_as!(
+            InvalidIndex,
+            r#"SELECT n.nspname::text AS "schema!", t.relname::text AS "table!",
+                      c.relname::text AS "index!"
+               FROM pg_index i
+               JOIN pg_class c ON c.oid = i.indexrelid
+               JOIN pg_class t ON t.oid = i.indrelid
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE NOT i.indisvalid
+               ORDER BY 1, 2, 3"#,
+        )
+        .fetch_all(&self.direct)
+        .await
+        .context("reading invalid indexes")?;
+        Ok(MigrationStatus {
+            migrations,
+            invalid_indexes,
+        })
+    }
+
+    /// Versions of embedded migrations the database doesn't have applied:
+    /// those never run and those whose run failed.
     pub async fn pending_migrations(&self) -> anyhow::Result<Vec<i64>> {
-        let table_exists: bool =
-            sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
-                .fetch_one(&self.rw)
-                .await?;
-        let applied: HashSet<i64> = if table_exists {
-            sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
-                .fetch_all(&self.rw)
-                .await?
-                .into_iter()
-                .collect()
-        } else {
-            HashSet::new()
-        };
-        Ok(MIGRATOR
-            .iter()
-            .filter(|m| !m.migration_type.is_down_migration() && !applied.contains(&m.version))
+        Ok(self
+            .migrations()
+            .await?
+            .into_iter()
+            .filter(|m| matches!(m.state, MigrationState::Pending | MigrationState::Failed))
             .map(|m| m.version)
             .collect())
     }
 
+    async fn migrations(&self) -> anyhow::Result<Vec<MigrationInfo>> {
+        let table_exists = sqlx::query_scalar!(
+            r#"SELECT to_regclass('_sqlx_migrations') IS NOT NULL AS "exists!""#
+        )
+        .fetch_one(&self.direct)
+        .await?;
+        let rows = if table_exists {
+            sqlx::query_as!(
+                AppliedRow,
+                "SELECT version, description, installed_on, success, checksum, execution_time
+                 FROM _sqlx_migrations",
+            )
+            .fetch_all(&self.direct)
+            .await
+            .context("reading applied migrations")?
+        } else {
+            Vec::new()
+        };
+        let mut applied: BTreeMap<i64, AppliedRow> =
+            rows.into_iter().map(|row| (row.version, row)).collect();
+
+        let mut out: Vec<MigrationInfo> = MIGRATOR
+            .iter()
+            .filter(|m| !m.migration_type.is_down_migration())
+            .map(|m| {
+                let row = applied.remove(&m.version);
+                let state = match &row {
+                    None => MigrationState::Pending,
+                    Some(row) if !row.success => MigrationState::Failed,
+                    Some(row) if row.checksum != *m.checksum => MigrationState::ChecksumMismatch,
+                    Some(_) => MigrationState::Applied,
+                };
+                MigrationInfo {
+                    version: m.version,
+                    description: m.description.to_string(),
+                    state,
+                    no_tx: Some(m.no_tx),
+                    installed_on: row.as_ref().map(|row| row.installed_on),
+                    execution_time: row.as_ref().and_then(AppliedRow::took),
+                }
+            })
+            .collect();
+        // What is left was applied by a binary that had migrations this one
+        // lacks: a newer release, or another branch.
+        out.extend(applied.into_values().map(|row| MigrationInfo {
+            version: row.version,
+            state: if row.success {
+                MigrationState::Unknown
+            } else {
+                MigrationState::Failed
+            },
+            no_tx: None,
+            installed_on: Some(row.installed_on),
+            execution_time: row.took(),
+            description: row.description,
+        }));
+        out.sort_by_key(|m| m.version);
+        Ok(out)
+    }
+
     /// A pool of one connection to the primary for a `LISTEN`er, apart
     /// from the shared pools: a listener holds its connection for good, so
-    /// taking it from the shared pool would leave requests one short.
+    /// taking it from the shared pool would leave requests one short. It
+    /// connects as the direct pool does, since a pooler in transaction mode
+    /// delivers no notifications.
     pub fn listener_pool(&self) -> PgPool {
         PgPoolOptions::new()
             .max_connections(1)
-            .connect_lazy_with((*self.rw.connect_options()).clone())
+            .connect_lazy_with((*self.direct.connect_options()).clone())
     }
 
     pub async fn ping(&self) -> Result<(), sqlx::Error> {
@@ -132,14 +277,140 @@ impl Db {
     }
 }
 
+/// Where one migration stands between this binary and the database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MigrationState {
+    Applied,
+    /// In this binary, not in the database.
+    Pending,
+    /// In the database, not in this binary: the database is ahead of it.
+    Unknown,
+    /// Applied from a file that has since changed.
+    ChecksumMismatch,
+    /// Recorded as started and never finished.
+    Failed,
+}
+
+impl fmt::Display for MigrationState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Applied => "applied",
+            Self::Pending => "pending",
+            Self::Unknown => "not in this binary",
+            Self::ChecksumMismatch => "checksum mismatch",
+            Self::Failed => "failed",
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MigrationInfo {
+    pub version: i64,
+    pub description: String,
+    pub state: MigrationState,
+    /// Whether the file runs outside a transaction (`-- no-transaction`);
+    /// unknown for a migration this binary doesn't have.
+    pub no_tx: Option<bool>,
+    pub installed_on: Option<DateTime<Utc>>,
+    pub execution_time: Option<Duration>,
+}
+
+/// An index a failed `CREATE INDEX CONCURRENTLY` left behind, or one still
+/// being built: it takes writes and answers no queries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidIndex {
+    pub schema: String,
+    pub table: String,
+    pub index: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct MigrationStatus {
+    /// Every migration either side knows, by version.
+    pub migrations: Vec<MigrationInfo>,
+    pub invalid_indexes: Vec<InvalidIndex>,
+}
+
+impl MigrationStatus {
+    pub fn in_state(&self, state: MigrationState) -> impl Iterator<Item = &MigrationInfo> {
+        self.migrations.iter().filter(move |m| m.state == state)
+    }
+
+    pub fn count(&self, state: MigrationState) -> usize {
+        self.in_state(state).count()
+    }
+
+    /// Nothing to apply and nothing wrong with what was applied. A database
+    /// ahead of the binary is current: that is what a rollback looks like.
+    pub fn is_current(&self) -> bool {
+        self.migrations
+            .iter()
+            .all(|m| matches!(m.state, MigrationState::Applied | MigrationState::Unknown))
+    }
+}
+
+struct AppliedRow {
+    version: i64,
+    description: String,
+    installed_on: DateTime<Utc>,
+    success: bool,
+    checksum: Vec<u8>,
+    execution_time: i64,
+}
+
+impl AppliedRow {
+    /// Nanoseconds in the table; negative while a run hasn't recorded one.
+    fn took(&self) -> Option<Duration> {
+        u64::try_from(self.execution_time)
+            .ok()
+            .map(Duration::from_nanos)
+    }
+}
+
+/// Which database a pool reaches. A server's start time tells it from every
+/// other server, a restored copy of itself included, and the oid tells its
+/// databases apart whatever name a pooler gives them.
+struct Identity {
+    started: DateTime<Utc>,
+    oid: sqlx::postgres::types::Oid,
+    name: String,
+    replica: bool,
+}
+
+async fn identity(pool: &PgPool) -> Result<Identity, sqlx::Error> {
+    sqlx::query_as!(
+        Identity,
+        r#"SELECT pg_postmaster_start_time() AS "started!", oid, datname::text AS "name!",
+                  pg_is_in_recovery() AS "replica!"
+           FROM pg_database
+           WHERE datname = current_database()"#
+    )
+    .fetch_one(pool)
+    .await
+}
+
+fn session_options(config: &DbConfig, options: PgConnectOptions) -> PgConnectOptions {
+    options
+        .options([("statement_timeout", config.statement_timeout_ms.to_string())])
+        .options(config.session.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+}
+
+/// How the direct pool and listeners connect: to `direct_url`, else `url`,
+/// as a plain session whatever `pgbouncer` says of the shared pools.
+fn direct_options(config: &DbConfig, application_name: &str) -> anyhow::Result<PgConnectOptions> {
+    let url = config.direct_url().unwrap_or(&config.url);
+    let options = PgConnectOptions::from_str(url)
+        .context("parsing the direct database URL")?
+        .application_name(application_name);
+    Ok(session_options(config, options))
+}
+
 async fn pool(config: &DbConfig, url: &str, application_name: &str) -> anyhow::Result<PgPool> {
     let mut options = PgConnectOptions::from_str(url)?.application_name(application_name);
     if config.pgbouncer {
         options = options.statement_cache_capacity(0);
     } else {
-        options = options
-            .options([("statement_timeout", config.statement_timeout_ms.to_string())])
-            .options(config.session.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        options = session_options(config, options);
     }
     let pool = PgPoolOptions::new()
         .max_connections(config.max_connections)
@@ -149,4 +420,118 @@ async fn pool(config: &DbConfig, url: &str, application_name: &str) -> anyhow::R
         .await?;
     tracing::debug!(application_name, "database pool ready");
     Ok(pool)
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::ConnectOptions;
+
+    use super::*;
+
+    fn config(pool: &PgPool) -> DbConfig {
+        DbConfig {
+            url: pool.connect_options().to_url_lossy().to_string(),
+            min_connections: 0,
+            ..DbConfig::default()
+        }
+    }
+
+    /// The same server under another name, so the two URLs can be told apart.
+    fn other_host(url: &str) -> (String, &'static str) {
+        if url.contains("@localhost") {
+            (url.replacen("@localhost", "@127.0.0.1", 1), "127.0.0.1")
+        } else {
+            (url.replacen("@127.0.0.1", "@localhost", 1), "localhost")
+        }
+    }
+
+    #[sqlx::test]
+    async fn sessions_go_to_the_direct_url(pool: PgPool) {
+        let mut config = config(&pool);
+        let (direct_url, direct_host) = other_host(&config.url);
+        assert_ne!(direct_url, config.url, "the test database is local");
+        config.direct_url = Some(direct_url);
+        // What a pooler would need; the direct connections stay plain sessions.
+        config.pgbouncer = true;
+        config
+            .session
+            .insert("una.realtime".into(), "outbox".into());
+
+        let db = Db::connect(&config, "una-test").await.expect("connects");
+        assert_ne!(db.rw().connect_options().get_host(), direct_host);
+        assert_eq!(db.direct().connect_options().get_host(), direct_host);
+        assert_eq!(db.listener_pool().connect_options().get_host(), direct_host);
+
+        let shared: Option<String> =
+            sqlx::query_scalar("SELECT current_setting('una.realtime', true)")
+                .fetch_one(db.rw())
+                .await
+                .expect("reads the setting");
+        assert_eq!(shared, None, "no session parameters through a pooler");
+        for pool in [db.direct().clone(), db.listener_pool()] {
+            let direct: String = sqlx::query_scalar("SELECT current_setting('una.realtime')")
+                .fetch_one(&pool)
+                .await
+                .expect("reads the setting");
+            assert_eq!(direct, "outbox");
+        }
+
+        db.migrate().await.expect("migrates over the direct pool");
+        assert!(db.pending_migrations().await.expect("reads").is_empty());
+    }
+
+    /// With the shared pool's only connection taken, anything that asked it
+    /// for one would time out.
+    #[sqlx::test(migrations = false)]
+    async fn migrations_never_take_a_shared_connection(pool: PgPool) {
+        let mut config = config(&pool);
+        config.max_connections = 1;
+        config.acquire_timeout_ms = 500;
+        let db = Db::connect(&config, "una-test").await.expect("connects");
+        let held = db.rw().acquire().await.expect("the only shared connection");
+
+        assert!(!db.pending_migrations().await.expect("reads").is_empty());
+        db.migrate().await.expect("migrates over the direct pool");
+        let status = db.migration_status().await.expect("reads");
+        assert!(status.is_current());
+        assert!(db.rw().try_acquire().is_none(), "still the only one");
+        drop(held);
+    }
+
+    #[sqlx::test]
+    async fn a_direct_url_to_another_database_fails_at_startup(pool: PgPool) {
+        let mut config = config(&pool);
+        let other = (*pool.connect_options()).clone().database("postgres");
+        config.direct_url = Some(other.to_url_lossy().to_string());
+        let error = Db::connect(&config, "una-test")
+            .await
+            .expect_err("the same server, another database");
+        let error = format!("{error:#}");
+        assert!(error.contains("database.direct_url"), "{error}");
+        assert!(error.contains("`postgres`"), "{error}");
+    }
+
+    #[sqlx::test]
+    async fn without_a_direct_url_sessions_go_to_the_primary(pool: PgPool) {
+        let mut config = config(&pool);
+        // An empty variable is no direct URL.
+        config.direct_url = Some(String::new());
+        let db = Db::connect(&config, "una-test").await.expect("connects");
+        let host = db.rw().connect_options().get_host().to_owned();
+        assert_eq!(db.direct().connect_options().get_host(), host);
+        assert_eq!(db.listener_pool().connect_options().get_host(), host);
+        assert!(db.direct().options().get_max_connections() <= DIRECT_CONNECTIONS);
+    }
+
+    #[sqlx::test]
+    async fn an_unreachable_direct_url_fails_at_startup(pool: PgPool) {
+        let mut config = config(&pool);
+        config.acquire_timeout_ms = 500;
+        // Port 1 on this machine: refused at once.
+        config.direct_url = Some("postgres://una:una@127.0.0.1:1/una".into());
+        let error = Db::connect(&config, "una-test")
+            .await
+            .expect_err("nothing listens there");
+        assert!(format!("{error:#}").contains("database.direct_url"));
+    }
 }

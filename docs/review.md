@@ -35,7 +35,7 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.5**: Phase 2 (the API contract) is done and tagged `v0.5.0`.
+Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a is in. The scores below are interim for 0.6.
 
 | Aspect | Score | One line |
 |---|---|---|
@@ -50,13 +50,13 @@ Now at **0.5**: Phase 2 (the API contract) is done and tagged `v0.5.0`.
 | Performance: reads | 7.5/10 | Keyset everywhere, fixed query budgets, prebuilt documents |
 | Performance: writes and fan-out | 7.5/10 | Batched fan-out that skips accounts away, trims, a lane for heavy jobs, indexed deletes; not yet measured at scale |
 | Scale readiness | 5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
-| Operability | 5/10 | Six metrics, no tracing, no load shedding, no backup or migration policy |
+| Operability | 5.5/10 | `una migrate --status` and `--dry-run`; listeners, the cron leader and migrations on a direct connection, so a pooler can sit in front; six metrics, no tracing, no load shedding, no backup or migration policy |
 | API design | 9/10 | The document states security, headers, error codes, typed unions and deprecations; a linter holds it and a check against the last tag refuses an unannounced breaking change; eleven open values, open enums and operation descriptions are left |
 | Multi-client readiness | 6.5/10 | A client reads `/system/discovery` first (versions, modules, realtime limits, the oldest client supported) and the socket closes with codes to act on; Swift and Kotlin are generated and compiled, Swift's unions right, Kotlin's generator unable to express them; push is not complete |
 | NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
-| Release and versioning | 4.5/10 | Tagged since 0.2; a client changelog back to 0.1; a version can't be raised or tagged without its dated changelog section, breaking changes must be named there, and deprecations carry dates and headers with six months' notice; the policy is still a proposal, and nothing is published |
+| Release and versioning | 5/10 | The build's commit in `/system/info` and on the images; tagged since 0.2; a client changelog back to 0.1; a version can't be raised or tagged without its dated changelog section, breaking changes must be named there, and deprecations carry dates and headers with six months' notice; the policy is still a proposal, and nothing is published |
 | Client-project extensibility | 3/10 | Adding a module means forking the monorepo |
-| CI/CD | 6.5/10 | Strong Rust gates with the importer; workflows lint the document, build the Swift and Kotlin clients, compare it with the last tag and check a release's version and changelog, none yet run in Actions; nothing runs for `neo/`; no release build |
+| CI/CD | 7/10 | Strong Rust gates with the importer; workflows lint the document, build the Swift and Kotlin clients, compare it with the last tag and check a release's version and changelog, none yet run in Actions; a workflow for `neo/` runs its tests and checks the generated client is current, with lint, typecheck and builds still to come; no release build |
 
 Overall: about 7/10 as a codebase, about 3.5/10 as a successor that can be
 shipped to client projects today.
@@ -397,7 +397,7 @@ screens. That path is not documented anywhere.
 
 | | UNA PHP | una-rs |
 |---|---|---|
-| Versions | 96 tags, alpha/beta/RC every month or two, modules versioned on their own | `0.1.0`, no tags, no changelog |
+| Versions | 96 tags, alpha/beta/RC every month or two, modules versioned on their own | `0.5.0`, tagged since 0.2, a client changelog; nothing published |
 | Artefacts | Packaged zip from CI | Dockerfiles; nothing published; the root image has no ffmpeg |
 | Install | Web wizard and CLI | `una migrate` plus a dev compose file |
 | Upgrade | Upgrade packs, module updates, channels | Forward-only migrations; no dry run, rollback or guide |
@@ -511,6 +511,25 @@ document complete and checked, ready for `/api/v2` to be held to it.
   workflows in Actions.
 
 ### Phase 3: shippable to client projects (three to four weeks)
+
+In sub-releases 0.6a to 0.6f, without a tag until the phase is done.
+
+- **0.6a (done):** the build's commit in `/system/info` and as a label on
+  both server images; `database.direct_url` for listeners, the cron leader
+  and migrations, refused when it is a replica or another database than
+  `database.url`, and required with `pgbouncer`; `una migrate --status` and
+  `--dry-run`; `.github/workflows/neo.yml` running NEO's tests and checking
+  the generated client against `openapi.json`.
+- **0.6b:** the example config complete and held by a test; a migration
+  connection without the request timeout; node ids claimed automatically;
+  metrics for pools, queues, outbox lag, sockets and caches.
+- **0.6c:** queue wait and post-to-inbox lag; load shedding; socket caps;
+  the release image with ffmpeg, built in CI.
+- **0.6d to 0.6f:** seed at scale; migrations owned by modules and a site
+  binary outside the tree; NEO and Studio builds in CI; the client package
+  and a forkable NEO.
+
+The whole plan:
 
 - **Release pipeline:** tags, changelog, published images for the server (with
   ffmpeg), NEO web and Studio; the build's commit in `/system/info`.

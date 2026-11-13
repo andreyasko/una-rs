@@ -43,6 +43,9 @@ impl Module for SystemModule {
 pub struct SystemInfo {
     /// Server software version.
     pub version: &'static str,
+    /// The full hash of the commit the server was built from; `null` when
+    /// the build wasn't told it.
+    pub commit: Option<&'static str>,
     pub modules: Vec<ModuleInfo>,
 }
 
@@ -67,6 +70,7 @@ async fn info(State(state): State<AppState>) -> Json<SystemInfo> {
     let modules = state.modules();
     Json(SystemInfo {
         version: VERSION,
+        commit: crate::commit(),
         modules: modules
             .manifests()
             .iter()

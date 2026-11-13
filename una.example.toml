@@ -26,7 +26,8 @@ max_connections = 20
 min_connections = 2
 acquire_timeout_ms = 3000
 statement_timeout_ms = 15000
-pgbouncer = false
+pgbouncer = false              # true when url goes through PgBouncer in transaction mode; needs direct_url
+# direct_url = "postgres://..." # the primary itself, past the pooler: LISTEN, the cron leader and migrations use it; must reach the database url does, or the server refuses to start
 
 [telemetry]
 log_filter = "info,una=debug,sqlx=warn"

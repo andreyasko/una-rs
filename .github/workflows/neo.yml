@@ -1,0 +1,68 @@
+name: NEO
+
+# Checks on the clients under neo/: their node:test files, and that the
+# generated client in neo/packages/una-rs-client/src is the one openapi.json
+# gives. The document itself is held current by the "OpenAPI document is
+# current" step in ci.yml, so a route change that forgets to regenerate the
+# client fails here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - neo/**
+      - openapi.json
+      - .github/workflows/neo.yml
+  pull_request:
+    paths:
+      - neo/**
+      - openapi.json
+      - .github/workflows/neo.yml
+
+# A newer push to the same branch or pull request makes the older run useless.
+concurrency:
+  group: neo-${{ github.ref }}
+  cancel-in-progress: true
+
+# Both jobs only read the code, and yarn install runs dependencies' install
+# scripts: they get a read-only token, and none left behind in .git/config.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: neo
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+          cache-dependency-path: neo/yarn.lock
+      - run: yarn install --frozen-lockfile
+      - name: Tests
+        run: node scripts/test.js
+
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+          cache-dependency-path: neo/yarn.lock
+      - run: yarn install --frozen-lockfile
+      - name: Generated client is current
+        run: |
+          yarn workspace una-rs-client generate
+          git diff --exit-code -- packages/una-rs-client/src
+          # git diff does not see a file the generator adds.
+          test -z "$(git status --porcelain -- packages/una-rs-client/src)"

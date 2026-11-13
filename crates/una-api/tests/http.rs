@@ -207,6 +207,13 @@ async fn system_info_lists_modules(pool: PgPool) {
     let response = send(&app(&pool).await, get("/api/v1/system/info")).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = json(response).await;
+    assert_eq!(body["version"], una_api::VERSION);
+    // Always sent: `null` in a build that wasn't given a commit.
+    assert!(body.as_object().unwrap().contains_key("commit"));
+    assert_eq!(body["commit"], json!(una_api::commit()));
+    if option_env!("UNA_BUILD_COMMIT").is_none() {
+        assert!(body["commit"].is_null());
+    }
     let names: Vec<&str> = body["modules"]
         .as_array()
         .unwrap()

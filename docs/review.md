@@ -35,7 +35,7 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.4**, with 0.5a to 0.5d of Phase 2 (the API contract) deployed. The scores below are interim for 0.5: they count what is deployed, not 0.5e's code, and are set again when 0.5.0 is tagged.
+Now at **0.5**: Phase 2 (the API contract) is done and tagged `v0.5.0`.
 
 | Aspect | Score | One line |
 |---|---|---|
@@ -51,19 +51,19 @@ Now at **0.4**, with 0.5a to 0.5d of Phase 2 (the API contract) deployed. The sc
 | Performance: writes and fan-out | 7.5/10 | Batched fan-out that skips accounts away, trims, a lane for heavy jobs, indexed deletes; not yet measured at scale |
 | Scale readiness | 5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
 | Operability | 5/10 | Six metrics, no tracing, no load shedding, no backup or migration policy |
-| API design | 8.5/10 | The document states security, headers, error codes and typed unions, and a linter holds it; eleven open values, open enums and operation descriptions are left, and nothing yet guards it against breaking changes |
-| Multi-client readiness | 6/10 | Swift and Kotlin are generated and compiled from the document; Swift's unions are right, Kotlin's generator can't express them; no discovery, and push is not complete |
+| API design | 9/10 | The document states security, headers, error codes, typed unions and deprecations; a linter holds it and a check against the last tag refuses an unannounced breaking change; eleven open values, open enums and operation descriptions are left |
+| Multi-client readiness | 6.5/10 | A client reads `/system/discovery` first (versions, modules, realtime limits, the oldest client supported) and the socket closes with codes to act on; Swift and Kotlin are generated and compiled, Swift's unions right, Kotlin's generator unable to express them; push is not complete |
 | NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
-| Release and versioning | 3.5/10 | Tagged since 0.2; a client changelog back to 0.1 and a proposed compatibility policy; nothing enforces either, nothing published |
+| Release and versioning | 4.5/10 | Tagged since 0.2; a client changelog back to 0.1; a version can't be raised or tagged without its dated changelog section, breaking changes must be named there, and deprecations carry dates and headers with six months' notice; the policy is still a proposal, and nothing is published |
 | Client-project extensibility | 3/10 | Adding a module means forking the monorepo |
-| CI/CD | 6/10 | Strong Rust gates with the importer; a workflow lints the document and builds the Swift and Kotlin clients, not yet run in Actions; nothing runs for `neo/`; no release |
+| CI/CD | 6.5/10 | Strong Rust gates with the importer; workflows lint the document, build the Swift and Kotlin clients, compare it with the last tag and check a release's version and changelog, none yet run in Actions; nothing runs for `neo/`; no release build |
 
 Overall: about 7/10 as a codebase, about 3.5/10 as a successor that can be
 shipped to client projects today.
 
 ### History
 
-| Aspect | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 (interim) |
+| Aspect | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 |
 |---|---|---|---|---|---|
 | Parity: stock UNA install | 7 | 7 | 7 | 7 | 7 |
 | Parity: what NEO client sites run | 5 | 5 | 5 | 5 | 5 |
@@ -77,12 +77,12 @@ shipped to client projects today.
 | Performance: writes and fan-out | 5.5 | 5.5 | 7 | 7.5 | 7.5 |
 | Scale readiness | 4.5 | 4.5 | 5 | 5 | 5 |
 | Operability | 5 | 5 | 5 | 5 | 5 |
-| API design | 7 | 7 | 7 | 7 | 8.5 |
-| Multi-client readiness | 4 | 4 | 4 | 4 | 6 |
+| API design | 7 | 7 | 7 | 7 | 9 |
+| Multi-client readiness | 4 | 4 | 4 | 4 | 6.5 |
 | NEO adapter | 5 | 5 | 5 | 5 | 5 |
-| Release and versioning | 2 | 2 | 2.5 | 2.5 | 3.5 |
+| Release and versioning | 2 | 2 | 2.5 | 2.5 | 4.5 |
 | Client-project extensibility | 3 | 3 | 3 | 3 | 3 |
-| CI/CD | 5 | 5 | 5 | 5.5 | 6 |
+| CI/CD | 5 | 5 | 5 | 5.5 | 6.5 |
 
 | Version | Date | What changed |
 |---|---|---|
@@ -90,7 +90,7 @@ shipped to client projects today.
 | 0.2 | 10 Nov 2026 | Phase 0: the guest page cache leak, the development secret on public addresses, anonymous authors behind blocks, limits on password and two-factor guessing, step-up and audit for category changes, the moderation bypass by permission, the agents access check, stale docs |
 | 0.3 | 10 Nov 2026 | The low security findings; fan-out and trims in batches, a lane for heavy jobs, video through disk, indexes for every deleted row's foreign keys; one published event with approvals announced by the shared queue; the rules, listing and dashboard tile every content kind shares (`una_social::kind`); an `install` hook in place of marker types; guardrails for foreign-key indexes and bare-array routes; shared helpers in `una-core` |
 | 0.4 | 11 Nov 2026 | The second half of the content-kind layer (`kind::load`, shared attachments, `announce`, `set_shared`); files split by concern; service functions under the media, comment, conversation, sign-up and post and event update handlers; a tombstone and batched deletion for groups; the importer tested in CI against a UNA fixture; `yarn.lock` in git; the authorization walk (one high, four medium, five low closed); fan-out skips accounts away for `dormant_days` and rebuilds their home feed when they return |
-| 0.5 (interim) | 13 Nov 2026 | 0.5a to 0.5d, deployed and not yet tagged: the document states security, headers, the version prefix and every error code; answers always send their optional fields; `Target`, `LoginResult`, blocks, notifications and sync changes are discriminated unions, with modules declaring each notification kind and sync type; a Spectral lint; Swift and Kotlin clients generated and compiled; a client changelog and a proposed versioning policy; `/auth/...` answers no longer recorded under `Idempotency-Key`. Left for 0.5.0: discovery, deprecation headers, realtime protocol and close codes, the breaking-change check |
+| 0.5 | 13 Nov 2026 | Phase 2: the document states security, headers, the version prefix and every error code; answers always send their optional fields; `Target`, `LoginResult`, blocks, notifications and sync changes are discriminated unions, with modules declaring each notification kind and sync type; a Spectral lint; Swift and Kotlin clients generated and compiled; a client changelog and a proposed versioning policy; `/auth/...` answers no longer recorded under `Idempotency-Key`. `GET /system/discovery`; deprecation markers with `Deprecation`, `Sunset` and `Link` headers and `410` for removed routes; a realtime protocol version and close codes; `info.version` from the workspace; a breaking-change check against the last tag and a release check |
 
 ### What 10 means
 
@@ -497,12 +497,18 @@ document complete and checked, ready for `/api/v2` to be held to it.
   Kotlin's generator can't express any union; that is a decision to make
   (`docs/api-clients.md`), not a document fix. The workflow has not yet run
   in Actions.
-- **0.5e (documents done):** the changelog (`docs/api-changelog.md`), the
+- **0.5e (done):** the changelog (`docs/api-changelog.md`), the
   versioning and deprecation policy as proposed (`docs/api-versioning.md`)
   and realtime frames as an AsyncAPI document
-  (`docs/realtime.asyncapi.yaml`). Left: the discovery endpoint,
-  deprecation headers, `info.version` following the release, realtime
-  close and error codes, and a breaking-change check in CI.
+  (`docs/realtime.asyncapi.yaml`); `GET /system/discovery`; deprecation
+  markers that make the document's `deprecated` and the `Deprecation`,
+  `Sunset` and `Link` headers, with `410 gone` for a removed route;
+  `info.version` from the workspace; a realtime protocol version and
+  close and error codes; `api/breaking.mjs` against the last tag and
+  `api/release.mjs` for a version and its changelog section. Left for
+  later phases: Kotlin's unions, open enums and unknown union members in
+  generated clients, the eleven open values, and a first run of the API
+  workflows in Actions.
 
 ### Phase 3: shippable to client projects (three to four weeks)
 

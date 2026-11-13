@@ -13,7 +13,7 @@ at 0.n and private, so breaking changes have been made without notice; from
 Each release was checked by comparing `openapi.json` at its tag with the one
 before, and by reading the commits between them.
 
-## Unreleased (0.5)
+## 0.5.0 (13 November 2026)
 
 ### 0.5e
 

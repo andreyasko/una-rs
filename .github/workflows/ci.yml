@@ -25,6 +25,13 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U una -d una"
           --health-interval 2s --health-timeout 3s --health-retries 30
+      # Pushes between servers are tested through it, on the compose file's port.
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports: ["56379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 30
       # A small synthetic UNA database the importer tests read.
       mariadb:
         image: mariadb:12
@@ -77,7 +84,7 @@ jobs:
           UNA_IMPORT_SOURCE: mysql://una:una@localhost:3306/una
           UNA_IMPORT_FIXTURE: "1"
           UNA_IMPORT_FILES: ${{ github.workspace }}/crates/una-importer/tests/fixture/storage
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       - name: OpenAPI document is current
         run: |
           cargo run --quiet --locked -p una -- openapi --out openapi.json

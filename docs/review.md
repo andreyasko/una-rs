@@ -56,7 +56,7 @@ Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a, 0.6b and 0.6c are
 | NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
 | Release and versioning | 5.5/10 | One release image with ffmpeg, built in CI; the build's commit in `/system/info` and on the images; tagged since 0.2; a client changelog back to 0.1; a version can't be raised or tagged without its dated changelog section, breaking changes must be named there, and deprecations carry dates and headers with six months' notice; the policy is still a proposal, and nothing is published |
 | Client-project extensibility | 3/10 | Adding a module means forking the monorepo |
-| CI/CD | 7.5/10 | Strong Rust gates with the importer; workflows lint the document, build the Swift and Kotlin clients, compare it with the last tag and check a release's version and changelog, none yet run in Actions; a workflow for `neo/` runs its tests and checks the generated client is current, with lint, typecheck and builds still to come; the release image is built and started in CI, not published |
+| CI/CD | 7/10 | The API and NEO workflows pass in Actions on every push; the main one (format, clippy, query data, tests, cargo-deny, the release image) failed there on every push until 0.6c, unnoticed, on query data prepared against a database with rows and on two MPL-2.0 crates, and is being brought to green; lint, typecheck and builds for `neo/` still to come; the image is built and started, not published |
 
 Overall: about 7/10 as a codebase, about 3.5/10 as a successor that can be
 shipped to client projects today.

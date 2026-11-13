@@ -25,6 +25,13 @@ allow = [
     "Zlib",
 ]
 
+# The HTML sanitizer's CSS parser. MPL-2.0 is copyleft per file: using the
+# crates unmodified puts nothing on una-rs.
+exceptions = [
+    { allow = ["MPL-2.0"], crate = "cssparser" },
+    { allow = ["MPL-2.0"], crate = "dtoa-short" },
+]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

@@ -112,7 +112,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 Tests need the compose Postgres: each `#[sqlx::test]` gets its own throwaway database. After changing SQL in `query!` macros, refresh the offline data:
 
 ```bash
-cargo sqlx prepare --workspace -- --all-targets
+scripts/sqlx-prepare.sh
 ```
 
 After changing routes or schemas, regenerate the OpenAPI document. CI fails when it is stale.

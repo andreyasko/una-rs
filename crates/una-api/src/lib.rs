@@ -11,9 +11,11 @@ mod system;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::Request;
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::get;
+use tower::ServiceExt;
 use una_kernel::http::{ApiError, ApiRouter};
 use una_kernel::{AppState, Kernel, Registry};
 use utoipa::OpenApi;
@@ -42,6 +44,15 @@ fn given(value: Option<&'static str>) -> Option<&'static str> {
 }
 
 /// The public application.
+///
+/// A request that writes reads from the primary, before its write as well
+/// as after: what it checks (who may write, the row an edit starts from)
+/// and what it answers with must be what the write sees, not what a
+/// replica that is behind still shows. So the routes are served twice,
+/// once with the state as it is, whose reads through `Db::ro` may go to
+/// the replica, and once with [`AppState::reading_primary`], and a
+/// request's method picks one before anything else runs ([`by_method`]).
+/// Handlers can't take the wrong one: the state is bound into each copy.
 pub fn app(kernel: &mut Kernel) -> Router {
     let state = kernel.state().clone();
     let config = state.config().clone();
@@ -56,30 +67,64 @@ pub fn app(kernel: &mut Kernel) -> Router {
             problem_codes: state.problem_codes(),
         },
     );
-    let internal = ApiRouter(api.clone().with_state(state.clone()));
+    let internal = ApiRouter(by_method(
+        api.clone().with_state(state.clone()),
+        api.clone().with_state(state.reading_primary()),
+    ));
     state.set_internal_api(internal.clone());
     let doc_json: Arc<[u8]> = serde_json::to_vec(&doc).unwrap_or_default().into();
+    let docs = config
+        .http
+        .docs_enabled(config.environment)
+        .then(|| Router::from(Scalar::with_url("/docs", doc)));
+    // One for both copies: the caps are on what the process answers.
+    let in_flight = Arc::new(layers::InFlight::new(&config.http));
 
-    let mut router = Router::new()
-        .merge(api)
-        .route(
-            "/api/v1/openapi.json",
-            get(move || {
-                let body = doc_json.clone();
-                async move { ([(header::CONTENT_TYPE, "application/json")], body.to_vec()) }
-            }),
+    let serve = |state: AppState| -> Router {
+        let doc_json = doc_json.clone();
+        let mut router = Router::new()
+            .merge(api.clone())
+            .route(
+                "/api/v1/openapi.json",
+                get(move || {
+                    let body = doc_json.clone();
+                    async move { ([(header::CONTENT_TYPE, "application/json")], body.to_vec()) }
+                }),
+            )
+            .route("/healthz", get(health::live))
+            .route("/readyz", get(health::ready));
+        if let Some(docs) = &docs {
+            router = router.merge(docs.clone());
+        }
+        let router = layers::with_metrics(router).fallback(fallback);
+        // Outermost, so answers made by the stack itself are announced too.
+        layers::with_deprecations(
+            layers::apply(router, &config.http, &in_flight),
+            deprecations.clone(),
         )
-        .route("/healthz", get(health::live))
-        .route("/readyz", get(health::ready));
-    if config.http.docs_enabled(config.environment) {
-        router = router.merge(Router::from(Scalar::with_url("/docs", doc)));
-    }
-
-    let router = layers::with_metrics(router).fallback(fallback);
-    // Outermost, so answers made by the stack itself are announced too.
-    layers::with_deprecations(layers::apply(router, &config.http), deprecations)
-        .layer(axum::Extension(internal))
+        .layer(axum::Extension(internal.clone()))
         .with_state(state)
+    };
+    by_method(serve(state.clone()), serve(state.reading_primary()))
+}
+
+/// Sends GET, HEAD, OPTIONS and TRACE to `reads` and every other method,
+/// the ones that write, to `writes`. It routes on the method alone, before
+/// either router matches a path: the middleware runs per matched route
+/// (the deprecation headers read the matched path), and handing a request
+/// that one router has matched to the other would match it twice and give
+/// its handler every path parameter twice. A POST that only reads
+/// (`/sync`, a page preview) reads the primary too; that costs the primary
+/// a read, never a reader a stale answer.
+fn by_method(reads: Router, writes: Router) -> Router {
+    Router::new().fallback_service(tower::service_fn(move |request: Request| {
+        let router = if request.method().is_safe() {
+            reads.clone()
+        } else {
+            writes.clone()
+        };
+        router.oneshot(request)
+    }))
 }
 
 /// Internal listener: Prometheus metrics and a liveness probe.

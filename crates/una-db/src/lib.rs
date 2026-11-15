@@ -289,8 +289,9 @@ impl Db {
     }
 
     /// The same database with reads through [`ro`](Self::ro) going to the
-    /// primary: for a write's answer, which has to show what the write
-    /// committed and can't wait for a replica to replay it. The pools are
+    /// primary: for requests that write and for jobs, which have to check
+    /// and build on what the primary has and answer with what they
+    /// committed, and can't wait for a replica to replay it. The pools are
     /// shared, not opened again.
     pub fn reading_primary(&self) -> Self {
         Self {

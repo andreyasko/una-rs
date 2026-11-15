@@ -321,8 +321,15 @@ impl Kernel {
     }
 
     fn worker(&self) -> Worker {
+        // Jobs and event subscribers read from the primary. Nearly every
+        // one reads rows and writes from what it read (fan-out reads the
+        // item it delivers, a moderation hook the item it announces, a
+        // notification its recipient's access), and each runs a moment
+        // after the write that queued it: a replica that hasn't replayed
+        // that write would have it skip or undo work, and nothing would
+        // run it again.
         let mut worker = Worker::new(
-            self.state.clone(),
+            self.state.reading_primary(),
             self.jobs.clone(),
             self.signals.jobs.clone(),
         );

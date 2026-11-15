@@ -386,7 +386,6 @@ async fn create_event(
     una_content::announce(&mut tx, &state, id, &new).await?;
     tx.commit().await.map_err(Error::from)?;
 
-    let state = state.reading_primary();
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let event = load_event(&state, &ctx, id, true).await?;
     Ok((StatusCode::CREATED, Json(event)))
@@ -450,9 +449,7 @@ async fn update_event(
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(
-        load_event(&state.reading_primary(), &ctx, id, true).await?,
-    ))
+    Ok(Json(load_event(&state, &ctx, id, true).await?))
 }
 
 /// An event's fields after an edit, checked.

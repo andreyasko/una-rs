@@ -215,7 +215,6 @@ async fn create_album(
     una_content::announce(&mut tx, &state, id, &new).await?;
     tx.commit().await.map_err(Error::from)?;
 
-    let state = state.reading_primary();
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     Ok((
         StatusCode::CREATED,
@@ -311,9 +310,7 @@ async fn update_album(
         una_social::index_text(&mut tx, &state, id, item.author_id, &document(&text)).await?;
     }
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(
-        load_album(&state.reading_primary(), &ctx, id, true).await?,
-    ))
+    Ok(Json(load_album(&state, &ctx, id, true).await?))
 }
 
 /// Deletes an album and its photos and videos: its author, a moderator of
@@ -404,6 +401,6 @@ async fn add_items(
     .await
     .map_err(Error::from)?;
     tx.commit().await.map_err(Error::from)?;
-    let items = una_files::items(&state.reading_primary(), &ctx, &ids).await?;
+    let items = una_files::items(&state, &ctx, &ids).await?;
     Ok((StatusCode::CREATED, Json(items)))
 }

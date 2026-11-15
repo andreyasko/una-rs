@@ -1,5 +1,6 @@
 //! A post's writes answer with what they wrote while the replica
-//! `database.read_url` names is behind the primary.
+//! `database.read_url` names is behind the primary, and check and build on
+//! what the primary has, not what the replica still shows.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -8,7 +9,7 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 use sqlx::PgPool;
-use una_testkit::{Replica, TestApp};
+use una_testkit::{Member, Replica, TestApp};
 
 async fn app(pool: &PgPool) -> (TestApp, Replica) {
     TestApp::with_replica(
@@ -88,4 +89,93 @@ async fn an_edit_answers_with_the_post_as_edited_while_the_replica_is_behind(poo
     replica.catch_up().await;
     let opened = app.get(&format!("/api/v1/posts/{id}"), &ana.auth).await;
     assert_eq!(opened.body["title"], "A better post");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_edits_while_the_replica_is_behind_keep_both(pool: PgPool) {
+    let (app, replica) = app(&pool).await;
+    let ana = app.member("ana").await;
+    let created = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "A post", "body_html": "<p>long</p>" }),
+        )
+        .await;
+    let uri = format!("/api/v1/posts/{}", created.body["id"].as_str().unwrap());
+
+    replica.hold().await;
+    let first = app
+        .patch(&uri, &ana.auth, json!({ "title": "A better post" }))
+        .await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    // The fields this edit leaves out are the post as the first edit left
+    // it, not as the replica still has it.
+    let second = app
+        .patch(&uri, &ana.auth, json!({ "body_html": "<p>longer</p>" }))
+        .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+    assert_eq!(second.body["title"], "A better post");
+    assert_eq!(second.body["revision"], 3);
+
+    replica.catch_up().await;
+    let opened = app.get(&uri, &ana.auth).await;
+    assert_eq!(opened.body["title"], "A better post");
+    assert!(
+        opened.body["body_html"]
+            .as_str()
+            .unwrap()
+            .contains("longer"),
+        "{}",
+        opened.body
+    );
+}
+
+async fn befriend(app: &TestApp, one: &Member, other: &Member) {
+    for (from, to) in [(one, other), (other, one)] {
+        let asked = app
+            .post(
+                &format!("/api/v1/profiles/{}/friend", to.profile_id),
+                &from.auth,
+                json!({}),
+            )
+            .await;
+        assert!(asked.status.is_success(), "{}", asked.body);
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_friendship_ended_on_the_primary_stops_comments_while_the_replica_is_behind(
+    pool: PgPool,
+) {
+    let (app, replica) = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    befriend(&app, &ana, &bob).await;
+    let created = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "For friends", "body_html": "<p>long</p>", "audience": "friends" }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let comments = format!(
+        "/api/v1/content/{}/comments",
+        created.body["id"].as_str().unwrap()
+    );
+    let comment = || app.post(&comments, &bob.auth, json!({ "body": "Nice" }));
+    assert_eq!(comment().await.status, StatusCode::CREATED);
+
+    replica.hold().await;
+    let ended = app
+        .delete(
+            &format!("/api/v1/profiles/{}/friend", bob.profile_id),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(ended.status, StatusCode::NO_CONTENT, "{}", ended.body);
+    // The replica still has them as friends; the primary, which the write
+    // checks, doesn't.
+    let refused = comment().await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
 }

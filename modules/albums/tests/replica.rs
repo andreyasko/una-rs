@@ -1,5 +1,6 @@
 //! An album's writes answer with what they wrote while the replica
-//! `database.read_url` names is behind the primary.
+//! `database.read_url` names is behind the primary, and check and build on
+//! what the primary has, not what the replica still shows.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -120,4 +121,82 @@ async fn added_items_are_answered_with_themselves_while_the_replica_is_behind(po
     assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
     assert_eq!(added.body.as_array().unwrap().len(), 1);
     assert_eq!(added.body[0]["media"]["id"], two.as_str());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_edits_while_the_replica_is_behind_keep_both(pool: PgPool) {
+    let (app, replica) = app(&pool).await;
+    let ana = app.member("ana").await;
+    let album = album(&app, &ana).await;
+    let uri = format!("/api/v1/albums/{album}");
+
+    replica.hold().await;
+    let first = app
+        .patch(&uri, &ana.auth, json!({ "title": "Summer trip" }))
+        .await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    // The fields this edit leaves out are the album as the first edit left
+    // it, not as the replica still has it.
+    let second = app
+        .patch(&uri, &ana.auth, json!({ "text_html": "<p>Sunny</p>" }))
+        .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+    assert_eq!(second.body["title"], "Summer trip");
+
+    replica.catch_up().await;
+    let opened = app.get(&uri, &ana.auth).await;
+    assert_eq!(opened.body["title"], "Summer trip");
+    assert!(
+        opened.body["text_html"]
+            .as_str()
+            .is_some_and(|t| t.contains("Sunny")),
+        "{}",
+        opened.body
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_friendship_ended_on_the_primary_stops_comments_while_the_replica_is_behind(
+    pool: PgPool,
+) {
+    let (app, replica) = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    for (from, to) in [(&ana, &bob), (&bob, &ana)] {
+        let asked = app
+            .post(
+                &format!("/api/v1/profiles/{}/friend", to.profile_id),
+                &from.auth,
+                json!({}),
+            )
+            .await;
+        assert!(asked.status.is_success(), "{}", asked.body);
+    }
+    let one = upload(&app, &ana, "one.jpg").await;
+    let created = app
+        .post(
+            "/api/v1/albums",
+            &ana.auth,
+            json!({ "title": "For friends", "media_ids": [one], "audience": "friends" }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let comments = format!(
+        "/api/v1/content/{}/comments",
+        created.body["id"].as_str().unwrap()
+    );
+    let comment = || app.post(&comments, &bob.auth, json!({ "body": "Nice" }));
+    assert_eq!(comment().await.status, StatusCode::CREATED);
+
+    replica.hold().await;
+    let ended = app
+        .delete(
+            &format!("/api/v1/profiles/{}/friend", bob.profile_id),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(ended.status, StatusCode::NO_CONTENT, "{}", ended.body);
+    // The replica still has them as friends; the primary, which the write
+    // checks, doesn't.
+    let refused = comment().await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
 }

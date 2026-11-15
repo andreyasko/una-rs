@@ -47,7 +47,13 @@ const SUNSET: HeaderName = HeaderName::from_static("sunset");
 /// Largest answer given an `ETag`; bigger ones, and streams, go as they are.
 const MAX_TAGGED_BYTES: u64 = 1024 * 1024;
 
-pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppState> {
+/// `in_flight` is shared by every router a process serves, so its caps
+/// hold for all of them together (`crate::app`).
+pub(crate) fn apply(
+    router: Router<AppState>,
+    http: &HttpConfig,
+    in_flight: &Arc<InFlight>,
+) -> Router<AppState> {
     let stack = ServiceBuilder::new()
         .layer(CatchPanicLayer::custom(panic_response))
         .layer(SetRequestIdLayer::new(REQUEST_ID, MakeRequestUuid))
@@ -89,7 +95,7 @@ pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppSt
         .layer(CompressionLayer::new());
 
     let origins = Arc::new(http.clone());
-    let in_flight = Arc::new(InFlight::new(http));
+    let in_flight = in_flight.clone();
     let patience = Duration::from_millis(http.request_timeout_ms);
     router
         .layer(middleware::from_fn(conditional))
@@ -113,7 +119,7 @@ pub(crate) fn apply(router: Router<AppState>, http: &HttpConfig) -> Router<AppSt
 
 /// The requests being answered now, and the most there may be: in all,
 /// and from one client.
-struct InFlight {
+pub(crate) struct InFlight {
     now: AtomicUsize,
     /// 0 for no limit.
     max: usize,
@@ -146,7 +152,7 @@ impl Refused {
 }
 
 impl InFlight {
-    fn new(http: &HttpConfig) -> Self {
+    pub(crate) fn new(http: &HttpConfig) -> Self {
         // Exported from the start, so the first refusal is an increase
         // from zero and not a series that appears already at one.
         for reason in ["process", "client"] {
@@ -427,6 +433,7 @@ fn answered(seen: &Seen, status: StatusCode) {
 
 /// The deprecated operations: by route as `MatchedPath` names it, the
 /// methods and what each one's answers carry.
+#[derive(Clone)]
 pub(crate) struct Deprecations(HashMap<String, Vec<(Method, DeprecationHeaders)>>);
 
 type DeprecationHeaders = [(HeaderName, HeaderValue); 3];

@@ -449,7 +449,6 @@ async fn create(
     }
     tx.commit().await.map_err(Error::from)?;
 
-    let state = &state.reading_primary();
     let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer))).await?;
     view::hydrate(state, &ctx, view::rows(state, &ids).await?, true).await
 }
@@ -655,7 +654,7 @@ async fn update(
         una_social::index_text(&mut tx, state, id, item.author_id, &doc).await?;
     }
     tx.commit().await.map_err(Error::from)?;
-    load_item(&state.reading_primary(), &ctx, family, id, true).await
+    load_item(state, &ctx, family, id, true).await
 }
 
 async fn delete(state: &AppState, viewer: Viewer, family: Family, id: Id) -> Result<()> {

@@ -277,7 +277,7 @@ async fn set_image(
         json!({ "media_id": request.media_id }),
     )
     .await?;
-    Ok(Json(load(&state.reading_primary()).await?))
+    Ok(Json(load(&state).await?))
 }
 
 /// Empties a branding slot; NEO falls back to its own file.

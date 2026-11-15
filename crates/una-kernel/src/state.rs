@@ -86,12 +86,13 @@ impl AppState {
     }
 
     /// This state with every read through `Db::ro` going to the primary.
-    /// A write answers with what it committed through it: a replica may not
-    /// have replayed the write yet, and an answer read from it would leave
-    /// out the write, or say a new item doesn't exist, and a retry with the
-    /// same `Idempotency-Key` would replay that answer. Hand it only to the
-    /// reads that build such an answer; every other read keeps going to the
-    /// replica (`docs/operations.md`, "A read replica").
+    /// Every request that writes is handed it by the HTTP layer
+    /// (`una_api::app`), and the worker runs jobs and event subscribers
+    /// with it: a write must check and build on what the primary has, and
+    /// answer with what it committed, while a replica may not have
+    /// replayed the latest writes yet. GET and HEAD requests keep the
+    /// state that reads the replica (`docs/operations.md`, "A read
+    /// replica"). Handlers don't call this themselves.
     pub fn reading_primary(&self) -> AppState {
         Self(self.0.clone(), Reads::Primary)
     }

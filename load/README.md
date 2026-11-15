@@ -110,9 +110,12 @@ and job waits from the worker's histograms. On Linux set `LISTEN=0.0.0.0`
 so that k6's container can reach the servers.
 
 What a reader sees while the replica is behind, the writer included, is
-in `docs/operations.md` ("A read replica"): a write answers with what it
-wrote, read from the primary, and the writer's next reads go to the
-replica like everyone's. `modules/timeline/tests/replica.rs` and each
+in `docs/operations.md` ("A read replica"): a request that writes (any
+method but GET, HEAD and OPTIONS) and every job read from the primary,
+so a write checks and builds on what is there and answers with what it
+wrote, and the writer's next GETs go to the replica like everyone's. Only
+GETs show up in the replica's statement counts, so a write scenario
+moves load to the primary. `modules/timeline/tests/replica.rs` and each
 content module's `tests/replica.rs` pin it with `una_testkit::Replica`,
 which holds a test's reads at a snapshot rather than behind a clock. On the compose standby, pause replay
 to see the same: `SELECT pg_wal_replay_pause()` on `postgres-replica`,

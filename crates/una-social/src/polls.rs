@@ -468,9 +468,7 @@ async fn vote(
     .await
     .map_err(Error::from)?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(
-        load_poll(&state.reading_primary(), &ctx, item.id).await?,
-    ))
+    Ok(Json(load_poll(&state, &ctx, item.id).await?))
 }
 
 /// Adds a poll to an item that has none. Only its author may.
@@ -505,7 +503,7 @@ async fn add_poll(
     tx.commit().await.map_err(Error::from)?;
     Ok((
         StatusCode::CREATED,
-        Json(load_poll(&state.reading_primary(), &ctx, id).await?),
+        Json(load_poll(&state, &ctx, id).await?),
     ))
 }
 

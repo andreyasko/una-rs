@@ -34,7 +34,10 @@ reads them: a first read pass measures document builds.
 Then run the server against that database (a release build, with a worker)
 and a scenario. A load tool is one client address, so start the server with
 `UNA_HTTP__MAX_IN_FLIGHT_PER_CLIENT=0`: otherwise more than 64 requests at
-once from it answer `429`, and what is measured is that limit.
+once from it answer `429`, and what is measured is that limit. Sign-ins
+are limited to 30 an address in ten minutes, so the scenarios sign each
+person in from an address of their own in `X-Forwarded-For`, which the
+server reads with `UNA_HTTP__TRUSTED_PROXY_HOPS=1`.
 
 ```bash
 k6 run -e BASE=http://localhost:8080 -e PEOPLE=1000000 feeds.js
@@ -44,14 +47,74 @@ k6 run -e BASE=http://localhost:8080 -e PEOPLE=1000000 feeds.js
 k6 run -e BASE=http://localhost:8080 -e PEOPLE=1000000 writes.js
 ```
 
+Without k6 installed, the compose `k6` service runs it from this
+directory: `docker compose run --rm k6 run -e BASE=http://host.docker.internal:8080 ...`.
+`BASE` may name several servers, separated by commas; each virtual user
+keeps to one.
+
 `feeds.js` scrolls home, public, hot and For You feeds and profile
-timelines; `writes.js` posts, reacts and comments. Both fail when the p99
-latency targets in `docs/rewrite-plan.md` are missed: feed pages under
-50 ms, single items under 15 ms.
+timelines; `writes.js` posts, reacts and comments; `posting.js` posts at a
+steady rate (`RATE` a second, by `AUTHORS` people) and has each author
+read their home feed until the new post is on it (`own_post_in_home`, and
+`own_post_missing` after `WAIT_MS`). They fail when the p99 latency
+targets in `docs/rewrite-plan.md` are missed: feed pages under 50 ms,
+single items under 15 ms.
 
 `ab.sh` is a quick check with Apache Bench, which macOS ships with, for
 when k6 isn't installed. `compare.sh` sends UNA PHP and una-rs the same
 request (a guest's home page) for a side-by-side.
+
+## Reading from a replica
+
+The compose file's `replica` profile adds `postgres-replica`, a streaming
+standby of the compose Postgres on port 55433:
+
+```bash
+docker compose --profile replica up -d --wait
+```
+
+```bash
+docker compose exec postgres psql -U una -c "SELECT application_name, state, replay_lag FROM pg_stat_replication"
+docker compose exec postgres-replica psql -U una -c "SELECT pg_is_in_recovery()"
+```
+
+It holds every database of the primary, `una_load` included, so a server
+started with `UNA_DATABASE__READ_URL=postgres://una:una@localhost:55433/una_load`
+reads from it what `Db::ro` reads. Each start of the standby copies the
+primary afresh, and the first adds one line to the primary's
+`pg_hba.conf` so that the standby may replicate
+(`scripts/postgres-replica.sh` says why). `docker compose up` without the
+profile starts what it always did.
+
+`run.sh` runs scenarios against two release servers on this machine
+(port 8181 with the worker, 8182 without), reading from `READ_DB` when it
+is set, with k6 in the compose service:
+
+```bash
+docker compose exec postgres createdb -U una una_load
+docker compose exec postgres psql -U una -d una_load -c "CREATE EXTENSION pg_stat_statements"
+UNA_DATABASE__URL=postgres://una:una@localhost:55432/una_load target/release/una migrate
+UNA_DATABASE__URL=postgres://una:una@localhost:55432/una_load target/release/una seed --people 20000 --follows 30 --posts 5 --groups 50
+```
+
+```bash
+PEOPLE=20000 READ_DB=postgres://una:una@localhost:55433/una_load load/run.sh feeds.js writes.js posting.js
+```
+
+Each scenario gets servers of its own. `load/runs/<time>/` (not kept in
+git) ends up with k6's summary, both servers' `/metrics` and logs, the
+statements each database ran most (`pg_stat_statements`, reset first;
+the replica's own count shows which reads went there) and the replica's
+lag every second. The script prints the k6 summary, and the fan-out lag
+and job waits from the worker's histograms. On Linux set `LISTEN=0.0.0.0`
+so that k6's container can reach the servers.
+
+What a reader sees while the replica is behind, the writer included, is
+in `docs/operations.md` ("A read replica"); `modules/timeline/tests/replica.rs`
+pins it with `una_testkit::Replica`, which holds a test's reads at a
+snapshot rather than behind a clock. On the compose standby, pause replay
+to see the same: `SELECT pg_wal_replay_pause()` on `postgres-replica`,
+post, read, then `SELECT pg_wal_replay_resume()`.
 
 ## Results
 

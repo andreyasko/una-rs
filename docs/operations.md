@@ -171,3 +171,14 @@ Don't edit or truncate `node_claims` while processes run. To see who holds what:
 SELECT node, owner, to_timestamp(reserved_ms / 1000.0) AS reserved_until, renewed_at
 FROM node_claims WHERE holder IS NOT NULL ORDER BY node;
 ```
+
+## A read replica
+
+`database.read_url` sends the reads that may lag behind writes to a standby: feed pages, the visibility check before an item is shown, lists and counts. Sessions, the in-memory caches and prebuilt documents (filled from the primary, since a change notification may arrive before the standby has the row) and every write use the primary. A standby that refuses a connection at startup stops the server; one that falls behind is read as it is.
+
+Nothing sends a viewer's reads to the primary after their own write, so while the standby is behind, the writer sees what everyone else does:
+
+- A new feed post is answered `201` with the post, since that answer is read from the primary. Home feeds don't show it, the author's own included, until the standby has both the post and the inbox rows fan-out wrote, and opening it answers `404`.
+- A new long-form post is committed and answered `404 not_found`: the answer reads the post back through the visibility check, on the standby. A retry with the same `Idempotency-Key` gets that `404` again for a day and writes nothing; reading the post once the standby has it finds it.
+
+`modules/timeline/tests/replica.rs` holds these, and pausing replay on the compose standby shows the same (`load/README.md`, "Reading from a replica"). Whether a viewer's reads should go to the primary for a while after their own write is not decided. Until it is, keep the standby close: watch `replay_lag` in `pg_stat_replication` on the primary. On one machine under the load scenarios it stayed around a millisecond (`load/results.md`).

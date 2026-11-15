@@ -18,6 +18,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 pub mod guardrails;
+mod replica;
+
+pub use replica::Replica;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -160,7 +163,22 @@ impl TestApp {
         modules: Vec<Arc<dyn Module>>,
         configure: impl FnOnce(&mut Config),
     ) -> Self {
-        Self::build(pool, modules, configure, None).await
+        Self::build(pool, modules, configure, None, Db::from_pool(pool.clone())).await
+    }
+
+    /// Like [`TestApp::with_config`], with reads through `Db::ro` going to
+    /// a [`Replica`] the test can hold behind the primary, as a server
+    /// with `database.read_url` reads from a standby.
+    pub async fn with_replica(
+        pool: &PgPool,
+        modules: Vec<Arc<dyn Module>>,
+        configure: impl FnOnce(&mut Config),
+    ) -> (Self, Replica) {
+        let mut all = core_modules();
+        all.extend(modules);
+        let replica = Replica::new(pool);
+        let db = Db::from_pool(pool.clone()).with_read_pool(replica.pool());
+        (Self::build(pool, all, configure, None, db).await, replica)
     }
 
     /// Like [`TestApp::with_modules`], exporting metrics through `metrics`
@@ -172,7 +190,14 @@ impl TestApp {
         modules: Vec<Arc<dyn Module>>,
         metrics: una_kernel::telemetry::PrometheusHandle,
     ) -> Self {
-        Self::build(pool, modules, |_| {}, Some(metrics)).await
+        Self::build(
+            pool,
+            modules,
+            |_| {},
+            Some(metrics),
+            Db::from_pool(pool.clone()),
+        )
+        .await
     }
 
     async fn build(
@@ -180,6 +205,7 @@ impl TestApp {
         modules: Vec<Arc<dyn Module>>,
         configure: impl FnOnce(&mut Config),
         metrics: Option<una_kernel::telemetry::PrometheusHandle>,
+        db: Db,
     ) -> Self {
         let mut config = Config::for_tests();
         // The caches as servers run them; the listener keeps them current.
@@ -223,14 +249,9 @@ impl TestApp {
             .execute(pool)
             .await
             .unwrap();
-        let mut kernel = Kernel::new(
-            config,
-            Registry::build(&all).unwrap(),
-            Db::from_pool(pool.clone()),
-            options,
-        )
-        .await
-        .unwrap();
+        let mut kernel = Kernel::new(config, Registry::build(&all).unwrap(), db, options)
+            .await
+            .unwrap();
         let router = una_api::app(&mut kernel);
         let shutdown = tokio_util::sync::CancellationToken::new();
         let tasks = kernel.spawn(Roles { worker: false }, shutdown.clone());

@@ -1,5 +1,111 @@
 # Load results
 
+## 2026-11-16: k6 against a streaming replica, 20k people
+
+The first k6 results, and the first with a replica: the compose
+`replica` profile's standby, two release servers reading from it and one
+worker, run with `load/run.sh` (method in `load/README.md`, "Reading from
+a replica"), then the same scenarios with no replica.
+
+Machine: M1 Max (10 cores, 64 GB). Postgres 18 primary and its streaming
+standby in Docker Desktop's VM (10 CPUs, 8 GB), configured as
+`docker-compose.yml` has them (no tuning); the two servers on the host
+(`target/release/una`, ports 8181 with the worker and 8182, 40
+connections a pool); k6 1.3.0 in the compose `k6` service. Everything
+shares the one machine, and every query crosses Docker Desktop's port
+forwarding.
+
+Dataset from `una seed --people 20000 --follows 30 --posts 5 --groups 50`
+(72 s with `--jobs 4`): 20,000 people, 587,934 follows (median 16
+followers; the most followed has 13,548, the one account above the
+fan-out limit), 100,000 feed posts and activities, 1,491,157 inbox rows
+(the 30-day horizon), 50 groups. Tables: `feed_inbox` 217 MB, `follows`
+105 MB, `content` 33 MB, `activities` 25 MB. Earlier passes had built
+the documents of what they read, but a feeds run still built about 800
+more. Seeded accounts all count as active.
+
+What the scenarios offer is fixed by their think time (`feeds.js`: 50
+members and 20 guests, about 245 requests a second; `writes.js`: 20
+users; `posting.js`: 10 posts a second by 50 authors), so the figures
+are latency at that load, not capacity.
+
+`feeds.js`, p50 / p99 in ms (target: pages under 50, a post under 15):
+
+| Page | Replica, first run | Replica, second run | Primary only |
+|---|---|---|---|
+| home | 7.6 / 49.7 | 7.7 / 31.3 | 7.7 / 53.9 |
+| for-you | 9.5 / 34.9 | 10.1 / 36.6 | 9.5 / 40.9 |
+| public | 8.9 / 26.8 | 8.3 / 28.3 | 6.0 / 30.0 |
+| hot | 8.1 / 27.6 | 8.4 / 31.4 | 6.3 / 22.6 |
+| timeline | 6.0 / 28.1 | 5.4 / 23.1 | 5.3 / 23.8 |
+| post (`/feed-posts/{id}`) | 8.4 / 26.5 | 8.0 / 24.5 | 7.2 / 34.9 |
+| requests, failed | 29,999, 0 | 30,260, 0 | 30,435, 1 |
+
+`writes.js` (20 users, each iteration the next of 100 people), p50 / p99
+in ms:
+
+| Request | Replica | Primary only |
+|---|---|---|
+| post | 21.8 / 65.7 | 24.2 / 81.5 (one at 12.4 s) |
+| react | 7.3 / 18.4 | 8.5 / 24.5 |
+| comment | 15.1 / 32.4 | 17.2 / 43.3 |
+| iterations, requests | 2,202, 13,284 | 2,022, 12,188 |
+| fan-out lag p50 / p99 (`una_timeline_fan_out_lag_seconds`) | <= 0.1 s / <= 0.1 s | <= 0.1 s / <= 0.25 s |
+| fan-out job's wait in the queue, p99 | <= 0.1 s | <= 0.1 s |
+
+`posting.js` (1,201 posts in 2 minutes; authors' median 15 to 19
+followers, at most 176):
+
+| | Replica | Primary only |
+|---|---|---|
+| own post on own home, after the post's answer, p50 / p95 / max | 31 / 37 / 50 ms | 31 / 38 / 56 ms |
+| posts not on home within 10 s | 0 | 0 |
+| post p99, home p99 | 29.3 ms, 10.2 ms | 29.6 ms, 12.5 ms |
+| fan-out lag p50 / p99 | <= 0.025 s / <= 0.1 s | <= 0.025 s / <= 0.1 s |
+
+The histograms' buckets are 5, 25, 100 and 250 ms around these values, so
+the lag figures are bounds.
+
+The replica: `replay_lag` in `pg_stat_replication`, sampled every second,
+averaged 0.4 to 1.0 ms in every scenario and peaked at 8.6 ms (feeds) and
+3.2 ms (writes); at most 8.7 kB of WAL was unreplayed at a sample. Reads
+went there: during a feeds run the replica's 15 busiest statements ran
+81,635 times (the home inbox streams, feed pages, viewers' marks) against
+11,241 for the primary's (a post's activity, documents being built and
+stored, profiles, sessions, jobs). At that
+lag no scenario saw a write missing from a read after it: the time from
+posting to seeing the post on one's own home is the fan-out job's (it
+waits for the worker, then writes the author's row first), and is the
+same with and without the replica. What a reader sees when the replica
+is further behind is tested with a held snapshot
+(`modules/timeline/tests/replica.rs`) and was checked on this standby with
+replay paused (`docs/operations.md`, "A read replica").
+
+What the runs found:
+
+- **Concurrent document builds deadlock.** Two requests that build
+  documents for overlapping items insert into `content_docs` in different
+  orders (`modules/timeline/src/docs.rs`, `store`), and Postgres cancels
+  one after `deadlock_timeout` (1 s): 19 answers of `500` (a page that
+  had waited a second first) over the runs above, with and without the
+  replica, most of them in `writes.js`, whose public pages show new posts
+  that many readers build at once. Storing the rows in id order would give every builder the
+  same lock order. Not changed here.
+- Home's p99 swings between 31 and 54 ms from run to run, with one-off
+  requests of 0.4 to 1.3 s in each; the p50 doesn't move. `GET
+  /feed-posts/{id}` misses its 15 ms target at p99 in every run (24 to
+  35 ms), with a p50 of 7 to 8 ms. On one machine with Docker's forwarding
+  in every query this is not yet a measure of either; the Linux run is.
+- A load tool is one address: sign-ins stopped at 30 in ten minutes
+  (`login:ip`), so the first runs measured the limit. The scenarios now
+  sign each person in from an address of their own in
+  `X-Forwarded-For`, which `run.sh` has the servers trust.
+- Members may write 60 feed posts and 120 comments an hour. The first
+  `writes.js` posted as 20 people, and half its posts were refused
+  (`429`); it now takes each iteration's writer from 100 people. In the
+  run above with the replica, 44 posts and 24 comments were still refused:
+  two of the 100 drawn had used their hour in those first runs.
+
 ## 2026-11-10: guests' pages kept as HTML
 
 SpeedVitals (South Carolina, desktop) measured NEO's home on Railway at

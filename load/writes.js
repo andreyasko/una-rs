@@ -1,6 +1,11 @@
 // Writing: posting, reacting and commenting, which fan out and notify.
 import { sleep } from "k6";
+import exec from "k6/execution";
 import { get, send, signIn, someone } from "./common.js";
+
+// Members may write 60 feed posts an hour: each iteration is the next of
+// this many people, so that what is measured is posting, not that quota.
+const PEOPLE_WRITING = Number(__ENV.WRITERS || 100);
 
 export const options = {
   vus: 20,
@@ -14,11 +19,11 @@ export const options = {
 };
 
 export function setup() {
-  return { tokens: Array.from({ length: 20 }, () => signIn(someone())) };
+  return { tokens: Array.from({ length: PEOPLE_WRITING }, () => signIn(someone())) };
 }
 
 export default function (data) {
-  const token = data.tokens[__VU % data.tokens.length];
+  const token = data.tokens[exec.scenario.iterationInTest % data.tokens.length];
   send(token, "POST", "/feed-posts", { body_html: `<p>Load test at ${Date.now()}</p>` }, "post");
   const items = get(token, "/feeds/public", "public").json("items") || [];
   for (const item of items.slice(0, 3)) {

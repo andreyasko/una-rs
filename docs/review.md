@@ -49,7 +49,7 @@ Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a to 0.6d and the fi
 | Security | 9.5/10 | The authorization walk is done and its findings closed; two low items open; no outside review yet |
 | Performance: reads | 7.5/10 | Keyset everywhere, fixed query budgets, prebuilt documents |
 | Performance: writes and fan-out | 7.5/10 | Batched fan-out that skips accounts away, trims, a lane for heavy jobs, indexed deletes; not yet measured at scale |
-| Scale readiness | 5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
+| Scale readiness | 5.5/10 | Measured at 1/20 of the target users and 1/250 of the activities |
 | Operability | 7/10 | Gauges for pools, queues, outbox lag, sockets and caches; a complete example config held by a test; `una migrate --status` and `--dry-run`, and a migration connection that can build an index concurrently; listeners, the cron leader and migrations on a direct connection, so a pooler can sit in front; node ids claimed automatically; load shedding and socket caps; queue wait and post-to-inbox lag measured; no tracing, no backup or rollback procedure, nothing exercised under load |
 | API design | 9/10 | The document states security, headers, error codes, typed unions and deprecations; a linter holds it and a check against the last tag refuses an unannounced breaking change; eleven open values, open enums and operation descriptions are left |
 | Multi-client readiness | 6.5/10 | A client reads `/system/discovery` first (versions, modules, realtime limits, the oldest client supported) and the socket closes with codes to act on; Swift and Kotlin are generated and compiled, Swift's unions right, Kotlin's generator unable to express them; push is not complete |
@@ -583,6 +583,14 @@ In sub-releases 0.6a to 0.6f, without a tag until the phase is done.
   Studio keep using it from the workspace; the `client` job checks the
   generated files, the types and what a pack would hold. Nothing is
   published.
+- **0.6e, third slice (done):** a streaming standby beside the compose
+  Postgres (`--profile replica`) that the server reads from;
+  `una_testkit::Replica`, which holds reads at a snapshot, so tests show
+  what a lagging replica does; k6 scenarios against it, first numbers in
+  `load/results.md` (20k people, 100k posts, home feed p99 31-50 ms, lag
+  under 10 ms). Found: a new long-form post answers `404` while the replica
+  lags, because its answer is read from the replica, and overlapping
+  document builds deadlock now and then (`500`). Both are the next fixes.
 - **0.6e, the rest:** a replica locally with scenarios against it; the
   client package; the customization seam held by a test.
 - **0.6f:** a standalone check of NEO; docs.

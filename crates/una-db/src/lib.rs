@@ -258,6 +258,14 @@ impl Db {
         }
     }
 
+    /// The same, with reads through [`ro`](Self::ro) going to `ro`: for
+    /// tests of what a reader sees while a replica is behind the primary.
+    pub fn with_read_pool(mut self, ro: PgPool) -> Self {
+        self.ro = ro;
+        self.replica = true;
+        self
+    }
+
     /// Each pool this process holds and how much of it is taken.
     pub fn pool_use(&self) -> Vec<PoolUse> {
         let mut pools = vec![PoolUse::of("rw", &self.rw)];

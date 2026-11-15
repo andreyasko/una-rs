@@ -5,3 +5,4 @@ una.toml
 .DS_Store
 .claude/
 data/
+/load/runs/

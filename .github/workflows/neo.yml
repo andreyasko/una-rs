@@ -1,8 +1,8 @@
 name: NEO
 
-# Checks on the clients under neo/: their node:test files, and that the
+# Checks on the clients under neo/: their node:test files, that the
 # generated client in neo/packages/una-rs-client/src is the one openapi.json
-# gives. The document itself is held current by the "OpenAPI document is
+# gives, and that NEO web and Studio build. The document itself is held current by the "OpenAPI document is
 # current" step in ci.yml, so a route change that forgets to regenerate the
 # client fails here.
 on:
@@ -23,7 +23,7 @@ concurrency:
   group: neo-${{ github.ref }}
   cancel-in-progress: true
 
-# Both jobs only read the code, and yarn install runs dependencies' install
+# The jobs only read the code, and yarn install runs dependencies' install
 # scripts: they get a read-only token, and none left behind in .git/config.
 permissions:
   contents: read
@@ -66,3 +66,55 @@ jobs:
           git diff --exit-code -- packages/una-rs-client/src
           # git diff does not see a file the generator adds.
           test -z "$(git status --porcelain -- packages/una-rs-client/src)"
+
+  # The builds railway.Dockerfile makes, with its build-time environment. The
+  # addresses are placeholders under .invalid: a build must not need a
+  # running server, secrets or neo/.env.local. Advisory for now: a failed
+  # build shows on the run without failing it, and the jobs above do not
+  # wait for it.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: web
+            dir: apps/next
+          - app: studio
+            dir: apps/studio
+    env:
+      NEO_APP: ${{ matrix.app }}
+      NEO_BACKEND: una-rs
+      NEXT_PUBLIC_NEO_BACKEND: una-rs
+      UNA_RS_URL: http://una-rs.invalid
+      APP_URL: https://neo.invalid
+      NEXT_PUBLIC_APP_URL: https://neo.invalid
+      NEXT_PUBLIC_SITE_URL: https://neo.invalid
+      NEXT_PUBLIC_STUDIO_URL: https://studio.invalid
+      NEXT_TELEMETRY_DISABLED: 1
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+          cache-dependency-path: neo/yarn.lock
+      # Restored before the install so the source hash does not walk
+      # node_modules; an older cache for the same lockfile still helps.
+      - uses: actions/cache@v4
+        with:
+          path: neo/${{ matrix.dir }}/.next/cache
+          key: next-${{ matrix.app }}-${{ hashFiles('neo/yarn.lock') }}-${{ hashFiles('neo/apps/**', 'neo/packages/**', '!neo/**/node_modules/**', '!neo/**/.next/**') }}
+          restore-keys: |
+            next-${{ matrix.app }}-${{ hashFiles('neo/yarn.lock') }}-
+      - run: yarn install --frozen-lockfile
+      # The package scripts directly: the root "build" script reads
+      # .env.local, which CI does not have.
+      - name: Build
+        working-directory: neo/${{ matrix.dir }}
+        run: yarn build

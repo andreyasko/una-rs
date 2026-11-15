@@ -53,6 +53,7 @@ pub fn app(kernel: &mut Kernel) -> Router {
             blocks: state.blocks(),
             notifications: state.notifications(),
             sync_types: state.sync_types(),
+            problem_codes: state.problem_codes(),
         },
     );
     let internal = ApiRouter(api.clone().with_state(state.clone()));
@@ -97,12 +98,14 @@ pub fn openapi(registry: Registry) -> serde_json::Value {
     let blocks = registry.blocks().to_vec();
     let notifications = registry.notifications().to_vec();
     let sync_types = registry.sync_types().to_vec();
+    let problem_codes = registry.problem_codes().to_vec();
     spec::finish(
         document(registry.into_routes()).into_openapi(),
         &spec::Declared {
             blocks: &blocks,
             notifications: &notifications,
             sync_types: &sync_types,
+            problem_codes: &problem_codes,
         },
     )
 }

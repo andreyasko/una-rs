@@ -8,46 +8,30 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-una-acl = { workspace = true }
-una-admin = { workspace = true }
-una-posts = { workspace = true }
-una-groups = { workspace = true }
-una-discussions = { workspace = true }
-una-timeline = { workspace = true }
-una-invites = { workspace = true }
-una-files = { workspace = true }
-una-albums = { workspace = true }
-una-events = { workspace = true }
-una-agents = { workspace = true }
-una-messages = { workspace = true }
-una-layout = { workspace = true }
-una-importer = { workspace = true }
-una-api = { workspace = true }
-una-core = { workspace = true }
-una-db = { workspace = true }
 una-identity = { workspace = true }
-una-graph = { workspace = true }
-una-content = { workspace = true }
-una-social = { workspace = true }
-una-media = { workspace = true }
-una-notify = { workspace = true }
-una-realtime = { workspace = true }
-una-search = { workspace = true }
+una-importer = { workspace = true }
 una-kernel = { workspace = true }
-una-mail = { workspace = true }
+una-server = { workspace = true }
+una-timeline = { workspace = true }
 
 anyhow = { workspace = true }
-axum = { workspace = true }
 clap = { workspace = true }
+futures = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+una-admin = { workspace = true }
+una-api = { workspace = true }
+una-content = { workspace = true }
+una-core = { workspace = true }
+una-db = { workspace = true }
+una-realtime = { workspace = true }
+
+axum = { workspace = true }
 figment = { workspace = true }
-futures = { workspace = true }
 http-body-util = { workspace = true }
 image = { workspace = true }
 tokio-tungstenite = "0.30.0"

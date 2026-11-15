@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE seed_runs SET finished_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "53fe9c3f1a6a839e882e0d07fcb56f4a97eb7a97c3e4fbc681820f8c636ae449"
+}

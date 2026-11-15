@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(sum(greatest(c.reltuples, 0)::bigint) FILTER (WHERE c.relkind = 'r'), 0)::bigint AS \"rows!\",\n                      coalesce(sum(pg_total_relation_size(c.oid)), 0)::bigint AS \"bytes!\"\n               FROM pg_class c\n               WHERE c.oid = $1::text::regclass\n                  OR c.oid IN (SELECT inhrelid FROM pg_inherits WHERE inhparent = $1::text::regclass)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "456e6a0f23146fa9f2f2dcc70a14411a29f4763bf725cc3587fbee61e3e99632"
+}

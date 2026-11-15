@@ -38,6 +38,7 @@ una-agents = { path = "modules/agents" }
 una-messages = { path = "modules/messages" }
 una-layout = { path = "crates/una-layout" }
 una-importer = { path = "crates/una-importer" }
+una-server = { path = "crates/una-server" }
 una-identity = { path = "crates/una-identity" }
 una-graph = { path = "crates/una-graph" }
 una-content = { path = "crates/una-content" }

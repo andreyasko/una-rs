@@ -26,11 +26,14 @@ pub(crate) struct Declared<'a> {
     pub blocks: &'a [BlockSpec],
     pub notifications: &'a [PayloadSpec],
     pub sync_types: &'a [PayloadSpec],
+    /// Codes declared with `Registrar::problem_code`, published with
+    /// [`PROBLEM_CODES`] in `ProblemCode`.
+    pub problem_codes: &'a [&'static str],
 }
 
 /// The finished document: [`complete`], then what's simpler to say in JSON.
 pub(crate) fn finish(doc: OpenApi, declared: &Declared<'_>) -> Value {
-    let mut doc = serde_json::to_value(complete(doc)).unwrap_or_default();
+    let mut doc = serde_json::to_value(complete(doc, declared.problem_codes)).unwrap_or_default();
     doc["info"]["license"]["identifier"] = json!("MIT");
     page_items(&mut doc);
     versioned(&mut doc);
@@ -73,9 +76,9 @@ pub(crate) fn finish(doc: OpenApi, declared: &Declared<'_>) -> Value {
 ///   require a session, and the `503` any of them answers when the server
 ///   can't take the request now.
 /// - `ProblemCode`, the enum of every `code`, which `Problem.code` refers to.
-fn complete(mut doc: OpenApi) -> OpenApi {
+fn complete(mut doc: OpenApi, declared_codes: &[&'static str]) -> OpenApi {
     let components = doc.components.get_or_insert_with(Components::default);
-    add_components(components);
+    add_components(components, &problem_codes(declared_codes));
     for item in doc.paths.paths.values_mut() {
         for operation in [
             &mut item.get,
@@ -142,7 +145,20 @@ fn problem(description: &str) -> RefOr<Response> {
     )
 }
 
-fn add_components(components: &mut Components) {
+/// The platform's codes in their order, then the ones modules declared that
+/// it doesn't have, in theirs: the platform's document is the same whether
+/// or not one of its modules also declares a code.
+fn problem_codes(declared: &[&'static str]) -> Vec<&'static str> {
+    let mut codes = PROBLEM_CODES.to_vec();
+    for code in declared {
+        if !codes.contains(code) {
+            codes.push(code);
+        }
+    }
+    codes
+}
+
+fn add_components(components: &mut Components, problem_codes: &[&'static str]) {
     components.add_security_scheme(
         "session",
         SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(
@@ -167,7 +183,7 @@ fn add_components(components: &mut Components) {
                 .description(Some(
                     "What went wrong, for clients to localize. Field errors carry their own codes.",
                 ))
-                .enum_values(Some(PROBLEM_CODES.iter().copied()))
+                .enum_values(Some(problem_codes.iter().copied()))
                 .build(),
         )),
     );

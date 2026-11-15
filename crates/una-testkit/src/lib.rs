@@ -23,6 +23,7 @@ use chrono::{TimeZone, Utc};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use sqlx::migrate::Migrator;
 use tower::ServiceExt;
 use una_core::{Clock, Id, ManualClock};
 use una_db::Db;
@@ -33,6 +34,23 @@ use una_kernel::{
 use una_mail::{Mailer, SentEmail};
 
 pub use serde_json;
+
+/// What a module outside the tree tests on: the platform's migrations and
+/// those `modules` bring, as a server composes them. `#[sqlx::test]` wants
+/// a static, so keep it in one:
+///
+/// ```ignore
+/// static MIGRATOR: LazyLock<Migrator> =
+///     LazyLock::new(|| una_testkit::migrator(&[Arc::new(NotesModule)]));
+///
+/// #[sqlx::test(migrator = "MIGRATOR")]
+/// async fn notes_are_kept(pool: PgPool) { /* ... */ }
+/// ```
+///
+/// Panics when two of them share a version, naming both.
+pub fn migrator(modules: &[Arc<dyn Module>]) -> Migrator {
+    una_kernel::migrator(modules).unwrap_or_else(|e| panic!("{e:#}"))
+}
 
 /// The core modules every test app starts with.
 pub fn core_modules() -> Vec<Arc<dyn Module>> {
@@ -349,13 +367,34 @@ impl TestApp {
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (
-            Reply {
-                status,
-                body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-            },
-            headers,
-        )
+        let reply = Reply {
+            status,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        };
+        self.check_problem(uri, &headers, &reply);
+        (reply, headers)
+    }
+
+    /// Fails the test when a problem's `code` is missing from the
+    /// document's `ProblemCode` enum, which clients generated from the
+    /// document switch on. A module outside the tree has no source scan
+    /// to catch it, but its tests of denied paths come through here.
+    fn check_problem(&self, uri: &str, headers: &axum::http::HeaderMap, reply: &Reply) {
+        let is_problem = headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with(una_kernel::http::PROBLEM_JSON));
+        let Some(code) = reply.code().filter(|_| is_problem) else {
+            return;
+        };
+        let declared = una_api::PROBLEM_CODES.contains(&code)
+            || self.kernel.state().problem_codes().contains(&code);
+        assert!(
+            declared,
+            "{uri} answered problem code `{code}`, which the API document's `ProblemCode` \
+             does not list: declare it with `Registrar::problem_code` (or add it to \
+             `una_api::PROBLEM_CODES` in this repository)"
+        );
     }
 
     /// A POST whose response is read as text, for streamed responses
@@ -401,11 +440,14 @@ impl TestApp {
             .await
             .unwrap();
         let status = response.status();
+        let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        Reply {
+        let reply = Reply {
             status,
             body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        }
+        };
+        self.check_problem("/api/v1/uploads", &headers, &reply);
+        reply
     }
 
     /// A GET returning the raw response, for downloads. `url` may be absolute.

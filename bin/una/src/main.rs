@@ -1,70 +1,22 @@
-//! `una`: the UNA server binary.
+//! `una`: the UNA server binary, the standard modules with two commands
+//! of its own. Everything else is `una_server`'s.
 
 mod modules;
 mod seed;
 
-use std::net::SocketAddr;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use clap::Subcommand;
+use tracing::info;
+use una_kernel::Kernel;
+use una_server::{Commands, Context, Site};
 
-use anyhow::Context;
-use clap::{Parser, Subcommand};
-use tokio::net::TcpListener;
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
-use una_core::SystemClock;
-use una_db::{Db, MigrationState, MigrationStatus};
-use una_kernel::{Config, IdSource, Kernel, KernelOptions, Registry, Roles, telemetry};
-
-const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
-
-#[derive(Parser)]
-#[command(name = "una", version, about = "UNA community platform server")]
-struct Cli {
-    /// Configuration file. Defaults to `una.toml` when it exists.
-    #[arg(long, short, global = true, env = "UNA_CONFIG")]
-    config: Option<PathBuf>,
-
-    #[command(subcommand)]
-    command: Command,
-}
-
+/// The commands that need the feature modules' tables or the importer,
+/// which a site's binary may leave out.
 #[derive(Subcommand)]
-enum Command {
-    /// Serve the HTTP API.
-    Serve {
-        /// Also run jobs, event dispatch and cron in this process.
-        #[arg(long)]
-        with_worker: bool,
-        /// Apply pending migrations before starting. For development.
-        #[arg(long)]
-        migrate: bool,
-    },
-    /// Run jobs, event dispatch and cron.
-    Worker,
-    /// Apply pending database migrations.
-    Migrate {
-        /// List every migration and where it stands, and apply nothing.
-        /// Exits non-zero when any is pending, failed or changed since it
-        /// was applied, so a deploy can wait on it.
-        #[arg(long, conflicts_with = "dry_run")]
-        status: bool,
-        /// Print what a run would apply, in order, and apply nothing.
-        #[arg(long)]
-        dry_run: bool,
-    },
-    /// Write the OpenAPI document.
-    Openapi {
-        #[arg(long, short, default_value = "openapi.json")]
-        out: PathBuf,
-    },
-    /// Operator tasks.
-    #[command(subcommand)]
-    Admin(AdminCommand),
+enum Tools {
     /// Fill the database with synthetic people, follows, groups and posts,
-    /// for load tests. Every password is `password`.
+    /// for load tests. Every password is `password`. A run that stopped
+    /// continues where it left off when started again with the same
+    /// options.
     Seed {
         #[arg(long, default_value_t = 10_000)]
         people: i64,
@@ -76,6 +28,20 @@ enum Command {
         posts: i64,
         #[arg(long, default_value_t = 100)]
         groups: i64,
+        /// Days of posts to copy into home feeds' inboxes. Defaults to the
+        /// timeline's `inbox_days`; fewer make a smaller, faster seed.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(0..=365))]
+        inbox_days: Option<u32>,
+        /// Chunks written at once, each on a database connection of its
+        /// own.
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=64))]
+        jobs: u32,
+        /// Stop after writing this many chunks; running again continues.
+        #[arg(long)]
+        stop_after: Option<usize>,
+        /// Print how many rows each table would get, and write nothing.
+        #[arg(long)]
+        plan: bool,
     },
     /// Import a UNA site's database. Safe to run again: later runs bring
     /// over what was added or changed since.
@@ -99,202 +65,68 @@ enum Command {
     },
 }
 
-#[derive(Subcommand)]
-enum AdminCommand {
-    /// Give an account a role, for example the first `admin`.
-    GrantRole {
-        email: String,
-        role: String,
-        /// Also mark the account's email as verified.
-        #[arg(long)]
-        verify_email: bool,
-    },
-    /// Take a role away from an account.
-    RevokeRole { email: String, role: String },
-}
-
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
-    match cli.command {
-        Command::Openapi { out } => write_openapi(&out),
-        Command::Migrate { status, dry_run } => {
-            let config = init(cli.config.as_deref())?;
-            let db = Db::connect(&config.database, "una-migrate").await?;
-            if status {
-                return migration_status(&db).await;
-            }
-            if dry_run {
-                return migration_plan(&db).await;
-            }
-            db.migrate().await?;
-            info!("migrations applied");
-            Ok(())
-        }
-        Command::Serve {
-            with_worker,
-            migrate,
-        } => {
-            run(
-                cli.config.as_deref(),
-                Roles {
-                    worker: with_worker,
-                },
-                true,
-                migrate,
-            )
-            .await
-        }
-        Command::Worker => run(cli.config.as_deref(), Roles { worker: true }, false, false).await,
-        Command::Seed {
-            people,
-            follows,
-            posts,
-            groups,
-        } => {
-            let kernel = tool_kernel(cli.config.as_deref(), "una-seed").await?;
-            let options = seed::SeedOptions {
+impl Commands for Tools {
+    async fn run(self, context: Context) -> anyhow::Result<()> {
+        match self {
+            Tools::Seed {
                 people,
                 follows,
                 posts,
                 groups,
-            };
-            let seeded = seed::seed(kernel.state(), &options).await;
-            kernel.release_node().await;
-            seeded
-        }
-        Command::Import {
-            source,
-            full,
-            files,
-            json,
-            no_drain,
-        } => {
-            let options = una_importer::Options {
+                inbox_days,
+                jobs,
+                stop_after,
+                plan,
+            } => {
+                let kernel = context.tool_kernel("una-seed").await?;
+                let options = seed::SeedOptions {
+                    people,
+                    follows,
+                    posts,
+                    groups,
+                    inbox_days,
+                    jobs,
+                    stop_after,
+                    chunks: None,
+                };
+                let seeded = if plan {
+                    print_seed_plan(kernel.state(), &options).await
+                } else {
+                    run_seed(kernel.state(), &options).await
+                };
+                kernel.release_node().await;
+                seeded
+            }
+            Tools::Import {
                 source,
                 full,
                 files,
-            };
-            import(cli.config.as_deref(), options, json, no_drain).await
-        }
-        Command::Admin(command) => {
-            let config = init(cli.config.as_deref())?;
-            let db = Db::connect(&config.database, "una-admin").await?;
-            admin(&db, command).await
-        }
-    }
-}
-
-fn init(path: Option<&std::path::Path>) -> anyhow::Result<Config> {
-    let mut config = Config::load(path)?;
-    // With Valkey, connections write realtime messages to the outbox.
-    una_realtime::configure(&mut config);
-    telemetry::init_tracing(&config.telemetry, config.environment)?;
-    Ok(config)
-}
-
-async fn run(
-    path: Option<&std::path::Path>,
-    roles: Roles,
-    http: bool,
-    migrate: bool,
-) -> anyhow::Result<()> {
-    let config = init(path)?;
-    info!(
-        version = una_api::VERSION,
-        commit = una_api::commit().unwrap_or("unknown"),
-        "starting"
-    );
-    let metrics = telemetry::install_metrics()?;
-    let application_name = if http { "una-serve" } else { "una-worker" };
-    let db = Db::connect(&config.database, application_name).await?;
-    if migrate {
-        db.migrate().await?;
-    }
-    let registry = Registry::build(&modules::all())?;
-    let options = options(Some(metrics));
-    let mut kernel = Kernel::new(config.clone(), registry, db, options).await?;
-
-    // Built before jobs start, also in workers: jobs call the API in-process
-    // (agents' tools).
-    let app = una_api::app(&mut kernel);
-
-    let shutdown = CancellationToken::new();
-    cancel_on_signal(shutdown.clone());
-    // A process that can't get its configured node id back stops, as it
-    // would have refused to start: whatever supervises it then sees why.
-    let no_node = kernel.node_given_up();
-    tokio::spawn({
-        let (no_node, shutdown) = (no_node.clone(), shutdown.clone());
-        async move {
-            tokio::select! {
-                () = no_node.cancelled() => shutdown.cancel(),
-                () = shutdown.cancelled() => {}
+                json,
+                no_drain,
+            } => {
+                let options = una_importer::Options {
+                    source,
+                    full,
+                    files,
+                };
+                import(&context, options, json, no_drain).await
             }
         }
-    });
-    let mut tasks = kernel.spawn(roles, shutdown.clone());
-
-    if let Some(addr) = config.http.admin_bind {
-        let admin = una_api::admin_app(kernel.state().clone());
-        tasks.spawn(serve_admin(addr, admin, shutdown.clone()));
     }
-
-    // Nothing between the kernel and the release below returns early: a
-    // listener that can't bind or a server that fails still stops the
-    // tasks and gives the node id back.
-    let served = if http {
-        serve_api(&config, app, roles, shutdown.clone()).await
-    } else {
-        info!("worker running");
-        shutdown.cancelled().await;
-        Ok(())
-    };
-
-    shutdown.cancel();
-    stop(tasks).await;
-    // Last: what was still draining needed ids until now.
-    let node = kernel.node_status();
-    kernel.release_node().await;
-    served?;
-    if no_node.is_cancelled() {
-        anyhow::bail!(
-            "stopped: this process lost its configured node_id and couldn't take it again ({}); \
-             unset node_id to take a free one",
-            node.unwrap_or_default()
-        );
-    }
-    info!("stopped");
-    Ok(())
 }
 
-/// Serves the API until `shutdown` is cancelled.
-async fn serve_api(
-    config: &Config,
-    app: axum::Router,
-    roles: Roles,
-    shutdown: CancellationToken,
-) -> anyhow::Result<()> {
-    let listener = TcpListener::bind(config.http.bind)
-        .await
-        .with_context(|| format!("binding {}", config.http.bind))?;
-    info!(addr = %config.http.bind, worker = roles.worker, "serving the API");
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown.cancelled_owned())
-    .await?;
-    Ok(())
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    una_server::main(Site::new(modules::all()).with_commands::<Tools>()).await
 }
 
 async fn import(
-    path: Option<&std::path::Path>,
+    context: &Context,
     options: una_importer::Options,
     json: bool,
     no_drain: bool,
 ) -> anyhow::Result<()> {
-    let kernel = tool_kernel(path, "una-import").await?;
+    let kernel = context.tool_kernel("una-import").await?;
     let imported = import_with(&kernel, &options, json, no_drain).await;
     kernel.release_node().await;
     imported
@@ -320,265 +152,52 @@ async fn import_with(
     Ok(())
 }
 
-fn transaction_mode(no_tx: Option<bool>) -> &'static str {
-    match no_tx {
-        Some(false) => "transaction",
-        Some(true) => "no transaction",
-        None => "-",
+async fn print_seed_plan(
+    state: &una_kernel::AppState,
+    options: &seed::SeedOptions,
+) -> anyhow::Result<()> {
+    let plan = seed::plan(state, options).await?;
+    println!("{:<14} {:>14}", "table", "rows");
+    for (table, rows) in &plan {
+        println!("{table:<14} {rows:>14}");
     }
-}
-
-/// What stops a run before it applies anything, as the migrator itself
-/// would refuse: it checks every applied row against its own files first.
-fn refusals(status: &MigrationStatus) -> Vec<String> {
-    [
-        (
-            MigrationState::Failed,
-            "failed part-way and must be repaired by hand",
-        ),
-        (
-            MigrationState::ChecksumMismatch,
-            "changed after being applied",
-        ),
-        (
-            MigrationState::Unknown,
-            "applied by a newer binary; this one can't migrate its database",
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(state, why)| {
-        let versions: Vec<String> = status
-            .in_state(state)
-            .map(|m| m.version.to_string())
-            .collect();
-        (!versions.is_empty()).then(|| format!("{}: {why}", versions.join(", ")))
-    })
-    .collect()
-}
-
-async fn migration_status(db: &Db) -> anyhow::Result<()> {
-    let status = db.migration_status().await?;
     println!(
-        "{:<14}  {:<18}  {:<14}  {:<20}  {:>9}  description",
-        "version", "state", "runs in", "installed", "took"
+        "{:<14} {:>14}",
+        "total",
+        plan.iter().map(|(_, rows)| rows).sum::<i64>()
     );
-    for m in &status.migrations {
-        let installed = m
-            .installed_on
-            .map(|at| at.format("%Y-%m-%d %H:%M:%SZ").to_string())
-            .unwrap_or_else(|| "-".into());
-        let took = m
-            .execution_time
-            .map(|took| format!("{:.1} ms", took.as_secs_f64() * 1000.0))
-            .unwrap_or_else(|| "-".into());
-        println!(
-            "{:<14}  {:<18}  {:<14}  {:<20}  {:>9}  {}",
-            m.version,
-            m.state.to_string(),
-            transaction_mode(m.no_tx),
-            installed,
-            took,
-            m.description
-        );
-    }
-    println!();
-    let count = |state| status.count(state);
-    println!(
-        "{} applied, {} pending, {} failed, {} with a checksum mismatch, {} not in this binary",
-        count(MigrationState::Applied),
-        count(MigrationState::Pending),
-        count(MigrationState::Failed),
-        count(MigrationState::ChecksumMismatch),
-        count(MigrationState::Unknown),
-    );
-    if !status.invalid_indexes.is_empty() {
-        println!();
-        println!("invalid indexes (a concurrent build failed or is still running):");
-        for index in &status.invalid_indexes {
-            println!("  {}.{} on {}", index.schema, index.index, index.table);
-        }
-    }
-    if !status.is_current() {
-        anyhow::bail!("the database is not at this binary's schema");
-    }
     Ok(())
 }
 
-async fn migration_plan(db: &Db) -> anyhow::Result<()> {
-    let status = db.migration_status().await?;
-    let refusals = refusals(&status);
-    if !refusals.is_empty() {
-        for refusal in &refusals {
-            println!("{refusal}");
+async fn run_seed(state: &una_kernel::AppState, options: &seed::SeedOptions) -> anyhow::Result<()> {
+    match seed::seed(state, options).await? {
+        seed::Outcome::Stopped => {
+            println!(
+                "stopped after {} chunks; run the same command again to continue",
+                options.stop_after.unwrap_or(0)
+            );
         }
-        anyhow::bail!("`una migrate` would refuse to run; see `una migrate --status`");
+        seed::Outcome::Seeded | seed::Outcome::AlreadySeeded => {}
     }
-    let pending: Vec<_> = status.in_state(MigrationState::Pending).collect();
-    if pending.is_empty() {
-        println!("nothing to apply");
-        return Ok(());
-    }
-    println!("would apply {} migration(s), in this order:", pending.len());
-    for m in pending {
-        println!(
-            "  {:<14}  {:<14}  {}",
-            m.version,
-            transaction_mode(m.no_tx),
-            m.description
-        );
-    }
-    println!("nothing was applied");
-    Ok(())
-}
-
-/// A kernel for one-off commands: no HTTP, no background tasks.
-async fn tool_kernel(path: Option<&std::path::Path>, name: &str) -> anyhow::Result<Kernel> {
-    let config = for_command(init(path)?);
-    let db = Db::connect(&config.database, name).await?;
-    let registry = Registry::build(&modules::all())?;
-    Kernel::new(config, registry, db, options(None)).await
-}
-
-/// A command reads the configuration its site's server does, and never
-/// needs that server's node id: asking for it would only make the command
-/// wait for an id the server holds, and then fail.
-fn for_command(mut config: Config) -> Config {
-    config.node_id = None;
-    config
-}
-
-/// How every command of this binary builds its kernel. The node id is
-/// always claimed: nothing in a configuration file can turn that off.
-fn options(metrics: Option<telemetry::PrometheusHandle>) -> KernelOptions {
-    KernelOptions {
-        clock: Some(Arc::new(SystemClock)),
-        metrics,
-        redeliver: false,
-        ids: IdSource::Claimed,
-    }
-}
-
-async fn serve_admin(addr: SocketAddr, app: axum::Router, shutdown: CancellationToken) {
-    let listener = match TcpListener::bind(addr).await {
-        Ok(listener) => listener,
-        Err(e) => {
-            warn!(%addr, error = %e, "admin listener unavailable; metrics won't be served");
-            return;
-        }
-    };
-    info!(%addr, "serving metrics");
-    if let Err(e) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown.cancelled_owned())
-        .await
-    {
-        warn!(error = %e, "admin listener failed");
-    }
-}
-
-async fn stop(mut tasks: JoinSet<()>) {
-    let drain = async { while tasks.join_next().await.is_some() {} };
-    if tokio::time::timeout(SHUTDOWN_GRACE, drain).await.is_err() {
-        warn!("background tasks didn't stop in time");
-    }
-}
-
-/// Cancels `shutdown` at the first interrupt or terminate signal. The
-/// handlers are in place when this returns, not when a task first runs: a
-/// signal in between would end the process with its node id still held.
-fn cancel_on_signal(shutdown: CancellationToken) {
-    #[cfg(unix)]
-    let signals = {
-        use tokio::signal::unix::{SignalKind, signal};
-        let received = |kind| {
-            let registered = signal(kind);
-            async move {
-                match registered {
-                    Ok(mut signal) => {
-                        signal.recv().await;
-                    }
-                    Err(_) => std::future::pending().await,
-                }
-            }
-        };
-        let (interrupt, terminate) = (
-            received(SignalKind::interrupt()),
-            received(SignalKind::terminate()),
-        );
-        async move {
-            tokio::select! {
-                () = interrupt => {}
-                () = terminate => {}
-            }
-        }
-    };
-    #[cfg(not(unix))]
-    let signals = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
-    tokio::spawn(async move {
-        signals.await;
-        info!("shutting down");
-        shutdown.cancel();
-    });
-}
-
-async fn admin(db: &Db, command: AdminCommand) -> anyhow::Result<()> {
-    let account = |email: String| async move {
-        una_identity::find_account_by_email(db, &email)
-            .await?
-            .with_context(|| format!("no account uses {email}"))
-    };
-    match command {
-        AdminCommand::GrantRole {
-            email,
-            role,
-            verify_email,
-        } => {
-            let account = account(email).await?;
-            una_acl::assign_role(db, account.id, &role, None, None).await?;
-            if verify_email {
-                una_identity::mark_email_verified(db, account.id).await?;
-            }
-            println!("granted {role} to {}", account.email);
-        }
-        AdminCommand::RevokeRole { email, role } => {
-            let account = account(email).await?;
-            una_acl::revoke_role(db, account.id, &role).await?;
-            println!("revoked {role} from {}", account.email);
-        }
-    }
-    Ok(())
-}
-
-fn write_openapi(out: &std::path::Path) -> anyhow::Result<()> {
-    let registry = Registry::build(&modules::all())?;
-    let doc = una_api::openapi(registry);
-    let mut json = serde_json::to_string_pretty(&doc)?;
-    json.push('\n');
-    std::fs::write(out, json).with_context(|| format!("writing {}", out.display()))?;
-    println!("wrote {}", out.display());
+    print!("{}", seed::report(state).await?);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    /// A server or a command that didn't claim its node id would share one
-    /// with whatever else runs.
+    /// `una migrate` and every server read one migrator: the platform's
+    /// and each listed module's own, none of them sharing a version.
     #[test]
-    fn a_command_takes_any_free_node_id() {
-        let config = una_kernel::Config {
-            node_id: Some(3),
-            ..una_kernel::Config::default()
-        };
-        assert_eq!(super::for_command(config).node_id, None);
-    }
-
-    #[test]
-    fn every_command_claims_its_node_id() {
-        assert_eq!(super::options(None).ids, una_kernel::IdSource::Claimed);
+    fn this_binarys_migrations_compose() {
+        let migrator = una_kernel::migrator(&super::modules::all()).unwrap();
+        let registry = una_kernel::Registry::build(&super::modules::all()).unwrap();
+        let versions =
+            |m: &una_db::sqlx::migrate::Migrator| m.iter().map(|m| m.version).collect::<Vec<_>>();
+        assert_eq!(versions(&migrator), versions(registry.migrator()));
         assert_eq!(
-            una_kernel::KernelOptions::default().ids,
-            una_kernel::IdSource::Claimed
+            versions(&migrator),
+            versions(&una_db::MIGRATOR),
+            "a module in this repository keeps its migrations in migrations/"
         );
     }
 
@@ -637,7 +256,9 @@ mod tests {
 
     /// No two `ToSchema` types share a schema name. utoipa keeps one of
     /// them silently, so the other's routes are documented with the wrong
-    /// shape. Rename one with `#[schema(as = …)]`.
+    /// shape. Rename one with `#[schema(as = …)]`. `Registry::build`
+    /// refuses two modules' routes that do this; within one module's routes
+    /// utoipa has already kept one before the registry sees them.
     #[test]
     fn schema_names_are_unique() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -657,18 +278,29 @@ mod tests {
         assert!(clashes.is_empty(), "schema names used twice: {clashes:#?}");
     }
 
-    /// Every problem `code` the source returns is in `una_api::PROBLEM_CODES`,
-    /// so the document's `ProblemCode` enum names all of them. Codes passed
-    /// through a variable aren't seen; list those by hand.
+    /// Every problem `code` the source returns is in the document's
+    /// `ProblemCode` enum: `una_api::PROBLEM_CODES`, and what modules declare
+    /// with `Registrar::problem_code`. Codes passed through a variable
+    /// aren't seen; list those by hand.
     #[test]
     fn problem_codes_are_listed() {
+        let registry = una_kernel::Registry::build(&super::modules::all()).unwrap();
+        let doc = una_api::openapi(registry);
+        let documented: std::collections::BTreeSet<&str> =
+            doc["components"]["schemas"]["ProblemCode"]["enum"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+        assert!(documented.len() >= una_api::PROBLEM_CODES.len());
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut missing = std::collections::BTreeSet::new();
         for dir in ["crates", "modules", "bin"] {
             for file in rust_files(&root.join(dir)) {
                 let text = std::fs::read_to_string(&file).unwrap();
                 for code in problem_codes(&text) {
-                    if !una_api::PROBLEM_CODES.contains(&code.as_str()) {
+                    if !documented.contains(code.as_str()) {
                         missing.insert(code);
                     }
                 }

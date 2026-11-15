@@ -46,7 +46,7 @@ pub use layout::{
     BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams, ListParams, NoParams,
     Widget,
 };
-pub use module::{Manifest, Module, Modules, Registrar, Registry};
+pub use module::{Manifest, Module, Modules, Registrar, Registry, migrator};
 pub use node::IdSource;
 pub use payload::{NoData, PayloadSpec};
 pub use permission::{PermissionSpec, Quota, roles};

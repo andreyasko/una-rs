@@ -88,8 +88,10 @@ const fn metric(
     }
 }
 
-/// Every metric a `una` process exports, whichever crate records it. A new
-/// metric is added here and to `docs/operations.md`; `bin/una/tests/
+/// Every metric a `una` process exports, whichever crate in this
+/// repository records it; a module outside it declares its own with
+/// `Registrar::metric`. A new metric is added here and to
+/// `docs/operations.md`; `bin/una/tests/
 /// metrics.rs` fails for one that's recorded and not listed, or listed and
 /// never recorded. No label may carry an id, a name someone typed or a raw
 /// path: each has a small, fixed set of values.
@@ -304,14 +306,21 @@ pub fn install_metrics() -> anyhow::Result<PrometheusHandle> {
     let handle = builder
         .install_recorder()
         .context("installing the metrics recorder")?;
-    for spec in METRICS {
+    describe(METRICS);
+    Ok(handle)
+}
+
+/// Gives the process's recorder each metric's `# HELP` line: the
+/// platform's from [`install_metrics`], the modules' that declare theirs
+/// with `Registrar::metric` from `Kernel::new`.
+pub fn describe(specs: &[MetricSpec]) {
+    for spec in specs {
         match spec.kind {
             MetricKind::Counter => metrics::describe_counter!(spec.name, spec.help),
             MetricKind::Gauge => metrics::describe_gauge!(spec.name, spec.help),
             MetricKind::Histogram => metrics::describe_histogram!(spec.name, spec.help),
         }
     }
-    Ok(handle)
 }
 
 /// Reads the kernel's gauges: the pools from memory, the queue and the

@@ -1,0 +1,714 @@
+//! The UNA server as a library: its commands (`serve`, `worker`,
+//! `migrate`, `openapi`, `admin`) and run loop, for whatever list of
+//! modules a binary passes. `bin/una` passes [`standard_modules`] and adds
+//! `seed` and `import`; a site's own binary passes those modules and its
+//! own, and may add commands of its own the same way.
+//!
+//! ```ignore
+//! #[tokio::main]
+//! async fn main() -> anyhow::Result<()> {
+//!     let mut modules = una_server::standard_modules();
+//!     modules.push(std::sync::Arc::new(booking::BookingModule));
+//!     una_server::main(una_server::Site::new(modules)).await
+//! }
+//! ```
+
+mod modules;
+
+use std::future::Future;
+use std::marker::PhantomData;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context as _;
+use clap::{Parser, Subcommand};
+use tokio::net::TcpListener;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+use tracing::{info, warn};
+use una_core::SystemClock;
+use una_db::sqlx::migrate::Migrator;
+use una_db::{Db, MigrationState, MigrationStatus};
+use una_kernel::{Config, IdSource, Kernel, KernelOptions, Module, Registry, Roles, telemetry};
+
+pub use modules::{platform_modules, standard_modules};
+
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
+
+/// What a binary runs: its modules, in registration order, and the
+/// commands it adds to the server's.
+pub struct Site<C = NoCommands> {
+    modules: Vec<Arc<dyn Module>>,
+    commands: PhantomData<fn() -> C>,
+}
+
+impl Site {
+    /// A site of `modules` with the server's commands and no others.
+    pub fn new(modules: Vec<Arc<dyn Module>>) -> Self {
+        Self {
+            modules,
+            commands: PhantomData,
+        }
+    }
+}
+
+impl<C> Site<C> {
+    /// The same site with the commands of `D` after the server's.
+    pub fn with_commands<D: Commands>(self) -> Site<D> {
+        Site {
+            modules: self.modules,
+            commands: PhantomData,
+        }
+    }
+}
+
+/// Commands a binary adds to the server's: a `clap` subcommand enum, whose
+/// variants are listed after `admin`, run with what a command needs to
+/// build its kernel.
+pub trait Commands: clap::Subcommand + 'static {
+    fn run(self, context: Context) -> impl Future<Output = anyhow::Result<()>>;
+}
+
+/// No commands besides the server's.
+#[derive(Debug, Clone, Copy)]
+pub enum NoCommands {}
+
+impl clap::FromArgMatches for NoCommands {
+    fn from_arg_matches(_: &clap::ArgMatches) -> Result<Self, clap::Error> {
+        Err(clap::Error::new(clap::error::ErrorKind::InvalidSubcommand))
+    }
+
+    fn update_from_arg_matches(&mut self, _: &clap::ArgMatches) -> Result<(), clap::Error> {
+        match *self {}
+    }
+}
+
+impl clap::Subcommand for NoCommands {
+    fn augment_subcommands(command: clap::Command) -> clap::Command {
+        command
+    }
+
+    fn augment_subcommands_for_update(command: clap::Command) -> clap::Command {
+        command
+    }
+
+    fn has_subcommand(_: &str) -> bool {
+        false
+    }
+}
+
+impl Commands for NoCommands {
+    async fn run(self, _: Context) -> anyhow::Result<()> {
+        match self {}
+    }
+}
+
+/// What a binary's own command runs with.
+#[derive(Clone)]
+pub struct Context {
+    config: Option<PathBuf>,
+    modules: Arc<[Arc<dyn Module>]>,
+}
+
+impl Context {
+    /// The configuration file given with `--config` or `UNA_CONFIG`.
+    pub fn config_path(&self) -> Option<&Path> {
+        self.config.as_deref()
+    }
+
+    /// The site's modules.
+    pub fn modules(&self) -> &[Arc<dyn Module>] {
+        &self.modules
+    }
+
+    /// A kernel for a one-off command: no HTTP, no background tasks, and a
+    /// free node id of its own, which the command gives back with
+    /// `Kernel::release_node` when it ends. `name` is the database
+    /// connections' application name.
+    pub async fn tool_kernel(&self, name: &str) -> anyhow::Result<Kernel> {
+        tool_kernel(self.config_path(), &self.modules, name).await
+    }
+}
+
+#[derive(Parser)]
+#[command(name = "una", version, about = "UNA community platform server")]
+struct Cli<C: Commands> {
+    /// Configuration file. Defaults to `una.toml` when it exists.
+    #[arg(long, short, global = true, env = "UNA_CONFIG")]
+    config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: Command<C>,
+}
+
+#[derive(Subcommand)]
+enum Command<C: Commands> {
+    /// Serve the HTTP API.
+    Serve {
+        /// Also run jobs, event dispatch and cron in this process.
+        #[arg(long)]
+        with_worker: bool,
+        /// Apply pending migrations before starting. For development.
+        #[arg(long)]
+        migrate: bool,
+    },
+    /// Run jobs, event dispatch and cron.
+    Worker,
+    /// Apply pending database migrations.
+    Migrate {
+        /// List every migration and where it stands, and apply nothing.
+        /// Exits non-zero when any is pending, failed or changed since it
+        /// was applied, so a deploy can wait on it.
+        #[arg(long, conflicts_with = "dry_run")]
+        status: bool,
+        /// Print what a run would apply, in order, and apply nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Write the OpenAPI document.
+    Openapi {
+        #[arg(long, short, default_value = "openapi.json")]
+        out: PathBuf,
+    },
+    /// Operator tasks.
+    #[command(subcommand)]
+    Admin(AdminCommand),
+    #[command(flatten)]
+    Site(C),
+}
+
+#[derive(Subcommand)]
+enum AdminCommand {
+    /// Give an account a role, for example the first `admin`.
+    GrantRole {
+        email: String,
+        role: String,
+        /// Also mark the account's email as verified.
+        #[arg(long)]
+        verify_email: bool,
+    },
+    /// Take a role away from an account.
+    RevokeRole { email: String, role: String },
+}
+
+/// Runs the command line it was started with against `site`.
+pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
+    let cli = Cli::<C>::parse();
+    let modules = site.modules;
+    match cli.command {
+        Command::Openapi { out } => write_openapi(&modules, &out),
+        Command::Migrate { status, dry_run } => {
+            let config = init(cli.config.as_deref())?;
+            // Before connecting: two modules that claim one version are a
+            // build to fix, whatever the database holds.
+            let migrator = una_kernel::migrator(&modules)?;
+            let db = Db::connect(&config.database, "una-migrate").await?;
+            if status {
+                return migration_status(&db, &migrator).await;
+            }
+            if dry_run {
+                return migration_plan(&db, &migrator).await;
+            }
+            db.migrate(&migrator).await?;
+            info!("migrations applied");
+            Ok(())
+        }
+        Command::Serve {
+            with_worker,
+            migrate,
+        } => {
+            run(
+                cli.config.as_deref(),
+                &modules,
+                Roles {
+                    worker: with_worker,
+                },
+                true,
+                migrate,
+            )
+            .await
+        }
+        Command::Worker => {
+            run(
+                cli.config.as_deref(),
+                &modules,
+                Roles { worker: true },
+                false,
+                false,
+            )
+            .await
+        }
+        Command::Admin(command) => {
+            let config = init(cli.config.as_deref())?;
+            let db = Db::connect(&config.database, "una-admin").await?;
+            admin(&db, command).await
+        }
+        Command::Site(command) => {
+            command
+                .run(Context {
+                    config: cli.config,
+                    modules: modules.into(),
+                })
+                .await
+        }
+    }
+}
+
+fn init(path: Option<&std::path::Path>) -> anyhow::Result<Config> {
+    let mut config = Config::load(path)?;
+    // With Valkey, connections write realtime messages to the outbox.
+    una_realtime::configure(&mut config);
+    telemetry::init_tracing(&config.telemetry, config.environment)?;
+    Ok(config)
+}
+
+async fn run(
+    path: Option<&std::path::Path>,
+    modules: &[Arc<dyn Module>],
+    roles: Roles,
+    http: bool,
+    migrate: bool,
+) -> anyhow::Result<()> {
+    let config = init(path)?;
+    info!(
+        version = una_api::VERSION,
+        commit = una_api::commit().unwrap_or("unknown"),
+        "starting"
+    );
+    let metrics = telemetry::install_metrics()?;
+    let application_name = if http { "una-serve" } else { "una-worker" };
+    let registry = Registry::build(modules)?;
+    let db = Db::connect(&config.database, application_name).await?;
+    if migrate {
+        db.migrate(registry.migrator()).await?;
+    }
+    let options = options(Some(metrics));
+    let mut kernel = Kernel::new(config.clone(), registry, db, options).await?;
+
+    // Built before jobs start, also in workers: jobs call the API in-process
+    // (agents' tools).
+    let app = una_api::app(&mut kernel);
+
+    let shutdown = CancellationToken::new();
+    cancel_on_signal(shutdown.clone());
+    // A process that can't get its configured node id back stops, as it
+    // would have refused to start: whatever supervises it then sees why.
+    let no_node = kernel.node_given_up();
+    tokio::spawn({
+        let (no_node, shutdown) = (no_node.clone(), shutdown.clone());
+        async move {
+            tokio::select! {
+                () = no_node.cancelled() => shutdown.cancel(),
+                () = shutdown.cancelled() => {}
+            }
+        }
+    });
+    let mut tasks = kernel.spawn(roles, shutdown.clone());
+
+    if let Some(addr) = config.http.admin_bind {
+        let admin = una_api::admin_app(kernel.state().clone());
+        tasks.spawn(serve_admin(addr, admin, shutdown.clone()));
+    }
+
+    // Nothing between the kernel and the release below returns early: a
+    // listener that can't bind or a server that fails still stops the
+    // tasks and gives the node id back.
+    let served = if http {
+        serve_api(&config, app, roles, shutdown.clone()).await
+    } else {
+        info!("worker running");
+        shutdown.cancelled().await;
+        Ok(())
+    };
+
+    shutdown.cancel();
+    stop(tasks).await;
+    // Last: what was still draining needed ids until now.
+    let node = kernel.node_status();
+    kernel.release_node().await;
+    served?;
+    if no_node.is_cancelled() {
+        anyhow::bail!(
+            "stopped: this process lost its configured node_id and couldn't take it again ({}); \
+             unset node_id to take a free one",
+            node.unwrap_or_default()
+        );
+    }
+    info!("stopped");
+    Ok(())
+}
+
+/// Serves the API until `shutdown` is cancelled.
+async fn serve_api(
+    config: &Config,
+    app: axum::Router,
+    roles: Roles,
+    shutdown: CancellationToken,
+) -> anyhow::Result<()> {
+    let listener = TcpListener::bind(config.http.bind)
+        .await
+        .with_context(|| format!("binding {}", config.http.bind))?;
+    info!(addr = %config.http.bind, worker = roles.worker, "serving the API");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown.cancelled_owned())
+    .await?;
+    Ok(())
+}
+
+fn transaction_mode(no_tx: Option<bool>) -> &'static str {
+    match no_tx {
+        Some(false) => "transaction",
+        Some(true) => "no transaction",
+        None => "-",
+    }
+}
+
+/// What stops a run before it applies anything, as the migrator itself
+/// would refuse: it checks every applied row against its own files first.
+fn refusals(status: &MigrationStatus) -> Vec<String> {
+    [
+        (
+            MigrationState::Failed,
+            "failed part-way and must be repaired by hand",
+        ),
+        (
+            MigrationState::ChecksumMismatch,
+            "changed after being applied",
+        ),
+        (
+            MigrationState::Unknown,
+            "applied by a newer binary; this one can't migrate its database",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(state, why)| {
+        let versions: Vec<String> = status
+            .in_state(state)
+            .map(|m| m.version.to_string())
+            .collect();
+        (!versions.is_empty()).then(|| format!("{}: {why}", versions.join(", ")))
+    })
+    .collect()
+}
+
+async fn migration_status(db: &Db, migrator: &Migrator) -> anyhow::Result<()> {
+    let status = db.migration_status(migrator).await?;
+    println!(
+        "{:<14}  {:<18}  {:<14}  {:<20}  {:>9}  description",
+        "version", "state", "runs in", "installed", "took"
+    );
+    for m in &status.migrations {
+        let installed = m
+            .installed_on
+            .map(|at| at.format("%Y-%m-%d %H:%M:%SZ").to_string())
+            .unwrap_or_else(|| "-".into());
+        let took = m
+            .execution_time
+            .map(|took| format!("{:.1} ms", took.as_secs_f64() * 1000.0))
+            .unwrap_or_else(|| "-".into());
+        println!(
+            "{:<14}  {:<18}  {:<14}  {:<20}  {:>9}  {}",
+            m.version,
+            m.state.to_string(),
+            transaction_mode(m.no_tx),
+            installed,
+            took,
+            m.description
+        );
+    }
+    println!();
+    let count = |state| status.count(state);
+    println!(
+        "{} applied, {} pending, {} failed, {} with a checksum mismatch, {} not in this binary",
+        count(MigrationState::Applied),
+        count(MigrationState::Pending),
+        count(MigrationState::Failed),
+        count(MigrationState::ChecksumMismatch),
+        count(MigrationState::Unknown),
+    );
+    if !status.invalid_indexes.is_empty() {
+        println!();
+        println!("invalid indexes (a concurrent build failed or is still running):");
+        for index in &status.invalid_indexes {
+            println!("  {}.{} on {}", index.schema, index.index, index.table);
+        }
+    }
+    if !status.is_current() {
+        anyhow::bail!("the database is not at this binary's schema");
+    }
+    Ok(())
+}
+
+async fn migration_plan(db: &Db, migrator: &Migrator) -> anyhow::Result<()> {
+    let status = db.migration_status(migrator).await?;
+    let refusals = refusals(&status);
+    if !refusals.is_empty() {
+        for refusal in &refusals {
+            println!("{refusal}");
+        }
+        anyhow::bail!("`una migrate` would refuse to run; see `una migrate --status`");
+    }
+    let pending: Vec<_> = status.in_state(MigrationState::Pending).collect();
+    if pending.is_empty() {
+        println!("nothing to apply");
+        return Ok(());
+    }
+    println!("would apply {} migration(s), in this order:", pending.len());
+    for m in pending {
+        println!(
+            "  {:<14}  {:<14}  {}",
+            m.version,
+            transaction_mode(m.no_tx),
+            m.description
+        );
+    }
+    println!("nothing was applied");
+    Ok(())
+}
+
+/// A kernel for one-off commands: no HTTP, no background tasks.
+async fn tool_kernel(
+    path: Option<&std::path::Path>,
+    modules: &[Arc<dyn Module>],
+    name: &str,
+) -> anyhow::Result<Kernel> {
+    let config = for_command(init(path)?);
+    let db = Db::connect(&config.database, name).await?;
+    let registry = Registry::build(modules)?;
+    Kernel::new(config, registry, db, options(None)).await
+}
+
+/// A command reads the configuration its site's server does, and never
+/// needs that server's node id: asking for it would only make the command
+/// wait for an id the server holds, and then fail.
+fn for_command(mut config: Config) -> Config {
+    config.node_id = None;
+    config
+}
+
+/// How every command of this binary builds its kernel. The node id is
+/// always claimed: nothing in a configuration file can turn that off.
+fn options(metrics: Option<telemetry::PrometheusHandle>) -> KernelOptions {
+    KernelOptions {
+        clock: Some(Arc::new(SystemClock)),
+        metrics,
+        redeliver: false,
+        ids: IdSource::Claimed,
+    }
+}
+
+async fn serve_admin(addr: SocketAddr, app: axum::Router, shutdown: CancellationToken) {
+    let listener = match TcpListener::bind(addr).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            warn!(%addr, error = %e, "admin listener unavailable; metrics won't be served");
+            return;
+        }
+    };
+    info!(%addr, "serving metrics");
+    if let Err(e) = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown.cancelled_owned())
+        .await
+    {
+        warn!(error = %e, "admin listener failed");
+    }
+}
+
+async fn stop(mut tasks: JoinSet<()>) {
+    let drain = async { while tasks.join_next().await.is_some() {} };
+    if tokio::time::timeout(SHUTDOWN_GRACE, drain).await.is_err() {
+        warn!("background tasks didn't stop in time");
+    }
+}
+
+/// Cancels `shutdown` at the first interrupt or terminate signal. The
+/// handlers are in place when this returns, not when a task first runs: a
+/// signal in between would end the process with its node id still held.
+fn cancel_on_signal(shutdown: CancellationToken) {
+    #[cfg(unix)]
+    let signals = {
+        use tokio::signal::unix::{SignalKind, signal};
+        let received = |kind| {
+            let registered = signal(kind);
+            async move {
+                match registered {
+                    Ok(mut signal) => {
+                        signal.recv().await;
+                    }
+                    Err(_) => std::future::pending().await,
+                }
+            }
+        };
+        let (interrupt, terminate) = (
+            received(SignalKind::interrupt()),
+            received(SignalKind::terminate()),
+        );
+        async move {
+            tokio::select! {
+                () = interrupt => {}
+                () = terminate => {}
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let signals = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    tokio::spawn(async move {
+        signals.await;
+        info!("shutting down");
+        shutdown.cancel();
+    });
+}
+
+async fn admin(db: &Db, command: AdminCommand) -> anyhow::Result<()> {
+    let account = |email: String| async move {
+        una_identity::find_account_by_email(db, &email)
+            .await?
+            .with_context(|| format!("no account uses {email}"))
+    };
+    match command {
+        AdminCommand::GrantRole {
+            email,
+            role,
+            verify_email,
+        } => {
+            let account = account(email).await?;
+            una_acl::assign_role(db, account.id, &role, None, None).await?;
+            if verify_email {
+                una_identity::mark_email_verified(db, account.id).await?;
+            }
+            println!("granted {role} to {}", account.email);
+        }
+        AdminCommand::RevokeRole { email, role } => {
+            let account = account(email).await?;
+            una_acl::revoke_role(db, account.id, &role).await?;
+            println!("revoked {role} from {}", account.email);
+        }
+    }
+    Ok(())
+}
+
+fn write_openapi(modules: &[Arc<dyn Module>], out: &std::path::Path) -> anyhow::Result<()> {
+    let registry = Registry::build(modules)?;
+    let doc = una_api::openapi(registry);
+    let mut json = serde_json::to_string_pretty(&doc)?;
+    json.push('\n');
+    std::fs::write(out, json).with_context(|| format!("writing {}", out.display()))?;
+    println!("wrote {}", out.display());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::{CommandFactory, Parser, Subcommand};
+
+    use super::{Cli, Command, Commands, Context, NoCommands};
+
+    /// A server or a command that didn't claim its node id would share one
+    /// with whatever else runs.
+    #[test]
+    fn a_command_takes_any_free_node_id() {
+        let config = una_kernel::Config {
+            node_id: Some(3),
+            ..una_kernel::Config::default()
+        };
+        assert_eq!(super::for_command(config).node_id, None);
+    }
+
+    #[test]
+    fn every_command_claims_its_node_id() {
+        assert_eq!(super::options(None).ids, una_kernel::IdSource::Claimed);
+        assert_eq!(
+            una_kernel::KernelOptions::default().ids,
+            una_kernel::IdSource::Claimed
+        );
+    }
+
+    /// A site's own command, as `bin/una` adds `seed` and `import`.
+    #[derive(Subcommand)]
+    enum Extra {
+        /// Count something.
+        Count {
+            #[arg(long, default_value_t = 1)]
+            times: u32,
+        },
+    }
+
+    impl Commands for Extra {
+        async fn run(self, _: Context) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_command_lines_are_well_formed() {
+        Cli::<NoCommands>::command().debug_assert();
+        Cli::<Extra>::command().debug_assert();
+    }
+
+    #[test]
+    fn a_sites_commands_follow_the_servers() {
+        let names: Vec<String> = Cli::<Extra>::command()
+            .get_subcommands()
+            .map(|c| c.get_name().to_owned())
+            .collect();
+        assert_eq!(
+            names,
+            ["serve", "worker", "migrate", "openapi", "admin", "count"]
+        );
+        let cli = Cli::<Extra>::try_parse_from(["una", "-c", "site.toml", "count", "--times", "3"])
+            .unwrap();
+        assert_eq!(
+            cli.config.as_deref(),
+            Some(std::path::Path::new("site.toml"))
+        );
+        assert!(matches!(
+            cli.command,
+            Command::Site(Extra::Count { times: 3 })
+        ));
+        let cli = Cli::<Extra>::try_parse_from(["una", "migrate", "--status"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Migrate {
+                status: true,
+                dry_run: false
+            }
+        ));
+    }
+
+    #[test]
+    fn without_commands_of_its_own_a_site_has_only_the_servers() {
+        let names: Vec<String> = Cli::<NoCommands>::command()
+            .get_subcommands()
+            .map(|c| c.get_name().to_owned())
+            .collect();
+        assert_eq!(names, ["serve", "worker", "migrate", "openapi", "admin"]);
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "seed"]).is_err());
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "worker"]).is_ok());
+    }
+
+    /// The platform's modules come first, in the order the feature modules
+    /// depend on them, and a standard site registers.
+    #[test]
+    fn the_standard_modules_are_the_platforms_and_then_the_features() {
+        let names = |modules: Vec<std::sync::Arc<dyn una_kernel::Module>>| {
+            modules
+                .iter()
+                .map(|m| m.manifest().name)
+                .collect::<Vec<_>>()
+        };
+        let platform = names(super::platform_modules());
+        let standard = names(super::standard_modules());
+        assert_eq!(platform.len(), 13);
+        assert_eq!(standard.len(), 25);
+        assert_eq!(standard[..13], platform[..]);
+        assert!(una_kernel::Registry::build(&super::platform_modules()).is_ok());
+        assert!(una_kernel::Registry::build(&super::standard_modules()).is_ok());
+    }
+}

@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT options, now_ms, finished_at IS NOT NULL AS \"finished!\" FROM seed_runs",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "options",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "seed_runs",
+            "name": "options"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "now_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "seed_runs",
+            "name": "now_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "finished!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "b9ad7a65df81f445e3418780f1af8a65a334be0cce4ffd541d28800550fd7ce6"
+}

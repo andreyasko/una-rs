@@ -10,6 +10,7 @@ use sqlx::{ConnectOptions, PgPool};
 use tokio_util::sync::CancellationToken;
 use una_core::Error;
 use una_db::Db;
+use una_kernel::telemetry::{MetricKind, MetricSpec};
 use una_kernel::{
     AppState, Config, Job, Kernel, KernelOptions, Manifest, Module, PermissionSpec, Registrar,
     Registry,
@@ -112,6 +113,114 @@ impl Module for ForeignPermission {
             quota: None,
         });
     }
+}
+
+/// Declares its problem codes: one a client can switch on, and two it
+/// can't.
+struct Codes;
+
+impl Module for Codes {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "codes",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.problem_code("seat_taken");
+        r.problem_code("Seat-Taken");
+        r.problem_code("");
+        r.problem_code("seat_taken");
+    }
+}
+
+struct GoodCodes;
+
+impl Module for GoodCodes {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "good_codes",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.problem_code("seat_taken");
+        r.problem_code("row_2_full");
+        r.problem_code("seat_taken");
+    }
+}
+
+#[test]
+fn problem_codes_are_words_listed_once() {
+    let refused = Registry::build(&[Arc::new(Codes) as Arc<dyn Module>])
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        refused.contains("`Seat-Taken` of module `codes`"),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("problem code `` of module `codes`"),
+        "{refused}"
+    );
+    let registry = Registry::build(&[Arc::new(GoodCodes) as Arc<dyn Module>]).unwrap();
+    assert_eq!(registry.problem_codes(), ["seat_taken", "row_2_full"]);
+}
+
+/// Declares metrics outside its namespace, and one twice.
+struct Metrics;
+
+impl Module for Metrics {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "booking",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        let spec = |name| MetricSpec {
+            name,
+            kind: MetricKind::Counter,
+            labels: &[],
+            help: "Seats.",
+        };
+        r.metric(spec("booking_seats_total"));
+        r.metric(spec("booking_seats_total"));
+        r.metric(spec("una_http_requests_total"));
+        r.metric(spec("booking_"));
+    }
+}
+
+#[test]
+fn module_metrics_are_namespaced_and_declared_once() {
+    let refused = Registry::build(&[Arc::new(Metrics) as Arc<dyn Module>])
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        refused.contains("metric `booking_seats_total` is declared twice"),
+        "{refused}"
+    );
+    assert!(
+        refused.contains(
+            "metric `una_http_requests_total` of module `booking` must start with `booking_`"
+        ),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("metric `booking_` of module `booking` must start"),
+        "{refused}"
+    );
 }
 
 #[test]

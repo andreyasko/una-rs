@@ -10,7 +10,7 @@ A run opens one connection of its own to `database.direct_url`, or to `database.
 - **A lock timeout.** A migration that runs in a transaction waits `database.migrate_lock_timeout_ms` (5 seconds by default) for each lock it takes. If traffic holds the table for longer, the migration fails and is rolled back, and `una migrate` exits non-zero having changed nothing in that file. Run it again. Without the timeout, an `ALTER TABLE` waiting behind one slow query makes every later query on that table wait behind it.
 - **One run at a time.** A second `una migrate` waits for the first to finish, however long that takes, and then finds nothing to do.
 
-`una serve --migrate` applies migrations the same way before it starts.
+`una serve --migrate` applies migrations the same way before it starts. Both apply the platform's migrations and those of any module outside this repository that the binary lists, in one version order.
 
 ## Building an index on a table in use
 

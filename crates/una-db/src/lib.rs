@@ -1,6 +1,7 @@
 //! Postgres connectivity: a read/write pool, an optional read-replica pool,
-//! a direct pool for what needs a session of its own, and the embedded
-//! migrations.
+//! a direct pool for what needs a session of its own, and the platform's
+//! embedded migrations, which modules outside the tree add theirs to with
+//! [`compose`].
 //!
 //! Migrations are a release step (`una migrate`), never something a request
 //! or a booting server does implicitly.
@@ -19,8 +20,50 @@ use sqlx::{ConnectOptions, Connection, PgConnection, PgExecutor, PgPool};
 
 pub use sqlx;
 
-/// Every migration of every module, in one ordered directory.
+/// The platform's migrations: every module in this repository's, in one
+/// ordered directory. They can't be split by module, since many of them
+/// add triggers, indexes and pages to other modules' tables.
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
+
+/// Whose migrations [`MIGRATOR`] holds, in errors that name owners.
+pub const PLATFORM: &str = "platform";
+
+/// One migrator of every source's migrations, in version order, recorded
+/// in the one `_sqlx_migrations` table: a module outside the tree brings
+/// its own directory and `una migrate` applies the union. Fails when two
+/// sources have a migration of the same version, naming both, since the
+/// table would take one for the other.
+pub fn compose<'a>(
+    sources: impl IntoIterator<Item = (&'a str, &'a Migrator)>,
+) -> anyhow::Result<Migrator> {
+    let mut owners: BTreeMap<i64, Vec<(usize, &str)>> = BTreeMap::new();
+    let mut migrations = Vec::new();
+    for (source, (owner, migrator)) in sources.into_iter().enumerate() {
+        for migration in migrator.iter() {
+            let seen = owners.entry(migration.version).or_default();
+            // A reversible migration's up and down share a version.
+            if seen.last().is_none_or(|(last, _)| *last != source) {
+                seen.push((source, owner));
+            }
+            migrations.push(migration.clone());
+        }
+    }
+    let clashes: Vec<String> = owners
+        .iter()
+        .filter(|(_, owners)| owners.len() > 1)
+        .map(|(version, owners)| {
+            let names: Vec<String> = owners.iter().map(|(_, name)| format!("`{name}`")).collect();
+            format!("migration {version} is in both {}", names.join(" and "))
+        })
+        .collect();
+    if !clashes.is_empty() {
+        bail!(
+            "{}; a module names its migrations with a version no other source uses",
+            clashes.join("; ")
+        );
+    }
+    Ok(Migrator::with_migrations(migrations))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -251,16 +294,20 @@ impl Db {
         &self.aside
     }
 
-    /// Applies the embedded migrations; see [`Db::migrate_with`].
-    pub async fn migrate(&self) -> anyhow::Result<()> {
-        self.migrate_with(&MIGRATOR).await
+    /// How to open a session of a tool's own to where the direct pool
+    /// connects, without the cap on a statement: for long statements and
+    /// the session state they rely on, which a pooler in transaction mode
+    /// would not keep (`una seed`).
+    pub fn long_session_options(&self) -> PgConnectOptions {
+        self.migrate.clone()
     }
 
     /// Applies `migrator`'s pending migrations over a connection of the
     /// run's own, to where the direct pool connects: the migrator holds a
     /// session advisory lock, and an index build outlasts what a request's
-    /// statement may take.
-    pub async fn migrate_with(&self, migrator: &Migrator) -> anyhow::Result<()> {
+    /// statement may take. A server's migrator is the platform's composed
+    /// with its modules' (`una_kernel::Registry::migrator`).
+    pub async fn migrate(&self, migrator: &Migrator) -> anyhow::Result<()> {
         let mut conn = self
             .migrate
             .connect()
@@ -303,7 +350,9 @@ impl Db {
                 let invalid = invalid_indexes(&mut *conn).await?;
                 if let Some(index) = invalid.first() {
                     bail!(
-                        "index `{}` on `{}.{}` is invalid, as a failed concurrent build leaves one                          ({} in all; `una migrate --status` lists them). Drop it with                          `DROP INDEX CONCURRENTLY IF EXISTS`, then run `una migrate` again",
+                        "index `{}` on `{}.{}` is invalid, as a failed concurrent build leaves one \
+                         ({} in all; `una migrate --status` lists them). Drop it with \
+                         `DROP INDEX CONCURRENTLY IF EXISTS`, then run `una migrate` again",
                         index.index,
                         index.schema,
                         index.table,
@@ -336,11 +385,12 @@ impl Db {
         Ok(())
     }
 
-    /// What `una migrate` would have to do, and what it has done. Reads
-    /// only: a database that was never migrated gets no bookkeeping table
-    /// from asking. Runs on the direct pool, where migrations run.
-    pub async fn migration_status(&self) -> anyhow::Result<MigrationStatus> {
-        let migrations = self.migrations().await?;
+    /// What `una migrate` would have to do with `migrator`, and what it
+    /// has done. Reads only: a database that was never migrated gets no
+    /// bookkeeping table from asking. Runs on the direct pool, where
+    /// migrations run.
+    pub async fn migration_status(&self, migrator: &Migrator) -> anyhow::Result<MigrationStatus> {
+        let migrations = self.migrations(migrator).await?;
         let invalid_indexes = invalid_indexes(&self.direct).await?;
         Ok(MigrationStatus {
             migrations,
@@ -348,11 +398,11 @@ impl Db {
         })
     }
 
-    /// Versions of embedded migrations the database doesn't have applied:
-    /// those never run and those whose run failed.
-    pub async fn pending_migrations(&self) -> anyhow::Result<Vec<i64>> {
+    /// Versions of `migrator`'s migrations the database doesn't have
+    /// applied: those never run and those whose run failed.
+    pub async fn pending_migrations(&self, migrator: &Migrator) -> anyhow::Result<Vec<i64>> {
         Ok(self
-            .migrations()
+            .migrations(migrator)
             .await?
             .into_iter()
             .filter(|m| matches!(m.state, MigrationState::Pending | MigrationState::Failed))
@@ -360,7 +410,7 @@ impl Db {
             .collect())
     }
 
-    async fn migrations(&self) -> anyhow::Result<Vec<MigrationInfo>> {
+    async fn migrations(&self, migrator: &Migrator) -> anyhow::Result<Vec<MigrationInfo>> {
         let table_exists = sqlx::query_scalar!(
             r#"SELECT to_regclass('_sqlx_migrations') IS NOT NULL AS "exists!""#
         )
@@ -381,7 +431,7 @@ impl Db {
         let mut applied: BTreeMap<i64, AppliedRow> =
             rows.into_iter().map(|row| (row.version, row)).collect();
 
-        let mut out: Vec<MigrationInfo> = MIGRATOR
+        let mut out: Vec<MigrationInfo> = migrator
             .iter()
             .filter(|m| !m.migration_type.is_down_migration())
             .map(|m| {
@@ -597,11 +647,13 @@ fn migrate_error(error: MigrateError, no_tx: bool, lock_timeout: Duration) -> an
                 .is_some_and(|e| e.code().as_deref() == Some(LOCK_NOT_AVAILABLE));
             if no_tx {
                 Some(format!(
-                    "migration {version} runs outside a transaction, so what it did before                      failing stays: `una migrate --status` lists an invalid index it left"
+                    "migration {version} runs outside a transaction, so what it did before \
+                     failing stays: `una migrate --status` lists an invalid index it left"
                 ))
             } else if timed_out {
                 Some(format!(
-                    "migration {version} waited {} ms (database.migrate_lock_timeout_ms) for a                      lock that another session holds and was rolled back; run `una migrate` again",
+                    "migration {version} waited {} ms (database.migrate_lock_timeout_ms) for a \
+                     lock that another session holds and was rolled back; run `una migrate` again",
                     lock_timeout.as_millis()
                 ))
             } else {
@@ -711,8 +763,15 @@ mod tests {
             assert_eq!(direct, "outbox");
         }
 
-        db.migrate().await.expect("migrates over the direct pool");
-        assert!(db.pending_migrations().await.expect("reads").is_empty());
+        db.migrate(&MIGRATOR)
+            .await
+            .expect("migrates over the direct pool");
+        assert!(
+            db.pending_migrations(&MIGRATOR)
+                .await
+                .expect("reads")
+                .is_empty()
+        );
     }
 
     /// With the shared pool's only connection taken, anything that asked it
@@ -725,9 +784,16 @@ mod tests {
         let db = Db::connect(&config, "una-test").await.expect("connects");
         let held = db.rw().acquire().await.expect("the only shared connection");
 
-        assert!(!db.pending_migrations().await.expect("reads").is_empty());
-        db.migrate().await.expect("migrates over the direct pool");
-        let status = db.migration_status().await.expect("reads");
+        assert!(
+            !db.pending_migrations(&MIGRATOR)
+                .await
+                .expect("reads")
+                .is_empty()
+        );
+        db.migrate(&MIGRATOR)
+            .await
+            .expect("migrates over the direct pool");
+        let status = db.migration_status(&MIGRATOR).await.expect("reads");
         assert!(status.is_current());
         assert!(db.rw().try_acquire().is_none(), "still the only one");
         drop(held);

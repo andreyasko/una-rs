@@ -35,7 +35,7 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a, 0.6b and 0.6c are in. The scores below are interim for 0.6.
+Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a to 0.6d are in. The scores below are interim for 0.6.
 
 | Aspect | Score | One line |
 |---|---|---|
@@ -55,7 +55,7 @@ Now at **0.5**, tagged `v0.5.0`, with Phase 3 under way: 0.6a, 0.6b and 0.6c are
 | Multi-client readiness | 6.5/10 | A client reads `/system/discovery` first (versions, modules, realtime limits, the oldest client supported) and the socket closes with codes to act on; Swift and Kotlin are generated and compiled, Swift's unions right, Kotlin's generator unable to express them; push is not complete |
 | NEO adapter | 5/10 | Half native, half translating back into UNA PHP shapes |
 | Release and versioning | 5.5/10 | One release image with ffmpeg, built in CI; the build's commit in `/system/info` and on the images; tagged since 0.2; a client changelog back to 0.1; a version can't be raised or tagged without its dated changelog section, breaking changes must be named there, and deprecations carry dates and headers with six months' notice; the policy is still a proposal, and nothing is published |
-| Client-project extensibility | 3/10 | Adding a module means forking the monorepo |
+| Client-project extensibility | 5/10 | The server is a library a site binary lists its modules into, and a module brings its own migrations, problem codes, metrics and config; no site outside the tree has been built yet, the guardrails can't be run from one, and nothing is published |
 | CI/CD | 7.5/10 | All three workflows pass in Actions: format, clippy, query data, the whole test suite on Linux with Postgres, Valkey and the importer's fixture, cargo-deny, the release image built and started, the document's lint and breaking check, Swift and Kotlin clients, NEO's tests and client freshness. The main one failed on every push until 0.6c, unnoticed (query data prepared against a database with rows, two MPL-2.0 crates, a Postgres and a Valkey the tests need); lint, typecheck and builds for `neo/` still to come; nothing published |
 
 Overall: about 7/10 as a codebase, about 3.5/10 as a successor that can be
@@ -400,7 +400,7 @@ screens. That path is not documented anywhere.
 | Artefacts | Packaged zip from CI | One server image with ffmpeg, built and started in CI; nothing published |
 | Install | Web wizard and CLI | `una migrate` plus a dev compose file |
 | Upgrade | Upgrade packs, module updates, channels | Forward-only migrations; no dry run, rollback or guide |
-| Custom code | `modules/<vendor>/`, alerts, injections, templates | The `Module` trait is rich and public, but `bin/una/src/modules.rs` is the only list, every crate is unpublished, and migrations are one embedded directory |
+| Custom code | `modules/<vendor>/`, alerts, injections, templates | `una-server` is a library a site binary lists its modules into; a module brings its own migrations, problem codes, metrics and config; every crate is unpublished |
 | Per-site content | Forms, pages, menus, strings, email templates in Studio | Pages, menus, roles, branding, typed settings; no fields, strings or templates |
 | Integrations | Alerts, webhooks, 95 modules | Nothing short of writing a module |
 | NEO for clients | Forks of unacms/neo with a customization folder | A private copy; client forks can't use it |
@@ -550,9 +550,22 @@ In sub-releases 0.6a to 0.6f, without a tag until the phase is done.
   discovery; the root `Dockerfile` as the release image, non-root on
   debian-slim with ffmpeg and the commit as a label, built and started in a
   CI job that pushes nothing.
-- **0.6d to 0.6f:** seed at scale; migrations owned by modules and a site
-  binary outside the tree; NEO and Studio builds in CI; the client package
-  and a forkable NEO.
+- **0.6d (done):** the server is a library, `una-server`, and `bin/una`
+  is its list of modules; a module brings its own migrations
+  (`Module::migrations`), composed with the platform's into one migrator
+  that `migrate`, `--status`, `--dry-run` and the startup check read, a
+  shared version or a module's file in the platform's hour refused; a
+  module declares its own problem codes (`Registrar::problem_code`) and
+  metrics, schema names that clash are refused, and config sections are
+  checked at startup; `una seed` writes in resumable chunks with `--jobs`,
+  `--plan` and `--stop-after`; NEO web and Studio are built in CI, advisory
+  for now. Not yet reachable from a crate outside this repository: the
+  guardrails (query budgets, triggers, foreign-key indexes, documented
+  security) and the platform's offline query data.
+- **0.6e:** a site outside the tree built and tested in CI, the guardrails
+  callable from it; a replica locally with scenarios against it; the client
+  package; the customization seam held by a test.
+- **0.6f:** a standalone check of NEO; docs.
 
 The whole plan:
 

@@ -7,8 +7,29 @@ first:
 ```bash
 createdb una_load
 UNA_DATABASE__URL=postgres://una:una@localhost:55432/una_load una migrate
-UNA_DATABASE__URL=postgres://una:una@localhost:55432/una_load una seed --people 1000000 --follows 40 --posts 50
+UNA_DATABASE__URL=postgres://una:una@localhost:55432/una_load una seed --people 1000000 --follows 40 --posts 50 --plan
+UNA_DATABASE__URL=postgres://una:una@localhost:55432/una_load una seed --people 1000000 --follows 40 --posts 50 --inbox-days 7 --jobs 8
 ```
+
+`--plan` prints how many rows each table will get and writes nothing. It
+counts follows and inbox rows the way the seed draws them, so at a
+million people it takes a minute or two. Inbox rows dominate the time and
+the disk: `--inbox-days` copies fewer days of posts into home feeds than
+the timeline's `inbox_days` (30), and live fan-out fills the rest during a
+write scenario. Say which value a result used.
+
+The seed writes in chunks of about a million rows, `--jobs` of them at
+once, each committed with a record in `seed_chunks`. Stopped by Ctrl-C, a
+crash or `--stop-after <chunks>`, it continues from its last finished chunk
+when run again with the same options; with other options it refuses, since
+it would draw a different world over the first. Every run ends by
+printing each step's chunks, rows and seconds (summed over chunks, and wall
+time from the first chunk's start to the last one's end, across runs) and
+each table's rows and size with its indexes: copy that into `results.md`.
+
+Seeded accounts all count as active, so live fan-out writes to every
+follower, and seeded items have no prebuilt documents until something
+reads them: a first read pass measures document builds.
 
 Then run the server against that database (a release build, with a worker)
 and a scenario. A load tool is one client address, so start the server with

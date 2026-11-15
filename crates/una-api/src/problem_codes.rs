@@ -1,7 +1,8 @@
 //! Every `code` a problem document can carry, published in the API
 //! document as the `ProblemCode` enum so clients can switch on it.
 //! `problem_codes_are_listed` (in `bin/una`) fails for a code returned in
-//! the source but missing here.
+//! the source but missing here. A module outside this repository, which
+//! can't edit this list, declares its codes with `Registrar::problem_code`.
 
 pub const PROBLEM_CODES: &[&str] = &[
     "account_suspended",

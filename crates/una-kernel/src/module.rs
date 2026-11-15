@@ -12,7 +12,9 @@ use std::sync::Arc;
 use anyhow::Context;
 use arc_swap::ArcSwap;
 use serde_json::Value;
+use sqlx::migrate::Migrator;
 use una_db::Db;
+use utoipa::openapi::{RefOr, Schema};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::builtin::KernelModule;
@@ -27,6 +29,7 @@ use crate::payload::PayloadSpec;
 use crate::permission::PermissionSpec;
 use crate::settings::{SettingsEntry, SettingsGroup};
 use crate::state::AppState;
+use crate::telemetry::MetricSpec;
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
@@ -46,6 +49,53 @@ pub trait Module: Send + Sync + 'static {
     /// Declares the module's routes, jobs, event subscribers, cron entries,
     /// settings and translations.
     fn register(&self, r: &mut Registrar<'_>);
+
+    /// The module's own migrations, for a module outside this repository:
+    /// `static MIGRATOR: Migrator = sqlx::migrate!();` and `Some(&MIGRATOR)`.
+    /// They are applied with the platform's, in one version order. A
+    /// version another source has, or one in hour `00` (the platform's), is
+    /// an error at startup. Modules in this repository keep theirs in its
+    /// `migrations/` directory.
+    fn migrations(&self) -> Option<&'static Migrator> {
+        None
+    }
+}
+
+/// The platform's migrations composed with those of `modules` that bring
+/// their own: what `una migrate` applies and what a server checks for
+/// pending ones. Fails when two sources share a version, and when a
+/// module's version falls in hour `00`, which is the platform's.
+pub fn migrator(modules: &[Arc<dyn Module>]) -> anyhow::Result<Migrator> {
+    let own: Vec<(&'static str, &'static Migrator)> = modules
+        .iter()
+        .filter_map(|module| Some((module.manifest().name, module.migrations()?)))
+        .collect();
+    // The platform numbers its files by day, hour `00` and a running
+    // number. A module's file in that hour could be taken by a later
+    // platform file, and once both are applied somewhere neither can be
+    // renamed, so the version is refused before it is ever applied.
+    let in_platform_hour: Vec<String> = own
+        .iter()
+        .flat_map(|(name, migrator)| {
+            migrator
+                .iter()
+                .filter(|m| m.version / 10_000 % 100 == 0)
+                .map(move |m| format!("`{name}`'s migration {}", m.version))
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if !in_platform_hour.is_empty() {
+        anyhow::bail!(
+            "{} is in hour 00, which the platform's migrations use; a module versions \
+             its files with the UTC time they were written (`date -u +%Y%m%d%H%M%S`), \
+             outside hour 00",
+            in_platform_hour.join(", ")
+        );
+    }
+    una_db::compose(
+        std::iter::once((una_db::PLATFORM, &una_db::MIGRATOR)).chain(own.iter().copied()),
+    )
 }
 
 pub(crate) type BackgroundTask =
@@ -73,7 +123,13 @@ pub struct Registry {
     pub(crate) forms: Vec<FormSpec>,
     pub(crate) notifications: Vec<PayloadSpec>,
     pub(crate) sync_types: Vec<PayloadSpec>,
+    pub(crate) problem_codes: Vec<&'static str>,
     pub(crate) config_sections: Vec<SectionSpec>,
+    pub(crate) metrics: Vec<MetricSpec>,
+    /// Each schema name the routes' document has, with the module whose
+    /// routes brought it first.
+    schemas: HashMap<String, (&'static str, RefOr<Schema>)>,
+    migrator: Migrator,
     errors: Vec<String>,
 }
 
@@ -84,6 +140,13 @@ impl Registry {
         let all: Vec<Arc<dyn Module>> = std::iter::once(Arc::new(KernelModule) as Arc<dyn Module>)
             .chain(modules.iter().cloned())
             .collect();
+        let (migrator, migrations_error) = match migrator(&all) {
+            Ok(migrator) => (migrator, None),
+            Err(e) => (
+                Migrator::with_migrations(Vec::new()),
+                Some(format!("{e:#}")),
+            ),
+        };
         let mut registry = Self {
             manifests: Vec::new(),
             routes: Vec::new(),
@@ -102,8 +165,12 @@ impl Registry {
             forms: Vec::new(),
             notifications: Vec::new(),
             sync_types: Vec::new(),
+            problem_codes: Vec::new(),
             config_sections: Vec::new(),
-            errors: Vec::new(),
+            metrics: Vec::new(),
+            schemas: HashMap::new(),
+            migrator,
+            errors: migrations_error.into_iter().collect(),
         };
 
         let mut names = HashSet::new();
@@ -152,6 +219,12 @@ impl Registry {
         &self.manifests
     }
 
+    /// The platform's migrations and every module's own, as [`migrator`]
+    /// composes them.
+    pub fn migrator(&self) -> &Migrator {
+        &self.migrator
+    }
+
     /// Every module's routes merged without runtime gates. Used to export the
     /// OpenAPI document without a database.
     /// Every block type, for describing them in the API document.
@@ -169,9 +242,20 @@ impl Registry {
         &self.sync_types
     }
 
+    /// The problem codes modules declared, in the order they declared them.
+    pub fn problem_codes(&self) -> &[&'static str] {
+        &self.problem_codes
+    }
+
     /// Every section of the configuration file a module reads.
     pub fn config_sections(&self) -> &[SectionSpec] {
         &self.config_sections
+    }
+
+    /// The metrics modules declared with [`Registrar::metric`], besides the
+    /// platform's `telemetry::METRICS`.
+    pub fn metrics(&self) -> &[MetricSpec] {
+        &self.metrics
     }
 
     pub fn into_routes(self) -> OpenApiRouter<AppState> {
@@ -221,6 +305,28 @@ impl Registrar<'_> {
                         self.module,
                         Deprecation::EXTENSION,
                     ));
+                }
+            }
+        }
+        // The document keeps one schema per name, so a second type of the
+        // same name would describe the first one's routes with its shape.
+        // Modules that share a type (a `Page_…`, `Id`) bring equal schemas.
+        if let Some(components) = &routes.get_openapi().components {
+            for (name, schema) in &components.schemas {
+                match self.registry.schemas.get(name) {
+                    Some((owner, first)) if first != schema => {
+                        self.registry.errors.push(format!(
+                            "schema `{name}` of module `{}` is not the one module `{owner}` \
+                             documents by that name; rename one with `#[schema(as = …)]`",
+                            self.module
+                        ));
+                    }
+                    Some(_) => {}
+                    None => {
+                        self.registry
+                            .schemas
+                            .insert(name.clone(), (self.module, schema.clone()));
+                    }
                 }
             }
         }
@@ -333,7 +439,8 @@ impl Registrar<'_> {
 
     /// Declares a section of the configuration file this module reads with
     /// `Config::section`. Every key is a field of `T`, and each one has to
-    /// be in `una.example.toml` (`bin/una/tests/example_config.rs`).
+    /// be in `una.example.toml` (`bin/una/tests/example_config.rs`). A
+    /// server reads the section into `T` when it starts.
     pub fn config<T>(&mut self, name: &'static str)
     where
         T: serde::de::DeserializeOwned + Default + serde::Serialize,
@@ -503,6 +610,30 @@ impl Registrar<'_> {
         self.registry.sync_types.push(spec);
     }
 
+    /// Declares a problem `code` this module's errors carry, so the API
+    /// document's `ProblemCode` enum names it. The platform's own codes are
+    /// listed in `una_api::PROBLEM_CODES`; this is for modules that can't
+    /// edit that list. Codes are words clients share (`not_found`), so they
+    /// aren't namespaced, and declaring one that's already known is allowed.
+    /// A `TestApp` request answered with an undeclared code fails its test.
+    pub fn problem_code(&mut self, code: &'static str) {
+        let word = !code.is_empty()
+            && code.starts_with(|c: char| c.is_ascii_lowercase())
+            && code
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !word {
+            self.registry.errors.push(format!(
+                "problem code `{code}` of module `{}` must be lowercase letters, digits and `_`",
+                self.module
+            ));
+            return;
+        }
+        if !self.registry.problem_codes.contains(&code) {
+            self.registry.problem_codes.push(code);
+        }
+    }
+
     /// Describes one of this module's mutation endpoints as a form.
     pub fn form(&mut self, mut spec: FormSpec) {
         if self.registry.forms.iter().any(|f| f.name == spec.name) {
@@ -526,10 +657,42 @@ impl Registrar<'_> {
         self.registry.background.push((name, task));
     }
 
+    /// Declares a metric this module records, for a module outside this
+    /// repository, whose metrics can't be in `telemetry::METRICS`: the
+    /// process describes it to the recorder, so `/metrics` gives it a
+    /// `# HELP` line. Its name starts with `<module>_`, which keeps it
+    /// apart from the platform's `una_` ones and other modules'.
+    pub fn metric(&mut self, spec: MetricSpec) {
+        let prefix = format!("{}_", self.module);
+        let named = spec
+            .name
+            .strip_prefix(&prefix)
+            .is_some_and(|rest| !rest.is_empty());
+        if !named {
+            self.registry.errors.push(format!(
+                "metric `{}` of module `{}` must start with `{prefix}`",
+                spec.name, self.module
+            ));
+            return;
+        }
+        let known = crate::telemetry::METRICS
+            .iter()
+            .chain(&self.registry.metrics)
+            .any(|m| m.name == spec.name);
+        if known {
+            self.registry
+                .errors
+                .push(format!("metric `{}` is declared twice", spec.name));
+            return;
+        }
+        self.registry.metrics.push(spec);
+    }
+
     /// Sets this module's gauges each time the kernel reads its own, every
     /// few seconds in a process that exports metrics. `sample` reads what
     /// is in memory, or asks the primary one bounded question per table;
-    /// the metrics it sets are listed in `telemetry::METRICS`.
+    /// the metrics it sets are listed in `telemetry::METRICS`, or declared
+    /// with [`Registrar::metric`] by a module outside this repository.
     pub fn gauges<F, Fut>(&mut self, name: &'static str, sample: F)
     where
         F: Fn(AppState) -> Fut + Send + Sync + 'static,

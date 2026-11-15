@@ -67,7 +67,8 @@ pub struct Kernel {
 }
 
 impl Kernel {
-    /// Fails if migrations are pending: schema changes are a release step.
+    /// Fails if any of the registry's migrations, the platform's or a
+    /// module's own, is pending: schema changes are a release step.
     pub async fn new(
         config: Config,
         registry: Registry,
@@ -75,7 +76,11 @@ impl Kernel {
         options: KernelOptions,
     ) -> anyhow::Result<Self> {
         config.validate()?;
-        let pending = db.pending_migrations().await?;
+        check_sections(&config, &registry)?;
+        if options.metrics.is_some() {
+            crate::telemetry::describe(registry.metrics());
+        }
+        let pending = db.pending_migrations(registry.migrator()).await?;
         if !pending.is_empty() {
             bail!(
                 "{} database migration(s) pending; run `una migrate` first",
@@ -159,6 +164,7 @@ impl Kernel {
             forms: registry.forms,
             notifications: registry.notifications,
             sync_types: registry.sync_types,
+            problem_codes: registry.problem_codes,
             extensions: Extensions::new(registry.change_hooks),
             metrics,
             internal_api: arc_swap::ArcSwapOption::empty(),
@@ -342,6 +348,32 @@ impl Kernel {
         .run(shutdown)
         .await;
     }
+}
+
+/// Reads each declared section that the configuration has into its type, so
+/// a value of the wrong type stops the process at start rather than when
+/// its module first reads it, which may be in a job hours later. A key the
+/// type doesn't have would be ignored without a word; it is logged, not
+/// refused, so a configuration that still names a key a release removed
+/// keeps starting.
+fn check_sections(config: &Config, registry: &Registry) -> anyhow::Result<()> {
+    for section in registry.config_sections() {
+        let Some(value) = config.sections.get(section.name) else {
+            continue;
+        };
+        section.check(value)?;
+        if let (Some(given), Some(known)) = (value.as_object(), section.defaults.as_object()) {
+            for key in given.keys().filter(|key| !known.contains_key(*key)) {
+                warn!(
+                    section = section.name,
+                    key = key.as_str(),
+                    module = section.module,
+                    "configuration key is not one the module reads; it is ignored"
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The kernel's gauges, then each module's. One that fails doesn't stop

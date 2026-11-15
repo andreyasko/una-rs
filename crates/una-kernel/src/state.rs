@@ -34,6 +34,7 @@ pub(crate) struct Inner {
     pub(crate) forms: Vec<FormSpec>,
     pub(crate) notifications: Vec<PayloadSpec>,
     pub(crate) sync_types: Vec<PayloadSpec>,
+    pub(crate) problem_codes: Vec<&'static str>,
     pub(crate) extensions: Extensions,
     pub(crate) metrics: Option<PrometheusHandle>,
     /// Cleared when the kernel is dropped: the router holds this state.
@@ -114,6 +115,11 @@ impl AppState {
     /// Every type of entity the change stream carries.
     pub fn sync_types(&self) -> &[PayloadSpec] {
         &self.0.sync_types
+    }
+
+    /// The problem codes modules declared with `Registrar::problem_code`.
+    pub fn problem_codes(&self) -> &[&'static str] {
+        &self.0.problem_codes
     }
 
     /// Every form the compiled-in modules describe.

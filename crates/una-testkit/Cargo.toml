@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 una-acl = { workspace = true }
 una-api = { workspace = true }
+una-content = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
 una-identity = { workspace = true }

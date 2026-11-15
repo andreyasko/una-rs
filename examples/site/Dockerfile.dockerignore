@@ -1,0 +1,17 @@
+# The context is the una-rs checkout around the site (see the Dockerfile);
+# BuildKit reads this file in place of that checkout's .dockerignore.
+target
+examples/site/target
+.git
+.env
+examples/site/.env
+una.toml
+examples/site/una.toml
+neo
+.claude
+data
+api
+parity
+docs
+.github
+deploy

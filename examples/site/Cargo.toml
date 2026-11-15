@@ -1,0 +1,75 @@
+# A site built on una-rs: the platform's crates, the site's own modules
+# under modules/, and the binary in site/ that lists them all. A client
+# project's repository has this layout; docs/modules-outside-the-tree.md in
+# una-rs says how to start one.
+[workspace]
+resolver = "3"
+members = ["site", "modules/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[workspace.dependencies]
+# The platform. Here they are paths into the una-rs checkout this example
+# lives in, so its CI builds the site against every change. A site in its
+# own repository pins one tag of una-rs instead, the same on every line:
+#   una-server = { git = "ssh://git@github.com/OWNER/una-rs.git", tag = "v0.6.0" }
+una-acl = { path = "../../crates/una-acl" }
+una-core = { path = "../../crates/una-core" }
+una-identity = { path = "../../crates/una-identity" }
+una-kernel = { path = "../../crates/una-kernel" }
+una-server = { path = "../../crates/una-server" }
+una-testkit = { path = "../../crates/una-testkit" }
+
+# The site's own modules.
+hello = { path = "modules/hello" }
+
+# The versions una-rs uses, so the lockfile holds one copy of each.
+anyhow = "1.0.104"
+axum = { version = "0.8.9", features = ["macros"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+sqlx = { version = "0.9.0", default-features = false, features = [
+    "chrono",
+    "json",
+    "macros",
+    "migrate",
+    "postgres",
+    "runtime-tokio",
+    "tls-rustls",
+] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+utoipa = { version = "6.0.0", features = ["axum_extras", "chrono", "preserve_order"] }
+utoipa-axum = "0.3.0"
+
+# As una-rs builds: dependencies without debug info and lightly optimised,
+# so test binaries link fast and password hashing isn't slow.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[profile.dev.build-override]
+debug = false
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+debug = "line-tables-only"

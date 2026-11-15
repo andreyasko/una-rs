@@ -1,0 +1,7 @@
+# The site's own sections of una.toml. Every other key is una-rs's and is
+# listed, with its default, in una-rs's una.example.toml; a site's una.toml
+# has both.
+
+[hello]
+# Greetings one profile may keep at a time.
+max_greetings = 3

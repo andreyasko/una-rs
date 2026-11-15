@@ -1,12 +1,38 @@
 {
   "name": "una-rs-client",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Typed client for the una-rs API, generated from its OpenAPI document",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andreyasko/una-rs.git",
+    "directory": "neo/packages/una-rs-client"
+  },
+  "sideEffects": false,
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
   "scripts": {
-    "generate": "openapi-typescript ${UNA_RS_OPENAPI:-../../../openapi.json} --empty-objects-unknown --default-non-nullable=false --output src/schema.ts && node scripts/blocks.mjs"
+    "generate": "node scripts/generate.mjs",
+    "check-generated": "node scripts/check.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node scripts/build.mjs",
+    "pack-check": "node scripts/pack.mjs"
   },
   "dependencies": {
     "openapi-fetch": "^0.13.0"

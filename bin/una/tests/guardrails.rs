@@ -12,6 +12,11 @@
 //! And for what the API promises its clients (docs/api-versioning.md): a
 //! deprecated operation says when it was deprecated and when it stops
 //! working, with at least six months between them.
+//!
+//! The checks are `una_testkit::guardrails`, which a site outside this
+//! repository runs over the modules it adds. What is this repository's
+//! own is here: the budgets, the short lists, the deprecations given short
+//! notice and the world they are measured in.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -26,6 +31,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Id;
 use una_kernel::Registry;
+use una_testkit::guardrails::{self, Guardrails};
 use una_testkit::{Auth, Member, TestApp};
 
 /// Who requests a route.
@@ -365,39 +371,11 @@ impl World {
     }
 }
 
-/// The operation ids of every GET route answering a `Page<T>`.
-fn paginated_operations() -> BTreeSet<String> {
-    let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
-    let doc = serde_json::to_value(doc).unwrap();
-    let mut found = BTreeSet::new();
-    for (_, item) in doc["paths"].as_object().unwrap() {
-        let Some(get) = item.get("get") else { continue };
-        let schema = &get["responses"]["200"]["content"]["application/json"]["schema"]["$ref"];
-        if schema
-            .as_str()
-            .is_some_and(|s| s.starts_with("#/components/schemas/Page_"))
-        {
-            found.insert(get["operationId"].as_str().unwrap().to_owned());
-        }
-    }
-    found
-}
-
+/// A list route fails here until it has an entry in [`BUDGETS`], with data
+/// in `seed` so its page has at least 3 items.
 #[test]
 fn every_list_route_has_a_budget() {
-    let routes = paginated_operations();
-    let budgeted: BTreeSet<String> = BUDGETS.iter().map(|b| b.operation.to_owned()).collect();
-    let missing: Vec<_> = routes.difference(&budgeted).collect();
-    let stale: Vec<_> = budgeted.difference(&routes).collect();
-    assert!(
-        missing.is_empty(),
-        "list routes without a query budget: {missing:?}. Add each to BUDGETS in \
-         bin/una/tests/guardrails.rs, with data in `seed` so its page has at least 3 items."
-    );
-    assert!(
-        stale.is_empty(),
-        "BUDGETS names routes that no longer exist: {stale:?}"
-    );
+    Guardrails::new(&modules::all()).list_routes_have_budgets(BUDGETS.iter().map(|b| b.operation));
 }
 
 /// GET routes that answer a bare array, each with what bounds it. A list
@@ -462,31 +440,11 @@ async fn declared_payloads_are_documented(pool: PgPool) {
     assert_eq!(sent, declared, "sync types sent and declared differ");
 }
 
+/// A new route answering a bare array goes in [`SHORT_LISTS`] with what
+/// bounds it, or answers a page.
 #[test]
 fn every_bare_array_route_is_a_known_short_list() {
-    let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
-    let doc = serde_json::to_value(doc).unwrap();
-    let mut arrays = BTreeSet::new();
-    for (_, item) in doc["paths"].as_object().unwrap() {
-        let Some(get) = item.get("get") else { continue };
-        let schema = &get["responses"]["200"]["content"]["application/json"]["schema"];
-        if schema["type"] == "array" {
-            arrays.insert(get["operationId"].as_str().unwrap().to_owned());
-        }
-    }
-    let known: BTreeSet<String> = SHORT_LISTS.iter().map(|(op, _)| (*op).to_owned()).collect();
-    let unknown: Vec<_> = arrays.difference(&known).collect();
-    let stale: Vec<_> = known.difference(&arrays).collect();
-    assert!(
-        unknown.is_empty(),
-        "routes answering a bare array: {unknown:?}. A list that can grow takes `PageRequest` and \
-         answers `Page<T>`; a short fixed one goes in SHORT_LISTS in bin/una/tests/guardrails.rs \
-         with what bounds it."
-    );
-    assert!(
-        stale.is_empty(),
-        "SHORT_LISTS names routes that no longer answer an array: {stale:?}"
-    );
+    Guardrails::new(&modules::all()).bare_arrays_are_short_lists(SHORT_LISTS);
 }
 
 fn jpeg(shade: u8) -> Vec<u8> {
@@ -973,80 +931,21 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     }
 }
 
-fn with_limit(path: &str, limit: u32) -> String {
-    let join = if path.contains('?') { '&' } else { '?' };
-    format!("{path}{join}limit={limit}")
-}
-
 /// Checks every budget with the caches as `config` leaves them. `warm`
 /// picks which budget applies.
 async fn check_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
     let world = seed(app, pool).await;
-    let mut failures = Vec::new();
-    let mut report = Vec::new();
-    for budget in BUDGETS {
-        let path = (budget.path)(&world);
-        let auth = world.auth(budget.viewer);
-        let mut counts = Vec::new();
-        let mut last = Vec::new();
-        for limit in [1, 3] {
-            let url = with_limit(&path, limit);
-            // Once to warm what a server would have warm, then counted.
-            let first = app.get(&url, &auth).await;
-            assert_eq!(
-                first.status,
-                StatusCode::OK,
-                "{} {url}: {}",
-                budget.operation,
-                first.body
-            );
-            let (reply, statements) = app.statements(|| app.get(&url, &auth)).await;
-            let queries: i64 = statements.iter().map(|(_, calls)| calls).sum();
-            let items = reply.body["items"].as_array().map_or(0, Vec::len);
-            counts.push((limit, items, queries));
-            last = statements;
-        }
-        let allowed = if warm { budget.warm } else { budget.cold };
-        let [(_, one, q1), (_, three, q3)] = [counts[0], counts[1]];
-        report.push(format!(
-            "{:<20} 1 item: {q1:>2}   {three} items: {q3:>2}   budget {allowed}",
-            budget.operation
-        ));
-        if one < 1 || three < 2 {
-            failures.push(format!(
-                "{}: seed more data (pages had {one} and {three} items)",
-                budget.operation
-            ));
-        }
-        if q3 > q1 {
-            failures.push(format!(
-                "{}: a page of {three} items made {q3} queries and a page of 1 made {q1}; load related rows once per page, not per item",
-                budget.operation
-            ));
-        }
-        if q3 > allowed || q3 > q1 {
-            let listed: Vec<String> = last
-                .iter()
-                .map(|(query, calls)| {
-                    format!(
-                        "    {calls} × {}",
-                        query.split_whitespace().collect::<Vec<_>>().join(" ")
-                    )
-                })
-                .collect();
-            failures.push(format!(
-                "{}: {q3} queries a page, budget {allowed}. The page of {three} ran:\n{}",
-                budget.operation,
-                listed.join("\n")
-            ));
-        }
-    }
-    eprintln!(
-        "queries per page (caches {}):\n{}",
-        if warm { "on" } else { "off" },
-        report.join("\n")
-    );
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    let budgets: Vec<guardrails::Budget> = BUDGETS
+        .iter()
+        .map(|budget| guardrails::Budget {
+            operation: budget.operation,
+            path: (budget.path)(&world),
+            auth: world.auth(budget.viewer),
+            warm: budget.warm,
+            cold: budget.cold,
+        })
+        .collect();
+    guardrails::budgets_hold(app, &budgets, warm).await;
 }
 
 /// A test app's node id is fixed in code. One that claimed it would run a
@@ -1084,89 +983,15 @@ async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool)
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn kept_cards_have_the_triggers_that_keep_them_current(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
-    let sources = app.state().ext::<una_content::Cards>().installed();
-    assert!(!sources.is_empty());
-    let mut failures = Vec::new();
-    for source in sources.iter().filter(|s| s.cacheable) {
-        let triggers: Vec<String> = sqlx::query_scalar(
-            "SELECT pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-             WHERE c.relname = $1 AND NOT t.tgisinternal",
-        )
-        .bind(source.table)
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-        for event in ["UPDATE", "DELETE"] {
-            for function in [
-                "una_rows_changed('content.cards', 'id')",
-                "content_docs_rows_changed('id')",
-            ] {
-                let found = triggers.iter().any(|t| {
-                    t.contains(&format!("AFTER {event} ON public.{}", source.table))
-                        && t.contains("FOR EACH STATEMENT")
-                        && t.contains(function)
-                });
-                if !found {
-                    failures.push(format!(
-                        "kind `{}`: table `{}` needs a statement trigger AFTER {event} running {function}",
-                        source.kind, source.table
-                    ));
-                }
-            }
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    guardrails::kept_cards_have_triggers(&app).await;
 }
 
-/// Foreign keys that may go without an index, each with its reason.
-const UNINDEXED_FOREIGN_KEYS: &[(&str, &str)] = &[
-    // A handful of rows.
-    ("menu_items.parent_id", "menus are small"),
-    ("pages.submenu", "pages are few"),
-    ("site_images.media_id", "one row per branding slot"),
-    ("agents.profile_id", "agents are few"),
-    ("agents.provider_id", "agents are few"),
-    // Set only on direct conversations, which `conversations_direct` leads with.
-    (
-        "conversations.direct_low",
-        "covered by conversations_direct",
-    ),
-];
-
-/// Deleting a row checks every foreign key that points at it, and without
-/// an index leading on the referencing column that check reads the whole
-/// referencing table. Accounts are closed, never deleted, so keys to them
-/// are exempt.
+/// Foreign keys that may go without an index are listed, with why, in
+/// `guardrails::PLATFORM_UNINDEXED_FOREIGN_KEYS`, which a site's run of
+/// the same check allows too.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
-    let missing: Vec<String> = sqlx::query_scalar(
-        "SELECT c.conrelid::regclass::text || '.' || a.attname
-         FROM pg_constraint c
-         JOIN pg_class t ON t.oid = c.conrelid
-         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
-         WHERE c.contype = 'f' AND array_length(c.conkey, 1) = 1
-           AND t.relnamespace = 'public'::regnamespace AND NOT t.relispartition
-           AND c.confrelid <> 'accounts'::regclass
-           AND NOT EXISTS (
-               SELECT 1 FROM pg_index i
-               WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1]
-                 AND (i.indpred IS NULL
-                      OR pg_get_expr(i.indpred, i.indrelid) = '(' || a.attname || ' IS NOT NULL)'))
-         ORDER BY 1",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    let missing: Vec<String> = missing
-        .into_iter()
-        .filter(|key| !UNINDEXED_FOREIGN_KEYS.iter().any(|(k, _)| k == key))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "these foreign keys need an index leading on their column (full, or `WHERE <column> IS NOT NULL`), \
-         or an entry in UNINDEXED_FOREIGN_KEYS saying why not:\n{}",
-        missing.join("\n")
-    );
+    guardrails::foreign_keys_are_indexed(&pool, &[]).await;
 }
 
 /// Discovery states the limits the socket enforces, from the same constants,
@@ -1220,53 +1045,13 @@ async fn discovery_states_the_realtime_limits(pool: PgPool) {
 
 /// Every operation's documented security is what it does: a guest gets
 /// `401` from exactly the operations whose security doesn't allow anonymous
-/// access, so clients know which calls need a session without trying.
-/// An open route says so with `security((), ("session" = []), ("bearer" = []))`.
-/// One that takes another credential names its scheme, and its `401` is its
-/// own: only a route that wants a session answers `unauthenticated`.
+/// access.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn documented_security_matches_what_routes_require(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
-    let doc =
-        serde_json::to_value(una_api::openapi(Registry::build(&modules::all()).unwrap())).unwrap();
-    let mut wrong = Vec::new();
-    for (path, item) in doc["paths"].as_object().unwrap() {
-        for (method, operation) in item.as_object().unwrap() {
-            if !["get", "post", "put", "patch", "delete"].contains(&method.as_str()) {
-                continue;
-            }
-            let method: axum::http::Method = method.to_uppercase().parse().unwrap();
-            let open = operation["security"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|r| r.as_object().is_some_and(|r| r.is_empty()));
-            let relative: String = path
-                .split('/')
-                .map(|s| if s.starts_with('{') { "1" } else { s })
-                .collect::<Vec<_>>()
-                .join("/");
-            let uri = format!("{}{relative}", doc["servers"][0]["url"].as_str().unwrap());
-            let body = (method != axum::http::Method::GET).then(|| json!({}));
-            let reply = app.call(method.clone(), &uri, &Auth::None, body).await;
-            let refused = reply.status == StatusCode::UNAUTHORIZED;
-            let session = operation["security"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|r| !r["session"].is_null());
-            let wants_session = refused && reply.body["code"] == "unauthenticated";
-            if refused == open || (!open && session != wants_session) {
-                wrong.push(format!(
-                    "{method} {path} ({}): documented {}, answered {}",
-                    operation["operationId"].as_str().unwrap_or("?"),
-                    if open { "open" } else { "signed-in only" },
-                    reply.status,
-                ));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    Guardrails::new(&modules::all())
+        .documented_security_holds(&app)
+        .await;
 }
 
 /// Operations given less than six months' notice, as `METHOD /path`, each
@@ -1274,108 +1059,10 @@ async fn documented_security_matches_what_routes_require(pool: PgPool) {
 /// too.
 const SHORT_NOTICE: &[(&str, &str)] = &[];
 
-/// What's wrong with the document's deprecations: an operation marked
-/// `deprecated` without `x-una-deprecation` (Rust's `#[deprecated]` on a
-/// handler does that, and it sends no headers) or the reverse, a marker
-/// that isn't one, and a sunset less than six months after the deprecation.
-fn deprecation_faults(doc: &Value, short_notice: &[(&str, &str)]) -> Vec<String> {
-    use una_kernel::http::Deprecation;
-    let mut faults = Vec::new();
-    for (path, item) in doc["paths"].as_object().unwrap() {
-        for (method, operation) in item.as_object().unwrap() {
-            if !["get", "post", "put", "patch", "delete"].contains(&method.as_str()) {
-                continue;
-            }
-            let name = format!("{} {path}", method.to_uppercase());
-            let deprecated = operation["deprecated"] == true;
-            let Some(marker) = operation.get(Deprecation::EXTENSION) else {
-                if deprecated {
-                    faults.push(format!(
-                        "{name} is deprecated without `{}`",
-                        Deprecation::EXTENSION
-                    ));
-                }
-                continue;
-            };
-            if !deprecated {
-                faults.push(format!(
-                    "{name} has `{}` but isn't deprecated",
-                    Deprecation::EXTENSION
-                ));
-            }
-            match Deprecation::parse(marker) {
-                Err(e) => faults.push(format!("{name}: {e}")),
-                Ok(d) if !d.gives_notice() && !short_notice.iter().any(|(op, _)| *op == name) => {
-                    faults.push(format!(
-                        "{name} is deprecated on {} and stops on {}: less than {} months",
-                        d.deprecated,
-                        d.sunset,
-                        Deprecation::NOTICE_MONTHS
-                    ));
-                }
-                Ok(_) => {}
-            }
-        }
-    }
-    faults
-}
-
 /// Deprecation is declared in the route's `#[utoipa::path]` with
-/// `extensions(("x-una-deprecation" = json!({...})))`, which the document's
-/// `deprecated` and the `Deprecation`, `Sunset` and `Link` headers are both
-/// made from, and clients get six months to move.
+/// `extensions(("x-una-deprecation" = json!({...})))`, and clients get six
+/// months to move.
 #[test]
 fn deprecated_operations_have_dates_and_six_months_notice() {
-    let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
-    let faults = deprecation_faults(&doc, SHORT_NOTICE);
-    assert!(faults.is_empty(), "{faults:#?}");
-    for (operation, why) in SHORT_NOTICE {
-        assert!(!why.is_empty(), "{operation} needs a reason");
-    }
-}
-
-/// No route is deprecated most of the time, so the check above would pass
-/// whatever it did: this one shows it each fault.
-#[test]
-fn the_deprecation_guardrail_sees_each_fault() {
-    let marker = |deprecated: &str, sunset: &str| {
-        json!({
-            "deprecated": deprecated,
-            "sunset": sunset,
-            "link": "https://example.com/docs/api-changelog#old",
-        })
-    };
-    let doc = json!({ "paths": {
-        "/fine": {
-            "get": { "deprecated": true, "x-una-deprecation": marker("2026-01-31", "2026-07-31") },
-            "post": {},
-        },
-        "/unmarked": { "get": { "deprecated": true } },
-        "/unflagged": { "put": { "x-una-deprecation": marker("2026-01-01", "2027-01-01") } },
-        "/hasty": {
-            "delete": { "deprecated": true, "x-una-deprecation": marker("2026-01-31", "2026-07-30") },
-        },
-        "/excused": {
-            "patch": { "deprecated": true, "x-una-deprecation": marker("2026-01-01", "2026-02-01") },
-        },
-        "/undated": {
-            "post": { "deprecated": true, "x-una-deprecation": { "sunset": "2027-01-01" } },
-        },
-    }});
-    let faults = deprecation_faults(&doc, &[("PATCH /excused", "a security fix")]);
-    let found = |start: &str| faults.iter().filter(|f| f.starts_with(start)).count();
-    assert_eq!(faults.len(), 4, "{faults:#?}");
-    assert_eq!(
-        found("GET /unmarked is deprecated without"),
-        1,
-        "{faults:#?}"
-    );
-    assert_eq!(found("PUT /unflagged has"), 1, "{faults:#?}");
-    assert_eq!(found("DELETE /hasty is deprecated on"), 1, "{faults:#?}");
-    assert_eq!(found("POST /undated: "), 1, "{faults:#?}");
-    assert_eq!(
-        deprecation_faults(&doc, &[]).len(),
-        5,
-        "nothing is excused unless listed"
-    );
+    Guardrails::new(&modules::all()).deprecations_give_notice(SHORT_NOTICE);
 }

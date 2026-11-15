@@ -73,6 +73,10 @@ jobs:
       - name: Migrate
         run: sqlx migrate run
       - name: Query data is current
+        # The crates' checked queries read this variable (their sqlx.toml),
+        # never DATABASE_URL; scripts/sqlx-prepare.sh sets both too.
+        env:
+          SQLX_PLATFORM_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: SQLX_OFFLINE=false cargo sqlx prepare --workspace --check -- --all-targets
       - name: Load the UNA fixture
         run: |
@@ -89,6 +93,81 @@ jobs:
         run: |
           cargo run --quiet --locked -p una -- openapi --out openapi.json
           git diff --exit-code openapi.json
+
+  # examples/site built as a client project builds its site: a workspace of
+  # its own with its own lockfile and query data, una-rs's crates from
+  # outside una-rs's workspace, the guardrails run over its module. A change
+  # to the platform that breaks such a site fails here.
+  site:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: examples/site
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: una
+          POSTGRES_PASSWORD: una
+          POSTGRES_DB: una
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U una -d una"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # As in the check job: the site's query budgets count statements with
+      # pg_stat_statements.
+      - name: Postgres as docker-compose.yml runs it
+        run: |
+          pg=${{ job.services.postgres.id }}
+          docker exec "$pg" psql -U una -d una -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" \
+            -c "ALTER SYSTEM SET max_connections = 300"
+          docker restart "$pg"
+          for _ in $(seq 1 30); do
+            docker exec "$pg" pg_isready -U una -d una && break
+            sleep 1
+          done
+          docker exec "$pg" psql -U una -d una -v ON_ERROR_STOP=1 -Atc "SHOW shared_preload_libraries" | grep -q pg_stat_statements
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/site
+      - name: una-rs's queries compile whatever database a site names
+        # Query data off and DATABASE_URL at no server: a crate of una-rs's
+        # that read DATABASE_URL would try to connect and fail to compile.
+        # A target directory outside the cache, so they are compiled here
+        # and not restored.
+        env:
+          SQLX_OFFLINE: "false"
+          DATABASE_URL: postgres://nobody@127.0.0.1:1/none
+        run: cargo check --locked -p una-server --target-dir "$RUNNER_TEMP/platform-check"
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: It migrates an empty database
+        run: |
+          cargo run --quiet --locked -p site -- migrate
+          cargo run --quiet --locked -p site -- migrate --status
+          test "$(docker exec ${{ job.services.postgres.id }} psql -U una -d una -Atc "SELECT to_regclass('hello_greetings') IS NOT NULL AND to_regclass('profiles') IS NOT NULL")" = t
+      - name: Its document has the site's routes and problem code
+        run: |
+          cargo run --quiet --locked -p site -- openapi --out "$RUNNER_TEMP/site.json"
+          jq -e '.paths["/hello/greetings"] and (.components.schemas.ProblemCode.enum | index("hello_limit_reached"))' "$RUNNER_TEMP/site.json"
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Install sqlx-cli
+        run: cargo install sqlx-cli --version 0.9.0 --no-default-features --features rustls,postgres --locked
+      - name: Query data is current
+        # Holds only the site's queries: una-rs's compile from its own.
+        run: scripts/sqlx-prepare.sh --check
 
   deny:
     runs-on: ubuntu-latest

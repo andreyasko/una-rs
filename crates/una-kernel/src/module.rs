@@ -52,6 +52,9 @@ pub trait Module: Send + Sync + 'static {
 
     /// The module's own migrations, for a module outside this repository:
     /// `static MIGRATOR: Migrator = sqlx::migrate!();` and `Some(&MIGRATOR)`.
+    /// The crate needs a `build.rs` printing `cargo:rerun-if-changed=migrations`:
+    /// on stable Rust the macro watches only the files that exist when it
+    /// expands, so a new one is left out until a source file changes.
     /// They are applied with the platform's, in one version order. A
     /// version another source has, or one in hour `00` (the platform's), is
     /// an error at startup. Modules in this repository keep theirs in its

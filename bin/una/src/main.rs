@@ -265,7 +265,7 @@ mod tests {
         let mut seen: std::collections::HashMap<String, String> = Default::default();
         let mut clashes = Vec::new();
         for dir in ["crates", "modules", "bin"] {
-            for file in rust_files(&root.join(dir)) {
+            for file in una_testkit::guardrails::source_files(&root.join(dir)) {
                 let text = std::fs::read_to_string(&file).unwrap();
                 for name in schema_names(&text) {
                     let at = file.strip_prefix(&root).unwrap().display().to_string();
@@ -284,29 +284,8 @@ mod tests {
     /// aren't seen; list those by hand.
     #[test]
     fn problem_codes_are_listed() {
-        let registry = una_kernel::Registry::build(&super::modules::all()).unwrap();
-        let doc = una_api::openapi(registry);
-        let documented: std::collections::BTreeSet<&str> =
-            doc["components"]["schemas"]["ProblemCode"]["enum"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .collect();
-        assert!(documented.len() >= una_api::PROBLEM_CODES.len());
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut missing = std::collections::BTreeSet::new();
-        for dir in ["crates", "modules", "bin"] {
-            for file in rust_files(&root.join(dir)) {
-                let text = std::fs::read_to_string(&file).unwrap();
-                for code in problem_codes(&text) {
-                    if !documented.contains(code.as_str()) {
-                        missing.insert(code);
-                    }
-                }
-            }
-        }
-        assert!(missing.is_empty(), "add to PROBLEM_CODES: {missing:?}");
+        una_testkit::guardrails::Guardrails::new(&super::modules::all())
+            .problem_codes_are_listed(&source_dirs());
     }
 
     /// The socket's own error codes and close codes are published in
@@ -354,93 +333,104 @@ mod tests {
     /// empty lists and default designs may be left out.
     #[test]
     fn documented_options_are_always_sent() {
+        una_testkit::guardrails::options_are_always_sent(&source_dirs());
+    }
+
+    /// A site that builds this repository's crates sets `DATABASE_URL` for
+    /// its own queries, against its own database. Every crate here with a
+    /// checked query reads another variable instead (its `sqlx.toml`), so it
+    /// compiles from `.sqlx/` whatever that database holds.
+    #[test]
+    fn checked_queries_ignore_a_sites_database_url() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut skipped = Vec::new();
-        for dir in ["crates", "modules", "bin"] {
-            for file in rust_files(&root.join(dir)) {
-                let text = std::fs::read_to_string(&file).unwrap();
-                let lines: Vec<&str> = text.lines().collect();
-                for (at, line) in lines.iter().enumerate() {
-                    if !line.contains("skip_serializing_if") {
-                        continue;
-                    }
-                    let field = lines[at + 1..]
+        let mut wrong = Vec::new();
+        let mut packages = 0;
+        for group in ["bin", "crates", "modules"] {
+            for entry in std::fs::read_dir(root.join(group)).unwrap().flatten() {
+                let package = entry.path();
+                if !package.join("Cargo.toml").exists() {
+                    continue;
+                }
+                let checked = ["src", "tests", "benches"].iter().any(|dir| {
+                    all_rust_files(&package.join(dir))
                         .iter()
-                        .find(|l| !l.trim_start().starts_with("#["))
-                        .unwrap_or(&"");
-                    let derive = lines[..at]
-                        .iter()
-                        .rev()
-                        .find(|l| l.contains("#[derive("))
-                        .unwrap_or(&"");
-                    if field.contains(": Option<") && derive.contains("ToSchema") {
-                        skipped.push(format!("{}:{}", file.display(), at + 1));
-                    }
+                        .any(|file| uses_checked_queries(&std::fs::read_to_string(file).unwrap()))
+                });
+                if !checked {
+                    continue;
+                }
+                packages += 1;
+                let config = std::fs::read_to_string(package.join("sqlx.toml")).unwrap_or_default();
+                let reads_platform_variable = config.lines().any(|line| {
+                    line.split('#').next().unwrap_or("").replace(' ', "")
+                        == "database-url-var=\"SQLX_PLATFORM_DATABASE_URL\""
+                });
+                if !config.contains("[common]") || !reads_platform_variable {
+                    wrong.push(package.strip_prefix(&root).unwrap().display().to_string());
                 }
             }
         }
         assert!(
-            skipped.is_empty(),
-            "an `Option` field of a documented type skips serializing; send `null` instead: {skipped:#?}"
+            packages > 20,
+            "found only {packages} packages with checked queries"
+        );
+        assert!(
+            wrong.is_empty(),
+            "these packages have checked queries and no sqlx.toml with \
+             `[common] database-url-var = \"SQLX_PLATFORM_DATABASE_URL\"` (copy one from \
+             crates/una-db): {wrong:?}"
         );
     }
 
-    /// The literal codes in `text`: the reasons given to `forbidden`,
-    /// `conflict`, `unauthenticated_because` and `taken`, and the codes of
-    /// `ApiError::new(StatusCode::…, "…")`.
-    fn problem_codes(text: &str) -> Vec<String> {
-        let mut codes = Vec::new();
-        let literal = |rest: &str| -> Option<String> {
-            let rest = rest.trim_start().strip_prefix('"')?;
-            let code = rest.split('"').next()?;
-            code.chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-                .then(|| code.to_owned())
-        };
-        for call in [
-            "forbidden(",
-            "conflict(",
-            "unauthenticated_because(",
-            "reason: ",
+    #[test]
+    fn the_checked_query_scan_sees_each_macro() {
+        for text in [
+            "sqlx::query!(\"SELECT 1\")",
+            "query_as!(Row, \"SELECT 1\")",
+            "sqlx::query_scalar!(\"SELECT 1\")",
         ] {
-            for (at, _) in text.match_indices(call) {
-                codes.extend(literal(&text[at + call.len()..]));
-            }
+            assert!(uses_checked_queries(text), "{text}");
         }
-        for (at, _) in text.match_indices("taken(") {
-            let rest = &text[at + "taken(".len()..];
-            if let Some((_, after)) = rest.split_once(',') {
-                codes.extend(literal(after));
-            }
-        }
-        for (at, _) in text.match_indices("StatusCode::") {
-            let rest = &text[at + "StatusCode::".len()..];
-            let name_len = rest
-                .find(|c: char| !c.is_ascii_uppercase() && c != '_')
-                .unwrap_or(0);
-            if let Some(after) = rest[name_len..].trim_start().strip_prefix(',') {
-                codes.extend(literal(after));
-            }
-        }
-        codes
+        assert!(!uses_checked_queries("sqlx::query(\"SELECT 1\")"));
+        assert!(!uses_checked_queries(
+            "sqlx::query_as::<_, Row>(\"SELECT 1\")"
+        ));
     }
 
-    fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    /// Whether `text` uses one of sqlx's checked query macros.
+    fn uses_checked_queries(text: &str) -> bool {
+        [
+            "query!(",
+            "query_as!(",
+            "query_scalar!(",
+            "query_file!(",
+            "query_file_as!(",
+        ]
+        .iter()
+        .any(|call| text.contains(call))
+    }
+
+    /// Every `.rs` file under `dir`, tests included.
+    fn all_rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
         let mut out = Vec::new();
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let path = entry.path();
             if path.is_dir() {
-                if path
-                    .file_name()
-                    .is_some_and(|n| n != "target" && n != "tests")
-                {
-                    out.extend(rust_files(&path));
-                }
+                out.extend(all_rust_files(&path));
             } else if path.extension().is_some_and(|e| e == "rs") {
                 out.push(path);
             }
         }
         out
+    }
+
+    /// The directories the server's source lives in.
+    fn source_dirs() -> Vec<std::path::PathBuf> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        ["crates", "modules", "bin"]
+            .iter()
+            .map(|dir| root.join(dir))
+            .collect()
     }
 
     /// The schema name of each type deriving `ToSchema` in `text`: its

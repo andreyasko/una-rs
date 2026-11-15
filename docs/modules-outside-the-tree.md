@@ -1,0 +1,238 @@
+# Modules outside the tree
+
+A client project adds its own modules to una-rs without forking it. Its
+repository is a site: a Cargo workspace with una-rs's crates as
+dependencies, its own module crates, and a binary that lists una-rs's
+standard modules and then its own. [examples/site](../examples/site) is
+one, laid out as a client repository is, and the `site` job in
+`.github/workflows/ci.yml` builds, lints and tests it on every change to
+una-rs, so a change that would break a site fails there.
+
+## The layout
+
+```
+Cargo.toml                 workspace: una-rs's crates, the site's modules
+site/src/modules.rs        una_server::standard_modules() and then the site's
+site/src/main.rs           una_server::main(Site::new(modules))
+site/tests/guardrails.rs   una-rs's guardrails over what the site adds
+modules/<name>/            one crate per module, with migrations/ and tests/
+.sqlx/                     query data for the site's own checked queries
+scripts/sqlx-prepare.sh    writes .sqlx/ from an empty database
+```
+
+The binary is a few lines:
+
+```rust
+pub fn all() -> Vec<Arc<dyn Module>> {
+    let mut modules = una_server::standard_modules();
+    modules.push(Arc::new(hello::HelloModule));
+    modules
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    una_server::main(una_server::Site::new(site::modules())).await
+}
+```
+
+It has every command `una` has: `serve`, `worker`, `migrate` (with
+`--status` and `--dry-run`), `openapi` and `admin`. A site adds commands of
+its own with `Site::with_commands` and a `clap` subcommand implementing
+`una_server::Commands`. `seed` and `import` stay in una-rs's own binary:
+they need the importer and write the standard modules' tables directly.
+
+A site lists all of una-rs's standard modules and adds to them. It can't
+leave one out: una-rs's migrations create triggers, indexes and pages on
+the feature modules' tables, so those tables always exist. A module the
+site doesn't want is turned off at runtime, as on any una-rs server.
+
+## Getting una-rs's crates
+
+At 0.x a site depends on a tag of una-rs's git repository. Every una-rs
+crate the site names uses the same source and tag:
+
+```toml
+[workspace.dependencies]
+una-server = { git = "ssh://git@github.com/OWNER/una-rs.git", tag = "v0.6.0" }
+una-kernel = { git = "ssh://git@github.com/OWNER/una-rs.git", tag = "v0.6.0" }
+# ... una-core, una-identity, una-acl, una-testkit and whatever else it uses
+```
+
+The example uses `path = "../../crates/<crate>"` instead, into the checkout
+it lives in; the rest of it is the same. The repository is private, so the
+client project needs read access to it (a deploy key or a narrowly scoped
+token), which gives it the whole source, NEO and the importer included. A
+build that fetches it in Docker uses `--ssh default` (see the example's
+Dockerfile), and a site that runs `cargo deny` allows the git source in its
+`deny.toml` (`[sources] allow-git`).
+
+Cargo checks out the whole repository for a git dependency, so una-rs's
+migrations (`migrations/`, beside `crates/`) and query data (`.sqlx/` at its
+root) are where its crates look for them. A registry would not carry
+either inside a crate's package; moving to one means moving both into
+`una-db` and each crate, and is left until the repository goes public or a
+client must not see the source.
+
+## Checked queries in a site's build
+
+una-rs's crates compile their `sqlx::query!` macros from una-rs's `.sqlx/`
+whatever database a site's build names. Each of those crates has a
+`sqlx.toml`:
+
+```toml
+[common]
+database-url-var = "SQLX_PLATFORM_DATABASE_URL"
+```
+
+so its macros read `SQLX_PLATFORM_DATABASE_URL`, never `DATABASE_URL`. A
+site never sets it. With it unset, the macros always use the query data,
+found at the workspace root of the checkout cargo made (sqlx looks in
+`SQLX_OFFLINE_DIR`, then the crate's own `.sqlx/`, then its workspace
+root's). Without this, a site's `DATABASE_URL`, set for its own queries and
+tests, would have una-rs's macros describe their queries against the
+site's database: one behind una-rs's migrations, or holding rows that plan a
+query differently, fails to compile una-rs's crates. The CI job holds it:
+it compiles una-rs's crates with `SQLX_OFFLINE=false` and `DATABASE_URL` at
+a server that doesn't exist, which a crate reading `DATABASE_URL` would fail
+on, and `checked_queries_ignore_a_sites_database_url` in `bin/una` fails
+for a crate with checked queries and no such `sqlx.toml`.
+
+The site's own crates read `DATABASE_URL` as usual:
+
+- Builds use the site's `.sqlx/`: `SQLX_OFFLINE=true` in its `.env`, in CI
+  and in its Dockerfile, so every build checks the same thing and needs no
+  database.
+- `scripts/sqlx-prepare.sh` rewrites `.sqlx/` after a checked query
+  changes. It creates an empty database, applies una-rs's migrations (found
+  beside the `una-db` crate, through `cargo metadata`) and then each
+  module's, and runs `cargo sqlx prepare --workspace`. una-rs's crates
+  compile from una-rs's data during it, so nothing of theirs lands in the
+  site's `.sqlx/`: the example's holds exactly its own six queries.
+  `--check` is what CI runs.
+
+In this repository the same variable means a build here compiles from
+`.sqlx/` too, even with `DATABASE_URL` in `.env`. `scripts/sqlx-prepare.sh`
+sets `SQLX_PLATFORM_DATABASE_URL` to its empty database; set it in `.env`
+to have the macros check new queries against a database while writing them.
+
+## A module crate
+
+A module is a crate with a type implementing `una_kernel::Module`, declared
+the way modules in this repository are (AGENTS.md): routes with
+`#[utoipa::path]`, an `operation_id` and a tag; permissions with
+`Registrar::permission`; settings, jobs, events, cron and the rest in
+`Module::register`. What a module outside the tree adds:
+
+- **Problem codes.** Each `code` its errors carry is declared with
+  `Registrar::problem_code`, and the site's document lists it in
+  `ProblemCode`. A test request answered with an undeclared code fails, and
+  `Guardrails::problem_codes_are_listed` reads the source for them.
+- **Configuration.** Its section of `una.toml` is a struct with
+  `Serialize`, `Deserialize` and `Default`, declared with
+  `Registrar::config::<T>("name")` and read with `Config::section`. The
+  site's `una.example.toml` lists its keys beside a pointer to una-rs's.
+- **Metrics.** `Registrar::metric`, each with its labels and description.
+- **Migrations.** `static MIGRATIONS: Migrator = sqlx::migrate!();` over
+  the crate's `migrations/` directory, returned from `Module::migrations`.
+  The crate also needs a `build.rs` that prints
+  `cargo:rerun-if-changed=migrations`: on stable Rust the macro watches only
+  the files that exist when it expands, so a new migration would be left out
+  of the binary until some source file changed (`modules/hello/build.rs`).
+
+### Migrations
+
+`migrate`, `--status`, `--dry-run`, `serve --migrate` and the check every
+server makes at startup read one migrator: una-rs's migrations and every
+listed module's, in one version order, recorded in the one
+`_sqlx_migrations` table.
+
+- Name a file `<UTC time>_<module>_<what>.sql`, the time from
+  `date -u +%Y%m%d%H%M%S`.
+- Never in hour `00`. una-rs numbers its own files by day, hour `00` and a
+  running number, so a module's file in that hour could collide with a
+  later una-rs file; it is refused at startup.
+- A version two sources share stops every command at startup, naming both.
+  Once a file is applied anywhere, it is never renamed or edited.
+- Create and alter only the module's own tables. A file that changed one of
+  una-rs's could conflict with a later una-rs migration, which is applied
+  whatever order the two were written in.
+- The rules for locks and concurrent index builds are una-rs's
+  ([upgrade.md](upgrade.md)): an index on a table that already holds rows
+  in production goes in a `-- no-transaction` file of its own.
+- A foreign key to a row that can be deleted needs an index leading on its
+  column.
+
+### Tests
+
+`una_testkit` runs a module the way a server does. A test database needs
+una-rs's migrations and the module's, composed as the server composes
+them, in a static:
+
+```rust
+static MIGRATOR: LazyLock<Migrator> =
+    LazyLock::new(|| una_testkit::migrator(&[Arc::new(HelloModule)]));
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn members_greet(pool: PgPool) {
+    let app = TestApp::new(&pool, vec![Arc::new(HelloModule)]).await;
+    let ana = app.member("ana").await;
+    // ...
+}
+```
+
+`TestApp::new` adds the core modules (system, acl, mail, identity);
+`TestApp::with_modules(&pool, site::modules(), ...)` runs the site's whole
+list. Cover the denied paths: a guest, a member without the permission, the
+wrong owner.
+
+## The guardrails
+
+`una_testkit::guardrails` holds the checks this repository runs over its
+own modules (`bin/una/tests/guardrails.rs`), for a site to run over what it
+adds. `Guardrails::added(&site::modules(), &una_server::standard_modules())`
+checks only the operations the site's modules add: una-rs's are checked in
+una-rs, with the budgets and exceptions kept there.
+
+| Check | What it holds |
+|---|---|
+| `list_routes_have_budgets` | every list route (answering `Page<T>`) has a query budget |
+| `budgets_hold` | each page costs a fixed number of queries, with the caches on and off |
+| `bare_arrays_are_short_lists` | a GET answering a bare array is a known short list |
+| `documented_security_holds` | a guest gets `401` from exactly the routes documented as needing a session |
+| `deprecations_give_notice` | a deprecated route carries its dates, six months apart |
+| `problem_codes_are_listed` | every literal problem code in the source is in the document |
+| `options_are_always_sent` | no `Option` field of a documented type skips serializing |
+| `kept_cards_have_triggers` | every cacheable card source's table has the triggers that keep its cards current |
+| `foreign_keys_are_indexed` | every foreign key has an index, una-rs's own exceptions allowed |
+
+[examples/site/site/tests/guardrails.rs](../examples/site/site/tests/guardrails.rs)
+runs every one. The budgets count statements with `pg_stat_statements`, so
+the test database's server preloads it, as una-rs's `docker-compose.yml`
+and CI do.
+
+## The site's document and clients
+
+The site's API document is its own: una-rs's routes and the site's.
+`cargo run -p site -- openapi --out openapi.json` writes it; generate client
+types from that file (for TypeScript, `openapi-typescript openapi.json`).
+una-rs's `una-rs-client` package, `api/breaking.mjs` and the Swift and
+Kotlin builds read una-rs's `openapi.json` only, so a site with routes of
+its own runs its client generation and breaking-change check itself. Making
+NEO and its client package forkable is a later item of the plan.
+
+## What una-rs promises a site at 0.x
+
+- The supported crates are `una-core`, `una-db`, `una-kernel`, `una-api`,
+  `una-acl`, `una-admin`, `una-identity`, `una-graph`, `una-content`,
+  `una-social`, `una-media`, `una-notify`, `una-realtime`, `una-search`,
+  `una-layout`, `una-mail`, `una-testkit` and `una-server`. The feature
+  modules (posts, groups, events and the rest) can be depended on, but
+  their Rust API is not promised.
+- Every crate shares one version, so a site pins a single tag.
+- While the version is 0.x, a minor release may change the Rust API a site
+  builds against. The HTTP API follows [api-versioning.md](api-versioning.md)
+  and [api-changelog.md](api-changelog.md); a list of Rust API changes per
+  release is proposed, not yet kept.
+- A site upgrades by moving its tag, running `cargo update`,
+  `scripts/sqlx-prepare.sh` and its tests, then `migrate` as for any
+  una-rs release.

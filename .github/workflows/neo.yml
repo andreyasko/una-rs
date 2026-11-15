@@ -2,7 +2,8 @@ name: NEO
 
 # Checks on the clients under neo/: their node:test files, that the
 # generated client in neo/packages/una-rs-client/src is the one openapi.json
-# gives, and that NEO web and Studio build. The document itself is held current by the "OpenAPI document is
+# gives and builds and packs as it would be published, and that NEO web and
+# Studio build. The document itself is held current by the "OpenAPI document is
 # current" step in ci.yml, so a route change that forgets to regenerate the
 # client fails here.
 on:
@@ -60,12 +61,16 @@ jobs:
           cache: yarn
           cache-dependency-path: neo/yarn.lock
       - run: yarn install --frozen-lockfile
+      # Regenerates in memory from ../openapi.json and fails if src/schema.ts,
+      # src/blocks.ts or the package's version differ from what it gives.
       - name: Generated client is current
-        run: |
-          yarn workspace una-rs-client generate
-          git diff --exit-code -- packages/una-rs-client/src
-          # git diff does not see a file the generator adds.
-          test -z "$(git status --porcelain -- packages/una-rs-client/src)"
+        run: yarn workspace una-rs-client check-generated
+      - name: Client type-checks on its own
+        run: yarn workspace una-rs-client typecheck
+      # Builds dist/ and packs a temporary copy with the manifest it would be
+      # published with; publishes nothing.
+      - name: Client builds and packs
+        run: yarn workspace una-rs-client pack-check
 
   # The builds railway.Dockerfile makes, with its build-time environment. The
   # addresses are placeholders under .invalid: a build must not need a

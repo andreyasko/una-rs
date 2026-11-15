@@ -7,6 +7,7 @@ A Rust rewrite of the [UNA](https://github.com/unacms/UNA) community platform se
 - **API:** a versioned REST API at `/api/v1`, with cursor pagination and RFC 9457 problem documents for errors.
 - **Plan:** [docs/rewrite-plan.md](docs/rewrite-plan.md) has the architecture, data model and milestones.
 - **Where it stands:** [docs/review.md](docs/review.md) scores each area and lists what's next. It is updated with every iteration.
+- **A site of your own:** [docs/modules-outside-the-tree.md](docs/modules-outside-the-tree.md) says how a client project adds its modules without forking; [examples/site](examples/site) is one, built in CI.
 - **Private.** The repository and its `0.n` releases stay private until every score there is 10/10.
 
 ## Status

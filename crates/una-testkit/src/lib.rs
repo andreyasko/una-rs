@@ -10,8 +10,14 @@
 //!   module's own read-after-write tests.
 //! - `Kernel::run_pending` delivers every job and event twice, so a
 //!   handler that isn't idempotent fails its module's tests.
+//!
+//! [`guardrails`] holds the checks over a whole list of modules: query
+//! budgets, triggers, foreign-key indexes and what the document promises,
+//! for this repository and for a site that adds its own modules.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+pub mod guardrails;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -377,8 +383,9 @@ impl TestApp {
 
     /// Fails the test when a problem's `code` is missing from the
     /// document's `ProblemCode` enum, which clients generated from the
-    /// document switch on. A module outside the tree has no source scan
-    /// to catch it, but its tests of denied paths come through here.
+    /// document switch on. The source scan
+    /// (`Guardrails::problem_codes_are_listed`) sees only literal codes;
+    /// this sees every code a test's request is answered with.
     fn check_problem(&self, uri: &str, headers: &axum::http::HeaderMap, reply: &Reply) {
         let is_problem = headers
             .get(header::CONTENT_TYPE)

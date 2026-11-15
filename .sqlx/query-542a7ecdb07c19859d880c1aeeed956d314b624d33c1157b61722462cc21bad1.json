@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO modules (name, version)\n             SELECT * FROM UNNEST($1::text[], $2::text[]) AS m(name, version) ORDER BY m.name\n             ON CONFLICT (name) DO UPDATE\n                 SET version = EXCLUDED.version, updated_at = now()\n                 WHERE modules.version <> EXCLUDED.version",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "542a7ecdb07c19859d880c1aeeed956d314b624d33c1157b61722462cc21bad1"
+}

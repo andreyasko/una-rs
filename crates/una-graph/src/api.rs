@@ -13,7 +13,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::{Befriended, Blocked, Followed, FriendRequested, Unfollowed};
-use crate::{CONNECT, blocked_either, bump_stats};
+use crate::{CONNECT, blocked_either, bump_pair};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -64,8 +64,7 @@ async fn insert_follow(
     .execute(&mut *conn)
     .await?;
     if inserted.rows_affected() == 1 {
-        bump_stats(conn, follower, 0, 1, 0).await?;
-        bump_stats(conn, followee, 1, 0, 0).await?;
+        bump_pair(conn, (follower, (0, 1, 0)), (followee, (1, 0, 0))).await?;
         publish(
             conn,
             state.ids(),
@@ -93,8 +92,7 @@ async fn delete_follow(
     .execute(&mut *conn)
     .await?;
     if deleted.rows_affected() == 1 {
-        bump_stats(conn, follower, 0, -1, 0).await?;
-        bump_stats(conn, followee, -1, 0, 0).await?;
+        bump_pair(conn, (follower, (0, -1, 0)), (followee, (-1, 0, 0))).await?;
         publish(
             conn,
             state.ids(),
@@ -117,8 +115,7 @@ async fn delete_friendship(conn: &mut PgConnection, a: Id, b: Id) -> Result<()> 
     .execute(&mut *conn)
     .await?;
     if deleted.rows_affected() == 1 {
-        bump_stats(conn, a, 0, 0, -1).await?;
-        bump_stats(conn, b, 0, 0, -1).await?;
+        bump_pair(conn, (a, (0, 0, -1)), (b, (0, 0, -1))).await?;
     }
     sqlx::query!(
         "DELETE FROM friend_requests WHERE (from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1)",
@@ -214,8 +211,7 @@ async fn befriend(
         .await
         .map_err(Error::from)?;
         if formed.rows_affected() == 1 {
-            bump_stats(&mut tx, actor, 0, 0, 1).await?;
-            bump_stats(&mut tx, target.id, 0, 0, 1).await?;
+            bump_pair(&mut tx, (actor, (0, 0, 1)), (target.id, (0, 0, 1))).await?;
             insert_follow(&mut tx, &state, actor, target.id).await?;
             insert_follow(&mut tx, &state, target.id, actor).await?;
             publish(

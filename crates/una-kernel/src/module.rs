@@ -737,9 +737,11 @@ impl Modules {
             .iter()
             .map(|m| m.version.to_owned())
             .collect();
+        // By name, not in the binary's order: servers of two releases
+        // starting at once lock the rows they share in the same order.
         sqlx::query!(
             "INSERT INTO modules (name, version)
-             SELECT * FROM UNNEST($1::text[], $2::text[])
+             SELECT * FROM UNNEST($1::text[], $2::text[]) AS m(name, version) ORDER BY m.name
              ON CONFLICT (name) DO UPDATE
                  SET version = EXCLUDED.version, updated_at = now()
                  WHERE modules.version <> EXCLUDED.version",

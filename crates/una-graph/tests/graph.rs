@@ -247,3 +247,76 @@ async fn lists_page_with_cursors(pool: PgPool) {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
+
+/// Waits until `n` statements on the test's database wait for a lock. It
+/// counts waiters rather than sleeping for a while, so it holds on a slow
+/// machine as on a fast one.
+async fn until_waiting(pool: &PgPool, n: i64) {
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting >= n {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn follows_each_way_at_once_both_count(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let (low, high) = if ana.profile_id < bob.profile_id {
+        (&ana, &bob)
+    } else {
+        (&bob, &ana)
+    };
+    sqlx::query("INSERT INTO profile_stats (profile_id) VALUES ($1), ($2) ON CONFLICT DO NOTHING")
+        .bind(low.profile_id.get())
+        .bind(high.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Someone else holds the lower profile's counts, so the first follow
+    // waits there while the second, the other way round, gets as far as it
+    // can. Each counting its own follower first, the second would hold the
+    // higher profile's counts while it waits for the lower one's, and the
+    // first would wait for it: a deadlock.
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM profile_stats WHERE profile_id = $1 FOR UPDATE")
+        .bind(low.profile_id.get())
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let follow = |who: &Member, whom: &Member| {
+        let uri = format!("/api/v1/profiles/{}/follow", whom.profile_id);
+        let auth = who.auth.clone();
+        let app = &app;
+        async move { app.post(&uri, &auth, json!({})).await }
+    };
+    let first = follow(low, high);
+    let second = async {
+        until_waiting(&pool, 1).await;
+        follow(high, low).await
+    };
+    let release = async {
+        until_waiting(&pool, 2).await;
+        holder.commit().await.unwrap();
+    };
+    let (first, second, ()) = tokio::join!(first, second, release);
+    assert_eq!(first.status, StatusCode::NO_CONTENT, "{}", first.body);
+    assert_eq!(second.status, StatusCode::NO_CONTENT, "{}", second.body);
+    let counts: (i32, i32) =
+        sqlx::query_as("SELECT followers, following FROM profile_stats WHERE profile_id = $1")
+            .bind(low.profile_id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(counts, (1, 1));
+}

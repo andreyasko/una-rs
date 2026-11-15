@@ -588,9 +588,12 @@ In sub-releases 0.6a to 0.6f, without a tag until the phase is done.
   `una_testkit::Replica`, which holds reads at a snapshot, so tests show
   what a lagging replica does; k6 scenarios against it, first numbers in
   `load/results.md` (20k people, 100k posts, home feed p99 31-50 ms, lag
-  under 10 ms). Found: a new long-form post answers `404` while the replica
-  lags, because its answer is read from the replica, and overlapping
-  document builds deadlock now and then (`500`). Both are the next fixes.
+  under 10 ms). It found that a write's answer was read from the replica (a new
+  post answered `404` while it lagged) and that overlapping document builds,
+  and two people following each other at once, could deadlock; all fixed,
+  each with a test that fails without the fix. Left: an edit reads the row
+  it changes from the replica, so two edits close together while it lags
+  can lose the first.
 - **0.6e, the rest:** a replica locally with scenarios against it; the
   client package; the customization seam held by a test.
 - **0.6f:** a standalone check of NEO; docs.

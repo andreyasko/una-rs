@@ -216,6 +216,11 @@ async fn build(state: &AppState, items: &[(Id, String)]) -> Result<HashMap<Id, I
 
 /// Stores documents built at `version`, unless their item has moved on
 /// since: a change that committed while they were built gave it a newer one.
+///
+/// Rows are written in id order. Pages that build overlapping items at
+/// once each lock the rows they write until they commit, and two that took
+/// them in different orders (`docs` comes from a map, so any order) would
+/// each wait for the other.
 async fn store(state: &AppState, docs: &[(Id, i64, ItemDoc)]) -> Result<()> {
     if docs.is_empty() {
         return Ok(());
@@ -233,6 +238,7 @@ async fn store(state: &AppState, docs: &[(Id, i64, ItemDoc)]) -> Result<()> {
          SELECT d.id, d.version, d.version, d.doc
          FROM UNNEST($1::bigint[], $2::bigint[], $3::jsonb[]) AS d(id, version, doc)
          WHERE EXISTS (SELECT 1 FROM content c WHERE c.id = d.id)
+         ORDER BY d.id
          ON CONFLICT (content_id) DO UPDATE SET built = EXCLUDED.built, doc = EXCLUDED.doc
          WHERE content_docs.version = EXCLUDED.built",
         &ids,
@@ -271,4 +277,119 @@ pub(crate) async fn warm(state: &AppState, activity: Id) -> Result<()> {
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use serde_json::json;
+    use sqlx::PgPool;
+    use una_testkit::TestApp;
+
+    /// Waits until `n` statements on the test's database wait for a lock.
+    /// It counts waiters rather than sleeping for a while, so it holds on a
+    /// slow machine as on a fast one.
+    async fn until_waiting(pool: &PgPool, n: i64) {
+        loop {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if waiting >= n {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[sqlx::test(migrator = "una_db::MIGRATOR")]
+    async fn overlapping_builds_store_their_documents_in_one_order(pool: PgPool) {
+        let app = TestApp::new(
+            &pool,
+            vec![
+                Arc::new(una_graph::GraphModule),
+                Arc::new(una_content::ContentModule),
+                Arc::new(una_social::SocialModule),
+                Arc::new(una_media::MediaModule),
+                Arc::new(una_realtime::RealtimeModule),
+                Arc::new(una_notify::NotifyModule),
+                Arc::new(una_groups::GroupsModule),
+                Arc::new(crate::TimelineModule),
+            ],
+        )
+        .await;
+        let ana = app.member("ana").await;
+        let mut items = Vec::new();
+        for text in ["One", "Two"] {
+            let posted = app
+                .post(
+                    "/api/v1/feed-posts",
+                    &ana.auth,
+                    json!({ "body_html": format!("<p>{text}</p>") }),
+                )
+                .await;
+            let id: i64 = posted.body["object"]["id"]
+                .as_str()
+                .unwrap()
+                .parse()
+                .unwrap();
+            // A kept row to lock, as an item that was read before has.
+            sqlx::query(
+                "INSERT INTO content_docs (content_id, version) VALUES ($1, 0)
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            let version: i64 =
+                sqlx::query_scalar("SELECT version FROM content_docs WHERE content_id = $1")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            let doc = ItemDoc {
+                format: FORMAT,
+                title: None,
+                text: text.to_owned(),
+                body_html: None,
+                media: Vec::new(),
+                links: Vec::new(),
+                poll: None,
+            };
+            items.push((Id::from_raw(id), version, doc));
+        }
+        items.sort_by_key(|(id, _, _)| *id);
+        let reversed: Vec<_> = items.iter().rev().cloned().collect();
+
+        // Another writer holds the lower row, so the first page to store
+        // waits for it there while the second, with the two the other way
+        // round, gets as far as it can. Taken in the order given, the
+        // second would hold the higher row while it waits for the lower
+        // one, and the first would wait for it: a deadlock.
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM content_docs WHERE content_id = $1 FOR UPDATE")
+            .bind(items[0].0.get())
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let state = app.state();
+        let first = store(state, &items);
+        let second = async {
+            until_waiting(&pool, 1).await;
+            store(state, &reversed).await
+        };
+        let release = async {
+            until_waiting(&pool, 2).await;
+            holder.commit().await.unwrap();
+        };
+        let (first, second, ()) = tokio::join!(first, second, release);
+        first.unwrap();
+        second.unwrap();
+    }
 }

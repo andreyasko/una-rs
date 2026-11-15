@@ -608,8 +608,11 @@ impl Job for RefreshDisposableDomains {
         sqlx::query!("DELETE FROM spam_email_domains")
             .execute(&mut *tx)
             .await?;
+        // Sorted, so a second run at once waits for this one's first new
+        // row rather than holding one this run needs.
         sqlx::query!(
-            "INSERT INTO spam_email_domains (domain) SELECT DISTINCT unnest($1::text[]) ON CONFLICT DO NOTHING",
+            "INSERT INTO spam_email_domains (domain)
+             SELECT DISTINCT d FROM unnest($1::text[]) AS d ORDER BY d ON CONFLICT DO NOTHING",
             &domains
         )
         .execute(&mut *tx)

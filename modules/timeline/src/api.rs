@@ -214,7 +214,7 @@ async fn create_feed_post(
     tx.commit().await.map_err(Error::from)?;
     Ok((
         StatusCode::CREATED,
-        Json(one(&state, &ctx, activity).await?),
+        Json(one(&state.reading_primary(), &ctx, activity).await?),
     ))
 }
 
@@ -298,7 +298,7 @@ async fn update_feed_post(
     .await?;
     una_social::index_text(&mut tx, &state, id, item.author_id, &body.text).await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(one(&state, &ctx, activity).await?))
+    Ok(Json(one(&state.reading_primary(), &ctx, activity).await?))
 }
 
 /// Staff with `timeline.moderate`, or a moderator of the group it's in.
@@ -470,7 +470,12 @@ async fn repost(
     .await
     .map_err(Error::from)?;
     if let Some(existing) = existing {
-        return Ok((StatusCode::OK, Json(one(&state, &ctx, existing).await?)));
+        // It may be a repost made a moment ago, which the replica hasn't
+        // replayed yet.
+        return Ok((
+            StatusCode::OK,
+            Json(one(&state.reading_primary(), &ctx, existing).await?),
+        ));
     }
     state
         .ext::<Acl>()
@@ -522,7 +527,7 @@ async fn repost(
     tx.commit().await.map_err(Error::from)?;
     Ok((
         StatusCode::CREATED,
-        Json(one(&state, &ctx, activity).await?),
+        Json(one(&state.reading_primary(), &ctx, activity).await?),
     ))
 }
 
@@ -604,7 +609,7 @@ async fn set_mark(
         ),
     };
     query.execute(state.db().rw()).await?;
-    one(state, &ctx, id).await
+    one(&state.reading_primary(), &ctx, id).await
 }
 
 macro_rules! mark_routes {

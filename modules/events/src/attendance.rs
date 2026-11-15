@@ -110,7 +110,11 @@ async fn answer(
     }
     if event.current == Some(input.status) {
         drop(tx);
-        return Ok(Json(load_event(&state, &ctx, id, true).await?));
+        // The choice may be one made a moment ago, which the replica hasn't
+        // replayed yet: answer it as its write was answered.
+        return Ok(Json(
+            load_event(&state.reading_primary(), &ctx, id, true).await?,
+        ));
     }
     if input.status == RsvpStatus::Going
         && let Some(capacity) = event.capacity
@@ -137,7 +141,9 @@ async fn answer(
     };
     publish(&mut tx, state.ids(), &changed).await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(load_event(&state, &ctx, id, true).await?))
+    Ok(Json(
+        load_event(&state.reading_primary(), &ctx, id, true).await?,
+    ))
 }
 
 /// Withdraws the acting profile's answer, if it gave one.

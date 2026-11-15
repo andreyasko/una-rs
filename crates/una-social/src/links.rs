@@ -208,8 +208,11 @@ pub(crate) async fn index_links(
             .iter()
             .map(|_| state.new_id().map(Id::get))
             .collect::<Result<Vec<i64>>>()?;
+        // In url order: two items saved at once with the same new links
+        // would otherwise each hold one the other is inserting, and wait.
         sqlx::query!(
-            "INSERT INTO link_previews (id, url) SELECT * FROM unnest($1::bigint[], $2::text[])
+            "INSERT INTO link_previews (id, url)
+             SELECT * FROM unnest($1::bigint[], $2::text[]) AS l(id, url) ORDER BY l.url
              ON CONFLICT (url) DO NOTHING",
             &ids,
             &urls,
@@ -238,9 +241,11 @@ pub(crate) async fn index_links(
     )
     .execute(&mut *conn)
     .await?;
+    // In link order, as another edit of the item at once takes them.
     sqlx::query!(
         "INSERT INTO content_links (content_id, link_id, position)
-         SELECT $1, * FROM unnest($2::bigint[], $3::smallint[])
+         SELECT $1, l.* FROM unnest($2::bigint[], $3::smallint[]) AS l(link_id, position)
+         ORDER BY l.link_id
          ON CONFLICT (content_id, link_id) DO UPDATE SET position = EXCLUDED.position",
         content_id.get(),
         &raw,

@@ -255,6 +255,7 @@ async fn create_comment(
 ) -> ApiResult<(StatusCode, Json<Comment>)> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let comment_id = create(&state, &viewer, &ctx, ip, id, request).await?;
+    let state = state.reading_primary();
     let row = load_row(&state, comment_id).await?;
     Ok((
         StatusCode::CREATED,
@@ -501,6 +502,7 @@ async fn edit_comment(
     .await?;
     tags::index_comment_text(&mut tx, &state, id, comment.author_id, &body).await?;
     tx.commit().await.map_err(Error::from)?;
+    let state = state.reading_primary();
     let row = load_row(&state, id).await?;
     Ok(Json(hydrate(&state, &ctx, vec![row]).await?.remove(0)))
 }

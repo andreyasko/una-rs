@@ -176,7 +176,7 @@ async fn set(
         .map_err(Error::from)?;
     }
     tx.commit().await.map_err(Error::from)?;
-    let updated = load_profile(state.db(), id)
+    let updated = load_profile(state.reading_primary().db(), id)
         .await?
         .ok_or(Error::not_found("profile"))?;
     Ok(Json(updated))

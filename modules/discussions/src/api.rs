@@ -247,7 +247,7 @@ async fn create_discussion(
     // A held discussion is announced when a moderator approves it.
     una_content::announce(&mut tx, &state, id, &new).await?;
     tx.commit().await.map_err(Error::from)?;
-    let discussion = load(&state, &ctx, id, true).await?;
+    let discussion = load(&state.reading_primary(), &ctx, id, true).await?;
     Ok((StatusCode::CREATED, Json(discussion)))
 }
 
@@ -365,7 +365,7 @@ async fn update_discussion(
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(load(&state, &ctx, id, true).await?))
+    Ok(Json(load(&state.reading_primary(), &ctx, id, true).await?))
 }
 
 /// Deletes a discussion: its author, a moderator of its group, or staff.
@@ -429,7 +429,7 @@ async fn set_flag(
     )
     .await?;
     tx.commit().await?;
-    load(state, &ctx, id, true).await
+    load(&state.reading_primary(), &ctx, id, true).await
 }
 
 #[derive(Clone, Copy)]
@@ -576,7 +576,7 @@ async fn resolve(
     if updated.rows_affected() == 0 {
         return Err(Error::conflict("not_resolvable").into());
     }
-    Ok(Json(load(&state, &ctx, id, true).await?))
+    Ok(Json(load(&state.reading_primary(), &ctx, id, true).await?))
 }
 
 #[utoipa::path(
@@ -599,7 +599,7 @@ async fn unresolve(
     .execute(state.db().rw())
     .await
     .map_err(Error::from)?;
-    Ok(Json(load(&state, &ctx, id, true).await?))
+    Ok(Json(load(&state.reading_primary(), &ctx, id, true).await?))
 }
 
 /// Subscribes the acting profile to new replies.
@@ -676,7 +676,7 @@ async fn read(
     let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
     mark_read(&mut conn, id, profile, upto).await?;
     drop(conn);
-    let discussion = load(&state, &ctx, id, false).await?;
+    let discussion = load(&state.reading_primary(), &ctx, id, false).await?;
     discussion
         .viewer
         .map(Json)

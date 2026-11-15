@@ -112,8 +112,11 @@ async fn set_order(
         valid_app(app)?;
     }
     let positions: Vec<i32> = (0..order.apps.len() as i32).collect();
+    // In app order, so two admins reordering at once lock the rows in the
+    // same order rather than each waiting for the other.
     sqlx::query!(
-        "INSERT INTO studio_apps (app, position) SELECT * FROM unnest($1::text[], $2::int[])
+        "INSERT INTO studio_apps (app, position)
+         SELECT * FROM unnest($1::text[], $2::int[]) AS a(app, position) ORDER BY a.app
          ON CONFLICT (app) DO UPDATE SET position = EXCLUDED.position",
         &order.apps,
         &positions,

@@ -19,11 +19,22 @@ use crate::settings::Settings;
 
 /// Shared, cheaply cloneable handle to everything a request or job needs.
 #[derive(Clone)]
-pub struct AppState(Arc<Inner>);
+pub struct AppState(Arc<Inner>, Reads);
+
+/// Where a state's reads through `Db::ro` go.
+#[derive(Clone, Copy)]
+enum Reads {
+    /// The replica, when there is one.
+    Replica,
+    /// The primary ([`AppState::reading_primary`]).
+    Primary,
+}
 
 pub(crate) struct Inner {
     pub(crate) config: Config,
     pub(crate) db: Db,
+    /// `db` with its reads going to the primary.
+    pub(crate) primary: Db,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) ids: Arc<IdGenerator>,
     pub(crate) settings: Settings,
@@ -43,7 +54,7 @@ pub(crate) struct Inner {
 
 impl AppState {
     pub(crate) fn new(inner: Inner) -> Self {
-        Self(Arc::new(inner))
+        Self(Arc::new(inner), Reads::Replica)
     }
 
     /// The API's routes, for calls made in-process as some viewer (layout
@@ -68,7 +79,21 @@ impl AppState {
     }
 
     pub fn db(&self) -> &Db {
-        &self.0.db
+        match self.1 {
+            Reads::Replica => &self.0.db,
+            Reads::Primary => &self.0.primary,
+        }
+    }
+
+    /// This state with every read through `Db::ro` going to the primary.
+    /// A write answers with what it committed through it: a replica may not
+    /// have replayed the write yet, and an answer read from it would leave
+    /// out the write, or say a new item doesn't exist, and a retry with the
+    /// same `Idempotency-Key` would replay that answer. Hand it only to the
+    /// reads that build such an answer; every other read keeps going to the
+    /// replica (`docs/operations.md`, "A read replica").
+    pub fn reading_primary(&self) -> AppState {
+        Self(self.0.clone(), Reads::Primary)
     }
 
     pub fn clock(&self) -> &dyn Clock {

@@ -1,10 +1,11 @@
 //! What a member sees while the replica `database.read_url` names is
-//! behind the primary. These pin the behaviour as it is: reads that go
-//! through `Db::ro` don't see a write until the replica has it, including
-//! the writer's own. Whether reads after a viewer's own write should go to
-//! the primary for a while is an owner's decision (`load/README.md`,
-//! "Reading from a replica"); a change to that routing changes these
-//! tests on purpose.
+//! behind the primary. These pin the behaviour as it is: a write answers
+//! with what it wrote, read from the primary, but reads that go through
+//! `Db::ro` don't see a write until the replica has it, including the
+//! writer's own. Whether reads after a viewer's own write should go to the
+//! primary for a while is an owner's decision (`load/README.md`, "Reading
+//! from a replica"); a change to that routing changes these tests on
+//! purpose.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -109,7 +110,7 @@ async fn a_feed_post_reaches_homes_when_the_replica_does(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_post_written_while_the_replica_is_behind_is_answered_not_found(pool: PgPool) {
+async fn a_post_written_while_the_replica_is_behind_is_answered_with_the_post(pool: PgPool) {
     let (app, replica) = app(&pool).await;
     let ana = app.member("ana").await;
     let posts = || async {
@@ -134,25 +135,95 @@ async fn a_post_written_while_the_replica_is_behind_is_answered_not_found(pool: 
 
     replica.hold().await;
     let (created, _) = write().await;
-    // The post is committed, but the answer reads it back through the
-    // replica's visibility check, which can't find it yet.
-    assert_eq!(created.status, StatusCode::NOT_FOUND, "{}", created.body);
-    assert_eq!(created.code(), Some("not_found"));
+    // The answer is read from the primary, which has the post.
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    assert_eq!(created.body["title"], "A post");
     assert_eq!(posts().await.len(), 1);
+    let id = posts().await[0];
+    assert_eq!(created.body["id"], id.to_string());
     // A retry with the same key gets the stored answer again, and doesn't
     // write a second post.
     let (again, headers) = write().await;
-    assert_eq!(again.status, StatusCode::NOT_FOUND);
+    assert_eq!(again.status, StatusCode::CREATED);
+    assert_eq!(again.body["id"], id.to_string());
     assert_eq!(headers["idempotent-replayed"], "true");
     assert_eq!(posts().await.len(), 1);
+    // Opening it reads the replica, which doesn't have it yet.
+    let opened = app.get(&format!("/api/v1/posts/{id}"), &ana.auth).await;
+    assert_eq!(opened.status, StatusCode::NOT_FOUND, "{}", opened.body);
 
     replica.catch_up().await;
-    let id = posts().await[0];
     let opened = app.get(&format!("/api/v1/posts/{id}"), &ana.auth).await;
     assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
-    // The key still answers what it answered first.
-    let (later, _) = write().await;
-    assert_eq!(later.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_repost_answers_as_reposted_while_the_replica_is_behind(pool: PgPool) {
+    let (app, replica) = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let posted = app
+        .post(
+            "/api/v1/feed-posts",
+            &ana.auth,
+            json!({ "body_html": "<p>Hello</p>" }),
+        )
+        .await;
+    let activity = posted.body["id"].as_str().unwrap().to_owned();
+    app.kernel.run_pending().await.unwrap();
+    let repost = format!("/api/v1/activities/{activity}/repost");
+
+    replica.hold().await;
+    let reposted = app.post(&repost, &bob.auth, json!({})).await;
+    assert_eq!(reposted.status, StatusCode::CREATED, "{}", reposted.body);
+    assert_eq!(reposted.body["verb"], "reposted");
+    assert_eq!(reposted.body["viewer"]["reposted"], true);
+    // Asking again answers with the repost already made, from the primary
+    // too.
+    let again = app.post(&repost, &bob.auth, json!({})).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body["id"], reposted.body["id"]);
+    assert_eq!(again.body["viewer"]["reposted"], true);
+}
+
+/// A feed post's answer is built from activity rows and documents read
+/// from the primary, and was before every answer was; these held without
+/// it, and stay so.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_feed_post_edit_and_a_pin_answer_with_what_they_changed(pool: PgPool) {
+    let (app, replica) = app(&pool).await;
+    let ana = app.member("ana").await;
+    let posted = app
+        .post(
+            "/api/v1/feed-posts",
+            &ana.auth,
+            json!({ "body_html": "<p>Hello</p>" }),
+        )
+        .await;
+    assert_eq!(posted.status, StatusCode::CREATED, "{}", posted.body);
+    let activity = posted.body["id"].as_str().unwrap().to_owned();
+    let object = posted.body["object"]["id"].as_str().unwrap().to_owned();
+    app.kernel.run_pending().await.unwrap();
+
+    replica.hold().await;
+    let edited = app
+        .patch(
+            &format!("/api/v1/feed-posts/{object}"),
+            &ana.auth,
+            json!({ "body_html": "<p>Hello again</p>" }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    assert_eq!(edited.body["object"]["card"]["text"], "Hello again");
+
+    let pinned = app
+        .post(
+            &format!("/api/v1/activities/{activity}/pin"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(pinned.status, StatusCode::OK, "{}", pinned.body);
+    assert_eq!(pinned.body["pinned"], true);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

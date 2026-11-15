@@ -88,12 +88,33 @@ pub async fn muted(conn: &mut PgConnection, profile: Id) -> Result<Vec<Id>> {
     .await?)
 }
 
-pub(crate) async fn bump_stats(
+/// What a change adds to one profile's counts: followers, following and
+/// friends.
+pub(crate) type Counts = (i32, i32, i32);
+
+/// Changes the counts of the two profiles a connection joins, the lower id
+/// first. A follow each way at once, or a follow and a friendship between
+/// the same two, change the same two rows; transactions that took them in
+/// the order each request named them would each hold one the other waits
+/// for.
+pub(crate) async fn bump_pair(
+    conn: &mut PgConnection,
+    one: (Id, Counts),
+    other: (Id, Counts),
+) -> Result<()> {
+    let (first, second) = if one.0 <= other.0 {
+        (one, other)
+    } else {
+        (other, one)
+    };
+    bump_stats(conn, first.0, first.1).await?;
+    bump_stats(conn, second.0, second.1).await
+}
+
+async fn bump_stats(
     conn: &mut PgConnection,
     profile: Id,
-    followers: i32,
-    following: i32,
-    friends: i32,
+    (followers, following, friends): Counts,
 ) -> Result<()> {
     sqlx::query!(
         "INSERT INTO profile_stats (profile_id, followers, following, friends)

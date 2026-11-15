@@ -298,6 +298,7 @@ async fn create_post(
     una_content::announce(&mut tx, &state, id, &new).await?;
     tx.commit().await.map_err(Error::from)?;
 
+    let state = state.reading_primary();
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let post = load_post(&state, &ctx, id, true).await?;
     Ok((StatusCode::CREATED, Json(post)))
@@ -404,7 +405,9 @@ async fn update_post(
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(Json(load_post(&state, &ctx, id, true).await?))
+    Ok(Json(
+        load_post(&state.reading_primary(), &ctx, id, true).await?,
+    ))
 }
 
 /// A post's fields after an edit, checked.

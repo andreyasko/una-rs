@@ -153,6 +153,7 @@ impl Kernel {
         let i18n = I18n::new(DEFAULT_LOCALE, &registry.translations)?;
         let state = AppState::new(Inner {
             config,
+            primary: db.reading_primary(),
             db,
             clock,
             ids,

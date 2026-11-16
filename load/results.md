@@ -1,5 +1,116 @@
 # Load results
 
+## 2026-11-17: people found by their fields, a million people
+
+`GET /people?where=...` (slice F6) on `una seed --people 1000000
+--follows 2 --posts 0 --groups 10` (3.5 minutes with `--jobs 6`):
+1,000,000 people and 2,600,031 field values (`profile_field_values`
+514 MB with its indexes). Gender for 80% (half each), a birthday for 60%
+(aged 18 to 79), `seed_country` for 70% (`seed_rand^4` over 249
+countries: `AF` 175,650 people, the rarest about 700) and `seed_height`
+for 50% (150 to 200, about 9,800 people a centimetre).
+
+Same machine and Postgres as below (M1 Max, Postgres 18 in Docker
+Desktop, no tuning), but busy: other work kept the load average near 9
+during the final runs, so these figures are on the high side. Each is
+`EXPLAIN (ANALYZE, BUFFERS)` of the statement the handler sends, for a
+guest's first page of 20 (21 rows fetched), prepared and run twice, the
+second run reported, with `plan_cache_mode` as it comes (custom plans) and
+again with `force_generic_plan`, which a server's prepared statement may
+settle on after five runs. Times in ms.
+
+The first shapes tried, for the record: walking people newest first and
+testing each until a page is full is fine for common conditions and as
+slow as a condition is rare, and with no bound at all a filter no one
+meets reads everyone.
+
+| Filter | Walk everyone, unbounded | Walk the value's index, unbounded |
+|---|---|---|
+| none (`/people` as before, unchanged) | 0.06 | |
+| `gender:eq:2` (400k) | 0.27 | 0.63 |
+| `seed_country:eq:VI` (693) | 43.7 | 0.87 |
+| `birthday:age:95..99` (none) | 2,012.9 | |
+
+An unbounded walk of a common value's index was also tried and dropped:
+a review found guests could make it read every entry (`gender:eq:1` with
+`gender:eq:2` took 2,140 ms, seven `gender:eq:2` and a `gender:eq:1`
+7,423 ms, two disjoint birthday ranges 2,223 ms walking everyone).
+
+What is shipped bounds every page:
+
+- Conditions on one single-valued field are combined into one (sets
+  intersected, ranges narrowed); when nothing is left, as in each of the
+  three cases just named, the answer is an empty page without a query.
+- Each condition's values the viewer may find (by audience: the indexes
+  include it) are read first, at most 2,001 each (`FEW_CANDIDATES`); when
+  some condition has no more than 2,000, only the profiles of the one
+  with the fewest are tested.
+- Otherwise people are walked newest first, each tested, 3,000 at most
+  (`SCAN_LIMIT`), shared out over the conditions (1,500 a page with two,
+  375 with eight). A page that reaches the limit first holds the matches
+  it found, maybe none, and a `next_cursor` from which the next page walks
+  on: it may be shorter than `limit`.
+- A profile is tested with one lookup of its values per condition,
+  matched against that condition's values alone.
+
+One statement, two branches gated on what was read, a lateral join
+keeping the first driven by the candidates:
+
+| Filter | Custom plan | Generic plan |
+|---|---|---|
+| `gender:eq:2` (400k: walks, page full at once) | 2.70 | 3.37 |
+| `seed_country:eq:VI` (693: read) | 1.72 | 1.74 |
+| `seed_country:eq:AF` (176k) | 4.16 | 4.30 |
+| `seed_country:any:US,VE,VI` (2,088: walks, page of about 10) | 30.9 | 24.7 |
+| `birthday:age:25..35` (about 100k) | 4.30 | 5.08 |
+| `birthday:age:95..99` (none: read) | 0.47 | 0.46 |
+| `birthday:eq:1990-06-01` (27) | 1.39 | 0.92 |
+| `birthday:age:79..79` (about 10k) | 21.2 | 29.3 |
+| `seed_height:eq:175` (about 10k) | 13.7 | 27.5 |
+| `gender:eq:2` and `birthday:age:25..35` | 10.5 | 13.1 |
+| `gender:eq:2` and `seed_height:eq:200.5` (none) | 1.75 | 2.09 |
+| `gender`, `seed_country:eq:VI` and an age | 24.9 | 12.5 |
+| `gender`, `birthday:age:18..79`, `seed_height:range:150..200` | 8.63 | 11.7 |
+| `birthday:age:18..79` and `seed_height:range:150..200` | 4.79 | 5.12 |
+| `birthday:age:79..79` and `seed_height:eq:175` (103 meet both: page empty, cursor set) | 15.6 | 26.0 |
+| `birthday:age:18..19` and `seed_height:eq:150` (rare together) | 16.6 | 25.9 |
+| 8 conditions of 20 common list values each | 25.0 | 23.8 |
+| 7 of them and `seed_height:eq:150` (the heaviest page) | 45.1 | 61.9 |
+| a boolean no one has (nothing to read: walks 3,000) | 32.8 | 23.8 |
+| `gender:eq:1` and `gender:eq:2`, and the reviewer's other two | no query | |
+
+The cost of a page is now bounded by what it may read: at most 2,001
+values a condition, and then 2,000 candidates or 3,000 profiles walked,
+each tested once per condition. What it trades is completeness of a page:
+conditions that are each common but rarely met together, or a rare
+boolean, give short or empty pages with a cursor, and the client pages on
+(about 330 pages to walk a million people with one condition).
+The caps are a trade too: reading candidates costs about 0.7 µs a value
+(at a cap of 20,000 a common condition cost 10 ms more), and each profile
+walked about 5 to 10 µs a condition here. A page costs one query whatever
+it holds (`a_filtered_page_costs_the_same_whatever_it_holds` in
+`crates/una-fields/tests/search.rs`, and the `listPeople` budgets in
+`bin/una/tests/guardrails.rs`); `a_walk_reads_a_bounded_number_of_profiles`
+pages through a walk that finds nothing on its first page.
+
+The plan for `seed_country:eq:VI`, abridged (the same with a generic
+plan): the candidates are index-only scans, and the walk is never
+executed.
+
+```
+Merge Append (Sort Key: id DESC)
+  CTE cand -> Limit -> Append (per condition, at most 2,001)
+                -> Index Only Scan using profile_field_values_field_text_profile (rows=693)
+                -> Index Only Scan using profile_field_values_field_n / _d / _ts (rows=0)
+  CTE pick -> Limit -> Sort (by the count of each condition's candidates)
+  -> Limit (rows=21) -> Result (One-Time Filter: few enough)
+       -> Nested Loop: Unique <- Sort (cand.profile_id DESC)
+                       -> Index Scan using profiles_pkey (loops=21), then for each
+                          condition one Index Scan using profile_field_values_field
+  -> Limit -> Result (One-Time Filter: false)
+       -> WindowAgg <- Index Scan Backward using profiles_pkey, Limit 3,000 (never executed)
+```
+
 ## 2026-11-16: k6 against a streaming replica, 20k people
 
 The first k6 results, and the first with a replica: the compose

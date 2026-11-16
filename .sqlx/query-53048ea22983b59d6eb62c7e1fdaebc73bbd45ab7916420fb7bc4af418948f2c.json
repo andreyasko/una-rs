@@ -1,0 +1,150 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH cand AS MATERIALIZED (\n                   SELECT k.i, x.profile_id\n                   FROM generate_series(0, $4::int4 - 1) AS k(i)\n                   CROSS JOIN LATERAL (\n                       SELECT y.profile_id\n                       FROM UNNEST($5::int4[], $6::int8[], $7::text[], $8::float8[], $9::float8[], $10::date[],\n                                   $11::date[], $12::timestamptz[], $13::timestamptz[], $14::bool[], $15::int2[])\n                            AS c(i, f, t, nl, nh, dl, dh, sl, sh, b, r)\n                       CROSS JOIN LATERAL (\n                           SELECT v.profile_id, v.audience FROM profile_field_values v\n                           WHERE v.field_id = c.f AND v.t = c.t AND octet_length(v.t) <= 256\n                           UNION ALL\n                           SELECT v.profile_id, v.audience FROM profile_field_values v\n                           WHERE v.field_id = c.f\n                             AND v.n BETWEEN coalesce(c.nl, '-Infinity') AND coalesce(c.nh, 'Infinity')\n                           UNION ALL\n                           SELECT v.profile_id, v.audience FROM profile_field_values v\n                           WHERE v.field_id = c.f\n                             AND v.d BETWEEN coalesce(c.dl, '-infinity') AND coalesce(c.dh, 'infinity')\n                           UNION ALL\n                           SELECT v.profile_id, v.audience FROM profile_field_values v\n                           WHERE v.field_id = c.f\n                             AND v.ts BETWEEN coalesce(c.sl, '-infinity') AND coalesce(c.sh, 'infinity')\n                       ) y\n                       WHERE c.i = k.i AND c.b IS NULL\n                         AND (c.r = 3 OR (c.r >= 1 AND y.audience = 'public') OR (c.r = 2 AND y.audience = 'members'))\n                       LIMIT $16::int8 + 1\n                   ) x\n               ),\n               pick AS MATERIALIZED (\n                   SELECT k.i, (SELECT count(*) FROM cand WHERE cand.i = k.i) AS n\n                   FROM generate_series(0, $4::int4 - 1) AS k(i)\n                   WHERE EXISTS (SELECT 1 FROM UNNEST($5::int4[], $14::bool[]) AS u(i, b) WHERE u.i = k.i AND u.b IS NULL)\n                   ORDER BY 2, 1 LIMIT 1\n               )\n               SELECT x.id AS \"id!: Id\", x.account_id AS \"account_id!: Id\", x.kind AS \"kind!: ProfileKind\",\n                      x.handle, x.display_name AS \"display_name!\", x.about AS \"about!\", x.status AS \"status!: ProfileStatus\",\n                      x.avatar AS \"avatar: ImagePath\", x.cover AS \"cover: ImagePath\", x.created_at AS \"created_at!\",\n                      x.featured_at, x.ok AS \"ok!\", x.edge AS \"edge!\"\n               FROM (\n                   (SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,\n                           p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,\n                           p.featured_at,\n                           true AS ok, false AS edge\n                    FROM (SELECT DISTINCT cand.profile_id FROM cand\n                          WHERE cand.i = (SELECT pick.i FROM pick) AND cand.profile_id < $1\n                          ORDER BY cand.profile_id DESC) c\n                    CROSS JOIN LATERAL (SELECT * FROM profiles p WHERE p.id = c.profile_id) p\n                    WHERE EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16)\n                      AND p.kind = 'person' AND p.status = 'active'\n                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)\n                                       OR (b.blocker_id = $3 AND b.blocked_id = p.id))\n                      AND NOT EXISTS (\n                          SELECT 1 FROM UNNEST($18::int8[], $19::int2[], $20::int4[], $21::int4[]) AS q(f, r, s, e)\n                          WHERE NOT EXISTS (\n                              SELECT 1 FROM profile_field_values v\n                              WHERE v.profile_id = p.id AND v.field_id = q.f\n                                AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))\n                                AND EXISTS (\n                                    SELECT 1\n                                    FROM UNNEST(($7::text[])[q.s:q.e], ($8::float8[])[q.s:q.e], ($9::float8[])[q.s:q.e],\n                                                ($10::date[])[q.s:q.e], ($11::date[])[q.s:q.e], ($12::timestamptz[])[q.s:q.e],\n                                                ($13::timestamptz[])[q.s:q.e], ($14::bool[])[q.s:q.e])\n                                         AS c(t, nl, nh, dl, dh, sl, sh, b)\n                                    WHERE (c.t IS NULL OR v.t = c.t)\n                                      AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)\n                                      AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)\n                                      AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)\n                                      AND (c.b IS NULL OR v.b = c.b))))\n                    ORDER BY c.profile_id DESC LIMIT $2)\n                   UNION ALL\n                   (SELECT w.*\n                    FROM (\n                        SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,\n                           p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,\n                           p.featured_at,\n                               (p.kind = 'person' AND p.status = 'active'\n                                AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)\n                                     OR (b.blocker_id = $3 AND b.blocked_id = p.id))\n                                AND NOT EXISTS (\n                                        SELECT 1 FROM UNNEST($18::int8[], $19::int2[], $20::int4[], $21::int4[]) AS q(f, r, s, e)\n                                        WHERE NOT EXISTS (\n                                            SELECT 1 FROM profile_field_values v\n                                            WHERE v.profile_id = p.id AND v.field_id = q.f\n                                              AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))\n                                              AND EXISTS (\n                                                  SELECT 1\n                                                  FROM UNNEST(($7::text[])[q.s:q.e], ($8::float8[])[q.s:q.e], ($9::float8[])[q.s:q.e],\n                                                              ($10::date[])[q.s:q.e], ($11::date[])[q.s:q.e], ($12::timestamptz[])[q.s:q.e],\n                                                              ($13::timestamptz[])[q.s:q.e], ($14::bool[])[q.s:q.e])\n                                                       AS c(t, nl, nh, dl, dh, sl, sh, b)\n                                                  WHERE (c.t IS NULL OR v.t = c.t)\n                                                    AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)\n                                                    AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)\n                                                    AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)\n                                                    AND (c.b IS NULL OR v.b = c.b))))) AS ok,\n                               row_number() OVER (ORDER BY p.id DESC) = $17 AS edge\n                        FROM profiles p\n                        WHERE NOT EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16) AND p.id < $1\n                        ORDER BY p.id DESC LIMIT $17\n                    ) w\n                    WHERE w.ok OR w.edge\n                    ORDER BY w.id DESC LIMIT $2 + 1)\n               ) x\n               ORDER BY x.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!: ProfileKind",
+        "type_info": {
+          "Custom": {
+            "name": "profile_kind",
+            "kind": {
+              "Enum": [
+                "person",
+                "organization",
+                "group"
+              ]
+            }
+          }
+        },
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "handle",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "display_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "about!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "status!: ProfileStatus",
+        "type_info": {
+          "Custom": {
+            "name": "profile_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "pending",
+                "suspended",
+                "deleted"
+              ]
+            }
+          }
+        },
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "avatar: ImagePath",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "cover: ImagePath",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "featured_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "ok!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "edge!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int4",
+        "Int4Array",
+        "Int8Array",
+        "TextArray",
+        "Float8Array",
+        "Float8Array",
+        "DateArray",
+        "DateArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "BoolArray",
+        "Int2Array",
+        "Int8",
+        "Int8",
+        "Int8Array",
+        "Int2Array",
+        "Int4Array",
+        "Int4Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "53048ea22983b59d6eb62c7e1fdaebc73bbd45ab7916420fb7bc4af418948f2c"
+}

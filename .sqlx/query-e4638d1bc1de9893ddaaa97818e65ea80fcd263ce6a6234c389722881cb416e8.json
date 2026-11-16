@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profile_field_values SET audience = ($2::text)::audience\n             WHERE field_id = $1 AND audience <> ($2::text)::audience",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e4638d1bc1de9893ddaaa97818e65ea80fcd263ce6a6234c389722881cb416e8"
+}

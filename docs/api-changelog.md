@@ -15,6 +15,39 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: finding people and profiles by their fields. `GET /people` and
+  `GET /search/profiles` take `where`, repeated for each condition (at
+  most 8, all of which must hold), each `<field>:<op>:<value>`: `eq` for
+  a line of text (exact, case included), a list value (one of a
+  multi-choice field's too), a number, a boolean (`true`, `false`) or a
+  date (`gender:eq:2`); `any` of up to 20 comma-separated list values
+  (`country:any:FR,DE`); `range`, `lo..hi` inclusive with either end left
+  out, of a number, a date or a date and time (RFC 3339); and `age` in
+  whole years of a date, on today's UTC date (`birthday:age:25..35`).
+  Dates and times are from year 1 to 9999. Only fields that are
+  `searchable` and shown on profiles (`displays` holding `info` or
+  `card`) may be named, and a value matches only where the field says now
+  that its audience lets the viewer see it: public values for everyone,
+  members-only ones once signed in, never ones for followers, friends or
+  the owner alone, for anyone. Conditions on one single-valued field that
+  leave no value (`gender:eq:1` and `gender:eq:2`) match no one. `/people`
+  takes a person's fields only; on search, the fields' kind of profile is
+  the only one found. A filtered page of `/people` reads a bounded number
+  of profiles, so it may hold fewer items than `limit`, or none, while
+  `next_cursor` is still set: keep paging until it is `null` (`Page`'s
+  `next_cursor` says so). Refusals answer `400` with an entry for the
+  condition under `where[i]`: `invalid_filter` (its entry's code
+  `malformed`, `unknown_operator`, `invalid_value`, `not_a_choice`,
+  `too_long`, `empty_range`, `min_above_max` or `mixed_kinds`),
+  `too_many_filters` (more than 8 conditions, or more than 20 values in
+  `any`: `too_many_values`), `unsupported_operator` (an operator the
+  field's type doesn't take), `unknown_field` (no such field, a deleted
+  one, or a site without fields) and `field_not_searchable`. The
+  `identity.people` block takes `where` as a list; `search.profiles`
+  doesn't. A query parameter given more than once is a list where the
+  document says so; one that takes a single value is still refused given
+  twice, and a query string of more than 256 parameters is refused
+  (`400 invalid_query`).
 - New: profile fields, as UNA's profile forms have them.
   `GET /profiles/fields?kind=person` (or `organization`), open to guests,
   lists a kind's fields in display order, at most 100: each

@@ -911,11 +911,10 @@ pub(crate) async fn update_field(
     if update.audience_choosable == Some(true) && !current.audience_choosable {
         let fixed = current.audience();
         sqlx::query!(
-            "UPDATE profile_field_values SET audience = ($2::text)::audience, searchable = $3
-             WHERE field_id = $1 AND (audience <> ($2::text)::audience OR searchable <> $3)",
+            "UPDATE profile_field_values SET audience = ($2::text)::audience
+             WHERE field_id = $1 AND audience <> ($2::text)::audience",
             id.get(),
             fixed.as_str(),
-            searchable && matches!(fixed, FieldAudience::Public | FieldAudience::Members),
         )
         .execute(&mut *tx)
         .await

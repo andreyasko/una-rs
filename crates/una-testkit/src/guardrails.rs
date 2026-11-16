@@ -588,6 +588,7 @@ fn problem_codes(text: &str) -> Vec<String> {
         "conflict(",
         "unauthenticated_because(",
         "reason: ",
+        "filter_problem(",
     ] {
         for (at, _) in text.match_indices(call) {
             codes.extend(literal(&text[at + call.len()..]));

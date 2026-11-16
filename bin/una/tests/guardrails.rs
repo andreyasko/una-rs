@@ -208,6 +208,23 @@ const BUDGETS: &[Budget] = &[
         warm: 1,
         cold: 1,
     },
+    // Filtered by a list value and an age: few people have either, so the
+    // ones with the rarer are read and tested.
+    Budget {
+        operation: "listPeople",
+        viewer: As::Guest,
+        path: |_| "/api/v1/people?where=gender:eq:2&where=birthday:age:18..99".into(),
+        warm: 1,
+        cold: 1,
+    },
+    // Filtered by an age alone, signed in: read the same way.
+    Budget {
+        operation: "listPeople",
+        viewer: As::Bob,
+        path: |_| "/api/v1/people?where=birthday:age:18..99".into(),
+        warm: 1,
+        cold: 2,
+    },
     Budget {
         operation: "listGroupContent",
         viewer: As::Guest,
@@ -528,6 +545,37 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     let gus = app.member("gus").await;
     app.grant(&boss, "admin").await;
     app.confirm(&boss).await;
+
+    // Gender and birthday searchable, for the filtered lists of people.
+    for field in [1, 2] {
+        ok(
+            app,
+            app.patch(
+                &format!("/api/v1/admin/fields/{field}"),
+                &boss.auth,
+                json!({ "searchable": true }),
+            )
+            .await,
+            "searchable field",
+        )
+        .await;
+    }
+    for x in [&bob, &cyd, &dan, &eve] {
+        ok(
+            app,
+            app.patch(
+                &format!("/api/v1/profiles/{}", x.profile_id),
+                &x.auth,
+                json!({ "fields": [
+                    { "field": "gender", "value": { "type": "select", "value": "2" } },
+                    { "field": "birthday", "value": { "type": "date", "value": "1990-04-05" } },
+                ] }),
+            )
+            .await,
+            "profile fields",
+        )
+        .await;
+    }
 
     // Friends, followers and following; friend requests left open.
     for x in [&bob, &cyd, &dan] {

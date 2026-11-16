@@ -43,8 +43,9 @@ pub use crypto::hash_password;
 pub use dashboard::{DashboardSource, DashboardSources, DashboardTile};
 pub use devices::{PushDevice, SessionDevices, SessionDevicesSource};
 pub use fields::{
-    FieldAudience, FieldInput, FieldValue, FieldsForm, FieldsSave, FieldsWrite, ProfileFields,
-    ProfileFieldsHook,
+    FEW_CANDIDATES, FieldAudience, FieldFilter, FieldInput, FieldValue, FieldsForm, FieldsSave,
+    FieldsWrite, FilterRequest, MAX_FILTERS, ProfileFields, ProfileFieldsHook, Reach, SCAN_LIMIT,
+    Wanted, filter_problem,
 };
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
 pub use service::{

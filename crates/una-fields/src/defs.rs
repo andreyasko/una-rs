@@ -78,7 +78,7 @@ impl FieldType {
         matches!(self, Self::Text | Self::Textarea | Self::RichText)
     }
 
-    fn is_multi(self) -> bool {
+    pub(crate) fn is_multi(self) -> bool {
         matches!(self, Self::MultiSelect | Self::Checkboxes)
     }
 
@@ -376,11 +376,9 @@ impl FieldDef {
     /// Whether a value with `stored` may be searched for now: the field is
     /// searchable and the value's audience (by [`Self::audience_of`]) lets
     /// anyone signed in see it, so a search can't reveal what its owner or
-    /// the site hid. `profile_field_values.searchable` is this as it was
-    /// when the value was written, and goes stale either way when the
-    /// definition changes. The definition's current state wins: search by
-    /// field (slice F6) must ask this, and either rewrite the column when a
-    /// definition changes or not rely on it alone.
+    /// the site hid; a guest's search matches only the public ones. Search
+    /// by field asks the definition each time (`filter`), never what was
+    /// stored when the value was written, so a change applies at once.
     pub fn searchable_with(&self, stored: FieldAudience) -> bool {
         self.searchable
             && matches!(

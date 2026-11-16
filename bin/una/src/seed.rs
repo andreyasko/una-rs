@@ -16,6 +16,11 @@
 //!
 //! Seeded ids use node ids 507 to 511, inside the range reserved for
 //! imports, so they never collide with ids servers generate.
+//!
+//! People get profile field values to search by: UNA's gender and
+//! birthday, made searchable, and two fields of the seed's own,
+//! `seed_country` (a list, most people in a few countries and a handful
+//! in each of the rest) and `seed_height` (a number).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -46,9 +51,10 @@ const HELPERS: [&str; 2] = [
 ];
 
 /// The tables a run writes, in the order `--plan` lists them.
-pub const TABLES: [&str; 11] = [
+pub const TABLES: [&str; 12] = [
     "accounts",
     "profiles",
+    "profile_field_values",
     "profile_stats",
     "follows",
     "groups",
@@ -177,10 +183,12 @@ impl World {
 
     /// Each step's range of numbers and chunk size, in the order they run;
     /// a step reads what the ones before it wrote.
-    fn steps(&self) -> [(Step, i64, i64, i64); 9] {
+    fn steps(&self) -> [(Step, i64, i64, i64); 11] {
         let c = self.chunks;
         [
             (Step::People, 1, self.n, c.people),
+            (Step::FieldDefs, 1, 1, 1),
+            (Step::FieldValues, 1, self.n, c.people),
             (Step::Groups, 1, 1, 1),
             (Step::Members, 1, self.n, c.people),
             (Step::GroupCounts, 1, 1, 1),
@@ -196,6 +204,8 @@ impl World {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     People,
+    FieldDefs,
+    FieldValues,
     Groups,
     Members,
     GroupCounts,
@@ -210,6 +220,8 @@ impl Step {
     fn name(self) -> &'static str {
         match self {
             Self::People => "people",
+            Self::FieldDefs => "field definitions",
+            Self::FieldValues => "field values",
             Self::Groups => "groups",
             Self::Members => "group members",
             Self::GroupCounts => "group counts",
@@ -267,6 +279,61 @@ fn statements<'q>(
             .bind(hi)
             .bind(w.people_start)
             .bind(w.people_step),
+        ],
+        // UNA's gender (1) and birthday (2) searchable, and the seed's own
+        // country and height. Seeded people's values are public, as the
+        // fields' fixed audience says.
+        Step::FieldDefs => vec![
+            sqlx::query("UPDATE field_defs SET searchable = true WHERE id IN (1, 2) AND NOT searchable"),
+            sqlx::query(
+                "INSERT INTO field_defs (id, form, name, type, list_key, displays, searchable, position, module)
+                 VALUES (pg_temp.seed_id(507, $1, 0), 'person', 'seed_country', 'select', 'Country',
+                         '{edit,info}', true, 100, 'custom'),
+                        (pg_temp.seed_id(507, $1, 1), 'person', 'seed_height', 'number', NULL,
+                         '{edit,info}', true, 101, 'custom')
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(w.people_start),
+        ],
+        // Gender for 80% (half each), a birthday for 60% (aged 18 to 79,
+        // as of the run's moment), a country for 70% (`seed_rand^4` over
+        // the list: the first countries hold most people, the last few a
+        // handful each) and a height for 50% (150 to 200).
+        Step::FieldValues => vec![
+            sqlx::query(
+                "INSERT INTO profile_field_values (profile_id, field_id, ord, t, n, d, audience)
+                 SELECT p, f, 0, t, n, d, 'public'
+                 FROM (SELECT i, pg_temp.seed_id(510, $3 + i * $4, i) AS p
+                       FROM generate_series($1::bigint, $2::bigint) i) s,
+                      (SELECT array_agg(value ORDER BY position, value) AS countries
+                       FROM field_list_values WHERE list_key = 'Country') c,
+                      LATERAL (
+                          SELECT 1::bigint AS f, CASE WHEN pg_temp.seed_rand(i, -11) < 0.5 THEN '1' ELSE '2' END AS t,
+                                 NULL::float8 AS n, NULL::date AS d
+                          WHERE pg_temp.seed_rand(i, -10) < 0.8
+                          UNION ALL
+                          SELECT 2, NULL, NULL,
+                                 (to_timestamp($5 / 1000.0)::date
+                                  - make_interval(years => 18 + floor(pg_temp.seed_rand(i, -13) * 62)::int,
+                                                  days => floor(pg_temp.seed_rand(i, -14) * 365)::int))::date
+                          WHERE pg_temp.seed_rand(i, -12) < 0.6
+                          UNION ALL
+                          SELECT pg_temp.seed_id(507, $6, 0),
+                                 c.countries[1 + floor(power(pg_temp.seed_rand(i, -16), 4) * cardinality(c.countries))::int],
+                                 NULL, NULL
+                          WHERE pg_temp.seed_rand(i, -15) < 0.7
+                          UNION ALL
+                          SELECT pg_temp.seed_id(507, $6, 1), NULL, 150 + floor(pg_temp.seed_rand(i, -18) * 51), NULL
+                          WHERE pg_temp.seed_rand(i, -17) < 0.5
+                      ) v
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(lo)
+            .bind(hi)
+            .bind(w.people_start)
+            .bind(w.people_step)
+            .bind(w.people_start + 365 * DAY_MS)
+            .bind(w.people_start),
         ],
         // Groups owned by the first people; everyone joins one.
         Step::Groups => vec![
@@ -449,6 +516,7 @@ fn analyze(table: &str) -> Option<Statement<'static>> {
     Some(sqlx::query(match table {
         "accounts" => "ANALYZE accounts",
         "profiles" => "ANALYZE profiles",
+        "profile_field_values" => "ANALYZE profile_field_values",
         "profile_stats" => "ANALYZE profile_stats",
         "follows" => "ANALYZE follows",
         "groups" => "ANALYZE groups",
@@ -490,6 +558,14 @@ pub async fn plan(
     let settings = state.settings().get::<TimelineSettings>();
     let world = World::new(options, &settings, state.clock().now().timestamp_millis());
     let pool = sessions(state, 1).await?;
+    let field_values: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum((pg_temp.seed_rand(i, -10) < 0.8)::int + (pg_temp.seed_rand(i, -12) < 0.6)::int
+                             + (pg_temp.seed_rand(i, -15) < 0.7)::int + (pg_temp.seed_rand(i, -17) < 0.5)::int), 0)::bigint
+         FROM generate_series(1, $1::bigint) i",
+    )
+    .bind(world.n)
+    .fetch_one(&pool)
+    .await?;
     let (follows, inbox): (i64, i64) = sqlx::query_as(
         "WITH f AS (
              SELECT j, count(*) AS followers
@@ -520,6 +596,7 @@ pub async fn plan(
         "follows" => follows,
         "groups" => world.groups,
         "feed_inbox" => inbox,
+        "profile_field_values" => field_values,
         _ => world.total_posts,
     };
     Ok(TABLES.iter().map(|table| (*table, rows(table))).collect())

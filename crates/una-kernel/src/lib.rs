@@ -29,6 +29,7 @@ pub mod notification;
 pub mod outbound;
 pub mod payload;
 pub mod permission;
+mod query;
 pub mod rate;
 pub mod settings;
 mod state;

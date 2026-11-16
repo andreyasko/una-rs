@@ -68,7 +68,10 @@ impl PageRequest {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Page<T> {
     pub items: Vec<T>,
-    /// Send it as `cursor` for the next page; `null` on the last one.
+    /// Send it as `cursor` for the next page; `null` on the last one. A list
+    /// that bounds the work one page may do (people filtered by their
+    /// fields) may answer a page with fewer items than `limit`, or none,
+    /// and still a cursor: keep paging until it is `null`.
     #[schema(required = true)]
     pub next_cursor: Option<String>,
 }

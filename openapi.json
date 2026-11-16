@@ -18757,7 +18757,8 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Active people (person profiles): everyone, newest first, or only the\nfeatured ones, most recently featured first. People the viewer blocked,\nor who blocked them, are left out.",
+        "summary": "Active people (person profiles): everyone, newest first, or only the\nfeatured ones, most recently featured first, either of them only those\nwhose fields meet `where`. People the viewer blocked, or who blocked\nthem, are left out.",
+        "description": "A filtered page reads a bounded number of profiles, so when matches are\nscattered it may hold fewer items than `limit`, or none, while\n`next_cursor` is still set: keep paging until it is `null`.",
         "operationId": "listPeople",
         "parameters": [
           {
@@ -18768,6 +18769,21 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "where",
+            "in": "query",
+            "description": "Conditions on people's fields, each `<field>:<op>:<value>`, at most\n8, all of which must hold: `eq` (`gender:eq:2`; a line of text is\ncompared exactly, case included), `any` of a list's values\n(`country:any:FR,DE`), `range` (`height:range:150..180`, either end\nleft out) and `age` of a date (`birthday:age:25..35`). Only fields\nthat are searchable and shown on profiles (`GET /profiles/fields`),\nand only values the viewer may see as public, or for members once\nsigned in.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8
+            },
+            "style": "form",
+            "explode": true
           },
           {
             "name": "cursor",
@@ -18806,6 +18822,16 @@
               }
             },
             "description": "OK."
+          },
+          "400": {
+            "description": "A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -22166,7 +22192,7 @@
         "tags": [
           "search"
         ],
-        "summary": "Up to 20 active people and organizations whose name or handle best\nmatch, leaving out profiles blocked either way.",
+        "summary": "Up to 20 active people and organizations whose name or handle best\nmatch, and whose fields meet `where`, leaving out profiles blocked\neither way. The words lead the search: `where` narrows what they find\nand doesn't bound it, so a word that many names hold reads many\nprofiles, filtered or not. The `search.profiles` block takes no `where`.",
         "operationId": "searchProfiles",
         "parameters": [
           {
@@ -22177,6 +22203,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "where",
+            "in": "query",
+            "description": "Conditions on the profiles' fields, as `GET /people` takes them, all\nof which must hold. Fields of one kind of profile: only profiles of\nthat kind are found.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8
+            },
+            "style": "form",
+            "explode": true
           },
           {
             "$ref": "#/components/parameters/IfNoneMatch"
@@ -22200,6 +22241,16 @@
               }
             },
             "description": "OK."
+          },
+          "400": {
+            "description": "A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -30453,7 +30504,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30476,7 +30527,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30499,7 +30550,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30522,7 +30573,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30545,7 +30596,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30568,7 +30619,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30591,7 +30642,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30614,7 +30665,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30637,7 +30688,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30660,7 +30711,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30683,7 +30734,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30706,7 +30757,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30729,7 +30780,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30752,7 +30803,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30775,7 +30826,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30798,7 +30849,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30821,7 +30872,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30844,7 +30895,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30867,7 +30918,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30890,7 +30941,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30913,7 +30964,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30936,7 +30987,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30959,7 +31010,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -30982,7 +31033,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -31005,7 +31056,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -31028,7 +31079,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -31051,7 +31102,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -31074,7 +31125,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -31097,7 +31148,7 @@
               "string",
               "null"
             ],
-            "description": "Send it as `cursor` for the next page; `null` on the last one."
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
           }
         }
       },
@@ -31752,6 +31803,7 @@
           "field_list_value_taken",
           "field_name_in_other_form",
           "field_name_taken",
+          "field_not_searchable",
           "field_value_taken",
           "field_values_dont_fit",
           "gone",
@@ -31765,6 +31817,7 @@
           "invalid_body",
           "invalid_code",
           "invalid_credentials",
+          "invalid_filter",
           "invalid_idempotency_key",
           "invalid_input",
           "invalid_path",
@@ -31819,11 +31872,14 @@
           "thread_full",
           "timeout",
           "too_large",
+          "too_many_filters",
           "totp_enabled",
           "totp_not_pending",
           "two_factor_required",
           "unauthenticated",
+          "unknown_field",
           "unsupported_media_type",
+          "unsupported_operator",
           "unsupported_type",
           "uri_taken"
         ]

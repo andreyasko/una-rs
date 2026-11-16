@@ -3284,8 +3284,12 @@ export interface paths {
         };
         /**
          * Active people (person profiles): everyone, newest first, or only the
-         *     featured ones, most recently featured first. People the viewer blocked,
-         *     or who blocked them, are left out.
+         *     featured ones, most recently featured first, either of them only those
+         *     whose fields meet `where`. People the viewer blocked, or who blocked
+         *     them, are left out.
+         * @description A filtered page reads a bounded number of profiles, so when matches are
+         *     scattered it may hold fewer items than `limit`, or none, while
+         *     `next_cursor` is still set: keep paging until it is `null`.
          */
         get: operations["listPeople"];
         put?: never;
@@ -3885,7 +3889,10 @@ export interface paths {
         };
         /**
          * Up to 20 active people and organizations whose name or handle best
-         *     match, leaving out profiles blocked either way.
+         *     match, and whose fields meet `where`, leaving out profiles blocked
+         *     either way. The words lead the search: `where` narrows what they find
+         *     and doesn't bound it, so a word that many names hold reads many
+         *     profiles, filtered or not. The `search.profiles` block takes no `where`.
          */
         get: operations["searchProfiles"];
         put?: never;
@@ -6401,175 +6408,320 @@ export interface components {
         /** @description A page of results. */
         Page_Activity: {
             items: components["schemas"]["Activity"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_AdminAccount: {
             items: components["schemas"]["AdminAccount"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Album: {
             items: components["schemas"]["Album"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_AuditEntry: {
             items: components["schemas"]["AuditEntry"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Comment: {
             items: components["schemas"]["Comment"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Connected: {
             items: components["schemas"]["Connected"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_ContextItem: {
             items: components["schemas"]["ContextItem"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Conversation: {
             items: components["schemas"]["Conversation"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Discussion: {
             items: components["schemas"]["Discussion"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Event: {
             items: components["schemas"]["Event"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_EventAttendee: {
             items: components["schemas"]["EventAttendee"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_FavoriteItem: {
             items: components["schemas"]["FavoriteItem"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_FileItem: {
             items: components["schemas"]["FileItem"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Group: {
             items: components["schemas"]["Group"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Hit: {
             items: components["schemas"]["Hit"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_InvitationRequest: {
             items: components["schemas"]["InvitationRequest"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Invite: {
             items: components["schemas"]["Invite"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Member: {
             items: components["schemas"]["Member"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Message: {
             items: components["schemas"]["Message"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_MessageOverride: {
             items: components["schemas"]["MessageOverride"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Notification: {
             items: components["schemas"]["Notification"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_OpenReport: {
             items: components["schemas"]["OpenReport"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_PendingItem: {
             items: components["schemas"]["PendingItem"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Post: {
             items: components["schemas"]["Post"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_Profile: {
             items: components["schemas"]["Profile"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_ReactedBy: {
             items: components["schemas"]["ReactedBy"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_RunInfo: {
             items: components["schemas"]["RunInfo"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_TaggedItem: {
             items: components["schemas"]["TaggedItem"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         /** @description A page of results. */
         Page_ThreadInfo: {
             items: components["schemas"]["ThreadInfo"][];
-            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
             next_cursor: string | null;
         };
         Participant: {
@@ -6734,7 +6886,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unsupported_media_type" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -20174,6 +20326,17 @@ export interface operations {
                  *     everyone, newest first.
                  */
                 featured?: boolean;
+                /**
+                 * @description Conditions on people's fields, each `<field>:<op>:<value>`, at most
+                 *     8, all of which must hold: `eq` (`gender:eq:2`; a line of text is
+                 *     compared exactly, case included), `any` of a list's values
+                 *     (`country:any:FR,DE`), `range` (`height:range:150..180`, either end
+                 *     left out) and `age` of a date (`birthday:age:25..35`). Only fields
+                 *     that are searchable and shown on profiles (`GET /profiles/fields`),
+                 *     and only values the viewer may see as public, or for members once
+                 *     signed in.
+                 */
+                where?: string[];
                 cursor?: string;
                 limit?: number;
             };
@@ -20203,6 +20366,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
@@ -22090,6 +22262,12 @@ export interface operations {
                  *     is found.
                  */
                 q?: string;
+                /**
+                 * @description Conditions on the profiles' fields, as `GET /people` takes them, all
+                 *     of which must hold. Fields of one kind of profile: only profiles of
+                 *     that kind are found.
+                 */
+                where?: string[];
             };
             header?: {
                 /** @description The `ETag` of the copy the client has; `304` when it's current. */
@@ -22117,6 +22295,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];

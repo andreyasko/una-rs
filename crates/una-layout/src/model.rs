@@ -364,7 +364,8 @@ impl Pattern {
 }
 
 /// Fills `{name}` segments of `endpoint` from `params`; the remaining
-/// scalar parameters become the query string.
+/// scalar parameters become the query string, and a list of scalars the
+/// same name once for each (`where=a&where=b`).
 pub(crate) fn endpoint_url(endpoint: &str, params: &Map<String, Value>) -> Result<String, String> {
     let scalar = |v: &Value| match v {
         Value::String(s) => Some(s.clone()),
@@ -395,9 +396,15 @@ pub(crate) fn endpoint_url(endpoint: &str, params: &Map<String, Value>) -> Resul
         if used.contains(&key.as_str()) || value.is_null() {
             continue;
         }
-        let value = scalar(value).ok_or_else(|| format!("`{key}` isn't a single value"))?;
-        query.append_pair(key, &value);
-        any = true;
+        let values = match value {
+            Value::Array(values) => values.iter().map(scalar).collect::<Option<Vec<_>>>(),
+            value => scalar(value).map(|v| vec![v]),
+        }
+        .ok_or_else(|| format!("`{key}` isn't a value or a list of them"))?;
+        for value in values {
+            query.append_pair(key, &value);
+            any = true;
+        }
     }
     if any {
         path.push('?');
@@ -518,6 +525,14 @@ mod tests {
         assert!(endpoint_url("/posts/{id}", &Map::new()).is_err());
         let dots = json!({ "id": ".." });
         assert!(endpoint_url("/posts/{id}", dots.as_object().unwrap()).is_err());
+        // A list repeats its name, as the API reads a list from a query.
+        let lists = json!({ "where": ["gender:eq:2", "birthday:age:20..30"], "limit": 3 });
+        assert_eq!(
+            endpoint_url("/people", lists.as_object().unwrap()).unwrap(),
+            "/people?where=gender%3Aeq%3A2&where=birthday%3Aage%3A20..30&limit=3"
+        );
+        let nested = json!({ "where": [["a"]] });
+        assert!(endpoint_url("/people", nested.as_object().unwrap()).is_err());
     }
 
     #[test]

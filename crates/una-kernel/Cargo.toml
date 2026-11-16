@@ -17,6 +17,7 @@ axum = { workspace = true }
 chrono = { workspace = true }
 cron = { workspace = true }
 figment = { workspace = true }
+form_urlencoded = { workspace = true }
 futures = { workspace = true }
 metrics = { workspace = true }
 metrics-exporter-prometheus = { workspace = true }

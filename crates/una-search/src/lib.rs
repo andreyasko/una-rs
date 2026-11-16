@@ -6,13 +6,15 @@
 use std::collections::HashMap;
 
 use axum::extract::State;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_content::{Card, Cards, ViewerCtx, push_visible};
 use una_core::{Error, Id, Page, PageRequest};
-use una_identity::{ImagePath, MaybeViewer, Profile, ProfileKind, ProfileStatus};
-use una_kernel::http::{ApiResult, Json, Query};
+use una_identity::{
+    FilterRequest, ImagePath, MaybeViewer, Profile, ProfileFields, ProfileKind, ProfileStatus,
+};
+use una_kernel::http::{ApiResult, Json, Problem, Query};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -205,24 +207,67 @@ pub struct ProfileQuery {
     /// Part of a display name or the start of a handle. Without it nothing
     /// is found.
     pub q: Option<String>,
+    /// Conditions on the profiles' fields, as `GET /people` takes them, all
+    /// of which must hold. Fields of one kind of profile: only profiles of
+    /// that kind are found.
+    #[serde(default, rename = "where")]
+    #[param(style = Form, explode, max_items = 8)]
+    pub filters: Vec<String>,
 }
 
 /// Up to 20 active people and organizations whose name or handle best
-/// match, leaving out profiles blocked either way.
-#[utoipa::path(get, path = "/search/profiles", tag = "search", operation_id = "searchProfiles", security((), ("session" = []), ("bearer" = [])), params(ProfileQuery), responses((status = 200, body = Vec<Profile>)))]
+/// match, and whose fields meet `where`, leaving out profiles blocked
+/// either way. The words lead the search: `where` narrows what they find
+/// and doesn't bound it, so a word that many names hold reads many
+/// profiles, filtered or not. The `search.profiles` block takes no `where`.
+#[utoipa::path(
+    get,
+    path = "/search/profiles",
+    tag = "search",
+    operation_id = "searchProfiles",
+    security((), ("session" = []), ("bearer" = [])),
+    params(ProfileQuery),
+    responses(
+        (status = 200, body = Vec<Profile>),
+        (status = 400, description = "A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
 async fn search_profiles(
     State(state): State<AppState>,
     viewer: MaybeViewer,
     Query(query): Query<ProfileQuery>,
 ) -> ApiResult<Json<Vec<Profile>>> {
+    let roles = viewer.roles();
+    // Conditions are checked even without words, so a bad one is answered
+    // as such whatever `q` says.
+    let filter = state.ext::<ProfileFields>().filter(
+        &state,
+        &FilterRequest {
+            conditions: &query.filters,
+            kind: None,
+            signed_in: viewer.0.is_some(),
+            roles: &roles,
+        },
+    )?;
     let Some(q) = query_text(query.q.as_deref())? else {
         return Ok(Json(Vec::new()));
     };
+    if filter.matches_nothing() {
+        return Ok(Json(Vec::new()));
+    }
     let pattern = q
         .replace('\\', "\\\\")
         .replace('%', "\\%")
         .replace('_', "\\_");
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id).map(Id::get);
+    let kind = filter.kind.map(|kind| match kind {
+        ProfileKind::Person => "person",
+        ProfileKind::Organization => "organization",
+        ProfileKind::Group => "group",
+    });
+    let f = &filter;
+    // The test of a profile's values is `una_identity`'s, as `GET /people`
+    // has it: no condition without an entry its values meet.
     let profiles = sqlx::query_as!(
         Profile,
         r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
@@ -231,15 +276,46 @@ async fn search_profiles(
                   p.featured_at IS NOT NULL AS "featured!"
            FROM profiles p
            WHERE p.status = 'active' AND p.kind <> 'group'
+             AND ($5::text IS NULL OR p.kind::text = $5)
              AND (p.display_name ILIKE '%' || $1 || '%' OR p.handle::text ILIKE $1 || '%' OR p.display_name % $2)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
                                                     OR (b.blocker_id = $3 AND b.blocked_id = p.id))
+             AND NOT EXISTS (
+                 SELECT 1 FROM UNNEST($14::int8[], $15::int2[], $16::int4[], $17::int4[]) AS q(f, r, s, e)
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM profile_field_values v
+                     WHERE v.profile_id = p.id AND v.field_id = q.f
+                       AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))
+                       AND EXISTS (
+                           SELECT 1
+                           FROM UNNEST(($6::text[])[q.s:q.e], ($7::float8[])[q.s:q.e], ($8::float8[])[q.s:q.e],
+                                       ($9::date[])[q.s:q.e], ($10::date[])[q.s:q.e], ($11::timestamptz[])[q.s:q.e],
+                                       ($12::timestamptz[])[q.s:q.e], ($13::bool[])[q.s:q.e])
+                                AS c(t, nl, nh, dl, dh, sl, sh, b)
+                           WHERE (c.t IS NULL OR v.t = c.t)
+                             AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)
+                             AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)
+                             AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)
+                             AND (c.b IS NULL OR v.b = c.b))))
            ORDER BY (p.handle::text = lower($2)) DESC, similarity(p.display_name, $2) DESC, p.id
            LIMIT $4"#,
         pattern,
         q,
         acting,
         MAX_PROFILES,
+        kind,
+        &f.t as &[Option<String>],
+        &f.n_lo as &[Option<f64>],
+        &f.n_hi as &[Option<f64>],
+        &f.d_lo as &[Option<NaiveDate>],
+        &f.d_hi as &[Option<NaiveDate>],
+        &f.ts_lo as &[Option<DateTime<Utc>>],
+        &f.ts_hi as &[Option<DateTime<Utc>>],
+        &f.b as &[Option<bool>],
+        &f.cond_field,
+        &f.cond_reach,
+        &f.cond_first,
+        &f.cond_last,
     )
     .fetch_all(state.db().ro())
     .await

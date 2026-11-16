@@ -203,10 +203,25 @@ impl<T: Serialize> IntoResponse for Json<T> {
     }
 }
 
-/// `axum::extract::Query` with problem-details rejections.
-#[derive(Debug, Clone, FromRequestParts)]
-#[from_request(via(axum::extract::Query), rejection(ApiError))]
+/// A query string's parameters, read as `axum::extract::Query` reads them
+/// except that a name given more than once fills a list (`where=a&where=b`
+/// into a `Vec<String>`, an array the document describes with `explode`),
+/// and with problem-details rejections (`invalid_query`).
+#[derive(Debug, Clone)]
 pub struct Query<T>(pub T);
+
+impl<T: serde::de::DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Query<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, ApiError> {
+        crate::query::from_str(parts.uri.query().unwrap_or_default())
+            .map(Query)
+            .map_err(|e| {
+                ApiError::new(StatusCode::BAD_REQUEST, "invalid_query")
+                    .with_detail(format!("Failed to deserialize query string: {e}"))
+            })
+    }
+}
 
 /// `axum::extract::Path` with problem-details rejections.
 #[derive(Debug, Clone, FromRequestParts)]

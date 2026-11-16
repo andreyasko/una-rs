@@ -147,12 +147,11 @@ struct Row {
     ts: Option<chrono::DateTime<Utc>>,
     b: Option<bool>,
     audience: String,
-    searchable: bool,
 }
 
 async fn rows(pool: &PgPool, profile: una_core::Id) -> Vec<Row> {
     sqlx::query_as::<_, Row>(
-        "SELECT f.name, v.ord, v.t, v.n, v.d, v.ts, v.b, v.audience::text AS audience, v.searchable
+        "SELECT f.name, v.ord, v.t, v.n, v.d, v.ts, v.b, v.audience::text AS audience
          FROM profile_field_values v JOIN field_defs f ON f.id = v.field_id
          WHERE v.profile_id = $1 ORDER BY f.name, v.ord",
     )
@@ -172,7 +171,6 @@ fn row(name: &str, ord: i16) -> Row {
         ts: None,
         b: None,
         audience: "public".into(),
-        searchable: false,
     }
 }
 
@@ -843,14 +841,12 @@ async fn owners_choose_who_sees_a_value_where_the_field_lets_them(pool: PgPool) 
         rows(&pool, ana.profile_id)
             .await
             .into_iter()
-            .map(|r| (r.name, r.ord, r.audience, r.searchable))
+            .map(|r| (r.name, r.ord, r.audience))
             .collect::<Vec<_>>()
     };
-    let tuple = |name: &str, ord: i16, audience: &str, searchable: bool| {
-        (name.to_owned(), ord, audience.to_owned(), searchable)
-    };
+    let tuple = |name: &str, ord: i16, audience: &str| (name.to_owned(), ord, audience.to_owned());
 
-    // A new value gets the field's default; members may search it.
+    // A new value gets the field's default.
     let reply = edit(
         &app,
         &ana,
@@ -865,14 +861,14 @@ async fn owners_choose_who_sees_a_value_where_the_field_lets_them(pool: PgPool) 
     assert_eq!(
         audiences().await,
         [
-            tuple("city", 0, "members", true),
-            tuple("likes", 0, "friends", false),
-            tuple("likes", 1, "friends", false),
+            tuple("city", 0, "members"),
+            tuple("likes", 0, "friends"),
+            tuple("likes", 1, "friends"),
         ]
     );
 
-    // Hidden from all but friends, it is no longer searchable; a new value
-    // keeps the audience chosen before.
+    // Hidden from all but friends; a new value keeps the audience chosen
+    // before.
     let reply = edit(
         &app,
         &ana,
@@ -889,7 +885,7 @@ async fn owners_choose_who_sees_a_value_where_the_field_lets_them(pool: PgPool) 
     )
     .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(audiences().await[0], tuple("city", 0, "friends", false));
+    assert_eq!(audiences().await[0], tuple("city", 0, "friends"));
     let reply = edit(
         &app,
         &ana,
@@ -898,7 +894,7 @@ async fn owners_choose_who_sees_a_value_where_the_field_lets_them(pool: PgPool) 
     )
     .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(audiences().await[0], tuple("city", 0, "public", true));
+    assert_eq!(audiences().await[0], tuple("city", 0, "public"));
 
     // A field whose audience the site sets refuses a choice.
     let reply = edit(
@@ -958,7 +954,7 @@ async fn owners_choose_who_sees_a_value_where_the_field_lets_them(pool: PgPool) 
     )
     .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(audiences().await[0], tuple("city", 0, "public", true));
+    assert_eq!(audiences().await[0], tuple("city", 0, "public"));
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1354,10 +1350,7 @@ async fn a_field_whose_owner_cant_choose_has_its_default_audience(pool: PgPool) 
     .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let first = &rows(&pool, ana.profile_id).await[0];
-    assert_eq!(
-        (first.audience.as_str(), first.searchable),
-        ("friends", false)
-    );
+    assert_eq!(first.audience, "friends");
 
     // The site takes the choice away: the next value has the default.
     sqlx::query("UPDATE field_defs SET audience_choosable = false WHERE name = 'city'")
@@ -1375,8 +1368,8 @@ async fn a_field_whose_owner_cant_choose_has_its_default_audience(pool: PgPool) 
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let now = &rows(&pool, ana.profile_id).await[0];
     assert_eq!(
-        (now.t.as_deref(), now.audience.as_str(), now.searchable),
-        (Some("Paris"), "public", true)
+        (now.t.as_deref(), now.audience.as_str()),
+        (Some("Paris"), "public")
     );
 }
 

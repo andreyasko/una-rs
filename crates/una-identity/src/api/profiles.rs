@@ -3,17 +3,19 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use una_acl::Acl;
-use una_core::{Error, Id, Page, PageRequest};
+use una_core::{Cursor, Error, Id, Page, PageRequest};
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 
 use super::auth::insert_profile;
 use crate::events::{ProfileCreated, ProfileUpdated};
-use crate::fields::{FieldInput, FieldsForm, FieldsWrite, ProfileFields};
+use crate::fields::{
+    FEW_CANDIDATES, FieldInput, FieldsForm, FieldsWrite, FilterRequest, ProfileFields, SCAN_LIMIT,
+};
 use crate::model::{ProfileKind, ProfileStatus};
 use crate::service::{self, ImagePath, Profile, Validator};
 use crate::viewer::{MaybeViewer, Viewer};
@@ -384,6 +386,17 @@ pub struct PeopleQuery {
     /// everyone, newest first.
     #[serde(default)]
     pub featured: bool,
+    /// Conditions on people's fields, each `<field>:<op>:<value>`, at most
+    /// 8, all of which must hold: `eq` (`gender:eq:2`; a line of text is
+    /// compared exactly, case included), `any` of a list's values
+    /// (`country:any:FR,DE`), `range` (`height:range:150..180`, either end
+    /// left out) and `age` of a date (`birthday:age:25..35`). Only fields
+    /// that are searchable and shown on profiles (`GET /profiles/fields`),
+    /// and only values the viewer may see as public, or for members once
+    /// signed in.
+    #[serde(default, rename = "where")]
+    #[param(style = Form, explode, max_items = 8)]
+    pub filters: Vec<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -394,6 +407,10 @@ pub struct PeopleQuery {
 #[schema(as = PeopleListBlock)]
 pub struct PeopleListBlock {
     pub featured: Option<bool>,
+    /// Conditions on people's fields, as `GET /people` takes them.
+    #[serde(default, rename = "where", skip_serializing_if = "Vec::is_empty")]
+    #[schema(max_items = 8)]
+    pub filters: Vec<String>,
     pub limit: Option<u32>,
 }
 
@@ -401,54 +418,135 @@ pub struct PeopleListBlock {
 #[derive(Debug, Serialize, Deserialize)]
 struct PeopleCursor(Option<DateTime<Utc>>, Id);
 
-struct PersonRow {
-    profile: Profile,
-    featured_at: Option<DateTime<Utc>>,
-}
-
 /// Active people (person profiles): everyone, newest first, or only the
-/// featured ones, most recently featured first. People the viewer blocked,
-/// or who blocked them, are left out.
-#[utoipa::path(get, path = "/people", tag = "profiles", operation_id = "listPeople", security((), ("session" = []), ("bearer" = [])), params(PeopleQuery), responses((status = 200, body = Page<Profile>)))]
+/// featured ones, most recently featured first, either of them only those
+/// whose fields meet `where`. People the viewer blocked, or who blocked
+/// them, are left out.
+///
+/// A filtered page reads a bounded number of profiles, so when matches are
+/// scattered it may hold fewer items than `limit`, or none, while
+/// `next_cursor` is still set: keep paging until it is `null`.
+#[utoipa::path(
+    get,
+    path = "/people",
+    tag = "profiles",
+    operation_id = "listPeople",
+    security((), ("session" = []), ("bearer" = [])),
+    params(PeopleQuery),
+    responses(
+        (status = 200, body = Page<Profile>),
+        (status = 400, description = "A `where` condition that can't be used: `invalid_filter`, `too_many_filters`, `unknown_field`, `field_not_searchable` or `unsupported_operator`.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
 pub(crate) async fn list_people(
     State(state): State<AppState>,
     viewer: MaybeViewer,
     Query(query): Query<PeopleQuery>,
 ) -> ApiResult<Json<Page<Profile>>> {
+    let roles = viewer.roles();
     state
         .ext::<Acl>()
-        .check(&viewer.roles(), permissions::PROFILES_VIEW)?;
+        .check(&roles, permissions::PROFILES_VIEW)?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
     };
     let after: Option<PeopleCursor> = request.after()?;
+    let filter = state.ext::<ProfileFields>().filter(
+        &state,
+        &FilterRequest {
+            conditions: &query.filters,
+            kind: Some(ProfileKind::Person),
+            signed_in: viewer.0.is_some(),
+            roles: &roles,
+        },
+    )?;
+    if filter.matches_nothing() {
+        return Ok(Json(Page {
+            items: Vec::new(),
+            next_cursor: None,
+        }));
+    }
     let before_id = after.as_ref().map_or(i64::MAX, |c| c.1.get());
     // People the acting profile blocked, or who blocked it, are left out, as in search.
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id).map(Id::get);
-    let rows: Vec<PersonRow> = if query.featured {
+    let f = &filter;
+    // Profiles a page may walk: fewer the more conditions each is tested on.
+    let scan = SCAN_LIMIT / i64::from(f.conditions.max(1));
+    // Every query below that takes `where` has the same test of a profile
+    // `p`'s values (`NOT EXISTS (SELECT 1 FROM UNNEST(..`): no condition
+    // (`q`, from the per-condition arrays) for which the profile has no
+    // value of its field, with an audience its reach (`Reach`) takes, that
+    // one of the condition's entries (`c`, its slice of the entry arrays)
+    // meets: the entry's column, within its bounds (a null bound is open).
+    // One lookup of the profile's values a condition. With no conditions it
+    // always holds.
+    let rows: Vec<Scanned> = if query.featured {
+        // The featured people, most recently featured first, each tested,
+        // `scan` at most.
         sqlx::query!(
-            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
-                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                      avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at,
-                      featured_at AS "featured_at!"
-               FROM profiles
-               WHERE kind = 'person' AND status = 'active' AND featured_at IS NOT NULL
-                 AND ($1::timestamptz IS NULL OR (featured_at, id) < ($1, $2))
-                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $4)
-                                                        OR (b.blocker_id = $4 AND b.blocked_id = profiles.id))
-               ORDER BY featured_at DESC, id DESC LIMIT $3"#,
+            r#"SELECT x.id AS "id!: Id", x.account_id AS "account_id!: Id", x.kind AS "kind!: ProfileKind",
+                      x.handle, x.display_name AS "display_name!", x.about AS "about!", x.status AS "status!: ProfileStatus",
+                      x.avatar AS "avatar: ImagePath", x.cover AS "cover: ImagePath", x.created_at AS "created_at!",
+                      x.featured_at, x.ok AS "ok!", x.edge AS "edge!"
+               FROM (
+                   SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
+                           p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
+                           p.featured_at,
+                          (p.status = 'active'
+                           AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
+                                OR (b.blocker_id = $3 AND b.blocked_id = p.id))
+                           AND NOT EXISTS (
+                                   SELECT 1 FROM UNNEST($12::int8[], $13::int2[], $14::int4[], $15::int4[]) AS q(f, r, s, e)
+                                   WHERE NOT EXISTS (
+                                       SELECT 1 FROM profile_field_values v
+                                       WHERE v.profile_id = p.id AND v.field_id = q.f
+                                         AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))
+                                         AND EXISTS (
+                                             SELECT 1
+                                             FROM UNNEST(($4::text[])[q.s:q.e], ($5::float8[])[q.s:q.e], ($6::float8[])[q.s:q.e],
+                                                         ($7::date[])[q.s:q.e], ($8::date[])[q.s:q.e], ($9::timestamptz[])[q.s:q.e],
+                                                         ($10::timestamptz[])[q.s:q.e], ($11::bool[])[q.s:q.e])
+                                                  AS c(t, nl, nh, dl, dh, sl, sh, b)
+                                             WHERE (c.t IS NULL OR v.t = c.t)
+                                               AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)
+                                               AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)
+                                               AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)
+                                               AND (c.b IS NULL OR v.b = c.b))))) AS ok,
+                          row_number() OVER (ORDER BY p.featured_at DESC, p.id DESC) = $16 AS edge
+                   FROM profiles p
+                   WHERE p.kind = 'person' AND p.featured_at IS NOT NULL
+                     AND ($1::timestamptz IS NULL OR (p.featured_at, p.id) < ($1, $2))
+                   ORDER BY p.featured_at DESC, p.id DESC LIMIT $16
+               ) x
+               WHERE x.ok OR x.edge
+               ORDER BY x.featured_at DESC, x.id DESC LIMIT $17::int8 + 1"#,
             after.as_ref().and_then(|c| c.0),
             before_id,
-            request.fetch_limit(),
             acting,
+            &f.t as &[Option<String>],
+            &f.n_lo as &[Option<f64>],
+            &f.n_hi as &[Option<f64>],
+            &f.d_lo as &[Option<NaiveDate>],
+            &f.d_hi as &[Option<NaiveDate>],
+            &f.ts_lo as &[Option<DateTime<Utc>>],
+            &f.ts_hi as &[Option<DateTime<Utc>>],
+            &f.b as &[Option<bool>],
+            &f.cond_field,
+            &f.cond_reach,
+            &f.cond_first,
+            &f.cond_last,
+            scan,
+            request.fetch_limit(),
         )
         .fetch_all(state.db().ro())
         .await
         .map_err(Error::from)?
         .into_iter()
-        .map(|r| PersonRow {
-            featured_at: Some(r.featured_at),
+        .map(|r| Scanned {
+            ok: r.ok,
+            edge: r.edge,
+            featured_at: r.featured_at,
             profile: Profile {
                 id: r.id,
                 account_id: r.account_id,
@@ -460,11 +558,11 @@ pub(crate) async fn list_people(
                 avatar: r.avatar,
                 cover: r.cover,
                 created_at: r.created_at,
-                featured: true,
+                featured: r.featured_at.is_some(),
             },
         })
         .collect()
-    } else {
+    } else if f.conditions == 0 {
         sqlx::query_as!(
             Profile,
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
@@ -483,16 +581,204 @@ pub(crate) async fn list_people(
         .await
         .map_err(Error::from)?
         .into_iter()
-        .map(|profile| PersonRow {
+        .map(|profile| Scanned {
             profile,
             featured_at: None,
+            ok: true,
+            edge: false,
+        })
+        .collect()
+    } else {
+        // Each condition's values the viewer may find are read from their
+        // index first, at most `FEW_CANDIDATES` + 1 of each (booleans have
+        // none to read). If some condition has no more than that, only the
+        // profiles of the one with the fewest are tested, newest first: a
+        // rare condition costs no more than its matches. Otherwise every
+        // condition is common, and people are walked newest first, each
+        // tested, `scan` at most: a page that reaches it before it is full
+        // ends at the last profile walked (`edge`). Only one of the two
+        // branches runs (each is gated on what was read), and the lateral
+        // join keeps the first driven by the candidates, also with a
+        // generic plan.
+        sqlx::query!(
+            r#"WITH cand AS MATERIALIZED (
+                   SELECT k.i, x.profile_id
+                   FROM generate_series(0, $4::int4 - 1) AS k(i)
+                   CROSS JOIN LATERAL (
+                       SELECT y.profile_id
+                       FROM UNNEST($5::int4[], $6::int8[], $7::text[], $8::float8[], $9::float8[], $10::date[],
+                                   $11::date[], $12::timestamptz[], $13::timestamptz[], $14::bool[], $15::int2[])
+                            AS c(i, f, t, nl, nh, dl, dh, sl, sh, b, r)
+                       CROSS JOIN LATERAL (
+                           SELECT v.profile_id, v.audience FROM profile_field_values v
+                           WHERE v.field_id = c.f AND v.t = c.t AND octet_length(v.t) <= 256
+                           UNION ALL
+                           SELECT v.profile_id, v.audience FROM profile_field_values v
+                           WHERE v.field_id = c.f
+                             AND v.n BETWEEN coalesce(c.nl, '-Infinity') AND coalesce(c.nh, 'Infinity')
+                           UNION ALL
+                           SELECT v.profile_id, v.audience FROM profile_field_values v
+                           WHERE v.field_id = c.f
+                             AND v.d BETWEEN coalesce(c.dl, '-infinity') AND coalesce(c.dh, 'infinity')
+                           UNION ALL
+                           SELECT v.profile_id, v.audience FROM profile_field_values v
+                           WHERE v.field_id = c.f
+                             AND v.ts BETWEEN coalesce(c.sl, '-infinity') AND coalesce(c.sh, 'infinity')
+                       ) y
+                       WHERE c.i = k.i AND c.b IS NULL
+                         AND (c.r = 3 OR (c.r >= 1 AND y.audience = 'public') OR (c.r = 2 AND y.audience = 'members'))
+                       LIMIT $16::int8 + 1
+                   ) x
+               ),
+               pick AS MATERIALIZED (
+                   SELECT k.i, (SELECT count(*) FROM cand WHERE cand.i = k.i) AS n
+                   FROM generate_series(0, $4::int4 - 1) AS k(i)
+                   WHERE EXISTS (SELECT 1 FROM UNNEST($5::int4[], $14::bool[]) AS u(i, b) WHERE u.i = k.i AND u.b IS NULL)
+                   ORDER BY 2, 1 LIMIT 1
+               )
+               SELECT x.id AS "id!: Id", x.account_id AS "account_id!: Id", x.kind AS "kind!: ProfileKind",
+                      x.handle, x.display_name AS "display_name!", x.about AS "about!", x.status AS "status!: ProfileStatus",
+                      x.avatar AS "avatar: ImagePath", x.cover AS "cover: ImagePath", x.created_at AS "created_at!",
+                      x.featured_at, x.ok AS "ok!", x.edge AS "edge!"
+               FROM (
+                   (SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
+                           p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
+                           p.featured_at,
+                           true AS ok, false AS edge
+                    FROM (SELECT DISTINCT cand.profile_id FROM cand
+                          WHERE cand.i = (SELECT pick.i FROM pick) AND cand.profile_id < $1
+                          ORDER BY cand.profile_id DESC) c
+                    CROSS JOIN LATERAL (SELECT * FROM profiles p WHERE p.id = c.profile_id) p
+                    WHERE EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16)
+                      AND p.kind = 'person' AND p.status = 'active'
+                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
+                                       OR (b.blocker_id = $3 AND b.blocked_id = p.id))
+                      AND NOT EXISTS (
+                          SELECT 1 FROM UNNEST($18::int8[], $19::int2[], $20::int4[], $21::int4[]) AS q(f, r, s, e)
+                          WHERE NOT EXISTS (
+                              SELECT 1 FROM profile_field_values v
+                              WHERE v.profile_id = p.id AND v.field_id = q.f
+                                AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))
+                                AND EXISTS (
+                                    SELECT 1
+                                    FROM UNNEST(($7::text[])[q.s:q.e], ($8::float8[])[q.s:q.e], ($9::float8[])[q.s:q.e],
+                                                ($10::date[])[q.s:q.e], ($11::date[])[q.s:q.e], ($12::timestamptz[])[q.s:q.e],
+                                                ($13::timestamptz[])[q.s:q.e], ($14::bool[])[q.s:q.e])
+                                         AS c(t, nl, nh, dl, dh, sl, sh, b)
+                                    WHERE (c.t IS NULL OR v.t = c.t)
+                                      AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)
+                                      AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)
+                                      AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)
+                                      AND (c.b IS NULL OR v.b = c.b))))
+                    ORDER BY c.profile_id DESC LIMIT $2)
+                   UNION ALL
+                   (SELECT w.*
+                    FROM (
+                        SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
+                           p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
+                           p.featured_at,
+                               (p.kind = 'person' AND p.status = 'active'
+                                AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
+                                     OR (b.blocker_id = $3 AND b.blocked_id = p.id))
+                                AND NOT EXISTS (
+                                        SELECT 1 FROM UNNEST($18::int8[], $19::int2[], $20::int4[], $21::int4[]) AS q(f, r, s, e)
+                                        WHERE NOT EXISTS (
+                                            SELECT 1 FROM profile_field_values v
+                                            WHERE v.profile_id = p.id AND v.field_id = q.f
+                                              AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))
+                                              AND EXISTS (
+                                                  SELECT 1
+                                                  FROM UNNEST(($7::text[])[q.s:q.e], ($8::float8[])[q.s:q.e], ($9::float8[])[q.s:q.e],
+                                                              ($10::date[])[q.s:q.e], ($11::date[])[q.s:q.e], ($12::timestamptz[])[q.s:q.e],
+                                                              ($13::timestamptz[])[q.s:q.e], ($14::bool[])[q.s:q.e])
+                                                       AS c(t, nl, nh, dl, dh, sl, sh, b)
+                                                  WHERE (c.t IS NULL OR v.t = c.t)
+                                                    AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)
+                                                    AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)
+                                                    AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)
+                                                    AND (c.b IS NULL OR v.b = c.b))))) AS ok,
+                               row_number() OVER (ORDER BY p.id DESC) = $17 AS edge
+                        FROM profiles p
+                        WHERE NOT EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16) AND p.id < $1
+                        ORDER BY p.id DESC LIMIT $17
+                    ) w
+                    WHERE w.ok OR w.edge
+                    ORDER BY w.id DESC LIMIT $2 + 1)
+               ) x
+               ORDER BY x.id DESC"#,
+            before_id,
+            request.fetch_limit(),
+            acting,
+            f.conditions,
+            &f.cond,
+            &f.field,
+            &f.t as &[Option<String>],
+            &f.n_lo as &[Option<f64>],
+            &f.n_hi as &[Option<f64>],
+            &f.d_lo as &[Option<NaiveDate>],
+            &f.d_hi as &[Option<NaiveDate>],
+            &f.ts_lo as &[Option<DateTime<Utc>>],
+            &f.ts_hi as &[Option<DateTime<Utc>>],
+            &f.b as &[Option<bool>],
+            &f.reach,
+            FEW_CANDIDATES,
+            scan,
+            &f.cond_field,
+            &f.cond_reach,
+            &f.cond_first,
+            &f.cond_last,
+        )
+        .fetch_all(state.db().ro())
+        .await
+        .map_err(Error::from)?
+        .into_iter()
+        .map(|r| Scanned {
+            ok: r.ok,
+            edge: r.edge,
+            featured_at: r.featured_at,
+            profile: Profile {
+                id: r.id,
+                account_id: r.account_id,
+                kind: r.kind,
+                handle: r.handle,
+                display_name: r.display_name,
+                about: r.about,
+                status: r.status,
+                avatar: r.avatar,
+                cover: r.cover,
+                created_at: r.created_at,
+                featured: r.featured_at.is_some(),
+            },
         })
         .collect()
     };
-    let page = Page::from_overfetch(rows, request.limit(), |r| {
-        PeopleCursor(r.featured_at, r.profile.id)
-    });
-    Ok(Json(page.map(|r| r.profile)))
+    Ok(Json(scanned_page(rows, request.limit(), query.featured)))
+}
+
+/// A profile a filtered list read: whether it matched, and whether it was
+/// the last one a page may walk.
+struct Scanned {
+    profile: Profile,
+    featured_at: Option<DateTime<Utc>>,
+    ok: bool,
+    edge: bool,
+}
+
+/// The page of what was read: the matches, a cursor after the last shown
+/// if there were more, or else after the last profile walked if the walk
+/// stopped at its limit (a page that may hold fewer than `limit`, or none).
+fn scanned_page(rows: Vec<Scanned>, limit: u32, featured: bool) -> Page<Profile> {
+    // Featured lists are ordered by when, the others by id alone.
+    let key = |r: &Scanned| PeopleCursor(r.featured_at.filter(|_| featured), r.profile.id);
+    let edge = rows.iter().find(|r| r.edge).map(key);
+    let matches: Vec<Scanned> = rows.into_iter().filter(|r| r.ok).collect();
+    match edge {
+        Some(edge) if matches.len() <= limit as usize => Page {
+            items: matches.into_iter().map(|r| r.profile).collect(),
+            next_cursor: Some(Cursor::encode(&edge)),
+        },
+        _ => Page::from_overfetch(matches, limit, key).map(|r| r.profile),
+    }
 }
 
 /// Features a profile: a person, organization or group. Staff only.

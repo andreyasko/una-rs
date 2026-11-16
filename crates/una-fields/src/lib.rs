@@ -17,10 +17,25 @@
 //!   worked out from the viewer's relation to the owner. A value's audience
 //!   is the one stored with it only while its owner may choose; otherwise
 //!   it is the field's default as the definition says now
-//!   ([`FieldDef::audience_of`]). Values a search may match are marked
-//!   `searchable` when written, which goes stale when a definition changes:
-//!   search by field (F6) must go by [`FieldDef::searchable_with`], and
-//!   must match only public values for guests, never members-only ones.
+//!   ([`FieldDef::audience_of`]).
+//! - People and profiles are found by their fields (`where` on
+//!   `GET /people` and `GET /search/profiles`, `filter`): the conditions
+//!   are resolved against the definitions in memory into arrays identity's
+//!   and search's queries bind, one query a page whatever their number.
+//!   Only fields that are searchable and shown on profiles (in their
+//!   information or on their card) may be named, and a value matches only
+//!   where [`FieldDef::searchable_with`] says it may, as the definition is
+//!   now: public values for everyone, members-only ones once signed in,
+//!   and none for followers, friends or the owner alone, for anyone. Text
+//!   `eq` is exact, case included. Conditions on one single-valued field
+//!   that contradict each other match no one without a query. A page reads
+//!   the values of a condition few profiles meet, or else walks a bounded
+//!   number of profiles and may end short of `limit`, cursor set. The
+//!   profiles search block takes no `where`; search by words with `where`
+//!   is led by the words. The
+//!   column `profile_field_values.searchable`, which recorded this when a
+//!   value was written and went stale when a field changed, is no longer
+//!   written or read.
 //! - Admins add, change, order and delete fields and lists (`admin`):
 //!   types change only within UNA's related types, values are never
 //!   converted (a change they wouldn't fit is refused), standard fields
@@ -34,6 +49,7 @@
 mod admin;
 mod api;
 mod defs;
+mod filter;
 mod forms;
 mod read;
 mod values;
@@ -50,6 +66,7 @@ pub use defs::{
     Definitions, FieldDef, FieldDisplay, FieldForm, FieldRules, FieldType, ListValues, MAX_CHOICES,
     MAX_FIELDS_PER_FORM, MAX_PATTERN_CHARS, MAX_TEXT_CHARS, Snapshot,
 };
+pub use filter::{MAX_ANY_VALUES, MAX_EQ_TEXT_BYTES};
 pub use read::{InfoField, ProfileInfo};
 
 pub mod permissions {

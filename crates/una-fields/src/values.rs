@@ -13,7 +13,8 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_core::{Error, FieldError, Id};
 use una_identity::{
-    FieldAudience, FieldValue, FieldsForm, FieldsSave, FieldsWrite, ProfileFieldsHook,
+    FieldAudience, FieldFilter, FieldValue, FieldsForm, FieldsSave, FieldsWrite, FilterRequest,
+    ProfileFieldsHook,
 };
 use una_kernel::AppState;
 use una_kernel::http::{ApiError, ApiResult};
@@ -55,6 +56,11 @@ impl ProfileFieldsHook for Hook {
         profiles: &'a [Id],
     ) -> BoxFuture<'a, una_core::Result<()>> {
         Box::pin(forget(conn, profiles))
+    }
+
+    fn filter(&self, state: &AppState, request: &FilterRequest<'_>) -> ApiResult<FieldFilter> {
+        let snapshot = state.ext::<Definitions>().current();
+        crate::filter::resolve(&snapshot, request, state.clock().now().date_naive())
     }
 }
 
@@ -143,7 +149,6 @@ fn check(
                     save.changes.push(Change::Audience {
                         def: Arc::clone(def),
                         audience,
-                        searchable: def.searchable_with(audience),
                     });
                 }
                 continue;
@@ -468,7 +473,6 @@ enum Change {
     Audience {
         def: Arc<FieldDef>,
         audience: FieldAudience,
-        searchable: bool,
     },
 }
 
@@ -490,18 +494,10 @@ struct Rows {
     ts: Vec<Option<DateTime<Utc>>>,
     b: Vec<Option<bool>>,
     audience: Vec<String>,
-    searchable: Vec<bool>,
 }
 
 impl Rows {
-    fn push(
-        &mut self,
-        field: Id,
-        ord: usize,
-        cell: &Cell,
-        audience: FieldAudience,
-        searchable: bool,
-    ) {
+    fn push(&mut self, field: Id, ord: usize, cell: &Cell, audience: FieldAudience) {
         self.field.push(field.get());
         // At most MAX_CHOICES cells, which fits.
         self.ord.push(i16::try_from(ord).unwrap_or(i16::MAX));
@@ -519,7 +515,6 @@ impl Rows {
         self.ts.push(ts);
         self.b.push(b);
         self.audience.push(audience.as_str().to_owned());
-        self.searchable.push(searchable);
     }
 }
 
@@ -576,8 +571,7 @@ impl Save {
         let mut replaced = Vec::new();
         let mut rows = Rows::default();
         let mut claims: Vec<(i64, Vec<u8>, &str)> = Vec::new();
-        let (mut audience_field, mut audience_value, mut audience_searchable) =
-            (Vec::new(), Vec::new(), Vec::new());
+        let (mut audience_field, mut audience_value) = (Vec::new(), Vec::new());
         for change in &self.changes {
             match change {
                 Change::Set {
@@ -598,21 +592,16 @@ impl Save {
                         def.audience_default
                     };
                     for (ord, cell) in stored.cells.iter().enumerate() {
-                        rows.push(def.id, ord, cell, audience, def.searchable_with(audience));
+                        rows.push(def.id, ord, cell, audience);
                     }
                     if let Some(digest) = &stored.unique {
                         claims.push((def.id.get(), digest.clone(), def.name.as_str()));
                     }
                 }
                 Change::Clear { field_id } => replaced.push(field_id.get()),
-                Change::Audience {
-                    def,
-                    audience,
-                    searchable,
-                } => {
+                Change::Audience { def, audience } => {
                     audience_field.push(def.id.get());
                     audience_value.push(audience.as_str().to_owned());
-                    audience_searchable.push(*searchable);
                 }
             }
         }
@@ -662,11 +651,11 @@ impl Save {
         }
         if !rows.field.is_empty() {
             sqlx::query!(
-                "INSERT INTO profile_field_values (profile_id, field_id, ord, t, n, d, ts, b, audience, searchable)
-                 SELECT $1, f, o, t, n, d, ts, b, a::audience, s
+                "INSERT INTO profile_field_values (profile_id, field_id, ord, t, n, d, ts, b, audience)
+                 SELECT $1, f, o, t, n, d, ts, b, a::audience
                  FROM UNNEST($2::bigint[], $3::smallint[], $4::text[], $5::float8[], $6::date[],
-                             $7::timestamptz[], $8::bool[], $9::text[], $10::bool[])
-                      AS u(f, o, t, n, d, ts, b, a, s)",
+                             $7::timestamptz[], $8::bool[], $9::text[])
+                      AS u(f, o, t, n, d, ts, b, a)",
                 profile,
                 &rows.field,
                 &rows.ord,
@@ -676,7 +665,6 @@ impl Save {
                 &rows.ts as &[Option<DateTime<Utc>>],
                 &rows.b as &[Option<bool>],
                 &rows.audience,
-                &rows.searchable,
             )
             .execute(&mut *conn)
             .await
@@ -684,14 +672,13 @@ impl Save {
         }
         if !audience_field.is_empty() {
             let updated = sqlx::query_scalar!(
-                "UPDATE profile_field_values v SET audience = u.a::audience, searchable = u.s
-                 FROM UNNEST($2::bigint[], $3::text[], $4::bool[]) AS u(f, a, s)
+                "UPDATE profile_field_values v SET audience = u.a::audience
+                 FROM UNNEST($2::bigint[], $3::text[]) AS u(f, a)
                  WHERE v.profile_id = $1 AND v.field_id = u.f
                  RETURNING v.field_id",
                 profile,
                 &audience_field,
                 &audience_value,
-                &audience_searchable,
             )
             .fetch_all(&mut *conn)
             .await

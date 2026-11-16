@@ -86,7 +86,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p una -- openapi
 ```
 
-A cold build of the workspace's tests takes about three minutes and the suite under two. If builds or test runs slow down by an order of magnitude, look at the size of `target/debug/deps` first: with over a million files in it, a run that compiled for an hour took eight. `cargo clean` fixes it.
+A cold build of the workspace's tests takes about three minutes and the suite under two. If builds or test runs slow down by an order of magnitude, look at the size of `target/debug/deps` first: with over a million files in it, a run that compiled for an hour took eight. `cargo clean` fixes it. The dev profile has no debug info for this reason: on macOS debug info keeps every object file of every rebuild there.
 
 Tests use `#[sqlx::test(migrator = "una_db::MIGRATOR")]` against the compose Postgres on port 55432. `DATABASE_URL` comes from `.env`, which is a copy of `.env.example`. Prefer `Kernel::run_pending()` over sleeping when a test needs background jobs to finish.
 

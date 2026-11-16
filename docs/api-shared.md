@@ -131,23 +131,51 @@ server-side and changes nothing here.
 and `data`. v2 keeps UNA's own action name in an extra `source` field and
 sends `other` for actions with no kind here.
 
-| Kind | What happened | Object |
-|---|---|---|
-| `graph.followed` | Someone followed the recipient | none: the follower is the actor |
-| `graph.friend_requested` | Someone asked to be friends | none: the requester is the actor |
-| `graph.befriended` | A friend request was accepted | none: the new friend is the actor |
-| `social.reacted` | Someone reacted to the recipient's item (`data.kind`: the reaction) | the item |
-| `social.mentioned` | The recipient was mentioned | the item mentioning them |
-| `social.comment` | Someone commented on the recipient's item | the item; `data.comment_id` |
-| `social.reply` | Someone replied to the recipient's comment | the item; `data.comment_id` |
-| `discussions.reply` | A reply in a discussion the recipient follows | the discussion; `data.comment_id` |
-| `groups.join_requested` | Someone asked to join a group the recipient manages | none; `data.group_id` |
-| `groups.approved` | The recipient's request to join was approved | none; `data.group_id` |
-| `groups.invited` | The recipient was invited to a group | none; `data.group_id` |
-| `invites.joined` | Someone the recipient invited joined the site | none: the new member is the actor |
-| `timeline.reposted` | Someone reposted the recipient's item | the item |
+| Kind | What happened | Object | Group |
+|---|---|---|---|
+| `graph.followed` | Someone followed the recipient | none: the follower is the actor | personal |
+| `graph.friend_requested` | Someone asked to be friends | none: the requester is the actor | personal |
+| `graph.befriended` | A friend request was accepted | none: the new friend is the actor | personal |
+| `social.reacted` | Someone reacted to the recipient's item (`data.kind`: the reaction) | the item | personal |
+| `social.mentioned` | The recipient was mentioned | the item mentioning them | personal |
+| `social.comment` | Someone commented on the recipient's item | the item; `data.comment_id` | personal |
+| `social.reply` | Someone replied to the recipient's comment | the item; `data.comment_id` | personal |
+| `discussions.reply` | A reply in a discussion the recipient follows | the discussion; `data.comment_id` | following |
+| `groups.join_requested` | Someone asked to join a group the recipient manages | none; `data.group_id` | personal |
+| `groups.approved` | The recipient's request to join was approved | none; `data.group_id` | personal |
+| `groups.invited` | The recipient was invited to a group | none; `data.group_id` | personal |
+| `invites.joined` | Someone the recipient invited joined the site | none: the new member is the actor | personal |
+| `timeline.reposted` | Someone reposted the recipient's item | the item | personal |
 
-The kinds are set where each module delivers its notifications
-(`una_notify::deliver`: `crates/una-notify/src/lib.rs`,
+Every kind offers all three channels, in the app, email and push, on by
+default as in UNA. The group is UNA's settings type (`personal`,
+`follow_member` and `follow_context` as `following` and `context`,
+`other`), which the settings page groups kinds by.
+
+The kinds are declared with `Registrar::notification` and delivered with
+`una_notify::deliver`, or `una_notify::deliver_all` for many recipients
+of one event, which reads their channels in one query per kind
+(`crates/una-notify/src/lib.rs`,
 `modules/{discussions,groups,invites,timeline}/src/lib.rs`); add new ones
 here.
+
+## Notification settings
+
+What a profile gets where, as UNA's `bx_notifications_settings`:
+
+- The kind declares each channel it offers and whether it's on by
+  default. An admin overrides the default (`PUT
+  /admin/notifications/defaults`, UNA's `value`) and can switch a channel
+  off for a kind for everyone (`allowed`, UNA's `active`).
+- A profile overrides the default for itself (`PUT
+  /me/notification-settings`, UNA's `bx_notifications_settings2users`);
+  most have no choices saved.
+- What goes out is: allowed, and the profile's choice or else the site's
+  default, and what the channel needs: for email the account's
+  `email_notifications` (UNA's `receive_updates`), a confirmed address and
+  an active account; for push a registered device.
+- The account's `email_news` is UNA's `receive_news`.
+- A notification's row keeps the channels it went out on. Unread rows
+  about the same thing coalesce only with rows the app shows the same
+  way, so one sent only by email never joins (or bumps) one in the list,
+  and marking notifications read leaves the ones the app doesn't show.

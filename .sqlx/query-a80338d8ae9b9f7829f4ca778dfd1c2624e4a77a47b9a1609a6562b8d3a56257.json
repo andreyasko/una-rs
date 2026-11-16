@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id AS \"id: Id\", a.email::text AS \"email!\", a.email_verified_at IS NOT NULL AS \"email_verified!\",\n                  a.password_hash, a.status AS \"status: AccountStatus\", a.locale,\n                  EXISTS (SELECT 1 FROM totp_credentials t\n                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS \"totp_enabled!\"\n           FROM accounts a WHERE a.id = $1",
+  "query": "SELECT a.id AS \"id: Id\", a.email::text AS \"email!\", a.email_verified_at IS NOT NULL AS \"email_verified!\",\n                  a.password_hash, a.status AS \"status: AccountStatus\", a.locale,\n                  EXISTS (SELECT 1 FROM totp_credentials t\n                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS \"totp_enabled!\",\n                  a.email_notifications, a.email_news\n           FROM accounts a WHERE a.email = ($1::text)::citext",
   "describe": {
     "columns": [
       {
@@ -75,11 +75,33 @@
         "name": "totp_enabled!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "email_notifications",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "email_notifications"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "email_news",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "email_news"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Text"
       ]
     },
     "nullable": [
@@ -89,8 +111,10 @@
       true,
       false,
       false,
-      null
+      null,
+      false,
+      false
     ]
   },
-  "hash": "3a089a4905acf62fb003d8a914d56d6fdd6bfca6a1e3f7f768734cf167d48939"
+  "hash": "a80338d8ae9b9f7829f4ca778dfd1c2624e4a77a47b9a1609a6562b8d3a56257"
 }

@@ -13,5 +13,10 @@
   "menu.account.invite": "Invite friends",
   "problem.invite_required": "Joining needs an invitation.",
   "problem.invite_invalid": "This invitation has expired or was already used.",
-  "problem.requests_closed": "Requests for invitations are closed."
+  "problem.requests_closed": "Requests for invitations are closed.",
+  "invites.notification.joined.label": "Someone you invited joins",
+  "invites.notification.joined.email.subject": "{actor} accepted your invitation",
+  "invites.notification.joined.email.body": "Hi,\n\n{actor} joined {site} with your invitation.\n\n{link}",
+  "invites.notification.joined.push.title": "Invitation accepted",
+  "invites.notification.joined.push.body": "{actor} joined {site} with your invitation"
 }

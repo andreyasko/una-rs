@@ -5,7 +5,14 @@
 //! coalesce, a retried delivery never counts twice, blocked profiles never
 //! notify each other, and a profile is never told about content it can't
 //! see. Every change pushes the unread count over realtime.
+//!
+//! Each kind goes out on the channels its declaration offers, as the site's
+//! defaults and the recipient's choices say ([`prefs`]). A notification's
+//! row is written when it goes out on any channel, with the channels it is
+//! for; the list and the unread count are of the in-app ones.
 
+mod admin;
+pub mod prefs;
 mod stream;
 
 use std::collections::HashMap;
@@ -21,7 +28,9 @@ use una_core::{Error, Id, Page, Result};
 use una_graph::events::{Befriended, Followed, FriendRequested};
 use una_identity::{Profile, Viewer};
 use una_kernel::http::{ApiResult, Json, Query};
-use una_kernel::{AppState, BlockSpec, Envelope, Job, ListParams, Manifest, Module, Registrar};
+use una_kernel::{
+    AppState, BlockSpec, Channel, Envelope, Job, ListParams, Manifest, Module, NoParams, Registrar,
+};
 use una_social::events::{CommentCreated, Mentioned, Reacted};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -40,6 +49,11 @@ impl Module for NotifyModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.extension(|state: AppState| async move { prefs::AdminDefaults::load(state.db()).await });
+        r.on_change(prefs::CHANGE_TOPIC, |state: AppState| async move {
+            state.ext::<prefs::AdminDefaults>().reload(state.db()).await
+        });
+        r.translations("en", include_str!("../i18n/en.json"));
         r.install(|state: AppState| async move {
             state
                 .ext::<una_realtime::SyncSources>()
@@ -135,6 +149,12 @@ impl Module for NotifyModule {
             "/notifications",
             true,
         ));
+        r.block(BlockSpec::new::<NoParams>(
+            "notify.settings",
+            "The acting profile's notification settings: each kind and the channels it goes out on.",
+            "/me/notification-settings",
+            false,
+        ));
         r.sync_type(una_kernel::PayloadSpec::of::<Notification>(
             "notification",
             "A notification, as `listNotifications` lists it.",
@@ -143,13 +163,16 @@ impl Module for NotifyModule {
             OpenApiRouter::new()
                 .routes(routes!(list))
                 .routes(routes!(unread_count))
-                .routes(routes!(mark_read)),
+                .routes(routes!(mark_read))
+                .routes(routes!(prefs::get_settings, prefs::update_settings))
+                .routes(routes!(admin::list_defaults, admin::update_defaults)),
         );
     }
 }
 
 /// One notification to write. Unread notes with the same `group_key`
-/// for a recipient coalesce.
+/// for a recipient coalesce, when the app shows both or neither of them:
+/// one it doesn't show never merges into (and bumps) one it shows.
 pub struct Note {
     pub recipient: Id,
     pub kind: &'static str,
@@ -259,18 +282,55 @@ async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx
 /// Writes a notification for event `event`, at most once per recipient,
 /// and pushes the new unread count. For other modules' subscribers.
 pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<()> {
-    // A kind is declared with what it carries (`Registrar::notification`),
-    // which is how the API document describes `data` to clients.
-    let Some(spec) = state.notifications().iter().find(|n| n.kind == note.kind) else {
-        anyhow::bail!("notification kind `{}` isn't registered", note.kind);
-    };
-    if let Err(why) = spec.check(&note.data) {
-        anyhow::bail!(
-            "`{}` notification's data isn't what its kind declares: {why}",
-            note.kind
-        );
+    deliver_all(state, event, vec![note]).await
+}
+
+/// [`deliver`] for many notes at once, as a fan-out to followers or staff
+/// sends them: the channels every recipient gets a kind on are read in one
+/// query per kind, not one per recipient.
+pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyhow::Result<()> {
+    let mut recipients: HashMap<&'static str, Vec<Id>> = HashMap::new();
+    for note in &notes {
+        // A kind is declared with what it carries (`Registrar::notification`),
+        // which is how the API document describes `data` to clients.
+        let Some(spec) = state.notifications().iter().find(|n| n.kind == note.kind) else {
+            anyhow::bail!("notification kind `{}` isn't registered", note.kind);
+        };
+        if let Err(why) = spec.check(&note.data) {
+            anyhow::bail!(
+                "`{}` notification's data isn't what its kind declares: {why}",
+                note.kind
+            );
+        }
+        if note.recipient != note.actor {
+            recipients
+                .entry(note.kind)
+                .or_default()
+                .push(note.recipient);
+        }
     }
-    if note.recipient == note.actor {
+    let mut channels: HashMap<(&'static str, Id), i16> = HashMap::new();
+    for (kind, ids) in recipients {
+        for (id, bits) in prefs::resolve(state, kind, &ids).await? {
+            channels.insert((kind, id), bits);
+        }
+    }
+    for note in notes {
+        if note.recipient == note.actor {
+            continue;
+        }
+        let bits = channels
+            .get(&(note.kind, note.recipient))
+            .copied()
+            .unwrap_or(0);
+        write(state, event, note, bits).await?;
+    }
+    Ok(())
+}
+
+/// Writes one note on `channels`, if the recipient may see what it's about.
+async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow::Result<()> {
+    if channels == 0 {
         return Ok(());
     }
     if let Some(object) = note.object_id {
@@ -297,10 +357,11 @@ pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<
         return Ok(());
     }
     let id = sqlx::query_scalar!(
-        r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-           ON CONFLICT (recipient_id, group_key) WHERE read_at IS NULL DO UPDATE SET
+        r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event, channels)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           ON CONFLICT (recipient_id, group_key, (channels & 1)) WHERE read_at IS NULL DO UPDATE SET
                actors = notifications.actors + 1,
+               channels = notifications.channels | EXCLUDED.channels,
                actor_id = CASE WHEN EXCLUDED.last_event > notifications.last_event
                                THEN EXCLUDED.actor_id ELSE notifications.actor_id END,
                data = CASE WHEN EXCLUDED.last_event > notifications.last_event
@@ -316,24 +377,28 @@ pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<
         note.data,
         note.group_key,
         event.get(),
+        channels,
     )
     .fetch_one(&mut *tx)
     .await?;
-    let unread = unread(&mut tx, note.recipient).await?;
-    una_realtime::publish(
-        &mut tx,
-        note.recipient,
-        "notification",
-        json!({ "id": id, "unread": unread }),
-    )
-    .await?;
+    if channels & Channel::InApp.bit() != 0 {
+        let unread = unread(&mut tx, note.recipient).await?;
+        una_realtime::publish(
+            &mut tx,
+            note.recipient,
+            "notification",
+            json!({ "id": id, "unread": unread }),
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
 
 pub(crate) async fn unread(conn: &mut sqlx::PgConnection, recipient: Id) -> Result<i64> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM notifications WHERE recipient_id = $1 AND read_at IS NULL"#,
+        r#"SELECT count(*) AS "count!" FROM notifications
+           WHERE recipient_id = $1 AND read_at IS NULL AND channels & 1 <> 0"#,
         recipient.get(),
     )
     .fetch_one(conn)
@@ -369,7 +434,7 @@ pub struct ListQuery {
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(DateTime<Utc>, Id);
 
-/// The acting profile's notifications, most recently updated first.
+/// The acting profile's notifications in the app, most recently updated first.
 #[utoipa::path(get, path = "/notifications", tag = "notifications", operation_id = "listNotifications", params(ListQuery), responses((status = 200, body = Page<Notification>)))]
 async fn list(
     State(state): State<AppState>,
@@ -386,7 +451,7 @@ async fn list(
         r#"SELECT id AS "id: Id", kind, actor_id AS "actor_id: Id", actors, object_id AS "object_id: Id", data,
                   read_at IS NOT NULL AS "read!", created_at, updated_at
            FROM notifications
-           WHERE recipient_id = $1 AND (NOT $2 OR read_at IS NULL)
+           WHERE recipient_id = $1 AND channels & 1 <> 0 AND (NOT $2 OR read_at IS NULL)
              AND ($3::timestamptz IS NULL OR (updated_at, id) < ($3, $4))
            ORDER BY updated_at DESC, id DESC LIMIT $5"#,
         recipient.get(),
@@ -455,7 +520,8 @@ async fn mark_read(
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
         "UPDATE notifications SET read_at = now()
-         WHERE recipient_id = $1 AND read_at IS NULL AND ($2::bigint[] IS NULL OR id = ANY($2))",
+         WHERE recipient_id = $1 AND read_at IS NULL AND channels & 1 <> 0
+           AND ($2::bigint[] IS NULL OR id = ANY($2))",
         recipient.get(),
         ids.as_deref(),
     )
@@ -501,6 +567,19 @@ impl Job for PruneDeliveries {
             let done = sqlx::query!(
                 "DELETE FROM notifications WHERE id IN (
                      SELECT id FROM notifications WHERE read_at < now() - interval '180 days' LIMIT $1)",
+                PRUNE_BATCH,
+            )
+            .execute(state.db().rw())
+            .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
+        // Ones not shown in the app are never read there.
+        una_kernel::jobs::in_batches(PRUNE_BATCH as u64, budget, || async {
+            let done = sqlx::query!(
+                "DELETE FROM notifications WHERE id IN (
+                     SELECT id FROM notifications
+                     WHERE channels & 1 = 0 AND updated_at < now() - interval '30 days' LIMIT $1)",
                 PRUNE_BATCH,
             )
             .execute(state.db().rw())

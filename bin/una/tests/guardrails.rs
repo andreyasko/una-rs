@@ -401,6 +401,14 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listForms", "compiled in"),
     ("listMenus", "set up by admins"),
     ("listModules", "compiled in"),
+    (
+        "listNotificationDefaults",
+        "a row per kind of notification; compiled in",
+    ),
+    (
+        "getNotificationSettings",
+        "a row per kind of notification; compiled in",
+    ),
     ("listMyGroups", "capped at 500; to become a page"),
     ("listPages", "set up by admins"),
     ("listPermissions", "compiled in"),
@@ -425,8 +433,13 @@ async fn declared_payloads_are_documented(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
     let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
     let state = app.state();
+    let notifications: Vec<_> = state
+        .notifications()
+        .iter()
+        .map(|n| n.payload.clone())
+        .collect();
     for (base, declared) in [
-        ("Notification", state.notifications()),
+        ("Notification", notifications.as_slice()),
         ("Change", state.sync_types()),
     ] {
         assert!(!declared.is_empty(), "{base}: nothing declared");

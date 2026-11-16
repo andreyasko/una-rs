@@ -145,14 +145,14 @@ impl Module for GroupsModule {
             )
             .fetch_all(state.db().ro())
             .await?;
-            for recipient in staff {
-                let note = Note {
+            let notes = staff
+                .into_iter()
+                .map(|recipient| Note {
                     data: json!({ "group_id": e.event.group_id }),
                     ..Note::new(recipient, "groups.join_requested", e.event.profile_id, format!("groups.join_requested:{}", e.event.group_id))
-                };
-                una_notify::deliver(&state, e.id, note).await?;
-            }
-            Ok(())
+                })
+                .collect();
+            una_notify::deliver_all(&state, e.id, notes).await
         });
         r.on(
             "invited",
@@ -233,18 +233,33 @@ impl Module for GroupsModule {
             )
             .source("/groups/{id}"),
         );
-        r.notification(una_kernel::PayloadSpec::new::<GroupNote>(
-            "groups.join_requested",
-            "Someone asked to join a group the recipient runs.",
-        ));
-        r.notification(una_kernel::PayloadSpec::new::<GroupNote>(
-            "groups.invited",
-            "Someone invited the recipient to a group.",
-        ));
-        r.notification(una_kernel::PayloadSpec::new::<GroupNote>(
-            "groups.approved",
-            "The recipient's request to join a group was approved.",
-        ));
+        r.notification(
+            una_kernel::NotificationSpec::new::<GroupNote>(
+                "groups.join_requested",
+                "Someone asked to join a group the recipient runs.",
+            )
+            .group(una_kernel::NotificationGroup::Personal)
+            .email(true)
+            .push(true),
+        );
+        r.notification(
+            una_kernel::NotificationSpec::new::<GroupNote>(
+                "groups.invited",
+                "Someone invited the recipient to a group.",
+            )
+            .group(una_kernel::NotificationGroup::Personal)
+            .email(true)
+            .push(true),
+        );
+        r.notification(
+            una_kernel::NotificationSpec::new::<GroupNote>(
+                "groups.approved",
+                "The recipient's request to join a group was approved.",
+            )
+            .group(una_kernel::NotificationGroup::Personal)
+            .email(true)
+            .push(true),
+        );
         r.routes(
             OpenApiRouter::new()
                 .merge(api::routes())

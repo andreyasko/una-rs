@@ -255,7 +255,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::resend_verification))
         .routes(routes!(auth::forgot_password))
         .routes(routes!(auth::reset_password))
-        .routes(routes!(account::me))
+        .routes(routes!(account::me, account::update_me))
         .routes(routes!(crate::dashboard::dashboard))
         .routes(routes!(account::my_permission))
         .routes(routes!(account::set_active_profile))

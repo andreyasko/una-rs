@@ -8,8 +8,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+una-admin = { workspace = true }
 una-content = { workspace = true }
 una-core = { workspace = true }
+una-db = { workspace = true }
 una-graph = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
@@ -17,6 +19,7 @@ una-realtime = { workspace = true }
 una-social = { workspace = true }
 
 anyhow = { workspace = true }
+arc-swap = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
@@ -27,7 +30,6 @@ utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
-una-db = { workspace = true }
 una-testkit = { workspace = true }
 futures = { workspace = true }
 tokio = { workspace = true }

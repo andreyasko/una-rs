@@ -166,6 +166,60 @@ before, and by reading the commits between them.
   `identity` settings' `allow_registration` is off, as sign-up then answers
   `403 registration_closed`.
 
+- New: notification settings, as UNA's. Each kind of notification goes
+  out on channels, `in_app`, `email` and `push`, and is in one of UNA's
+  groups, `personal`, `following`, `context` or `other`.
+  `GET /me/notification-settings` (`getNotificationSettings`) answers
+  every kind for the acting profile, in group order: a
+  `NotificationSetting` has its `kind`, `group` and `channels`, each a
+  `ChannelSetting` with `channel`, `enabled` (the profile's choice, or the
+  site's default), `site_default`, `chosen`, `reachable` (whether what
+  the channel needs besides the choice is there: email needs the
+  account's `email_notifications`, a confirmed address and an active
+  account; push needs a device, which can't be registered yet, so it's
+  `false`) and `delivered` (`enabled` and `reachable`: it goes out now). A channel the site switched
+  off for a kind is left out, and a kind with none. `PUT
+  /me/notification-settings` takes `changes`, at most 200 of `{ kind,
+  channel, enabled }` (`enabled: null` or left out goes back to the
+  site's default), and answers the settings; `422 invalid_input` with
+  `unknown_kind`, `not_offered` (a channel the kind doesn't offer or the
+  site switched off) or `too_many`. A profile without a choice follows
+  the site's default; each profile of an account has its own. The labels
+  are catalog keys: `<module>.notification.<name>.label` for a kind,
+  `notify.group.<group>` and `notify.channel.<channel>`.
+- New: the `notify.settings` block (data: `GET
+  /me/notification-settings`), on the new page `/settings/notifications`,
+  with a Notifications tab in the `settings` menu between Sessions and
+  Delete.
+- New: `Account` (in `GET /me`) has `email_notifications` (emails about
+  activity, UNA's "receive updates", on by default) and `email_news`
+  (news from the site, UNA's "receive news", off by default). `PATCH /me`
+  (`updateMe`) with either changes them and answers the `Account`.
+- Changed: the notifications list, the unread count, `POST
+  /notifications/read` and the change stream's `notification` changes are
+  of notifications shown in the app. A kind switched off in the app for a
+  profile isn't listed for it, isn't counted, and doesn't join (or bump)
+  an unread notification shown in the app.
+- New: `GET /admin/notifications/defaults` (`listNotificationDefaults`,
+  admins) lists every kind with its `module`, `group`, `description` and,
+  per channel, what the module `declared`, the site's default `enabled`
+  and whether it's `allowed`. `PUT /admin/notifications/defaults` takes
+  `changes` of `{ kind, channel, enabled, allowed }` and answers the list;
+  `allowed: false` switches the channel off for the kind for everyone,
+  whatever profiles chose. It needs a recent `POST /me/confirm` and is
+  in the audit log as `notify.defaults_changed`.
+- Module API (sites built outside this repository): `Registrar::notification`
+  takes a `NotificationSpec` instead of a `PayloadSpec`:
+  `NotificationSpec::new::<T>(kind, description)`, with `.group(..)` and
+  the channels it offers, `.in_app(on)`, `.email(on)`, `.push(on)`. A kind
+  needs its English label, `<module>.notification.<name>.label`, and for
+  email and push `email.subject`, `email.body`, `push.title` and
+  `push.body` under the same prefix (arguments `{actor}`, `{others}`,
+  `{count}`, `{title}`, `{site}` and `{link}`), or the server doesn't
+  start. `una_notify::deliver_all` delivers many notes for one event (a
+  fan-out to followers) and reads every recipient's channels for a kind
+  in one query. Nothing changes for API clients.
+
 ## 0.6.0 (16 November 2026)
 
 - New: `GET /system/info` answers `commit`, the full hash of the commit the

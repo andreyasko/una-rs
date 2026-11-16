@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications WHERE id IN (\n                     SELECT id FROM notifications\n                     WHERE channels & 1 = 0 AND updated_at < now() - interval '30 days' LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "825aaac01fa2515e1a2385aaa09e719e813ead23f4ec1e32ea36f1b484ab7caf"
+}

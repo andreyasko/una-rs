@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT CASE WHEN (SELECT count(*) FROM pg_snapshot_xip(s.snap)) > 32\n                               THEN pg_snapshot_xmin(s.snap)::text || ':' || pg_snapshot_xmin(s.snap)::text || ':'\n                               ELSE s.snap::text END AS \"snap!\",\n                          n.id AS \"id?: Id\", n.kind AS \"kind?\",\n                          n.actor_id AS \"actor_id: Id\", n.actors AS \"actors?\", n.object_id AS \"object_id: Id\",\n                          n.data AS \"data?\", n.read_at IS NOT NULL AS \"read?\", n.created_at AS \"created_at?\",\n                          n.updated_at AS \"updated_at?\", n.xact::text::bigint AS \"xact?\"\n                   FROM (SELECT pg_current_snapshot() AS snap) s\n                   LEFT JOIN LATERAL (\n                       SELECT * FROM notifications\n                       WHERE recipient_id = $1 AND xact >= pg_snapshot_xmin($2::text::pg_snapshot)\n                         AND NOT pg_visible_in_snapshot(xact, $2::text::pg_snapshot)\n                         AND ($3::bigint IS NULL OR (xact, id) > ($3::bigint::text::xid8, $4::bigint))\n                       ORDER BY xact, id LIMIT $5\n                   ) n ON true",
+  "query": "SELECT CASE WHEN (SELECT count(*) FROM pg_snapshot_xip(s.snap)) > 32\n                               THEN pg_snapshot_xmin(s.snap)::text || ':' || pg_snapshot_xmin(s.snap)::text || ':'\n                               ELSE s.snap::text END AS \"snap!\",\n                          n.id AS \"id?: Id\", n.kind AS \"kind?\",\n                          n.actor_id AS \"actor_id: Id\", n.actors AS \"actors?\", n.object_id AS \"object_id: Id\",\n                          n.data AS \"data?\", n.read_at IS NOT NULL AS \"read?\", n.created_at AS \"created_at?\",\n                          n.updated_at AS \"updated_at?\", n.xact::text::bigint AS \"xact?\"\n                   FROM (SELECT pg_current_snapshot() AS snap) s\n                   LEFT JOIN LATERAL (\n                       SELECT * FROM notifications\n                       WHERE recipient_id = $1 AND channels & 1 <> 0\n                         AND xact >= pg_snapshot_xmin($2::text::pg_snapshot)\n                         AND NOT pg_visible_in_snapshot(xact, $2::text::pg_snapshot)\n                         AND ($3::bigint IS NULL OR (xact, id) > ($3::bigint::text::xid8, $4::bigint))\n                       ORDER BY xact, id LIMIT $5\n                   ) n ON true",
   "describe": {
     "columns": [
       {
@@ -133,5 +133,5 @@
       null
     ]
   },
-  "hash": "c7d995209ea006ce73ed089b964d5fee860daded9665d5b648625e60eb88b68c"
+  "hash": "6ff6566e0278dc98809f74eeaa8d445a8969f7172e27107492b80bd564090887"
 }

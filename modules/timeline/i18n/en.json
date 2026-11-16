@@ -2,5 +2,10 @@
   "page.feed_post": "Post",
   "problem.not_a_repost": "Only reposts are removed here; delete the post itself instead.",
   "problem.not_repostable": "Only public and members-only items can be reposted.",
-  "problem.pin_limit": "Unpin something first."
+  "problem.pin_limit": "Unpin something first.",
+  "timeline.notification.reposted.email.body": "Hi,\n\n{actor} reposted {title} on {site}.\n\n{link}",
+  "timeline.notification.reposted.email.subject": "{actor} reposted {title}",
+  "timeline.notification.reposted.label": "Someone reposts your content",
+  "timeline.notification.reposted.push.body": "{actor} reposted {title}",
+  "timeline.notification.reposted.push.title": "New repost"
 }

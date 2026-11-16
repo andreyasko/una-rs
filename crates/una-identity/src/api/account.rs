@@ -31,6 +31,26 @@ pub struct Account {
     pub email_verified: bool,
     pub locale: String,
     pub two_factor: bool,
+    /// Emails about activity (notifications by email), UNA's "receive
+    /// updates". Each kind of notification also has its own switch
+    /// (`/me/notification-settings`).
+    pub email_notifications: bool,
+    /// News and announcements from the site, UNA's "receive news".
+    pub email_news: bool,
+}
+
+impl From<service::AccountRow> for Account {
+    fn from(account: service::AccountRow) -> Self {
+        Self {
+            id: account.id,
+            email: account.email,
+            email_verified: account.email_verified,
+            locale: account.locale,
+            two_factor: account.totp_enabled,
+            email_notifications: account.email_notifications,
+            email_news: account.email_news,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -69,19 +89,53 @@ pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResu
     let csrf_token = (viewer.session_kind == SessionKind::Web)
         .then(|| state.ext::<Identity>().keys.csrf_token(viewer.session_id));
     Ok(Json(Me {
-        account: Account {
-            id: account.id,
-            email: account.email,
-            email_verified: account.email_verified,
-            locale: account.locale,
-            two_factor: account.totp_enabled,
-        },
+        account: account.into(),
         active_profile_id: viewer.profile_id,
         profiles,
         roles: viewer.roles,
         permissions,
         csrf_token,
     }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AccountUpdate {
+    /// Emails about activity; absent leaves it as it is.
+    pub email_notifications: Option<bool>,
+    /// News and announcements from the site; absent leaves it as it is.
+    pub email_news: Option<bool>,
+}
+
+/// Changes the account's email switches; answers the account.
+#[utoipa::path(
+    patch,
+    path = "/me",
+    tag = "account",
+    operation_id = "updateMe",
+    request_body = AccountUpdate,
+    responses((status = 200, body = Account)),
+)]
+pub(crate) async fn update_me(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(update): Json<AccountUpdate>,
+) -> ApiResult<Json<Account>> {
+    sqlx::query!(
+        "UPDATE accounts SET email_notifications = coalesce($2, email_notifications),
+                             email_news = coalesce($3, email_news), updated_at = now()
+         WHERE id = $1",
+        viewer.account_id.get(),
+        update.email_notifications,
+        update.email_news,
+    )
+    .execute(state.db().rw())
+    .await
+    .map_err(Error::from)?;
+    Ok(Json(
+        service::find_account(state.db(), viewer.account_id)
+            .await?
+            .into(),
+    ))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications SET read_at = now()\n         WHERE recipient_id = $1 AND read_at IS NULL AND channels & 1 <> 0\n           AND ($2::bigint[] IS NULL OR id = ANY($2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fbe7524dd65f834f17dde3505d098d0d7af80e0e49ef65696b4da24602ef3826"
+}

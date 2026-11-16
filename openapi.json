@@ -3483,6 +3483,124 @@
         ]
       }
     },
+    "/admin/notifications/defaults": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every kind of notification with the site's defaults for each channel.",
+        "operationId": "listNotificationDefaults",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationDefault"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes the site's defaults; answers them all as they are now. A\nchange back to what the module declares, and allowed, removes the\noverride.",
+        "operationId": "updateNotificationDefaults",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationDefaultsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationDefault"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
     "/admin/permissions": {
       "get": {
         "tags": [
@@ -14262,6 +14380,62 @@
             "$ref": "#/components/parameters/IfNoneMatch"
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Changes the account's email switches; answers the account.",
+        "operationId": "updateMe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/me/2fa/totp": {
@@ -15289,6 +15463,124 @@
         ]
       }
     },
+    "/me/notification-settings": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "How the acting profile gets each kind of notification: in the app, by\nemail and by push. A short list: one row per kind the site declares.",
+        "operationId": "getNotificationSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationSetting"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Turns kinds of notification on or off for the acting profile, channel\nby channel; answers the settings as they are now. A channel the kind\ndoesn't offer, or the site switched off, can't be chosen.",
+        "operationId": "updateNotificationSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationSetting"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
     "/me/password": {
       "post": {
         "tags": [
@@ -16306,7 +16598,7 @@
         "tags": [
           "notifications"
         ],
-        "summary": "The acting profile's notifications, most recently updated first.",
+        "summary": "The acting profile's notifications in the app, most recently updated first.",
         "operationId": "listNotifications",
         "parameters": [
           {
@@ -21047,7 +21339,9 @@
           "email",
           "email_verified",
           "locale",
-          "two_factor"
+          "two_factor",
+          "email_notifications",
+          "email_news"
         ],
         "properties": {
           "id": {
@@ -21064,6 +21358,14 @@
           },
           "two_factor": {
             "type": "boolean"
+          },
+          "email_notifications": {
+            "type": "boolean",
+            "description": "Emails about activity (notifications by email), UNA's \"receive\nupdates\". Each kind of notification also has its own switch\n(`/me/notification-settings`)."
+          },
+          "email_news": {
+            "type": "boolean",
+            "description": "News and announcements from the site, UNA's \"receive news\"."
           }
         }
       },
@@ -21079,6 +21381,25 @@
           },
           "email_verified": {
             "type": "boolean"
+          }
+        }
+      },
+      "AccountUpdate": {
+        "type": "object",
+        "properties": {
+          "email_notifications": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Emails about activity; absent leaves it as it is."
+          },
+          "email_news": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "News and announcements from the site; absent leaves it as it is."
           }
         }
       },
@@ -22289,6 +22610,78 @@
           },
           "new_password": {
             "type": "string"
+          }
+        }
+      },
+      "Channel": {
+        "type": "string",
+        "description": "Where a notification goes out.",
+        "enum": [
+          "in_app",
+          "email",
+          "push"
+        ]
+      },
+      "ChannelDefault": {
+        "type": "object",
+        "required": [
+          "channel",
+          "declared",
+          "enabled",
+          "allowed"
+        ],
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "declared": {
+            "type": "boolean",
+            "description": "What the module declares."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "The site's default, for profiles that chose nothing: the admin's\nchoice, or `declared`."
+          },
+          "allowed": {
+            "type": "boolean",
+            "description": "Whether it goes out on this channel at all. When it doesn't, no\nprofile gets it there, whatever it chose, and none can choose it."
+          }
+        }
+      },
+      "ChannelSetting": {
+        "type": "object",
+        "description": "One channel of a kind of notification, for one profile.",
+        "required": [
+          "channel",
+          "enabled",
+          "site_default",
+          "chosen",
+          "reachable",
+          "delivered"
+        ],
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "On for this profile: its own choice, or the site's default."
+          },
+          "site_default": {
+            "type": "boolean",
+            "description": "The site's default, which `enabled` follows until the profile chooses."
+          },
+          "chosen": {
+            "type": "boolean",
+            "description": "Whether `enabled` is the profile's own choice."
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "Whether what the channel needs besides the choice is there, so that\nit goes out when `enabled`. Email needs the account's notification\nemails on (`email_notifications` on `/me`), a confirmed address and\nan active account; push needs a device that takes it."
+          },
+          "delivered": {
+            "type": "boolean",
+            "description": "Whether notifications go out on it now: `enabled` and `reachable`."
           }
         }
       },
@@ -27211,6 +27604,153 @@
           }
         }
       },
+      "NotificationDefault": {
+        "type": "object",
+        "description": "A kind of notification with the site's defaults for each channel.",
+        "required": [
+          "kind",
+          "module",
+          "group",
+          "description",
+          "channels"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string",
+            "description": "The module that declares it."
+          },
+          "group": {
+            "$ref": "#/components/schemas/NotificationGroup"
+          },
+          "description": {
+            "type": "string",
+            "description": "What it's about, in English, for admins."
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelDefault"
+            },
+            "description": "The channels it may go out on, in order."
+          }
+        }
+      },
+      "NotificationDefaultChange": {
+        "type": "object",
+        "required": [
+          "kind",
+          "channel",
+          "enabled",
+          "allowed"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "The default for profiles that chose nothing."
+          },
+          "allowed": {
+            "type": "boolean",
+            "description": "`false` switches the channel off for the kind, for everyone."
+          }
+        }
+      },
+      "NotificationDefaultsUpdate": {
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationDefaultChange"
+            },
+            "description": "At most 200."
+          }
+        }
+      },
+      "NotificationGroup": {
+        "type": "string",
+        "description": "What a notification is about, as UNA groups its settings.",
+        "enum": [
+          "personal",
+          "following",
+          "context",
+          "other"
+        ]
+      },
+      "NotificationSetting": {
+        "type": "object",
+        "description": "A kind of notification as one profile gets it.",
+        "required": [
+          "kind",
+          "group",
+          "channels"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "For example `social.comment`. Its label is the catalog's\n`<module>.notification.<name>.label` (`social.notification.comment.label`)."
+          },
+          "group": {
+            "$ref": "#/components/schemas/NotificationGroup",
+            "description": "Which of UNA's groups it's shown in; each group's label is the\ncatalog's `notify.group.<group>`."
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelSetting"
+            },
+            "description": "The channels it may go out on that the site allows, in order."
+          }
+        }
+      },
+      "NotificationSettingChange": {
+        "type": "object",
+        "required": [
+          "kind",
+          "channel"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "On or off for this profile; `null` goes back to the site's default."
+          }
+        }
+      },
+      "NotificationSettingsUpdate": {
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationSettingChange"
+            },
+            "description": "At most 200."
+          }
+        }
+      },
       "OAuthClientInfo": {
         "type": "object",
         "description": "What the consent page shows of a client.",
@@ -29593,6 +30133,9 @@
             "$ref": "#/components/schemas/NotifyListBlock"
           },
           {
+            "$ref": "#/components/schemas/NotifySettingsBlock"
+          },
+          {
             "$ref": "#/components/schemas/PhotosListBlock"
           },
           {
@@ -29666,6 +30209,7 @@
             "layout.menu": "#/components/schemas/LayoutMenuBlock",
             "layout.text": "#/components/schemas/LayoutTextBlock",
             "notify.list": "#/components/schemas/NotifyListBlock",
+            "notify.settings": "#/components/schemas/NotifySettingsBlock",
             "photos.list": "#/components/schemas/PhotosListBlock",
             "photos.view": "#/components/schemas/PhotosViewBlock",
             "posts.list": "#/components/schemas/PostsListBlock",
@@ -33485,6 +34029,103 @@
           }
         }
       },
+      "NotifySettingsBlock": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "paged",
+          "design",
+          "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
+          "endpoint",
+          "data",
+          "error"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "notify.settings"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path the data came from, starting with `/api/v1` and with its\nquery; for paged blocks, fetch more by adding `cursor`."
+          },
+          "paged": {
+            "type": "boolean"
+          },
+          "data": {
+            "description": "The endpoint's response body: the block's first page.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NotificationSetting"
+            }
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockError",
+                "description": "Set instead of `data` when the endpoint failed; the rest of the page\nis unaffected."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "design": {
+            "$ref": "#/components/schemas/BlockDesign",
+            "description": "How it's drawn per screen (Studio's Pages builder)."
+          }
+        }
+      },
       "PhotosListBlock": {
         "type": "object",
         "required": [
@@ -36660,6 +37301,10 @@
     "notify.list": {
       "endpoint": "/notifications",
       "paged": true
+    },
+    "notify.settings": {
+      "endpoint": "/me/notification-settings",
+      "paged": false
     },
     "search.content": {
       "endpoint": "/search/content",

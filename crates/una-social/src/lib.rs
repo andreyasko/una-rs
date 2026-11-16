@@ -185,22 +185,42 @@ impl Module for SocialModule {
                 ]
             },
         ));
-        r.notification(una_kernel::PayloadSpec::new::<ReactionNote>(
-            "social.reacted",
-            "Someone reacted to the recipient's item.",
-        ));
-        r.notification(una_kernel::PayloadSpec::new::<una_kernel::NoData>(
-            "social.mentioned",
-            "Someone mentioned the recipient.",
-        ));
-        r.notification(una_kernel::PayloadSpec::new::<CommentNote>(
-            "social.comment",
-            "Someone commented on the recipient's item.",
-        ));
-        r.notification(una_kernel::PayloadSpec::new::<CommentNote>(
-            "social.reply",
-            "Someone replied to the recipient's comment.",
-        ));
+        r.notification(
+            una_kernel::NotificationSpec::new::<ReactionNote>(
+                "social.reacted",
+                "Someone reacted to the recipient's item.",
+            )
+            .group(una_kernel::NotificationGroup::Personal)
+            .email(true)
+            .push(true),
+        );
+        r.notification(
+            una_kernel::NotificationSpec::new::<una_kernel::NoData>(
+                "social.mentioned",
+                "Someone mentioned the recipient.",
+            )
+            .group(una_kernel::NotificationGroup::Personal)
+            .email(true)
+            .push(true),
+        );
+        r.notification(
+            una_kernel::NotificationSpec::new::<CommentNote>(
+                "social.comment",
+                "Someone commented on the recipient's item.",
+            )
+            .group(una_kernel::NotificationGroup::Personal)
+            .email(true)
+            .push(true),
+        );
+        r.notification(
+            una_kernel::NotificationSpec::new::<CommentNote>(
+                "social.reply",
+                "Someone replied to the recipient's comment.",
+            )
+            .group(una_kernel::NotificationGroup::Personal)
+            .email(true)
+            .push(true),
+        );
         r.routes(
             OpenApiRouter::new()
                 .merge(comments::routes())

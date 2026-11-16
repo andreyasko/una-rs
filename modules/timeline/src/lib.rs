@@ -287,10 +287,15 @@ impl Module for TimelineModule {
         r.cron("timeline.rank_hot", "0 */5 * * * *", RankHot);
         r.job::<TrimInboxes>();
         r.cron("timeline.trim_inboxes", "0 10 4 * * *", TrimInboxes);
-        r.notification(una_kernel::PayloadSpec::new::<RepostNote>(
-            "timeline.reposted",
-            "Someone reposted the recipient's item.",
-        ));
+        r.notification(
+            una_kernel::NotificationSpec::new::<RepostNote>(
+                "timeline.reposted",
+                "Someone reposted the recipient's item.",
+            )
+            .group(una_kernel::NotificationGroup::Personal)
+            .email(true)
+            .push(true),
+        );
         r.sync_type(una_kernel::PayloadSpec::of::<view::Activity>(
             "activity",
             "A feed activity, as `getActivity` answers it.",

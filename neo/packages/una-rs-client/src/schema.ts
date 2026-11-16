@@ -554,6 +554,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/notifications/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every kind of notification with the site's defaults for each channel. */
+        get: operations["listNotificationDefaults"];
+        /**
+         * Changes the site's defaults; answers them all as they are now. A
+         *     change back to what the module declares, and allowed, removes the
+         *     override.
+         */
+        put: operations["updateNotificationDefaults"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/permissions": {
         parameters: {
             query?: never;
@@ -2421,7 +2443,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Changes the account's email switches; answers the account. */
+        patch: operations["updateMe"];
         trace?: never;
     };
     "/me/2fa/totp": {
@@ -2662,6 +2685,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/notification-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the acting profile gets each kind of notification: in the app, by
+         *     email and by push. A short list: one row per kind the site declares.
+         */
+        get: operations["getNotificationSettings"];
+        /**
+         * Turns kinds of notification on or off for the acting profile, channel
+         *     by channel; answers the settings as they are now. A channel the kind
+         *     doesn't offer, or the site switched off, can't be chosen.
+         */
+        put: operations["updateNotificationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/password": {
         parameters: {
             query?: never;
@@ -2875,7 +2923,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The acting profile's notifications, most recently updated first. */
+        /** The acting profile's notifications in the app, most recently updated first. */
         get: operations["listNotifications"];
         put?: never;
         post?: never;
@@ -3753,10 +3801,24 @@ export interface components {
             email_verified: boolean;
             locale: string;
             two_factor: boolean;
+            /**
+             * @description Emails about activity (notifications by email), UNA's "receive
+             *     updates". Each kind of notification also has its own switch
+             *     (`/me/notification-settings`).
+             */
+            email_notifications: boolean;
+            /** @description News and announcements from the site, UNA's "receive news". */
+            email_news: boolean;
         };
         AccountEmail: {
             email: string;
             email_verified: boolean;
+        };
+        AccountUpdate: {
+            /** @description Emails about activity; absent leaves it as it is. */
+            email_notifications?: boolean | null;
+            /** @description News and announcements from the site; absent leaves it as it is. */
+            email_news?: boolean | null;
         };
         /**
          * @description Something a client does when a menu item is chosen.
@@ -4120,6 +4182,45 @@ export interface components {
         ChangePasswordRequest: {
             current_password: string;
             new_password: string;
+        };
+        /**
+         * @description Where a notification goes out.
+         * @enum {string}
+         */
+        Channel: "in_app" | "email" | "push";
+        ChannelDefault: {
+            channel: components["schemas"]["Channel"];
+            /** @description What the module declares. */
+            declared: boolean;
+            /**
+             * @description The site's default, for profiles that chose nothing: the admin's
+             *     choice, or `declared`.
+             */
+            enabled: boolean;
+            /**
+             * @description Whether it goes out on this channel at all. When it doesn't, no
+             *     profile gets it there, whatever it chose, and none can choose it.
+             */
+            allowed: boolean;
+        };
+        /** @description One channel of a kind of notification, for one profile. */
+        ChannelSetting: {
+            channel: components["schemas"]["Channel"];
+            /** @description On for this profile: its own choice, or the site's default. */
+            enabled: boolean;
+            /** @description The site's default, which `enabled` follows until the profile chooses. */
+            site_default: boolean;
+            /** @description Whether `enabled` is the profile's own choice. */
+            chosen: boolean;
+            /**
+             * @description Whether what the channel needs besides the choice is there, so that
+             *     it goes out when `enabled`. Email needs the account's notification
+             *     emails on (`email_notifications` on `/me`), a confirmed address and
+             *     an active account; push needs a device that takes it.
+             */
+            reachable: boolean;
+            /** @description Whether notifications go out on it now: `enabled` and `reachable`. */
+            delivered: boolean;
         };
         ChatAgent: {
             id: components["schemas"]["Id"];
@@ -5667,6 +5768,59 @@ export interface components {
             failed_jobs: number;
         };
         Notification: components["schemas"]["DiscussionsReplyNotification"] | components["schemas"]["GraphBefriendedNotification"] | components["schemas"]["GraphFollowedNotification"] | components["schemas"]["GraphFriendRequestedNotification"] | components["schemas"]["GroupsApprovedNotification"] | components["schemas"]["GroupsInvitedNotification"] | components["schemas"]["GroupsJoinRequestedNotification"] | components["schemas"]["InvitesJoinedNotification"] | components["schemas"]["SocialCommentNotification"] | components["schemas"]["SocialMentionedNotification"] | components["schemas"]["SocialReactedNotification"] | components["schemas"]["SocialReplyNotification"] | components["schemas"]["TimelineRepostedNotification"];
+        /** @description A kind of notification with the site's defaults for each channel. */
+        NotificationDefault: {
+            kind: string;
+            /** @description The module that declares it. */
+            module: string;
+            group: components["schemas"]["NotificationGroup"];
+            /** @description What it's about, in English, for admins. */
+            description: string;
+            /** @description The channels it may go out on, in order. */
+            channels: components["schemas"]["ChannelDefault"][];
+        };
+        NotificationDefaultChange: {
+            kind: string;
+            channel: components["schemas"]["Channel"];
+            /** @description The default for profiles that chose nothing. */
+            enabled: boolean;
+            /** @description `false` switches the channel off for the kind, for everyone. */
+            allowed: boolean;
+        };
+        NotificationDefaultsUpdate: {
+            /** @description At most 200. */
+            changes: components["schemas"]["NotificationDefaultChange"][];
+        };
+        /**
+         * @description What a notification is about, as UNA groups its settings.
+         * @enum {string}
+         */
+        NotificationGroup: "personal" | "following" | "context" | "other";
+        /** @description A kind of notification as one profile gets it. */
+        NotificationSetting: {
+            /**
+             * @description For example `social.comment`. Its label is the catalog's
+             *     `<module>.notification.<name>.label` (`social.notification.comment.label`).
+             */
+            kind: string;
+            /**
+             * @description Which of UNA's groups it's shown in; each group's label is the
+             *     catalog's `notify.group.<group>`.
+             */
+            group: components["schemas"]["NotificationGroup"];
+            /** @description The channels it may go out on that the site allows, in order. */
+            channels: components["schemas"]["ChannelSetting"][];
+        };
+        NotificationSettingChange: {
+            kind: string;
+            channel: components["schemas"]["Channel"];
+            /** @description On or off for this profile; `null` goes back to the site's default. */
+            enabled?: boolean | null;
+        };
+        NotificationSettingsUpdate: {
+            /** @description At most 200. */
+            changes: components["schemas"]["NotificationSettingChange"][];
+        };
         /** @description What the consent page shows of a client. */
         OAuthClientInfo: {
             id: string;
@@ -6321,7 +6475,7 @@ export interface components {
         ResolveRequest: {
             action: components["schemas"]["ReportResolution"];
         };
-        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
+        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["NotifySettingsBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
         ResolvedPage: {
             id: components["schemas"]["Id"];
             /** @description The pattern that matched, such as `/posts/{id}`. */
@@ -7642,6 +7796,40 @@ export interface components {
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
             data: components["schemas"]["Page_Notification"] | null;
+            error: components["schemas"]["BlockError"] | null;
+            /** @description How it's drawn per screen (Studio's Pages builder). */
+            design: components["schemas"]["BlockDesign"];
+        };
+        NotifySettingsBlock: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "notify.settings";
+            title: string;
+            title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
+             * @description The path the data came from, starting with `/api/v1` and with its
+             *     query; for paged blocks, fetch more by adding `cursor`.
+             */
+            endpoint: string | null;
+            paged: boolean;
+            /** @description The endpoint's response body: the block's first page. */
+            data: components["schemas"]["NotificationSetting"][] | null;
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
@@ -10738,6 +10926,72 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listNotificationDefaults: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDefault"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateNotificationDefaults: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationDefaultsUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDefault"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -16817,6 +17071,37 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    updateMe: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     startTotp: {
         parameters: {
             query?: never;
@@ -17436,6 +17721,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getNotificationSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSetting"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateNotificationSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSetting"][];
+                };
             };
             401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];

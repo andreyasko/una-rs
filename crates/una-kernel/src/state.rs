@@ -43,7 +43,7 @@ pub(crate) struct Inner {
     pub(crate) permissions: Vec<PermissionSpec>,
     pub(crate) blocks: Vec<BlockSpec>,
     pub(crate) forms: Vec<FormSpec>,
-    pub(crate) notifications: Vec<PayloadSpec>,
+    pub(crate) notifications: Vec<crate::notification::NotificationSpec>,
     pub(crate) sync_types: Vec<PayloadSpec>,
     pub(crate) problem_codes: Vec<&'static str>,
     pub(crate) extensions: Extensions,
@@ -134,7 +134,7 @@ impl AppState {
     }
 
     /// Every notification kind with the `data` it carries.
-    pub fn notifications(&self) -> &[PayloadSpec] {
+    pub fn notifications(&self) -> &[crate::notification::NotificationSpec] {
         &self.0.notifications
     }
 

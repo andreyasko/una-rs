@@ -1,0 +1,15 @@
+{
+  "notify.channel.email": "Email",
+  "notify.channel.in_app": "On site",
+  "notify.channel.push": "Push",
+  "notify.group.context": "Activity in spaces (groups, events, etc.) you follow",
+  "notify.group.following": "Activity by members and in discussions you follow",
+  "notify.group.other": "Other activity",
+  "notify.group.personal": "Activity related to you",
+  "notify.settings.email_news": "News and announcements from the site",
+  "notify.settings.email_notifications": "Email me about activity",
+  "notify.settings.email_off": "Notification emails are off for your account, so none of these go out by email.",
+  "notify.settings.email_unconfirmed": "Confirm your email address to get notifications by email.",
+  "notify.settings.emails": "Emails",
+  "notify.settings.push_none": "Push notifications start once you allow them in the app."
+}

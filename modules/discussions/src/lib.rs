@@ -195,10 +195,15 @@ impl Module for DiscussionsModule {
                 notify_subscribers(&state, e).await
             },
         );
-        r.notification(una_kernel::PayloadSpec::new::<DiscussionReplyNote>(
-            "discussions.reply",
-            "Someone replied in a discussion the recipient follows.",
-        ));
+        r.notification(
+            una_kernel::NotificationSpec::new::<DiscussionReplyNote>(
+                "discussions.reply",
+                "Someone replied in a discussion the recipient follows.",
+            )
+            .group(una_kernel::NotificationGroup::Following)
+            .email(true)
+            .push(true),
+        );
         r.routes(
             OpenApiRouter::new()
                 .merge(api::routes())
@@ -458,8 +463,9 @@ async fn notify_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> an
             break;
         };
         after = last.get();
-        for recipient in &batch {
-            let note = Note {
+        let notes = batch
+            .iter()
+            .map(|recipient| Note {
                 object_id: Some(target_id),
                 data: json!({ "comment_id": comment_id, "title": discussion.title }),
                 ..Note::new(
@@ -468,9 +474,9 @@ async fn notify_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> an
                     author_id,
                     format!("discussions.reply:{target_id}"),
                 )
-            };
-            una_notify::deliver(state, e.id, note).await?;
-        }
+            })
+            .collect();
+        una_notify::deliver_all(state, e.id, notes).await?;
         if batch.len() < FAN_OUT_BATCH as usize {
             break;
         }

@@ -29,6 +29,8 @@ function SettingsShell({ children }: { children: React.ReactNode }) {
         icon: GROUP_ICONS[group.key] ?? Settings2,
         href: `/settings/${encodeURIComponent(group.key)}`,
     }));
+    // Not a settings group: each kind of notification's defaults per channel.
+    sections.push({ id: 'notifications', title: 'Notifications', icon: Bell, href: '/settings/notifications' });
     const current = sections.find((s) => pathname === s.href)?.id;
     return (
         <AppFrame label="Settings sections" sections={sections} current={current}>

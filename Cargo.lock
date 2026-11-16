@@ -4586,6 +4586,7 @@ name = "una-notify"
 version = "0.6.0"
 dependencies = [
  "anyhow",
+ "arc-swap",
  "axum",
  "chrono",
  "futures",
@@ -4595,6 +4596,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tokio-util",
+ "una-admin",
  "una-content",
  "una-core",
  "una-db",

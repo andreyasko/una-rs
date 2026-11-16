@@ -1,5 +1,10 @@
 {
   "dashboard.discussions": "Discussions",
+  "discussions.notification.reply.email.body": "Hi,\n\n{actor} replied in {title}, a discussion you follow on {site}.\n\n{link}",
+  "discussions.notification.reply.email.subject": "{actor} replied in {title}",
+  "discussions.notification.reply.label": "New replies in discussions you follow",
+  "discussions.notification.reply.push.body": "{actor} replied in {title}",
+  "discussions.notification.reply.push.title": "New reply",
   "form.discussions.resolvable": "Resolvable",
   "form.discussions.title": "Topic",
   "problem.category_not_empty": "Move this category's discussions somewhere else first.",

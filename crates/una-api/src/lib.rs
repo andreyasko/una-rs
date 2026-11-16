@@ -58,11 +58,16 @@ pub fn app(kernel: &mut Kernel) -> Router {
     let config = state.config().clone();
     let (api, doc) = document(kernel.take_routes()).split_for_parts();
     let deprecations = layers::Deprecations::of(&doc);
+    let notifications: Vec<_> = state
+        .notifications()
+        .iter()
+        .map(|n| n.payload.clone())
+        .collect();
     let doc = spec::finish(
         doc,
         &spec::Declared {
             blocks: state.blocks(),
-            notifications: state.notifications(),
+            notifications: &notifications,
             sync_types: state.sync_types(),
             problem_codes: state.problem_codes(),
         },
@@ -141,7 +146,11 @@ pub fn admin_app(state: AppState) -> Router {
 /// type each block's `data` as that endpoint's response.
 pub fn openapi(registry: Registry) -> serde_json::Value {
     let blocks = registry.blocks().to_vec();
-    let notifications = registry.notifications().to_vec();
+    let notifications: Vec<_> = registry
+        .notifications()
+        .iter()
+        .map(|n| n.payload.clone())
+        .collect();
     let sync_types = registry.sync_types().to_vec();
     let problem_codes = registry.problem_codes().to_vec();
     spec::finish(

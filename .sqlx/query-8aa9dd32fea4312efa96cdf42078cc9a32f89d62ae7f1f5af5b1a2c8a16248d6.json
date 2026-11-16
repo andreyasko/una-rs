@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id AS \"id: Id\",\n                  (a.email_notifications AND a.email_verified_at IS NOT NULL AND a.status = 'active') AS \"email_ok!\",\n                  i.enabled AS \"in_app?\", e.enabled AS \"email?\", u.enabled AS \"push?\"\n           FROM profiles p\n           JOIN accounts a ON a.id = p.account_id\n           LEFT JOIN notification_prefs i ON i.profile_id = p.id AND i.kind = $2 AND i.channel = 'in_app'\n           LEFT JOIN notification_prefs e ON e.profile_id = p.id AND e.kind = $2 AND e.channel = 'email'\n           LEFT JOIN notification_prefs u ON u.profile_id = p.id AND u.kind = $2 AND u.channel = 'push'\n           WHERE p.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email_ok!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "in_app?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_prefs",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "email?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_prefs",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "push?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_prefs",
+            "name": "enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "8aa9dd32fea4312efa96cdf42078cc9a32f89d62ae7f1f5af5b1a2c8a16248d6"
+}

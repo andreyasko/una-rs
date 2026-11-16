@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notification_defaults (kind, channel, enabled, allowed)\n             SELECT * FROM unnest($1::text[], $2::text[], $3::bool[], $4::bool[])\n             ON CONFLICT (kind, channel) DO UPDATE\n             SET enabled = EXCLUDED.enabled, allowed = EXCLUDED.allowed, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "BoolArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0630a915b8aec162b218aa94838fcf30dd26e531443c20bdeddb93c8c65ed1f8"
+}

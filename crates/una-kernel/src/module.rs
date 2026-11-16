@@ -25,6 +25,7 @@ use crate::extension::{ChangeHook, ExtensionInit};
 use crate::jobs::{Job, JobEntry};
 use crate::layout::{BlockSpec, FormExtension, FormSpec};
 use crate::listener;
+use crate::notification::NotificationSpec;
 use crate::payload::PayloadSpec;
 use crate::permission::PermissionSpec;
 use crate::settings::{SettingsEntry, SettingsGroup};
@@ -124,7 +125,7 @@ pub struct Registry {
     pub(crate) gauges: Vec<(&'static str, GaugeSampler)>,
     pub(crate) blocks: Vec<BlockSpec>,
     pub(crate) forms: Vec<FormSpec>,
-    pub(crate) notifications: Vec<PayloadSpec>,
+    pub(crate) notifications: Vec<NotificationSpec>,
     pub(crate) sync_types: Vec<PayloadSpec>,
     pub(crate) problem_codes: Vec<&'static str>,
     pub(crate) config_sections: Vec<SectionSpec>,
@@ -211,6 +212,7 @@ impl Registry {
             });
         }
 
+        registry.check_notification_strings();
         if registry.errors.is_empty() {
             Ok(registry)
         } else {
@@ -236,7 +238,7 @@ impl Registry {
     }
 
     /// Every notification kind with the `data` it carries.
-    pub fn notifications(&self) -> &[PayloadSpec] {
+    pub fn notifications(&self) -> &[NotificationSpec] {
         &self.notifications
     }
 
@@ -265,6 +267,33 @@ impl Registry {
         self.routes
             .into_iter()
             .fold(OpenApiRouter::new(), |all, (_, routes)| all.merge(routes))
+    }
+
+    /// Every declared kind's English strings are in some module's catalog.
+    fn check_notification_strings(&mut self) {
+        let mut english = HashSet::new();
+        for (locale, json) in &self.translations {
+            if *locale != "en" {
+                continue;
+            }
+            if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(json) {
+                english.extend(map.into_iter().map(|(key, _)| key));
+            }
+        }
+        for spec in &self.notifications {
+            let missing: Vec<String> = spec
+                .required_strings()
+                .into_iter()
+                .filter(|key| !english.contains(key))
+                .collect();
+            if !missing.is_empty() {
+                self.errors.push(format!(
+                    "notification kind `{}` lacks its English strings: {}",
+                    spec.kind,
+                    missing.join(", ")
+                ));
+            }
+        }
     }
 
     fn add_job(&mut self, module: &str, kind: String, entry: JobEntry) {
@@ -573,9 +602,13 @@ impl Registrar<'_> {
         self.registry.blocks.push(spec);
     }
 
-    /// Declares a kind of notification and the `data` it carries. Kinds are
-    /// in the module's namespace: `social.comment`.
-    pub fn notification(&mut self, mut spec: PayloadSpec) {
+    /// Declares a kind of notification: the `data` it carries, its group
+    /// and the channels it may go out on. Kinds are in the module's
+    /// namespace: `social.comment`. Its English strings (its label, and
+    /// the wording of its email and push if it offers them; see
+    /// [`NotificationSpec::required_strings`]) must be in the catalog,
+    /// or the registry isn't built.
+    pub fn notification(&mut self, mut spec: NotificationSpec) {
         if !self.owns(spec.kind) || spec.kind == self.module {
             self.registry.errors.push(format!(
                 "notification kind `{}` must start with `{}.`",
@@ -595,7 +628,7 @@ impl Registrar<'_> {
             ));
             return;
         }
-        spec.module = self.module;
+        spec.payload.module = self.module;
         self.registry.notifications.push(spec);
     }
 

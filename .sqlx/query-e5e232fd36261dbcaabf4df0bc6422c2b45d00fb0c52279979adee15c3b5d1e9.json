@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts SET email_notifications = coalesce($2, email_notifications),\n                             email_news = coalesce($3, email_news), updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e5e232fd36261dbcaabf4df0bc6422c2b45d00fb0c52279979adee15c3b5d1e9"
+}

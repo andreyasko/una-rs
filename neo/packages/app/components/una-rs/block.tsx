@@ -26,6 +26,7 @@ import { lucide } from 'app/lib/una-rs/page';
 import { AgentChat } from './agent-chat';
 import { ActivityCard, AttendeeItem, CommentItem, DiscussionCard, EventCard, GroupCard, HitCard, InviteItem, NotificationItem, PostCard, ProfileCard } from './cards';
 import { SessionsView } from './sessions';
+import { NotificationSettingsView } from './notification-settings';
 import { FormBlock } from './form';
 import { ProfileInfoView } from './profile-info';
 import { RsListBlock, RsShowcaseRow } from './list-block';
@@ -286,6 +287,7 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'albums.view': view<'albums.view'>(AlbumView),
     'agents.chat': view<'agents.chat'>(AgentChat),
     'identity.sessions': view<'identity.sessions'>(SessionsView),
+    'notify.settings': view<'notify.settings'>(NotificationSettingsView),
     'fields.profile_info': view<'fields.profile_info'>(ProfileInfoView),
 };
 

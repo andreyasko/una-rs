@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"count!\" FROM notifications WHERE recipient_id = $1 AND read_at IS NULL",
+  "query": "SELECT count(*) AS \"count!\" FROM notifications\n           WHERE recipient_id = $1 AND read_at IS NULL AND channels & 1 <> 0",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "b52fcafa7133316263ec6c879bebe5e62b8d2e57d2ece830a6f1d1e9e3f2c95b"
+  "hash": "1dae502e5fc50930d114676fe6a27dcf30ac771df78f5ec43fae8b0e2e2ae9d7"
 }

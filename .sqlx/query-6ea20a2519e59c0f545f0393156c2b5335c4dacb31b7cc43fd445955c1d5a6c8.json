@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notification_prefs (profile_id, kind, channel, enabled)\n             SELECT $1, kind, channel, enabled FROM unnest($2::text[], $3::text[], $4::bool[]) AS c (kind, channel, enabled)\n             ON CONFLICT (profile_id, kind, channel) DO UPDATE SET enabled = EXCLUDED.enabled",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray",
+        "TextArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6ea20a2519e59c0f545f0393156c2b5335c4dacb31b7cc43fd445955c1d5a6c8"
+}

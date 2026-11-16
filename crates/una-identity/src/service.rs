@@ -114,6 +114,8 @@ pub struct AccountRow {
     pub status: AccountStatus,
     pub locale: String,
     pub totp_enabled: bool,
+    pub email_notifications: bool,
+    pub email_news: bool,
 }
 
 pub async fn find_account_by_email(db: &Db, email: &str) -> Result<Option<AccountRow>> {
@@ -122,7 +124,8 @@ pub async fn find_account_by_email(db: &Db, email: &str) -> Result<Option<Accoun
         r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                   a.password_hash, a.status AS "status: AccountStatus", a.locale,
                   EXISTS (SELECT 1 FROM totp_credentials t
-                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS "totp_enabled!"
+                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS "totp_enabled!",
+                  a.email_notifications, a.email_news
            FROM accounts a WHERE a.email = ($1::text)::citext"#,
         email.trim(),
     )
@@ -136,7 +139,8 @@ pub(crate) async fn find_account(db: &Db, id: Id) -> Result<AccountRow> {
         r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
                   a.password_hash, a.status AS "status: AccountStatus", a.locale,
                   EXISTS (SELECT 1 FROM totp_credentials t
-                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS "totp_enabled!"
+                          WHERE t.account_id = a.id AND t.enabled_at IS NOT NULL) AS "totp_enabled!",
+                  a.email_notifications, a.email_news
            FROM accounts a WHERE a.id = $1"#,
         id.get(),
     )

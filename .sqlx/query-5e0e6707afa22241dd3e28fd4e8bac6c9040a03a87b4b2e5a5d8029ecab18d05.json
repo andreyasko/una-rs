@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\" FROM field_defs WHERE deleted_at IS NOT NULL ORDER BY id LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5e0e6707afa22241dd3e28fd4e8bac6c9040a03a87b4b2e5a5d8029ecab18d05"
+}

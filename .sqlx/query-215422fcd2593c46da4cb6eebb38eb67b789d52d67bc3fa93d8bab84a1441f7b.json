@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM field_defs d JOIN profile_field_values v ON v.field_id = d.id\n               WHERE d.list_key = $1 AND d.deleted_at IS NULL AND v.t = $2\n                 AND octet_length(v.t) <= 256\n           ) AS \"used!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "215422fcd2593c46da4cb6eebb38eb67b789d52d67bc3fa93d8bab84a1441f7b"
+}

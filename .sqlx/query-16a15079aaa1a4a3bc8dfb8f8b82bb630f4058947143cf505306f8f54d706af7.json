@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE field_list_values l SET position = (u.n - 1)::integer\n         FROM UNNEST($2::text[]) WITH ORDINALITY AS u(v, n)\n         WHERE l.list_key = $1 AND l.value = u.v AND l.position <> (u.n - 1)::integer",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "16a15079aaa1a4a3bc8dfb8f8b82bb630f4058947143cf505306f8f54d706af7"
+}

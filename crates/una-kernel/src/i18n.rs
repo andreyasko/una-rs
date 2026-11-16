@@ -131,6 +131,62 @@ impl I18n {
         merged
     }
 
+    /// What `key` says in `locale` as written, overrides and fallbacks
+    /// applied and its arguments left as `{name}`; `None` when nothing
+    /// defines it, where [`I18n::translate`] would answer the key.
+    pub fn message(&self, locale: &str, key: &str) -> Option<String> {
+        let locale = normalize(locale);
+        let overrides = self.overrides.load();
+        self.fallbacks(&locale).find_map(|l| {
+            overrides
+                .get(l)
+                .and_then(|c| c.get(key))
+                .or_else(|| self.builtin.get(l).and_then(|c| c.get(key)))
+                .cloned()
+        })
+    }
+
+    /// Checks an override of a label its caller vouches for, such as a
+    /// custom profile field's, which no built-in catalog need define: the
+    /// locale is one the site serves, and the message is 1 to `max_chars`
+    /// characters with every `{` doubled (a label takes no arguments).
+    /// Answers the locale as it's stored; problems are under `path`.
+    pub fn check_label(
+        &self,
+        path: &str,
+        locale: &str,
+        message: &str,
+        max_chars: usize,
+    ) -> Result<String, Vec<FieldError>> {
+        let normalized = normalize(locale);
+        let problem = if !well_formed_locale(&normalized) {
+            Some((
+                "invalid_locale",
+                "A BCP 47 language tag, for example `en` or `pt-BR`.".to_owned(),
+            ))
+        } else if !self.has_locale(&normalized) {
+            Some((
+                "unserved_locale",
+                "The site has no messages in that language.".to_owned(),
+            ))
+        } else if message.trim().is_empty() {
+            Some(("required", "Write the text.".to_owned()))
+        } else if message.chars().count() > max_chars.min(MAX_MESSAGE_CHARS) {
+            Some(("too_long", format!("At most {max_chars} characters.")))
+        } else if !arguments(message).is_some_and(|used| used.is_empty()) {
+            Some((
+                "invalid_placeholder",
+                "A label takes no arguments: write a literal brace as `{{`.".to_owned(),
+            ))
+        } else {
+            None
+        };
+        match problem {
+            Some((code, text)) => Err(vec![FieldError::new(path, code, text)]),
+            None => Ok(normalized),
+        }
+    }
+
     /// The message the binary ships for `key` in `locale`, fallbacks
     /// applied: what the key says without overrides.
     pub fn builtin_message(&self, locale: &str, key: &str) -> Option<&str> {
@@ -548,6 +604,42 @@ mod tests {
             "Hello, Ana!"
         );
         assert_eq!(i18n.translate("en", "unknown.key", &[]), "unknown.key");
+    }
+
+    /// What a key says as written, overrides first, and `None` for a key
+    /// nothing defines rather than the key itself.
+    #[test]
+    fn a_message_is_its_template_or_nothing() {
+        let i18n = overridden(&[("de", "only_en", "Nur Englisch")]);
+        assert_eq!(i18n.message("de-AT", "greet").unwrap(), "Servus, {name}!");
+        assert_eq!(i18n.message("de", "only_en").unwrap(), "Nur Englisch");
+        assert_eq!(i18n.message("fr", "only_en").unwrap(), "English");
+        assert_eq!(i18n.message("en", "unknown.key"), None);
+    }
+
+    /// A label a caller vouches for needs no built-in key, but a served
+    /// locale, words, and no arguments.
+    #[test]
+    fn labels_need_a_served_locale_and_no_arguments() {
+        let i18n = i18n();
+        assert_eq!(
+            i18n.check_label("labels.de-AT", "de-AT", "Stadt", 200)
+                .unwrap(),
+            "de-at"
+        );
+        let code = |locale: &str, message: &str| {
+            i18n.check_label("labels.x", locale, message, 10)
+                .unwrap_err()
+                .remove(0)
+                .code
+        };
+        assert_eq!(code("fr", "Ville"), "unserved_locale");
+        assert_eq!(code("e!", "City"), "invalid_locale");
+        assert_eq!(code("en", "  "), "required");
+        assert_eq!(code("en", "Much too long"), "too_long");
+        assert_eq!(code("en", "Code {x}"), "invalid_placeholder");
+        assert_eq!(code("en", "Open {"), "invalid_placeholder");
+        assert!(i18n.check_label("labels.x", "en", "a {{b}}", 10).is_ok());
     }
 
     #[test]

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO jobs (id, kind, payload, max_attempts) VALUES (1, 'fields.purge_deleted', 'null', 3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2548949e116f910a017b7c4d452a7cec30dc2d4fa57229518203c49f3c4dda15"
+}

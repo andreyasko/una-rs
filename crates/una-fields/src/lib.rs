@@ -21,11 +21,17 @@
 //!   `searchable` when written, which goes stale when a definition changes:
 //!   search by field (F6) must go by [`FieldDef::searchable_with`], and
 //!   must match only public values for guests, never members-only ones.
+//! - Admins add, change, order and delete fields and lists (`admin`):
+//!   types change only within UNA's related types, values are never
+//!   converted (a change they wouldn't fit is refused), standard fields
+//!   may be hidden but not deleted, and a deleted field is a tombstone
+//!   whose values a job removes in batches before the definition goes.
 //! - The profile forms (`identity.register`, `identity.new_profile`,
 //!   `identity.profile`) gain the fields when they are served, with the
 //!   profile's values and audiences in the edit form: all of them for its
 //!   owner, and for staff who may edit it only those they may see.
 
+mod admin;
 mod api;
 mod defs;
 mod forms;
@@ -38,6 +44,7 @@ use una_kernel::{
     AppState, BlockSpec, ItemParams, Manifest, Module, PermissionSpec, Registrar, roles,
 };
 
+pub use admin::{MAX_LIST_VALUES, MAX_LISTS};
 pub use api::{FieldChoice, ProfileField};
 pub use defs::{
     Definitions, FieldDef, FieldDisplay, FieldForm, FieldRules, FieldType, ListValues, MAX_CHOICES,
@@ -119,6 +126,11 @@ impl Module for FieldsModule {
             quota: None,
         });
         r.routes(api::routes());
+        r.routes(admin::routes());
+        r.job::<admin::PurgeField>();
+        r.job::<admin::PurgeDeleted>();
+        // Fields whose purge gave up, daily.
+        r.cron("fields.purge_deleted", "0 50 3 * * *", admin::PurgeDeleted);
         r.translations("en", include_str!("../i18n/en.json"));
     }
 }

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM field_defs WHERE name = 'motto')\n                + (SELECT count(*) FROM i18n_messages WHERE key = 'form.fields.motto') AS \"n!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fb7b6372b90e1338ebfcd3a02e03233b0ffc85da02d816cf6d149d3263acb477"
+}

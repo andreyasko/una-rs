@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO field_defs (id, form, name, type, module, deleted_at) VALUES\n             (900, 'person', 'motto', 'text', 'custom', now()),\n             (901, 'organization', 'motto', 'text', 'custom', now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "3a0b0a6d2d0671937c4b241d05c0ed15236beec9a83c04b74dbb12cf4a820886"
+}

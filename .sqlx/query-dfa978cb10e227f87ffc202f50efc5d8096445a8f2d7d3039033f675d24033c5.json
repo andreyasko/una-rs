@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO i18n_messages (locale, key, message, source) VALUES ('en', 'form.fields.motto', 'Motto', 'admin')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "dfa978cb10e227f87ffc202f50efc5d8096445a8f2d7d3039033f675d24033c5"
+}

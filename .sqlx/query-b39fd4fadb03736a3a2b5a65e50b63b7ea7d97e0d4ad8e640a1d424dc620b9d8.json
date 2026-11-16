@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM field_list_values o\n                   WHERE o.list_key = $3\n                     AND NOT EXISTS (SELECT 1 FROM field_list_values n\n                                     WHERE n.list_key = $2 AND n.value = o.value)\n                     AND EXISTS (SELECT 1 FROM profile_field_values v\n                                 WHERE v.field_id = $1 AND v.t = o.value\n                                   AND octet_length(v.t) <= 256)\n               ) AS \"off!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "off!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b39fd4fadb03736a3a2b5a65e50b63b7ea7d97e0d4ad8e640a1d424dc620b9d8"
+}

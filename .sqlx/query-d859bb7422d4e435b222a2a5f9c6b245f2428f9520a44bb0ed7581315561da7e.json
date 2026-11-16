@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM i18n_messages WHERE key = $1 OR starts_with(key, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d859bb7422d4e435b222a2a5f9c6b245f2428f9520a44bb0ed7581315561da7e"
+}

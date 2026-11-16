@@ -2315,6 +2315,1483 @@
         ]
       }
     },
+    "/admin/fields": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "A kind of profile's fields in display order, at most 100, with their\nlabels and help in each language the site has.",
+        "operationId": "listAdminFields",
+        "parameters": [
+          {
+            "name": "form",
+            "in": "query",
+            "description": "Which profiles' fields.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Which profiles a field belongs to.",
+              "enum": [
+                "person",
+                "organization"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFields"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a field to a kind of profile, after its others. Its label and\nhelp are the site's wording of `form.fields.<name>` and its `.help`.",
+        "operationId": "createField",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewField"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminField"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`field_name_taken`: the form has a field of that name, or had one whose values are still being removed. `field_name_in_other_form`: the other kind of profile has a field of that name (both would share its label). `field_limit`: the form has 100 fields.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: `name` (`invalid_name`), `list` (`required`, `not_a_choice_field`, `unknown_list`), `rules` (`invalid_rules`), `unique` (`not_allowed`), `visible_to` (`invalid_roles`, `unknown_role`), `labels.<locale>` and `help.<locale>` (`unserved_locale` unless the tag is one of the site's `locales`, `duplicate`, `required`, `too_long`, `invalid_placeholder`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/admin/fields/lists": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every list, by key, at most 200: how many values each has and which\nfields draw from it.",
+        "operationId": "listFieldLists",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLists"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a list for choice fields to draw from.",
+        "operationId": "createFieldList",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewList"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminListDetail"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`field_list_taken`: a list has that key. `field_list_limit`: the site has 200 lists.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: `key` (`invalid_key`), `values` (`too_many`), `values[i].value` (`invalid_value`, `duplicate`), and labels as `createField`'s.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/admin/fields/lists/{key}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One list with its values in order and their labels.",
+        "operationId": "getFieldList",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminListDetail"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a list the site added, with its values. A list a field draws\nfrom, deleted or not yet gone, stays.",
+        "operationId": "deleteFieldList",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`standard_field_list`: one of UNA's lists. `field_list_in_use`: a field draws from it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a list's name.",
+        "operationId": "updateFieldList",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminListDetail"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "422": {
+            "description": "`invalid_input`: labels as `createField`'s.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/fields/lists/{key}/order": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Puts a list's values in a new order.",
+        "operationId": "reorderFieldListValues",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminListDetail"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "422": {
+            "description": "`invalid_input`: `values` (`mismatch`) unless it names every value of the list once.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/fields/lists/{key}/values": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a value to the end of a list.",
+        "operationId": "addFieldListValue",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewListValue"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminListDetail"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`field_list_value_taken`: the list has that value. `field_list_value_limit`: it has 200 or more.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: `value` (`invalid_value`), and labels as `createField`'s.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/fields/lists/{key}/values/{value}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Removes a value from a list. One a profile has chosen, in a field not\ndeleted, stays: change those profiles first.",
+        "operationId": "deleteFieldListValue",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "value",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`field_list_value_in_use`: a profile has chosen it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a value's words.",
+        "operationId": "updateFieldListValue",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "value",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminListDetail"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "422": {
+            "description": "`invalid_input`: labels as `createField`'s.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/fields/order": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Puts a kind of profile's fields in a new order; answers them in it.",
+        "operationId": "reorderFields",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFields"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: `fields` (`mismatch`) unless it names every field of the form once.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/admin/fields/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One field, as [`list_fields`] has it.",
+        "operationId": "getAdminField",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminField"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a field the site added. Forms and profiles drop it at once; its\nvalues are removed in the background, and its name is free again once\nthey are.",
+        "operationId": "deleteField",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`standard_field`: one of UNA's standard fields, which may be hidden instead.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a field. Standard fields may be changed too, and hidden by\nclearing their displays. The name and whether values are unique stay.",
+        "operationId": "updateField",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminField"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`field_values_dont_fit`: some profile's value doesn't fit the new type or list.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: `type` (`unrelated_type`), and the problems of `createField`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/admin/i18n": {
       "get": {
         "tags": [
@@ -21837,6 +23314,298 @@
           }
         }
       },
+      "AdminField": {
+        "type": "object",
+        "description": "A field as admins see and change it.",
+        "required": [
+          "id",
+          "form",
+          "name",
+          "type",
+          "types",
+          "rules",
+          "rules_invalid",
+          "required",
+          "unique",
+          "displays",
+          "visible_to",
+          "audience_default",
+          "audience_choosable",
+          "searchable",
+          "position",
+          "module",
+          "standard",
+          "label_key",
+          "labels",
+          "help",
+          "list"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "form": {
+            "$ref": "#/components/schemas/FieldForm"
+          },
+          "name": {
+            "type": "string",
+            "description": "Fixed once the field is made."
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldType"
+            },
+            "description": "The types it may change to, its own first: UNA's related types."
+          },
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The list a choice field draws from."
+          },
+          "rules": {
+            "$ref": "#/components/schemas/FieldRules",
+            "description": "What it checks; none where `rules_invalid`."
+          },
+          "rules_invalid": {
+            "type": "boolean",
+            "description": "The stored rules don't decode (written by hand or by an older\nimporter): the server leaves the field out of forms and profiles\nuntil a change sends `rules` again."
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "unique": {
+            "type": "boolean",
+            "description": "No two profiles may have the same value. Fixed once the field is made."
+          },
+          "displays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDisplay"
+            },
+            "description": "Where it appears; none: hidden."
+          },
+          "visible_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles that see it in profiles' information and on cards; none:\neveryone who may see the value."
+          },
+          "audience_default": {
+            "$ref": "#/components/schemas/FieldAudience"
+          },
+          "audience_choosable": {
+            "type": "boolean"
+          },
+          "searchable": {
+            "type": "boolean"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "module": {
+            "type": "string",
+            "description": "`identity` for UNA's standard fields, `custom` for the site's own."
+          },
+          "standard": {
+            "type": "boolean",
+            "description": "A standard field: it may be hidden, not deleted."
+          },
+          "label_key": {
+            "type": "string",
+            "description": "`form.fields.<name>`; the help line is `<label_key>.help`."
+          },
+          "labels": {
+            "type": "object",
+            "description": "The label in each language the site has, as the site shows it.\nA language with no words for it is left out.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "help": {
+            "type": "object",
+            "description": "The help line in each language, likewise.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AdminFields": {
+        "type": "object",
+        "description": "A kind of profile's fields, with the languages they may be worded in.",
+        "required": [
+          "locales",
+          "fields"
+        ],
+        "properties": {
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The languages the site has, its default first: those `labels` and\n`help` may be written in."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminField"
+            },
+            "description": "In display order, at most 100."
+          }
+        }
+      },
+      "AdminList": {
+        "type": "object",
+        "description": "A list of choices, as admins see it.",
+        "required": [
+          "key",
+          "module",
+          "standard",
+          "label_key",
+          "labels",
+          "size",
+          "used_by",
+          "being_deleted"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string",
+            "description": "`identity` for the standard lists, `custom` for the site's own."
+          },
+          "standard": {
+            "type": "boolean",
+            "description": "A standard list: its values may change, the list stays."
+          },
+          "label_key": {
+            "type": "string",
+            "description": "`list.<key>`: the list's own name."
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many values it has."
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The fields that draw from it, as `<form>.<name>`, deleted ones\nwhose values aren't gone yet included: each holds the list."
+          },
+          "being_deleted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of `used_by` being deleted, which let go once their values are gone."
+          }
+        }
+      },
+      "AdminListDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AdminList"
+          },
+          {
+            "type": "object",
+            "required": [
+              "values"
+            ],
+            "properties": {
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminListValue"
+                },
+                "description": "In order."
+              }
+            }
+          }
+        ],
+        "description": "A list with its values."
+      },
+      "AdminListValue": {
+        "type": "object",
+        "required": [
+          "value",
+          "position",
+          "label_key",
+          "labels"
+        ],
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "What profiles store and clients send; fixed once added."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "label_key": {
+            "type": "string",
+            "description": "`list.<key>.<value>`."
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AdminLists": {
+        "type": "object",
+        "description": "The site's lists, with the languages they may be worded in.",
+        "required": [
+          "locales",
+          "lists"
+        ],
+        "properties": {
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The languages the site has, its default first."
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminList"
+            },
+            "description": "By key, at most 200."
+          }
+        }
+      },
       "AgentChanges": {
         "type": "object",
         "properties": {
@@ -22455,6 +24224,18 @@
             "type": "string",
             "description": "Where to send the browser: the client's redirect URI with a `code`\n(or an `error`) and the `state`."
           }
+        }
+      },
+      "BTreeMap": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "propertyNames": {
+          "type": "string"
         }
       },
       "BlockDefinition": {
@@ -24585,6 +26366,14 @@
           }
         }
       },
+      "FieldForm": {
+        "type": "string",
+        "description": "Which profiles a field belongs to.",
+        "enum": [
+          "person",
+          "organization"
+        ]
+      },
       "FieldHint": {
         "type": "object",
         "required": [
@@ -24736,6 +26525,25 @@
           }
         }
       },
+      "FieldOrder": {
+        "type": "object",
+        "required": [
+          "form",
+          "fields"
+        ],
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/FieldForm"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Every field of the form, each once, in the order they are to show."
+          }
+        }
+      },
       "FieldRules": {
         "type": "object",
         "description": "Checks on a field's values. Each applies to some types only; rules a\ntype can't have make the definition invalid rather than ignored.",
@@ -24832,18 +26640,7 @@
             "minimum": 0
           }
         },
-        "additionalProperties": false,
-        "required": [
-          "min_length",
-          "max_length",
-          "pattern",
-          "min",
-          "max",
-          "min_age",
-          "max_age",
-          "min_choices",
-          "max_choices"
-        ]
+        "additionalProperties": false
       },
       "FieldType": {
         "type": "string",
@@ -24862,6 +26659,117 @@
           "checkboxes",
           "range"
         ]
+      },
+      "FieldUpdate": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldType",
+                "description": "One of the field's `types`. A date and a date and time are stored\napart: changing between them is refused while the field has values."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Another list, for a choice field; refused while a value isn't on it."
+          },
+          "rules": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRules",
+                "description": "Replaces the rules. Values already given aren't checked again;\nthe next edit of each is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "displays": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FieldDisplay"
+            },
+            "description": "None hides the field."
+          },
+          "visible_to": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "audience_default": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldAudience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience_choosable": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "searchable": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "labels": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BTreeMap",
+                "description": "The label by language; `null` for a language goes back to the\nbuilt-in words, where there are any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "help": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BTreeMap",
+                "description": "The help line by language, as `labels`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "FieldValue": {
         "oneOf": [
@@ -26028,6 +27936,19 @@
           "adaptive"
         ]
       },
+      "LabelsUpdate": {
+        "type": "object",
+        "required": [
+          "labels"
+        ],
+        "properties": {
+          "labels": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "Words by language; `null` for a language goes back to the built-in\nwords, where there are any."
+          }
+        },
+        "additionalProperties": false
+      },
       "LastReply": {
         "type": "object",
         "required": [
@@ -26236,6 +28157,22 @@
           "ready",
           "failed"
         ]
+      },
+      "ListOrder": {
+        "type": "object",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every value of the list, each once, in the order they are to show."
+          }
+        },
+        "additionalProperties": false
       },
       "ListUpdate": {
         "type": "object",
@@ -27308,6 +29245,93 @@
           }
         }
       },
+      "NewField": {
+        "type": "object",
+        "required": [
+          "form",
+          "name",
+          "type"
+        ],
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/FieldForm"
+          },
+          "name": {
+            "type": "string",
+            "description": "`^[a-z][a-z0-9_]{0,31}$`, fixed once made; a deleted field's name\nis free again only once its values are gone."
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The list of a choice field (select, radio, multi_select, checkboxes)."
+          },
+          "rules": {
+            "$ref": "#/components/schemas/FieldRules"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "unique": {
+            "type": "boolean",
+            "description": "No two profiles may have the same value (text, number, date and\nsingle choice fields)."
+          },
+          "displays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDisplay"
+            }
+          },
+          "visible_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "audience_default": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldAudience",
+                "description": "Public unless given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience_choosable": {
+            "type": "boolean"
+          },
+          "searchable": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "object",
+            "description": "The label by language (`en`), at most 200 characters each.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "help": {
+            "type": "object",
+            "description": "The help line by language, at most 1,000 characters each.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "NewFiles": {
         "type": "object",
         "description": "Files to add, one for each upload.",
@@ -27417,6 +29441,59 @@
             "description": "Email the invitation here; without one, share the link yourself."
           }
         }
+      },
+      "NewList": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "`^[A-Za-z][A-Za-z0-9_]{0,63}$`, fixed once made."
+          },
+          "labels": {
+            "type": "object",
+            "description": "The list's name by language.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewListValue"
+            },
+            "description": "Its first values, in order; at most 200."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewListValue": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "`^[A-Za-z0-9_-]{1,64}$`: what profiles store, fixed once added."
+          },
+          "labels": {
+            "type": "object",
+            "description": "Its words by language.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "NewMessage": {
         "type": "object",
@@ -29666,7 +31743,17 @@
           "event_ended",
           "event_full",
           "event_not_published",
+          "field_limit",
+          "field_list_in_use",
+          "field_list_limit",
+          "field_list_taken",
+          "field_list_value_in_use",
+          "field_list_value_limit",
+          "field_list_value_taken",
+          "field_name_in_other_form",
+          "field_name_taken",
           "field_value_taken",
+          "field_values_dont_fit",
           "gone",
           "group_limit",
           "handle_taken",
@@ -29724,6 +31811,8 @@
           "slug_taken",
           "spam",
           "staff_role",
+          "standard_field",
+          "standard_field_list",
           "storage_full",
           "system_page",
           "system_page_path",

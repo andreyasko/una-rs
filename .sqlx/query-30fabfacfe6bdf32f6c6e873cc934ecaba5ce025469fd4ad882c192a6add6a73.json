@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM i18n_messages\n             WHERE key = ANY($1) AND NOT EXISTS (SELECT 1 FROM field_defs WHERE name = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "30fabfacfe6bdf32f6c6e873cc934ecaba5ce025469fd4ad882c192a6add6a73"
+}

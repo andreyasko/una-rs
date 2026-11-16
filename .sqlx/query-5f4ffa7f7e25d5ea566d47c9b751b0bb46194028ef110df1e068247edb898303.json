@@ -1,0 +1,241 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE field_defs\n           SET type = $2, list_key = $3, rules = $4, required = $5, displays = $6, visible_to = $7,\n               audience_default = ($8::text)::audience, audience_choosable = $9, searchable = $10,\n               position = $11, updated_at = now()\n           WHERE id = $1\n           RETURNING id AS \"id: Id\", form, name, type AS \"field_type: FieldType\", list_key, rules,\n                     required, unique_values, displays, visible_to,\n                     audience_default::text AS \"audience_default!\", audience_choosable, searchable,\n                     position, module",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "form",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "form"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "field_type: FieldType",
+        "type_info": {
+          "Custom": {
+            "name": "field_type",
+            "kind": {
+              "Enum": [
+                "text",
+                "textarea",
+                "rich_text",
+                "number",
+                "date",
+                "datetime",
+                "boolean",
+                "select",
+                "radio",
+                "multi_select",
+                "checkboxes",
+                "range"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "list_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "list_key"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "rules",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "rules"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "required",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "required"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "unique_values",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "unique_values"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "displays",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "displays"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "visible_to",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "visible_to"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "audience_default!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "audience_choosable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "audience_choosable"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "searchable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "searchable"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "module",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "module"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        {
+          "Custom": {
+            "name": "field_type",
+            "kind": {
+              "Enum": [
+                "text",
+                "textarea",
+                "rich_text",
+                "number",
+                "date",
+                "datetime",
+                "boolean",
+                "select",
+                "radio",
+                "multi_select",
+                "checkboxes",
+                "range"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Jsonb",
+        "Bool",
+        "TextArray",
+        "TextArray",
+        "Text",
+        "Bool",
+        "Bool",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5f4ffa7f7e25d5ea566d47c9b751b0bb46194028ef110df1e068247edb898303"
+}

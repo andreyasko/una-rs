@@ -366,6 +366,171 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A kind of profile's fields in display order, at most 100, with their
+         *     labels and help in each language the site has.
+         */
+        get: operations["listAdminFields"];
+        put?: never;
+        /**
+         * Adds a field to a kind of profile, after its others. Its label and
+         *     help are the site's wording of `form.fields.<name>` and its `.help`.
+         */
+        post: operations["createField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/fields/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every list, by key, at most 200: how many values each has and which
+         *     fields draw from it.
+         */
+        get: operations["listFieldLists"];
+        put?: never;
+        /** Adds a list for choice fields to draw from. */
+        post: operations["createFieldList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/fields/lists/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One list with its values in order and their labels. */
+        get: operations["getFieldList"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a list the site added, with its values. A list a field draws
+         *     from, deleted or not yet gone, stays.
+         */
+        delete: operations["deleteFieldList"];
+        options?: never;
+        head?: never;
+        /** Changes a list's name. */
+        patch: operations["updateFieldList"];
+        trace?: never;
+    };
+    "/admin/fields/lists/{key}/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Puts a list's values in a new order. */
+        put: operations["reorderFieldListValues"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/fields/lists/{key}/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds a value to the end of a list. */
+        post: operations["addFieldListValue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/fields/lists/{key}/values/{value}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes a value from a list. One a profile has chosen, in a field not
+         *     deleted, stays: change those profiles first.
+         */
+        delete: operations["deleteFieldListValue"];
+        options?: never;
+        head?: never;
+        /** Changes a value's words. */
+        patch: operations["updateFieldListValue"];
+        trace?: never;
+    };
+    "/admin/fields/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Puts a kind of profile's fields in a new order; answers them in it. */
+        put: operations["reorderFields"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/fields/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One field, as [`list_fields`] has it. */
+        get: operations["getAdminField"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a field the site added. Forms and profiles drop it at once; its
+         *     values are removed in the background, and its name is free again once
+         *     they are.
+         */
+        delete: operations["deleteField"];
+        options?: never;
+        head?: never;
+        /**
+         * Changes a field. Standard fields may be changed too, and hidden by
+         *     clearing their displays. The name and whether values are unique stay.
+         */
+        patch: operations["updateField"];
+        trace?: never;
+    };
     "/admin/i18n": {
         parameters: {
             query?: never;
@@ -3958,6 +4123,116 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @description A field as admins see and change it. */
+        AdminField: {
+            id: components["schemas"]["Id"];
+            form: components["schemas"]["FieldForm"];
+            /** @description Fixed once the field is made. */
+            name: string;
+            type: components["schemas"]["FieldType"];
+            /** @description The types it may change to, its own first: UNA's related types. */
+            types: components["schemas"]["FieldType"][];
+            /** @description The list a choice field draws from. */
+            list: string | null;
+            /** @description What it checks; none where `rules_invalid`. */
+            rules: components["schemas"]["FieldRules"];
+            /**
+             * @description The stored rules don't decode (written by hand or by an older
+             *     importer): the server leaves the field out of forms and profiles
+             *     until a change sends `rules` again.
+             */
+            rules_invalid: boolean;
+            required: boolean;
+            /** @description No two profiles may have the same value. Fixed once the field is made. */
+            unique: boolean;
+            /** @description Where it appears; none: hidden. */
+            displays: components["schemas"]["FieldDisplay"][];
+            /**
+             * @description Roles that see it in profiles' information and on cards; none:
+             *     everyone who may see the value.
+             */
+            visible_to: string[];
+            audience_default: components["schemas"]["FieldAudience"];
+            audience_choosable: boolean;
+            searchable: boolean;
+            /** Format: int32 */
+            position: number;
+            /** @description `identity` for UNA's standard fields, `custom` for the site's own. */
+            module: string;
+            /** @description A standard field: it may be hidden, not deleted. */
+            standard: boolean;
+            /** @description `form.fields.<name>`; the help line is `<label_key>.help`. */
+            label_key: string;
+            /**
+             * @description The label in each language the site has, as the site shows it.
+             *     A language with no words for it is left out.
+             */
+            labels: {
+                [key: string]: string;
+            };
+            /** @description The help line in each language, likewise. */
+            help: {
+                [key: string]: string;
+            };
+        };
+        /** @description A kind of profile's fields, with the languages they may be worded in. */
+        AdminFields: {
+            /**
+             * @description The languages the site has, its default first: those `labels` and
+             *     `help` may be written in.
+             */
+            locales: string[];
+            /** @description In display order, at most 100. */
+            fields: components["schemas"]["AdminField"][];
+        };
+        /** @description A list of choices, as admins see it. */
+        AdminList: {
+            key: string;
+            /** @description `identity` for the standard lists, `custom` for the site's own. */
+            module: string;
+            /** @description A standard list: its values may change, the list stays. */
+            standard: boolean;
+            /** @description `list.<key>`: the list's own name. */
+            label_key: string;
+            labels: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description How many values it has.
+             */
+            size: number;
+            /**
+             * @description The fields that draw from it, as `<form>.<name>`, deleted ones
+             *     whose values aren't gone yet included: each holds the list.
+             */
+            used_by: string[];
+            /** @description Those of `used_by` being deleted, which let go once their values are gone. */
+            being_deleted: string[];
+        };
+        /** @description A list with its values. */
+        AdminListDetail: components["schemas"]["AdminList"] & {
+            /** @description In order. */
+            values: components["schemas"]["AdminListValue"][];
+        };
+        AdminListValue: {
+            /** @description What profiles store and clients send; fixed once added. */
+            value: string;
+            /** Format: int32 */
+            position: number;
+            /** @description `list.<key>.<value>`. */
+            label_key: string;
+            labels: {
+                [key: string]: string;
+            };
+        };
+        /** @description The site's lists, with the languages they may be worded in. */
+        AdminLists: {
+            /** @description The languages the site has, its default first. */
+            locales: string[];
+            /** @description By key, at most 200. */
+            lists: components["schemas"]["AdminList"][];
+        };
         AgentChanges: {
             name?: string | null;
             description?: string | null;
@@ -4133,6 +4408,9 @@ export interface components {
              *     (or an `error`) and the `state`.
              */
             redirect_to: string;
+        };
+        BTreeMap: {
+            [key: string]: string | null;
         };
         BlockDefinition: components["schemas"]["BlockInput"] & {
             id: components["schemas"]["Id"];
@@ -4819,6 +5097,11 @@ export interface components {
             /** @description Developer-facing explanation in English. */
             message: string;
         };
+        /**
+         * @description Which profiles a field belongs to.
+         * @enum {string}
+         */
+        FieldForm: "person" | "organization";
         FieldHint: {
             field: string;
             widget: components["schemas"]["Widget"];
@@ -4870,6 +5153,11 @@ export interface components {
             /** @description A page of this site it leads to, such as `/forgot-password`. */
             path: string;
         };
+        FieldOrder: {
+            form: components["schemas"]["FieldForm"];
+            /** @description Every field of the form, each once, in the order they are to show. */
+            fields: components["schemas"]["Id"][];
+        };
         /**
          * @description Checks on a field's values. Each applies to some types only; rules a
          *     type can't have make the definition invalid rather than ignored.
@@ -4880,31 +5168,31 @@ export interface components {
              * @description Fewest characters (text, textarea and rich text, counting its words).
              * @default null
              */
-            min_length: number | null;
+            min_length?: number | null;
             /**
              * Format: int32
              * @description Most characters, at most 2,000 (as `min_length`).
              * @default null
              */
-            max_length: number | null;
+            max_length?: number | null;
             /**
              * @description A regular expression the whole value must match (text), in Rust's
              *     `regex` syntax, at most 200 characters.
              * @default null
              */
-            pattern: string | null;
+            pattern?: string | null;
             /**
              * Format: double
              * @description Smallest number (number, and both ends of a range).
              * @default null
              */
-            min: number | null;
+            min?: number | null;
             /**
              * Format: double
              * @description Largest number (as `min`).
              * @default null
              */
-            max: number | null;
+            max?: number | null;
             /**
              * @description Whole numbers only (number and range).
              * @default false
@@ -4915,31 +5203,48 @@ export interface components {
              * @description Youngest age in whole years on the server's today (date).
              * @default null
              */
-            min_age: number | null;
+            min_age?: number | null;
             /**
              * Format: int32
              * @description Oldest age (as `min_age`).
              * @default null
              */
-            max_age: number | null;
+            max_age?: number | null;
             /**
              * Format: int32
              * @description Fewest choices (multi-choice).
              * @default null
              */
-            min_choices: number | null;
+            min_choices?: number | null;
             /**
              * Format: int32
              * @description Most choices, at most 200 (multi-choice).
              * @default null
              */
-            max_choices: number | null;
+            max_choices?: number | null;
         };
         /**
          * @description What kind of value a field holds.
          * @enum {string}
          */
         FieldType: "text" | "textarea" | "rich_text" | "number" | "date" | "datetime" | "boolean" | "select" | "radio" | "multi_select" | "checkboxes" | "range";
+        FieldUpdate: {
+            type?: components["schemas"]["FieldType"] | null;
+            /** @description Another list, for a choice field; refused while a value isn't on it. */
+            list?: string | null;
+            rules?: components["schemas"]["FieldRules"] | null;
+            required?: boolean | null;
+            /** @description None hides the field. */
+            displays?: components["schemas"]["FieldDisplay"][] | null;
+            visible_to?: string[] | null;
+            audience_default?: components["schemas"]["FieldAudience"] | null;
+            audience_choosable?: boolean | null;
+            searchable?: boolean | null;
+            /** Format: int32 */
+            position?: number | null;
+            labels?: components["schemas"]["BTreeMap"] | null;
+            help?: components["schemas"]["BTreeMap"] | null;
+        };
         /**
          * @description A field's value, tagged with the field's type. Text is plain; a
          *     `rich_text` value is HTML, sanitized before it is kept.
@@ -5286,6 +5591,13 @@ export interface components {
          * @enum {string}
          */
         LabelStyle: "regular" | "adaptive";
+        LabelsUpdate: {
+            /**
+             * @description Words by language; `null` for a language goes back to the built-in
+             *     words, where there are any.
+             */
+            labels: components["schemas"]["BTreeMap"];
+        };
         LastReply: {
             id: components["schemas"]["Id"];
             author: components["schemas"]["Profile"] | null;
@@ -5336,6 +5648,10 @@ export interface components {
         };
         /** @enum {string} */
         LinkPreviewState: "pending" | "ready" | "failed";
+        ListOrder: {
+            /** @description Every value of the list, each once, in the order they are to show. */
+            values: string[];
+        };
         /** @description New entries at the top of a list the client shows. */
         ListUpdate: {
             /** @description Newer than the head sent, newest first, each with its `version`. */
@@ -5688,6 +6004,37 @@ export interface components {
             context_id?: components["schemas"]["Id"] | null;
             poll?: components["schemas"]["NewPoll"] | null;
         };
+        NewField: {
+            form: components["schemas"]["FieldForm"];
+            /**
+             * @description `^[a-z][a-z0-9_]{0,31}$`, fixed once made; a deleted field's name
+             *     is free again only once its values are gone.
+             */
+            name: string;
+            type: components["schemas"]["FieldType"];
+            /** @description The list of a choice field (select, radio, multi_select, checkboxes). */
+            list?: string | null;
+            rules?: components["schemas"]["FieldRules"];
+            required?: boolean;
+            /**
+             * @description No two profiles may have the same value (text, number, date and
+             *     single choice fields).
+             */
+            unique?: boolean;
+            displays?: components["schemas"]["FieldDisplay"][];
+            visible_to?: string[];
+            audience_default?: components["schemas"]["FieldAudience"] | null;
+            audience_choosable?: boolean;
+            searchable?: boolean;
+            /** @description The label by language (`en`), at most 200 characters each. */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The help line by language, at most 1,000 characters each. */
+            help?: {
+                [key: string]: string;
+            };
+        };
         /** @description Files to add, one for each upload. */
         NewFiles: {
             /** @description Uploads of any kind, in order. Each becomes a file. */
@@ -5721,6 +6068,24 @@ export interface components {
         NewInvite: {
             /** @description Email the invitation here; without one, share the link yourself. */
             email?: string | null;
+        };
+        NewList: {
+            /** @description `^[A-Za-z][A-Za-z0-9_]{0,63}$`, fixed once made. */
+            key: string;
+            /** @description The list's name by language. */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Its first values, in order; at most 200. */
+            values?: components["schemas"]["NewListValue"][];
+        };
+        NewListValue: {
+            /** @description `^[A-Za-z0-9_-]{1,64}$`: what profiles store, fixed once added. */
+            value: string;
+            /** @description Its words by language. */
+            labels?: {
+                [key: string]: string;
+            };
         };
         /**
          * @description A message to send.
@@ -6369,7 +6734,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_value_taken" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unsupported_media_type" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unsupported_media_type" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -10402,6 +10767,888 @@ export interface operations {
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAdminFields: {
+        parameters: {
+            query: {
+                /** @description Which profiles' fields. */
+                form: "person" | "organization";
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFields"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewField"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminField"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `field_name_taken`: the form has a field of that name, or had one whose values are still being removed. `field_name_in_other_form`: the other kind of profile has a field of that name (both would share its label). `field_limit`: the form has 100 fields. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: `name` (`invalid_name`), `list` (`required`, `not_a_choice_field`, `unknown_list`), `rules` (`invalid_rules`), `unique` (`not_allowed`), `visible_to` (`invalid_roles`, `unknown_role`), `labels.<locale>` and `help.<locale>` (`unserved_locale` unless the tag is one of the site's `locales`, `duplicate`, `required`, `too_long`, `invalid_placeholder`). */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listFieldLists: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLists"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createFieldList: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewList"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminListDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `field_list_taken`: a list has that key. `field_list_limit`: the site has 200 lists. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: `key` (`invalid_key`), `values` (`too_many`), `values[i].value` (`invalid_value`, `duplicate`), and labels as `createField`'s. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getFieldList: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminListDetail"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteFieldList: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `standard_field_list`: one of UNA's lists. `field_list_in_use`: a field draws from it. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateFieldList: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelsUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminListDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: labels as `createField`'s. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    reorderFieldListValues: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminListDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: `values` (`mismatch`) unless it names every value of the list once. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    addFieldListValue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewListValue"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminListDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `field_list_value_taken`: the list has that value. `field_list_value_limit`: it has 200 or more. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: `value` (`invalid_value`), and labels as `createField`'s. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteFieldListValue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+                value: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `field_list_value_in_use`: a profile has chosen it. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateFieldListValue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+                value: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelsUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminListDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: labels as `createField`'s. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    reorderFields: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FieldOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFields"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: `fields` (`mismatch`) unless it names every field of the form once. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAdminField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminField"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `standard_field`: one of UNA's standard fields, which may be hidden instead. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FieldUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminField"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `field_values_dont_fit`: some profile's value doesn't fit the new type or list. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: `type` (`unrelated_type`), and the problems of `createField`. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {

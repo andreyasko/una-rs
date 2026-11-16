@@ -62,7 +62,59 @@ before, and by reading the commits between them.
   (`fields.<name>`, `taken`); two writes contending for each other's
   values at once may answer `503 contended`, to be retried. Deleting an
   account (`POST /me/delete`) removes its profiles' values and frees the
-  unique ones.
+  unique ones. A field deleted while a write naming it was being saved
+  answers `422` (`fields`, `unknown_field`).
+- New: the forms builder's API, for admins (`admin.manage`; changes need
+  a recent `POST /me/confirm` and are audited as `fields.*`).
+  `GET /admin/fields?form=person` (or `organization`) answers
+  `AdminFields`: the site's `locales`, default first, and its `fields`
+  in order, at most 100. Each `AdminField` (also `GET
+  /admin/fields/{id}`) has what `ProfileField` says
+  plus its `id`, `form`, `position`, `visible_to`, `standard`, the
+  `types` it may change to (UNA's related types: `select` and `radio`,
+  `multi_select` and `checkboxes`, `date` and `datetime`), its `labels`
+  and `help` by language as the site shows them, and `rules_invalid`
+  when the stored rules don't decode (they are kept, and the field left
+  out of forms and profiles, until a change sends `rules`).
+  `POST /admin/fields` (`NewField`) adds one after the others;
+  `PATCH /admin/fields/{id}` (`FieldUpdate`) changes its type, list,
+  rules, requirement, displays, roles, default audience, whether owners
+  choose it, searchability, position, labels and help (`null` for a
+  language restores the built-in words); the name and `unique` stay.
+  Labels and help are taken only for the site's `locales`, by their tag
+  (`en-US` is not `en`: `422 unserved_locale`), and `visible_to` only
+  for roles the site has (`unknown_role`). Letting owners choose who
+  sees a field keeps each value's audience as it was shown until then,
+  the field's default.
+  `PUT /admin/fields/order` (`FieldOrder`) orders a form's fields and
+  answers them as `AdminFields`.
+  `DELETE /admin/fields/{id}` removes a field from every form and read at
+  once and its values in the background; until they are gone its name
+  stays taken. Labels and help are written as message overrides of
+  `form.fields.<name>` and `form.fields.<name>.help`, so
+  `GET /i18n/{locale}` has them. Values are never converted: a type or
+  list change some value wouldn't fit answers `409
+  field_values_dont_fit`; a type outside the field's group is `422`
+  (`type`, `unrelated_type`). Other answers: `409 field_name_taken`,
+  `field_name_in_other_form` (the other kind of profile has a field of
+  that name, whose label it would share),
+  `field_limit` (100 per form) and `standard_field` (UNA's standard
+  fields can be hidden by clearing their displays, not deleted).
+  Lists: `GET /admin/fields/lists` (`AdminLists`: the `locales` and the
+  `lists`, at most 200, each `AdminList` with its `size`, the fields
+  that draw from it in `used_by` and those of them being deleted, which
+  hold it until their values are gone, in `being_deleted`),
+  `POST /admin/fields/lists` (`NewList`), `GET`, `PATCH` (labels of
+  `list.<key>`) and `DELETE /admin/fields/lists/{key}`
+  (`AdminListDetail`), `POST /admin/fields/lists/{key}/values`
+  (`NewListValue`), `PATCH` and `DELETE
+  /admin/fields/lists/{key}/values/{value}` (labels of
+  `list.<key>.<value>`) and `PUT /admin/fields/lists/{key}/order`
+  (`ListOrder`). Answers: `409 field_list_taken`, `field_list_limit`
+  (200 lists), `field_list_value_taken`, `field_list_value_limit` (200
+  values; UNA's countries, over it, can't grow), `field_list_in_use` (a
+  field draws from it), `field_list_value_in_use` (a profile chose it)
+  and `standard_field_list` (UNA's lists stay).
 - New: `GET /profiles/{id}/info` (`getProfileInfo`, as UNA's API v2),
   open to guests: a person's or organization's `ProfileInfo`, the values
   of its fields shown in profiles' information (`displays` has `info`)

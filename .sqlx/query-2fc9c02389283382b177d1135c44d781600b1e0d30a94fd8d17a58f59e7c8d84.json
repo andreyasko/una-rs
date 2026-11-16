@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE field_defs d SET position = (u.n - 1)::integer, updated_at = now()\n         FROM UNNEST($1::bigint[]) WITH ORDINALITY AS u(id, n)\n         WHERE d.id = u.id AND d.position <> (u.n - 1)::integer",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2fc9c02389283382b177d1135c44d781600b1e0d30a94fd8d17a58f59e7c8d84"
+}

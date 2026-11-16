@@ -81,6 +81,50 @@ impl FieldType {
     fn is_multi(self) -> bool {
         matches!(self, Self::MultiSelect | Self::Checkboxes)
     }
+
+    /// Draws its values from a list.
+    pub fn is_choice(self) -> bool {
+        matches!(
+            self,
+            Self::Select | Self::Radio | Self::MultiSelect | Self::Checkboxes
+        )
+    }
+
+    /// One value per profile that can be compared as it is, so no two
+    /// profiles need have the same (`field_defs`' check says the same).
+    pub fn can_be_unique(self) -> bool {
+        matches!(
+            self,
+            Self::Text | Self::Number | Self::Date | Self::Select | Self::Radio
+        )
+    }
+
+    /// The types a field of this type may become, its own first: UNA's
+    /// related types (`BxDolStudioFormsField::$aTypesRelated`), the ones
+    /// that ask for the same kind of value.
+    pub fn related(self) -> Vec<Self> {
+        let group: &[Self] = match self {
+            Self::Select | Self::Radio => &[Self::Select, Self::Radio],
+            Self::MultiSelect | Self::Checkboxes => &[Self::MultiSelect, Self::Checkboxes],
+            Self::Date | Self::Datetime => &[Self::Date, Self::Datetime],
+            _ => &[],
+        };
+        std::iter::once(self)
+            .chain(group.iter().copied().filter(|t| *t != self))
+            .collect()
+    }
+
+    /// Whether values of `self` are stored as `other`'s are, so a field
+    /// changing between them keeps its values as they are. A date and a
+    /// date and time are kept in different columns.
+    pub fn stored_like(self, other: Self) -> bool {
+        let class = |t: Self| match t {
+            Self::Select | Self::Radio => 1,
+            Self::MultiSelect | Self::Checkboxes => 2,
+            _ => 0,
+        };
+        self == other || (class(self) != 0 && class(self) == class(other))
+    }
 }
 
 /// Which profiles a field belongs to.
@@ -101,7 +145,14 @@ impl FieldForm {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Person => "person",
+            Self::Organization => "organization",
+        }
+    }
+
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         match text {
             "person" => Some(Self::Person),
             "organization" => Some(Self::Organization),
@@ -125,7 +176,18 @@ pub enum FieldDisplay {
 }
 
 impl FieldDisplay {
-    fn parse(text: &str) -> Option<Self> {
+    pub const ALL: [Self; 4] = [Self::Signup, Self::Edit, Self::Info, Self::Card];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Signup => "signup",
+            Self::Edit => "edit",
+            Self::Info => "info",
+            Self::Card => "card",
+        }
+    }
+
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         match text {
             "signup" => Some(Self::Signup),
             "edit" => Some(Self::Edit),
@@ -167,7 +229,7 @@ pub struct FieldRules {
 impl FieldRules {
     /// Whether `field_type` can have these rules; the compiled pattern if
     /// they have one.
-    fn compile(&self, field_type: FieldType) -> Result<Option<Regex>, String> {
+    pub(crate) fn compile(&self, field_type: FieldType) -> Result<Option<Regex>, String> {
         let text = field_type.is_text();
         let numeric = matches!(field_type, FieldType::Number | FieldType::Range);
         let only = |set: bool, allowed: bool, rule: &str| {

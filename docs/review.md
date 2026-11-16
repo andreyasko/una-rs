@@ -40,7 +40,7 @@ Now at **0.6**, tagged `v0.6.0`, with Phase 4 under way; the scores below are in
 | Aspect | Score | One line |
 |---|---|---|
 | Parity: stock UNA install | 7/10 | The fourteen stock modules are mostly there |
-| Parity: what NEO client sites run | 5.5/10 | About 60%: custom profile fields (definitions, values with an audience each, the info block, forms) and notification preferences, emails and push (APNs, FCM, OneSignal, Web Push) are in; payments, the field builder in Studio and import of fields are missing |
+| Parity: what NEO client sites run | 5.5/10 | About 60%: custom profile fields (definitions, values with an audience each, the info block, forms) and notification preferences, emails and push (APNs, FCM, OneSignal, Web Push) are in; payments, search by field and import of fields are missing |
 | Parity: full 95-module catalogue | 2/10 | About 20%; much of the rest is legacy or not planned |
 | Structure | 8/10 | Clean crate graph, one kernel, files split by concern, the long handlers over service functions; services not yet shared with jobs |
 | No duplicated systems | 8/10 | Kinds share their rules, listing, page loader, attachments, published event and helpers |
@@ -673,8 +673,10 @@ splash and sign-in block were brought to UNA's latest design on the way.
 N4 to N6 (17 November): push devices registered per session and removed
 with it; APNs, FCM, OneSignal and Web Push (VAPID, RFC 8291, endpoints held
 to an allowlist and pinned to checked addresses); delivery re-checked at
-send time and worded in the device's locale. Next: F5 (field builder
-in Studio), F6 (search by field), F7 (import of fields), N7 and N8
+send time and worded in the device's locale. F5 (17 November): the
+field builder, an admin API and a Forms app in Studio for fields, lists,
+labels per language, displays, roles and audiences, with deletes purged by
+a batched job. Next: F6 (search by field), F7 (import of fields), N7 and N8
 (messages, import of settings).
 
 Finish NEO's move in the same phase: delete the translation back into PHP

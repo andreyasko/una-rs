@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO field_list_values (list_key, value, position)\n         SELECT $1, $2, COALESCE(max(position) + 1, 0) FROM field_list_values WHERE list_key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a15423eddebc5acf8df6495c43551bb5c4454b9f9f57d9eee6c8d07141d5d30"
+}

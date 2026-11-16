@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.key, l.module,\n                  (SELECT count(*) FROM field_list_values v WHERE v.list_key = l.key) AS \"size!\",\n                  ARRAY(SELECT d.form || '.' || d.name FROM field_defs d\n                        WHERE d.list_key = l.key\n                        ORDER BY d.form, d.position, d.id) AS \"used_by!\",\n                  ARRAY(SELECT d.form || '.' || d.name FROM field_defs d\n                        WHERE d.list_key = l.key AND d.deleted_at IS NOT NULL\n                        ORDER BY d.form, d.position, d.id) AS \"being_deleted!\"\n           FROM field_lists l ORDER BY l.key LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_lists",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "module",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_lists",
+            "name": "module"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "size!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "used_by!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "being_deleted!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "e78b3081f20817e672027734ba5e72149cd3642e251388b2741faa7220cb406c"
+}

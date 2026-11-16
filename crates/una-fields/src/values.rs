@@ -785,6 +785,15 @@ fn database(e: sqlx::Error) -> Error {
                 reason: "contended",
             }
         }
+        // A field deleted and purged between the checks and the save: the
+        // write named a field the form no longer has.
+        sqlx::Error::Database(db) if db.code().as_deref() == Some("23503") => {
+            Error::Invalid(vec![FieldError::new(
+                "fields",
+                "unknown_field",
+                "A field was deleted while this was saved; load the form again.",
+            )])
+        }
         _ => e.into(),
     }
 }
@@ -854,5 +863,11 @@ mod tests {
         ));
         let other = database(sqlx::Error::Database(Box::new(Fake("23505"))));
         assert!(matches!(other, Error::Internal(_)));
+        // A field purged meanwhile is the writer's to fix, not a fault.
+        let gone = database(sqlx::Error::Database(Box::new(Fake("23503"))));
+        assert!(
+            matches!(&gone, Error::Invalid(errors) if errors[0].code == "unknown_field"),
+            "{gone:?}"
+        );
     }
 }

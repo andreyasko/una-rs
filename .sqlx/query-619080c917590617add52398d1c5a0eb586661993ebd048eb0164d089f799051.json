@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM field_defs WHERE form = $1 AND name = $2) AS \"taken!\",\n                  EXISTS (SELECT 1 FROM field_defs WHERE form <> $1 AND name = $2) AS \"elsewhere!\",\n                  (SELECT count(*) FROM field_defs WHERE form = $1 AND deleted_at IS NULL) AS \"count!\",\n                  (SELECT max(position) FROM field_defs WHERE form = $1 AND deleted_at IS NULL) AS last",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "taken!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "elsewhere!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "last",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "619080c917590617add52398d1c5a0eb586661993ebd048eb0164d089f799051"
+}

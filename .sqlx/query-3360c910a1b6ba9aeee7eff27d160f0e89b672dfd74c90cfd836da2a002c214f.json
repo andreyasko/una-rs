@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO field_defs (id, form, name, type, position, module)\n         SELECT 1000 + n, 'person', 'f' || n, 'text', 10 + n, 'custom' FROM generate_series(1, 97) n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "3360c910a1b6ba9aeee7eff27d160f0e89b672dfd74c90cfd836da2a002c214f"
+}

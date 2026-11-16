@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE field_defs SET rules = '{\"max_lenght\": 5}' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a8ea9acbc2805ae70dddd784f9145c5b51dcb7b778277b4728b8d7353053d7f9"
+}

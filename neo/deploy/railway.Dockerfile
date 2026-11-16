@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # NEO web (NEO_APP=web) or Studio (NEO_APP=studio) on Railway, built from
-# `neo/`. yarn.lock is not committed, so the install resolves the ranges in
-# package.json, as Vercel builds do.
+# `neo/` (.dockerignore leaves out node_modules, builds and .env files).
+# yarn.lock is committed and the install keeps to it, as CI's does: an image
+# gets the versions CI tested.
 
 FROM node:24-bookworm
 
@@ -29,7 +30,7 @@ ENV NEO_APP=$NEO_APP \
 
 WORKDIR /app
 COPY . .
-RUN corepack enable && yarn install --non-interactive --network-timeout 600000
+RUN corepack enable && yarn install --frozen-lockfile --non-interactive --network-timeout 600000
 RUN if [ "$NEO_APP" = studio ]; then yarn workspace studio build; else yarn build; fi
 
 ENV NODE_ENV=production

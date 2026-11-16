@@ -2,10 +2,13 @@ name: NEO
 
 # Checks on the clients under neo/: their node:test files, that the
 # generated client in neo/packages/una-rs-client/src is the one openapi.json
-# gives and builds and packs as it would be published, and that NEO web and
-# Studio build. The document itself is held current by the "OpenAPI document is
-# current" step in ci.yml, so a route change that forgets to regenerate the
-# client fails here.
+# gives and builds and packs as it would be published, that NEO web and
+# Studio build, and the translation keys NEO's code uses that ru.json lacks;
+# on main, the images neo/deploy/railway.Dockerfile makes. The document itself
+# is held current by the "OpenAPI document is current" step in ci.yml, so a
+# route change that forgets to regenerate the client fails here. The checks
+# are package scripts and neo/scripts, so a mirror of neo/ can run the same
+# commands (neo/README.md, "Forks of una-rs NEO").
 on:
   push:
     branches: [main]
@@ -123,3 +126,57 @@ jobs:
       - name: Build
         working-directory: neo/${{ matrix.dir }}
         run: yarn build
+
+  # Keys the code passes to t() that ru.json lacks (scripts/check-translations.js).
+  # NEO has gaps it inherited, so this never fails the run: missing keys are a
+  # warning on the run and the list is in the job's summary. A crash of the
+  # script fails this job only, which is advisory.
+  translations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Translations
+        run: |
+          status=0
+          node scripts/check-translations.js ru > translations.txt || status=$?
+          { echo '### Translations (ru)'; echo; echo '```'; cat translations.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          summary=$(grep -m 1 '^\[ru\]' translations.txt) || { cat translations.txt; exit 1; }
+          echo "$summary"
+          if [ "$status" -ne 0 ]; then echo "::warning title=Translations::$summary (node scripts/check-translations.js)"; fi
+
+  # The images NEO web and Studio deploy as: railway.Dockerfile built from
+  # neo/ as Railway builds it, install included, with the same placeholder
+  # addresses as `build`. Nothing is pushed or kept. On pushes to main only, as
+  # two image builds a push are the cost; advisory like `build`.
+  image:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web, studio]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: >-
+          docker build
+          --file deploy/railway.Dockerfile
+          --build-arg NEO_APP=${{ matrix.app }}
+          --build-arg UNA_RS_URL=http://una-rs.invalid
+          --build-arg APP_URL=https://neo.invalid
+          --build-arg NEXT_PUBLIC_APP_URL=https://neo.invalid
+          --build-arg NEXT_PUBLIC_SITE_URL=https://neo.invalid
+          --build-arg NEXT_PUBLIC_STUDIO_URL=https://studio.invalid
+          --tag neo-${{ matrix.app }}:ci
+          .

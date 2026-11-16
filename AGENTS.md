@@ -93,6 +93,7 @@ Tests use `#[sqlx::test(migrator = "una_db::MIGRATOR")]` against the compose Pos
 ## Before committing
 
 - `cargo fmt --all`, clippy with `-D warnings`, and `cargo test --workspace` all pass.
-- `.sqlx/` and `openapi.json` are regenerated if queries or routes changed.
+- `.sqlx/` and `openapi.json` are regenerated if queries or routes changed, and so is the client (`yarn workspace una-rs-client generate` from `neo/`), whose `check-generated` fails otherwise.
+- A change under `neo/` passes, from `neo/`: `node scripts/test.js`, `yarn workspace una-rs-client check-generated`, `typecheck` and `pack-check`, `yarn workspace studio typecheck`, and `yarn typecheck` and `yarn lint` with no new errors (`neo/AGENTS.md`, "Before you push"; CI doesn't run these two yet). The `NEO` workflow (`.github/workflows/neo.yml`) fails on the tests and the client checks; its web and Studio `build`, its `translations` job (keys `ru.json` lacks) and, on main, its `image` job (`neo/deploy/railway.Dockerfile` for web and Studio, not pushed) are advisory. After a change to how `neo/` reaches outside itself (relative paths, Dockerfiles, install scripts, the client's document), run `node scripts/check-standalone.mjs` too: it proves `neo/` still works as a repository root (`neo/README.md`, "Forks of una-rs NEO").
 - New behavior has tests, including the denied paths (guest, non-member, wrong owner).
 - Review the change for security issues (authorization on every write, no data in logs, input bounds) and for performance problems (no queries in loops, every list bounded and indexed).

@@ -2,37 +2,43 @@
 
 NEO is the web and native client for [UNA CMS](https://unacms.com). One codebase in `packages/app` runs as a Next.js site (`apps/next`) and as an Expo app for iOS and Android (`apps/expo`). UNA describes the pages and their blocks through its API, and NEO renders them on every platform.
 
-- **Contributing to NEO:** NEO is developed in the [UNA repository](https://github.com/unacms/UNA) at `neo/`. Branch from `master` there and open a pull request against unacms/UNA. [unacms/neo](https://github.com/unacms/neo) is a read-only mirror of that folder; don't open pull requests on it.
-- **Building a client project:** fork [unacms/neo](https://github.com/unacms/neo), change only `packages/app/customization/`, and sync your fork from unacms/neo `main` to take updates.
+This is **una-rs NEO**, the copy of NEO that is the client for [una-rs](https://github.com/andreyasko/una-rs), the Rust rewrite of UNA's server. It was imported from UNA's `neo/` with its history and has been reshaped for una-rs's API since, so it is no longer the same code as NEO in UNA.
 
-[AGENTS.md](AGENTS.md) is the guide for both, for people and coding agents: the rules for forks, every customization seam, the architecture and the code conventions. This README covers setup and deployment.
+- **Contributing:** una-rs NEO is developed in the una-rs repository at `neo/`, the one place it is changed. Branch there and open a pull request against una-rs. Nothing from it goes to unacms/UNA or unacms/neo.
+- **Building a client project:** fork the mirror of una-rs NEO, change only `packages/app/customization/`, and sync your fork from the mirror to take updates. See [Forks of una-rs NEO](#forks-of-una-rs-neo); the mirror doesn't exist yet.
+- **NEO for PHP UNA** is a different repository: it is developed in [unacms/UNA](https://github.com/unacms/UNA) at `neo/`, and client projects on UNA fork [unacms/neo](https://github.com/unacms/neo).
+
+[AGENTS.md](AGENTS.md) is the guide for people and coding agents: the rules for forks, every customization seam, the architecture and the code conventions. This README covers setup, forks and deployment.
 
 ## Repository layout
 
 ```
 apps/next        Next.js web app
 apps/expo        Expo app for iOS and Android
+apps/studio      Studio, una-rs's admin app (Next.js)
 packages/app     shared code (design system, components, UNA client, settings)
   customization/ the only folder a fork changes
-scripts/         typecheck, customization merge and translation checks
+  lib/una-rs/, components/una-rs/   the una-rs data layer and its block components
+packages/una-rs-client   the una-rs API's generated types and fetch client
+scripts/         typecheck, tests, customization merge, translation and standalone checks
 patches/         patch-package patches, applied on install
 ```
 
-Stack: Next.js 16 (webpack), React 19.2, Expo SDK 57 with React Native 0.86, TypeScript 6, Tailwind CSS 4 on web and Uniwind on native, Node 24 and Yarn 1 workspaces. `package.json` files hold the exact versions.
+Stack: Next.js 16 (webpack), React 19.2, Expo SDK 58 with React Native 0.88, TypeScript 6, Tailwind CSS 4 on web and Uniwind on native, Node 24 and Yarn 1 workspaces. `package.json` files hold the exact versions.
 
 ## Setup
 
 Requirements:
 
 - Node.js 24 and Yarn 1.22 (use Yarn, not npm).
-- For iOS: macOS with Xcode. For Android: Android Studio with an emulator or a device. Use the Xcode and Android SDK versions that Expo SDK 57 supports.
+- For iOS: macOS with Xcode. For Android: Android Studio with an emulator or a device. Use the Xcode and Android SDK versions that Expo SDK 58 supports.
 - A UNA site. In UNA Studio → API, add an API key and the origins NEO uses (the web app URL, and `APP_ORIGIN` for the native app).
 
 ```bash
-yarn            # from the NEO root (neo/ in the UNA repo)
+yarn            # from the NEO root (neo/ in the una-rs repository, or a fork's root)
 ```
 
-`yarn.lock` is not committed, so `yarn` resolves the version ranges in `package.json` afresh. Keep your local `yarn.lock` between installs, and don't edit dependency ranges unless you mean to upgrade.
+`yarn.lock` is committed here (NEO in UNA leaves it out), and CI and the images install with `--frozen-lockfile`, so every install gets the versions CI tested. A change to a dependency range comes with the `yarn.lock` that `yarn` writes for it.
 
 Create `.env.local` in the NEO root:
 
@@ -73,9 +79,9 @@ The native app resizes images through the optimizer at `config.native_app_images
 
 ### una-rs preview
 
-[una-rs](https://github.com/unacms/una-rs) is the Rust rewrite of UNA's server. With `NEO_BACKEND=una-rs`, the web app renders its pages from una-rs's `/api/v1/layout/resolve`. NEO keeps its own chrome (header, tab bar, columns, the site menus from una-rs's `main` and `account` menus), and each block is drawn by the component for its kind from typed data (`packages/app/components/una-rs`), with lists paged by una-rs's cursors. The data layer is `packages/app/lib/una-rs`. The browser reaches una-rs through `/api/v1/*` on NEO's own origin; `proxy.js` forwards it with the viewer's cookies.
+[una-rs](https://github.com/andreyasko/una-rs) is the Rust rewrite of UNA's server. With `NEO_BACKEND=una-rs`, the web app renders its pages from una-rs's `/api/v1/layout/resolve`. NEO keeps its own chrome (header, tab bar, columns, the site menus from una-rs's `main` and `account` menus), and each block is drawn by the component for its kind from typed data (`packages/app/components/una-rs`), with lists paged by una-rs's cursors. The data layer is `packages/app/lib/una-rs`. The browser reaches una-rs through `/api/v1/*` on NEO's own origin; `proxy.js` forwards it with the viewer's cookies.
 
-It covers pages, menus, feeds, lists of posts, discussions, groups, comments and notifications, post, discussion, profile and group pages, avatars, signing in and out, and the everyday actions: liking, saving, reposting, commenting and replying, posting to your timeline, following, joining groups and subscribing to discussions. Other forms, editing, uploads, messaging, realtime and the native app are next (see M11 in `../docs/rewrite-plan.md`). Other `api.php` calls return nothing in this mode.
+It covers pages, menus, feeds, lists of posts, discussions, groups, comments and notifications, post, discussion, profile and group pages, avatars, signing in and out, and the everyday actions: liking, saving, reposting, commenting and replying, posting to your timeline, following, joining groups and subscribing to discussions. Other forms, editing, uploads, messaging, realtime and the native app are next (see M11 in una-rs's `docs/rewrite-plan.md`). Other `api.php` calls return nothing in this mode.
 
 To try it next to a NEO on UNA, give the una-rs server `UNA_HTTP__APP_URL` of this NEO so it accepts its requests, and run:
 
@@ -85,7 +91,7 @@ NEO_BACKEND=una-rs UNA_RS_URL=http://127.0.0.1:8092 APP_URL=http://localhost:301
 
 Next rewrites `apps/next/next-env.d.ts`, `tsconfig.json` and `AGENTS.md` for the other build folder; don't commit those changes.
 
-`packages/una-rs-client` holds the API's types, generated from its OpenAPI document (`yarn workspace una-rs-client generate`), including each block kind's data type (`BlockData`).
+`packages/una-rs-client` holds the API's types, generated from its OpenAPI document (`yarn workspace una-rs-client generate`), including each block kind's data type (`BlockData`); its [README](packages/una-rs-client/README.md) covers regenerating and packing it.
 
 The web build on Vercel goes through Turborepo, which hides variables that `turbo.json` `globalEnv` doesn't list. Add new variables there.
 
@@ -105,10 +111,24 @@ Run every command from the NEO root. The scripts load `.env.local`; running `nex
 | `yarn prod2`, `yarn prod`, `yarn prod:pm2` | Serve the production web build: plain, through portless, or with PM2. |
 | `yarn analyze` | Web bundle analysis. |
 | `yarn typecheck` | TypeScript check of web and native (`yarn typecheck web` for one platform). |
+| `node scripts/test.js` | Every `node:test` file (`node scripts/test.js packages/app/lib` for those under a path). |
+| `node scripts/check-translations.js` | Keys the code uses that `ru.json` lacks (name other languages to check those). |
 | `yarn lint` | ESLint, including the React Compiler rules. |
 | `yarn clean` | Deletes every `node_modules`. |
 
 `apps/expo/ios` and `apps/expo/android` are generated (`expo prebuild`) and not committed. The first `yarn ios` or `yarn android` creates them. After you change `apps/expo/app.config.js`, a config plugin, fonts or a native dependency, run the build again so prebuild picks up the change. The debug app loads its JavaScript from Metro on port 8081.
+
+## Forks of una-rs NEO
+
+A client project on una-rs is a fork of a mirror of `neo/`, so it builds and deploys NEO with its own branding, settings and components without carrying the rest of una-rs.
+
+- **The mirror:** `<mirror repository, not decided yet>`. It is a one-way copy, pushed from una-rs with `git subtree split --prefix=neo` and nothing else: never commit, merge or open pull requests there, because one commit on the mirror stops the next push. It carries the history of `neo/` in una-rs (UNA's NEO history before the import, then una-rs's own), Studio included, so it is as private as una-rs. Until it exists there is nothing to fork. `node scripts/check-standalone.mjs`, run from `neo/` in una-rs, shows that what would be pushed works as a repository root: it splits HEAD into a throwaway local branch, exports it to a temporary directory, and checks there that nothing reaches una-rs outside `neo/` and that the install, typecheck, tests and client checks behave as they do in una-rs. It pushes nothing and deletes the branch afterwards.
+- **What a fork changes:** only `packages/app/customization/`, plus files the mirror doesn't have (`apps/expo/eas.json`, `.github/workflows/*`, `apps/next/public/.well-known/*`). The rules and every seam are in [AGENTS.md](AGENTS.md#forks-and-the-customization-layer). Everything else, `packages/una-rs-client` and `apps/studio` included, is una-rs's: a change there is made in una-rs and reaches the fork with the next sync.
+- **The API client:** the fork uses `packages/una-rs-client` from its own workspace, as una-rs does, so it builds with no registry or token. The package isn't published yet; when it is, it serves consumers outside NEO, not forks.
+- **Which API it matches:** the client was generated from una-rs's `openapi.json` at the commit the mirror holds, and its `version` is that document's. A fork doesn't regenerate it (that would change a file outside `customization/`), but can check it against the server it deploys with: `UNA_RS_OPENAPI=https://<server>/api/v1/openapi.json yarn workspace una-rs-client check-generated` passes when the server serves the same document. Without `UNA_RS_OPENAPI` the client's scripts look for una-rs's `openapi.json` above `neo/`, which a fork doesn't have, and stop with a message saying so.
+- **Taking updates:** sync from the mirror's `main` (GitHub "Sync fork", or `gh repo sync <owner>/<fork> --branch main`), then check whether a seam you override was renamed or removed: `git diff --name-status --diff-filter=DR <old> <new> -- packages/app/customization packages/app/default`. Run `yarn`, `yarn typecheck` and `node scripts/test.js` after each sync.
+- **Forks of unacms/neo** can't sync from the mirror: its commits are not unacms/neo's. Moving one means forking the mirror once and copying its `packages/app/customization/` (and its own files above) into the new fork, then checking each override against the seams in AGENTS.md, since una-rs NEO's core differs from UNA's.
+- **Changes from NEO in UNA** reach una-rs NEO as patches limited to `neo/`, applied in una-rs and reviewed like any change there, and from there reach the mirror and its forks. `git subtree pull` from UNA no longer works: the two copies have diverged too far.
 
 ## Deployment
 
@@ -123,7 +143,7 @@ yarn build
 yarn prod2          # or: yarn prod:pm2
 ```
 
-`yarn prod:pm2` starts the `neoapp` PM2 process from `apps/next/pm2.config.js`: 2 instances with a 250 MB memory limit, or 4 instances with 1 GB in the production profile. The `Dockerfile` builds an image the same way; it needs a `yarn.lock` in the build context.
+`yarn prod:pm2` starts the `neoapp` PM2 process from `apps/next/pm2.config.js`: 2 instances with a 250 MB memory limit, or 4 instances with 1 GB in the production profile. The `Dockerfile` builds an image the same way. `deploy/railway.Dockerfile` builds NEO web (`--build-arg NEO_APP=web`, the default) or Studio (`NEO_APP=studio`) against una-rs, as Railway deploys them. Both build from the NEO root and copy all of it; `.dockerignore` keeps `node_modules`, builds and `.env*.local` out of the image.
 
 ### Native apps
 

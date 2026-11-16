@@ -1,0 +1,15 @@
+# The Dockerfiles build from this folder and copy all of it (`COPY . .`), then
+# install and build inside the image. Leave out what a local checkout has and
+# an image must not: installed packages for another platform, builds, native
+# projects and local environment files, which hold secrets.
+# scripts/check-standalone.mjs checks the first three lines are here.
+**/node_modules
+**/.next
+**/.env*.local
+**/.next-*
+**/.turbo
+**/dist
+apps/expo/ios
+apps/expo/android
+.git
+.env.eas-simulator

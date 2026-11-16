@@ -26,10 +26,14 @@ yarn workspace una-rs-client generate
 UNA_RS_OPENAPI=http://localhost:8091/api/v1/openapi.json yarn workspace una-rs-client generate
 ```
 
-Without `UNA_RS_OPENAPI` the document is `../../../openapi.json`, which exists
-only when NEO sits in the una-rs repository at `neo/`. Anywhere else, point
-`UNA_RS_OPENAPI` at a copy of the document (a path relative to this folder) or
-at a server.
+Without `UNA_RS_OPENAPI` the document is the una-rs repository's
+`openapi.json`, three folders above this one, which exists only when NEO sits
+in una-rs at `neo/`. Anywhere else (a mirror of `neo/` or a fork of it) the
+scripts stop with a message naming `UNA_RS_OPENAPI`: point it at a copy of the
+document (a path relative to this folder) or at a server. A fork doesn't
+regenerate the client, which belongs to una-rs, but can check it against the
+server it deploys with (`check-generated` below); `node scripts/check-standalone.mjs`
+in `neo/` checks both cases outside the repository.
 
 `generate` also sets the package's `version` to the document's `info.version`,
 so the client and the API it was made from carry the same version: one

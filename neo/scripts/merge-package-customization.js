@@ -13,17 +13,17 @@ const merge = (base, custom) => ({
   dependencies: { ...base.dependencies, ...(custom?.dependencies || {}) },
 });
 
-const nextPkg = require(path.join(root, 'apps/next/package.json'));
-const expoPkg = require(path.join(root, 'apps/expo/package.json'));
+// Writes an app's package.json only when the customization adds something to
+// it, keeping the file's final newline: with nothing to merge, an install
+// leaves the committed file as it is.
+const write = (relativePath, custom) => {
+  const file = path.join(root, relativePath);
+  const text = fs.readFileSync(file, 'utf8');
+  const base = JSON.parse(text);
+  const merged = merge(base, custom);
+  if (JSON.stringify(merged) === JSON.stringify(base)) return;
+  fs.writeFileSync(file, JSON.stringify(merged, null, 2) + (text.endsWith('\n') ? '\n' : ''));
+};
 
-const mergedNext = merge(nextPkg, nextCustom);
-const mergedExpo = merge(expoPkg, expoCustom);
-
-fs.writeFileSync(
-  path.join(root, 'apps/next/package.json'),
-  JSON.stringify(mergedNext, null, 2)
-);
-fs.writeFileSync(
-  path.join(root, 'apps/expo/package.json'),
-  JSON.stringify(mergedExpo, null, 2)
-);
+write('apps/next/package.json', nextCustom);
+write('apps/expo/package.json', expoCustom);

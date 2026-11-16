@@ -13,7 +13,7 @@ at 0.n and private, so breaking changes have been made without notice; from
 Each release was checked by comparing `openapi.json` at its tag with the one
 before, and by reading the commits between them.
 
-## Unreleased
+## 0.6.0 (16 November 2026)
 
 - New: `GET /system/info` answers `commit`, the full hash of the commit the
   server was built from, or `null` when the build wasn't given one

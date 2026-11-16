@@ -80,6 +80,7 @@ impl Module for SocialModule {
         r.config::<links::LinkPreviewConfig>("link_previews");
         r.config::<spam::SpamConfig>("spam");
         r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
+        r.extension(|_state: AppState| async { Ok(kind::Paths::default()) });
         r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
         r.extension(|state: AppState| async move {
             Ok(links::ContentLinks(una_kernel::IdCache::new(

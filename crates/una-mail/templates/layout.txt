@@ -1,0 +1,7 @@
+{{ body }}
+
+--
+{{ footer }}
+{%- for link in links %}
+{{ link.text }}: {{ link.href }}
+{%- endfor %}

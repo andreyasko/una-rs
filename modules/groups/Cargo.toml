@@ -15,6 +15,7 @@ una-db = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
 una-notify = { workspace = true }
+una-social = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
@@ -34,7 +35,6 @@ una-graph = { workspace = true }
 una-media = { workspace = true }
 una-posts = { workspace = true }
 una-realtime = { workspace = true }
-una-social = { workspace = true }
 una-testkit = { workspace = true }
 serde_json = { workspace = true }
 

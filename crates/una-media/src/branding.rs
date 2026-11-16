@@ -79,6 +79,8 @@ pub struct BrandingSettings {
     pub theme_color: String,
     /// Behind the app while it starts, `#rrggbb`.
     pub background_color: String,
+    /// Buttons and links in emails, `#rrggbb`.
+    pub accent_color: String,
 }
 
 impl Default for BrandingSettings {
@@ -89,6 +91,7 @@ impl Default for BrandingSettings {
             app_short_name: String::new(),
             theme_color: "#ffffff".into(),
             background_color: "#ffffff".into(),
+            accent_color: una_mail::DEFAULT_ACCENT.into(),
         }
     }
 }
@@ -105,6 +108,7 @@ impl SettingsGroup for BrandingSettings {
         for (field, value) in [
             ("theme_color", &self.theme_color),
             ("background_color", &self.background_color),
+            ("accent_color", &self.accent_color),
         ] {
             if !is_hex_color(value) {
                 errors.push(FieldError::new(
@@ -147,6 +151,8 @@ pub struct Branding {
     pub app_short_name: String,
     pub theme_color: String,
     pub background_color: String,
+    /// Buttons and links in emails.
+    pub accent_color: String,
 }
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -185,7 +191,37 @@ async fn load(state: &AppState) -> una_core::Result<Branding> {
         app_name,
         theme_color: settings.theme_color.clone(),
         background_color: settings.background_color.clone(),
+        accent_color: settings.accent_color.clone(),
     })
+}
+
+/// What emails are branded with: the site's name, its logo for light
+/// backgrounds and its accent colour.
+pub(crate) struct EmailBrand;
+
+impl una_mail::BrandSource for EmailBrand {
+    fn brand<'a>(
+        &'a self,
+        state: &'a AppState,
+    ) -> futures::future::BoxFuture<'a, anyhow::Result<una_mail::Brand>> {
+        Box::pin(async move {
+            let logo = sqlx::query_scalar!(
+                r#"SELECT media_id AS "media_id: Id" FROM site_images WHERE slot = 'logo'"#
+            )
+            .fetch_optional(state.db().ro())
+            .await?;
+            let api = state.config().http.public_url.trim_end_matches('/');
+            Ok(una_mail::Brand {
+                name: state.settings().get::<SiteSettings>().name.clone(),
+                logo_url: logo.map(|id| format!("{api}/api/v1/images/{id}")),
+                accent: state
+                    .settings()
+                    .get::<BrandingSettings>()
+                    .accent_color
+                    .clone(),
+            })
+        })
+    }
 }
 
 /// The site's name, logos, icon, cover and app colours.

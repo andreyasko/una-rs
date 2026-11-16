@@ -83,6 +83,20 @@ pub async fn blocked_either(conn: &mut PgConnection, a: Id, b: Id) -> Result<boo
     .await?)
 }
 
+/// Those of `others` that `profile` blocks or is blocked by, in one query.
+pub async fn blocked_among(conn: &mut PgConnection, profile: Id, others: &[Id]) -> Result<Vec<Id>> {
+    let others: Vec<i64> = others.iter().map(|id| id.get()).collect();
+    Ok(sqlx::query_scalar!(
+        r#"SELECT blocked_id AS "id!: Id" FROM blocks WHERE blocker_id = $1 AND blocked_id = ANY($2)
+           UNION
+           SELECT blocker_id FROM blocks WHERE blocked_id = $1 AND blocker_id = ANY($2)"#,
+        profile.get(),
+        &others,
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Profiles `profile` follows; for fanning out to and filtering feeds.
 pub async fn following(conn: &mut PgConnection, profile: Id) -> Result<Vec<Id>> {
     Ok(sqlx::query_scalar!(

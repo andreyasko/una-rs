@@ -93,6 +93,15 @@ impl Family {
         Self::ALL.into_iter().find(|f| f.kind() == kind)
     }
 
+    /// Where an item has its page in the web app.
+    pub fn path(self) -> &'static str {
+        match self {
+            Self::Photo => "/photos/{id}",
+            Self::Video => "/videos/{id}",
+            Self::File => "/files/{id}",
+        }
+    }
+
     pub fn module(self) -> &'static str {
         match self {
             Self::Photo => "photos",
@@ -112,6 +121,7 @@ impl Family {
             delete_any: permissions.delete_any,
             spam_kind: self.spam_kind(),
             review_exempt: una_social::permissions::MODERATE,
+            path: self.path(),
         }
     }
 
@@ -166,6 +176,7 @@ impl Family {
 
 /// Installs the family's card source and moderation hooks.
 fn install(state: &AppState, family: Family) {
+    una_social::kind::install_path(state, &family.spec());
     state
         .ext::<Cards>()
         .install(family.kind(), Arc::new(ItemCards));

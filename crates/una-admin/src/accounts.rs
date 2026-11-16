@@ -327,6 +327,7 @@ async fn tell_granted(
             ("role".into(), row.title),
             ("until".into(), until),
         ]),
+        ..Default::default()
     }
     .queue(&mut tx, state.ids())
     .await?;

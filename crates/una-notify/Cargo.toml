@@ -15,6 +15,7 @@ una-db = { workspace = true }
 una-graph = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
+una-mail = { workspace = true }
 una-realtime = { workspace = true }
 una-social = { workspace = true }
 
@@ -23,13 +24,17 @@ arc-swap = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
+metrics = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
 utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
+una-media = { workspace = true }
+una-posts = { workspace = true }
 una-testkit = { workspace = true }
 futures = { workspace = true }
 tokio = { workspace = true }

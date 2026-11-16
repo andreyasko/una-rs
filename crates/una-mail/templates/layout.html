@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f4f5;-webkit-text-size-adjust:100%;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f4f5;">
+<tr>
+<td align="center" style="padding:32px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr>
+<td style="padding:0 4px 20px 4px;">
+<a href="{{ home }}" style="text-decoration:none;color:#18181b;">
+{%- if logo %}<img src="{{ logo }}" alt="{{ site }}" height="32" style="display:block;height:32px;width:auto;border:0;">
+{%- else %}<span style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:700;color:#18181b;">{{ site }}</span>{% endif -%}
+</a>
+</td>
+</tr>
+<tr>
+<td style="background-color:#ffffff;border-radius:12px;border:1px solid #e4e4e7;padding:32px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:24px;color:#27272a;">
+{%- for block in blocks %}
+{%- if block.kind == "text" %}
+<p style="margin:0 0 16px 0;">
+{%- for line in block.lines %}{% if not loop.first %}<br>{% endif %}{% for part in line %}{% if part.href %}<a href="{{ part.href }}" style="color:{{ accent }};text-decoration:underline;word-break:break-all;">{{ part.text }}</a>{% else %}{{ part.text }}{% endif %}{% endfor %}{% endfor -%}
+</p>
+{%- elif block.kind == "items" %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px 0;">
+{%- for item in block.items %}
+<tr>
+<td style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:15px;line-height:22px;">
+{%- if item.href %}<a href="{{ item.href }}" style="color:#18181b;text-decoration:none;">{{ item.text }}</a>{% else %}<span style="color:#71717a;">{{ item.text }}</span>{% endif -%}
+</td>
+</tr>
+{%- endfor %}
+</table>
+{%- elif block.kind == "button" %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px 0;">
+<tr>
+<td style="border-radius:8px;background-color:{{ accent }};">
+<a href="{{ block.href }}" style="display:inline-block;padding:12px 24px;font-size:16px;line-height:20px;font-weight:600;color:{{ accent_text }};text-decoration:none;border-radius:8px;">{{ block.label }}</a>
+</td>
+</tr>
+</table>
+<p style="margin:0 0 16px 0;font-size:13px;line-height:20px;color:#71717a;">{{ fallback }}<br><a href="{{ block.href }}" style="color:{{ accent }};word-break:break-all;">{{ block.href }}</a></p>
+{%- endif %}
+{%- endfor %}
+</td>
+</tr>
+<tr>
+<td style="padding:20px 4px 0 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:18px;color:#71717a;">
+{{ footer }}
+{%- if links %}<br>
+{%- for link in links %}{% if not loop.first %} &middot; {% endif %}<a href="{{ link.href }}" style="color:#71717a;text-decoration:underline;">{{ link.text }}</a>{% endfor %}
+{%- endif %}
+</td>
+</tr>
+</table>
+</td>
+</tr>
+</table>
+</body>
+</html>

@@ -82,6 +82,7 @@ fred = { version = "10.1.0", features = ["i-pubsub", "subscriber-client"] }
 futures = "0.3.34"
 http-body-util = "0.1.5"
 metrics = "0.24.6"
+minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "serde", "multi_template"] }
 object_store = { version = "0.14.2", default-features = false, features = ["aws", "fs"] }
 metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
 rand = "0.10.3"

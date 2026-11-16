@@ -120,6 +120,9 @@ impl Module for GroupsModule {
         r.job::<DeleteGroup>();
         r.install(|state: AppState| async move {
             state.ext::<Contexts>().install(Arc::new(GroupContexts));
+            state
+                .ext::<una_social::kind::Paths>()
+                .install_profile("group", "/groups/{id}");
             Ok(())
         });
         r.permission(PermissionSpec {
@@ -239,6 +242,7 @@ impl Module for GroupsModule {
                 "Someone asked to join a group the recipient runs.",
             )
             .group(una_kernel::NotificationGroup::Personal)
+            .about_profile("group_id")
             .email(true)
             .push(true),
         );
@@ -248,6 +252,7 @@ impl Module for GroupsModule {
                 "Someone invited the recipient to a group.",
             )
             .group(una_kernel::NotificationGroup::Personal)
+            .about_profile("group_id")
             .email(true)
             .push(true),
         );
@@ -257,6 +262,7 @@ impl Module for GroupsModule {
                 "The recipient's request to join a group was approved.",
             )
             .group(una_kernel::NotificationGroup::Personal)
+            .about_profile("group_id")
             .email(true)
             .push(true),
         );

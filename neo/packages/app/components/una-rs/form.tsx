@@ -714,6 +714,7 @@ const DONE: Record<string, string> = {
     'identity.verify_email': 'Your email address is confirmed.',
     'identity.forgot_password': 'If an account uses that address, we\'ve emailed it a link to set a new password.',
     'identity.reset_password': 'Your password is changed. Sign in with the new one.',
+    'identity.unsubscribe': 'Done. You won\'t get emails like that one any more.',
     'invites.request': 'Thanks. We\'ll email you if your request is approved.',
     'identity.email': 'Your email address is changed. Open the link we\'ve sent to the new address to confirm it.',
     'identity.password': 'Your password is changed. Your other devices are signed out.',
@@ -723,6 +724,7 @@ const SUBMIT_LABELS: Record<string, string> = {
     'identity.verify_email': 'Confirm email',
     'identity.forgot_password': 'Send link',
     'identity.reset_password': 'Set password',
+    'identity.unsubscribe': 'Unsubscribe',
     'identity.login': 'Log in',
     'identity.two_factor': 'Continue',
     'identity.register': 'Create account',
@@ -794,6 +796,23 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
     const form = step?.form ?? block.data;
     if (!form) return null;
     if (invite) return <InviteSent {...invite} onAgain={() => setInvite(null)} />;
+    if (done === 'identity.unsubscribe') {
+        // Unsubscribing switches every notification email off; each kind can come back here.
+        const settings = '/settings/notifications';
+        return (
+            <View className="gap-4">
+                <Text accessibilityRole="alert" className="text-base text-foreground">{t(DONE[done] ?? '')}</Text>
+                <Text className="text-sm text-muted-foreground">
+                    {t('To get some notifications by email again, choose which ones in your notification settings.')}
+                </Text>
+                <NeoButton
+                    style="borderedProminent"
+                    label={t('Notification settings')}
+                    onPress={() => router.push(currentUser ? settings : `/login?next=${encodeURIComponent(settings)}`)}
+                />
+            </View>
+        );
+    }
     if (done) {
         return (
             <View className="gap-4">
@@ -880,6 +899,11 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
         // own (BlockContent, then BlockFooter) do: their own top spacing is the whole gap.
         <View>
             <View className="gap-4">
+                {form.name === 'identity.unsubscribe' ? (
+                    <Text className="text-sm text-muted-foreground">
+                        {t('Stop getting emails like the one this link came in. Emails about your account, such as password resets, still come.')}
+                    </Text>
+                ) : null}
                 {step && form.name === 'identity.two_factor' ? (
                     <Text className="text-sm text-muted-foreground">
                         {t('Enter the code from your authenticator app, or a recovery code.')}

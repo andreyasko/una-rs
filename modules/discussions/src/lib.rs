@@ -62,6 +62,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     delete_any: permissions::MODERATE,
     spam_kind: "forum-post",
     review_exempt: una_social::permissions::MODERATE,
+    path: "/discussions/{id}",
 };
 
 pub struct DiscussionsModule;
@@ -85,6 +86,7 @@ impl Module for DiscussionsModule {
             state
                 .ext::<Cards>()
                 .install(KIND, Arc::new(DiscussionCards));
+            una_social::kind::install_path(&state, &SPEC);
             state
                 .ext::<una_social::ModerationRegistry>()
                 .install(KIND, Arc::new(una_social::Announced));

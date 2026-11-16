@@ -9990,6 +9990,132 @@
         ]
       }
     },
+    "/email/unsubscribe": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sends a mail app or browser that opens the `List-Unsubscribe` address\n(instead of posting to it, RFC 8058) on to the web page that\nunsubscribes, `{app_url}/unsubscribe?token=`, with the token. It changes\nnothing: links are opened by mail scanners as well as people, so only\nthe page's own request (`unsubscribeEmail`) switches emails off.",
+        "description": "Open to everyone, as the link must work signed out. Any token is sent\non alike; without one, or one too long to be real, to the page alone.",
+        "operationId": "openUnsubscribeLink",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "description": "The token, as the `List-Unsubscribe` header's address carries it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "On to the web page that unsubscribes.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`{app_url}/unsubscribe`, with `?token=` when one was given."
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Switches off the emails an unsubscribe link was sent with: notification\nemails (`email_notifications`) or the site's news (`email_news`), for\nthe account the email went to. Each kind of notification can then be\nswitched back on, by email or not, on the notification settings page.",
+        "description": "Open to everyone, as the link must work signed out and mail apps send\nno session. It answers 204 for every token, so it never says whether an\naccount exists, nor whether the token was one the site made. The token\ncomes in the address (`?token=`, as mail apps send it) or in the body.\n\nThis route reads its own body instead of taking JSON only: mail apps\npost the form-encoded `List-Unsubscribe=One-Click` (RFC 8058).",
+        "operationId": "unsubscribeEmail",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "description": "The token, as the `List-Unsubscribe` header's address carries it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnsubscribeRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/OneClickUnsubscribe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done, or nothing to do.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "description": "No `token`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/events": {
       "get": {
         "tags": [
@@ -22451,7 +22577,8 @@
           "app_name",
           "app_short_name",
           "theme_color",
-          "background_color"
+          "background_color",
+          "accent_color"
         ],
         "properties": {
           "name": {
@@ -22481,6 +22608,10 @@
           },
           "background_color": {
             "type": "string"
+          },
+          "accent_color": {
+            "type": "string",
+            "description": "Buttons and links in emails."
           }
         }
       },
@@ -27823,6 +27954,19 @@
           }
         }
       },
+      "OneClickUnsubscribe": {
+        "type": "object",
+        "description": "What a mail app sends for a one-click unsubscribe (RFC 8058). For the\ndocument: the handler reads the body itself.",
+        "required": [
+          "List-Unsubscribe"
+        ],
+        "properties": {
+          "List-Unsubscribe": {
+            "type": "string",
+            "description": "Always `One-Click`."
+          }
+        }
+      },
       "OpenReport": {
         "type": "object",
         "required": [
@@ -31290,6 +31434,18 @@
           "unread": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "UnsubscribeRequest": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the emailed link."
           }
         }
       },

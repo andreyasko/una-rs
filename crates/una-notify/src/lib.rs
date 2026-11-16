@@ -9,9 +9,11 @@
 //! Each kind goes out on the channels its declaration offers, as the site's
 //! defaults and the recipient's choices say ([`prefs`]). A notification's
 //! row is written when it goes out on any channel, with the channels it is
-//! for; the list and the unread count are of the in-app ones.
+//! for; the list and the unread count are of the in-app ones. Email goes
+//! out after a hold, gathered per recipient ([`email`]).
 
 mod admin;
+mod email;
 pub mod prefs;
 mod stream;
 
@@ -49,6 +51,9 @@ impl Module for NotifyModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.settings::<email::NotifySettings>();
+        r.job::<email::SendEmails>();
+        r.gauges("notify", email::gauges);
         r.extension(|state: AppState| async move { prefs::AdminDefaults::load(state.db()).await });
         r.on_change(prefs::CHANGE_TOPIC, |state: AppState| async move {
             state.ext::<prefs::AdminDefaults>().reload(state.db()).await
@@ -390,6 +395,9 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
             json!({ "id": id, "unread": unread }),
         )
         .await?;
+    }
+    if channels & Channel::Email.bit() != 0 {
+        email::hold(&mut tx, state, note.recipient).await?;
     }
     tx.commit().await?;
     Ok(())

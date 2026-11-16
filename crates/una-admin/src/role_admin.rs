@@ -393,6 +393,7 @@ impl una_kernel::Job for RemindExpiring {
                     ("role".into(), row.title),
                     ("date".into(), row.expires_at.format("%Y-%m-%d").to_string()),
                 ]),
+                ..Default::default()
             }
             .queue(&mut tx, state.ids())
             .await?;

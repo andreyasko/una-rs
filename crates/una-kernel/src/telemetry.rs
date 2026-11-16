@@ -252,6 +252,18 @@ pub const METRICS: &[MetricSpec] = &[
         &[],
         "Messages this process received over Valkey.",
     ),
+    metric(
+        "una_mail_sent_total",
+        MetricKind::Counter,
+        &["class", "outcome"],
+        "Emails handed to the transport, by `class` (`system`, `notification` or `news`) and `outcome`: `sent`, or `failed` when the transport refused it (the job tries again).",
+    ),
+    metric(
+        "una_notify_email_waiting",
+        MetricKind::Gauge,
+        &[],
+        "Notifications waiting out the hold (`notify.email_hold_seconds`) before they go out by email, each once however many jobs its recipient has queued, up to 100,000.",
+    ),
 ];
 
 const DURATION_BUCKETS: &[f64] = &[

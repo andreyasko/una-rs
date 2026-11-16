@@ -144,6 +144,7 @@ async fn create_invite(
                 ("link".into(), link.clone()),
                 ("days".into(), settings.invite_days.to_string()),
             ]),
+            ..Default::default()
         }
         .queue(&mut tx, state.ids())
         .await?;
@@ -382,6 +383,7 @@ async fn request_invite(
             locale,
             template: "invites.email.request".into(),
             args: BTreeMap::from([("name".into(), name), ("email".into(), email)]),
+            ..Default::default()
         }
         .queue(&mut tx, state.ids())
         .await?;
@@ -547,6 +549,7 @@ async fn decide_request(
                     ("link".into(), link(&state, &token)),
                     ("days".into(), settings.invite_days.to_string()),
                 ]),
+                ..Default::default()
             }
             .queue(&mut tx, state.ids())
             .await?;

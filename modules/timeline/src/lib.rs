@@ -66,6 +66,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     delete_any: permissions::MODERATE,
     spam_kind: "comment",
     review_exempt: una_social::permissions::MODERATE,
+    path: "/feed-posts/{id}",
 };
 
 pub struct TimelineModule;
@@ -85,6 +86,7 @@ impl Module for TimelineModule {
         r.config::<fanout::TimelineConfig>("timeline");
         r.extension(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(FeedPostCards));
+            una_social::kind::install_path(&state, &SPEC);
             state
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::TimelineSync));

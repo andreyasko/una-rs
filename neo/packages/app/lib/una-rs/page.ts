@@ -315,7 +315,7 @@ function onlyForms(page: ResolvedPage): boolean {
 /** Forms of sign-in, which UNA shows in a thin column with no page title above. */
 const SIGN_IN_FORMS = ['identity.login', 'identity.two_factor'];
 /** Forms about the account, which UNA shows in a thin column under the page title. */
-const ACCOUNT_FORMS = ['identity.register', 'identity.forgot_password', 'identity.reset_password', 'identity.verify_email', 'invites.request'];
+const ACCOUNT_FORMS = ['identity.register', 'identity.forgot_password', 'identity.reset_password', 'identity.verify_email', 'identity.unsubscribe', 'invites.request'];
 
 /**
  * What kind of form page this is, as UNA lays its form pages out: creating

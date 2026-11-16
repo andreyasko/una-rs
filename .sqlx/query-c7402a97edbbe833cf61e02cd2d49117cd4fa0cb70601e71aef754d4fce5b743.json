@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH marked AS (\n               UPDATE notifications\n               SET emailed_actors = actors,\n                   read_at = CASE WHEN channels & 1 = 0 THEN now() ELSE read_at END\n               WHERE recipient_id = $1 AND read_at IS NULL AND channels & 2 <> 0\n                 AND (emailed_actors IS NULL OR actors > emailed_actors)\n               RETURNING id, kind, actor_id, actors, object_id, data, last_event)\n           SELECT id AS \"id!: Id\", kind AS \"kind!\", actor_id AS \"actor_id: Id\", actors AS \"actors!\",\n                  object_id AS \"object_id: Id\", data AS \"data!\"\n           FROM marked ORDER BY last_event DESC, id DESC LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "actors!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "actors"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "object_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "object_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "data!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "c7402a97edbbe833cf61e02cd2d49117cd4fa0cb70601e71aef754d4fce5b743"
+}

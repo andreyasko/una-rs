@@ -135,9 +135,34 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
         .await;
     assert_eq!(posted.status, StatusCode::CREATED, "{}", posted.body);
     assert!(app.kernel.run_pending().await.unwrap() > 0);
+    // A follow, whose notification email waits out its hold.
+    let bob = app.member("bob").await;
+    let followed = app
+        .post(
+            &format!("/api/v1/profiles/{}/follow", ana.profile_id),
+            &bob.auth,
+            json!({}),
+        )
+        .await;
+    assert!(followed.status.is_success(), "{}", followed.body);
+    app.kernel.run_pending().await.unwrap();
+    // A second job for ana, as one queued to run after a running one is:
+    // her notification still counts once.
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, payload, run_at, unique_key)
+         SELECT id + 1, kind, payload, run_at, unique_key || ':after:1' FROM jobs
+         WHERE kind = 'notify.email'",
+    )
+    .execute(app.state().db().rw())
+    .await
+    .unwrap();
 
     app.kernel.sample_metrics().await.unwrap();
     let before = Scrape::of(&app).await;
+    // The two members' confirmation emails went out; ana's notification waits.
+    let system = [("class", "system"), ("outcome", "sent")];
+    assert_eq!(before.value("una_mail_sent_total", &system), 2.0);
+    assert_eq!(before.value("una_notify_email_waiting", &[]), 1.0);
     assert_eq!(before.value("una_realtime_connections", &[]), 0.0);
     assert_eq!(before.value("una_realtime_outbox_rows", &[]), 0.0);
     assert_eq!(before.value("una_outbox_pending", &[]), 0.0);

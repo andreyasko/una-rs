@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -41,6 +41,62 @@ pub struct KindSpec {
     /// The permission whose holders publish without the site's review of
     /// new items, where a site turns that review on.
     pub review_exempt: &'static str,
+    /// The item's page in the web app, `{id}` standing for its id:
+    /// `/posts/{id}`. Emails link to it, after `http.app_url`. Installed
+    /// with [`install_path`].
+    pub path: &'static str,
+}
+
+/// Where items and profiles have their pages in the web app, by kind, for
+/// links sent outside it (emails, pushes).
+#[derive(Default)]
+pub struct Paths {
+    items: RwLock<HashMap<String, &'static str>>,
+    profiles: RwLock<HashMap<String, &'static str>>,
+}
+
+/// A profile's page when its kind has none of its own.
+const PROFILE_PATH: &str = "/profiles/{id}";
+
+impl Paths {
+    pub fn install_item(&self, kind: &str, path: &'static str) {
+        self.items
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(kind.to_owned(), path);
+    }
+
+    /// The page of profiles of `kind` (`group`), when not `/profiles/{id}`.
+    pub fn install_profile(&self, kind: &str, path: &'static str) {
+        self.profiles
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(kind.to_owned(), path);
+    }
+
+    /// The page of item `id` of content kind `kind`, if the kind has one.
+    pub fn item(&self, kind: &str, id: Id) -> Option<String> {
+        let items = self.items.read().unwrap_or_else(|e| e.into_inner());
+        items
+            .get(kind)
+            .map(|path| path.replace("{id}", &id.to_string()))
+    }
+
+    /// The page of profile `id` of kind `kind` (`person`, `group` ...).
+    pub fn profile(&self, kind: &str, id: Id) -> String {
+        let profiles = self.profiles.read().unwrap_or_else(|e| e.into_inner());
+        profiles
+            .get(kind)
+            .copied()
+            .unwrap_or(PROFILE_PATH)
+            .replace("{id}", &id.to_string())
+    }
+}
+
+/// Says where the kind's items have their page ([`KindSpec::path`]); for
+/// `Registrar::install`.
+pub fn install_path(state: &AppState, spec: &KindSpec) {
+    state.ext::<Paths>().install_item(spec.kind, spec.path);
 }
 
 /// The viewer as content rules see them, for a handler that needs both.

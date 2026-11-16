@@ -37,5 +37,7 @@
   "problem.profile_required": "Create or choose a profile first.",
   "problem.registration_closed": "This site isn't accepting new accounts.",
   "problem.totp_enabled": "Two-factor authentication is already on.",
-  "problem.totp_not_enabled": "Two-factor authentication is off."
+  "problem.totp_not_enabled": "Two-factor authentication is off.",
+  "identity.email.reset.action": "Choose a new password",
+  "identity.email.verify.action": "Confirm email"
 }

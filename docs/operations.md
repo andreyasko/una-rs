@@ -54,6 +54,8 @@ The names and labels below are what dashboards and alerts are built on. A releas
 | `una_realtime_relayed_rows_total` | counter | - | Rows this process took from that table and published. |
 | `una_realtime_published_total` | counter | - | Messages this process published over Valkey. |
 | `una_realtime_received_total` | counter | - | Messages this process received over Valkey. |
+| `una_mail_sent_total` | counter | `class`, `outcome` | Emails handed to the transport, by `class` (`system`, `notification` or `news`) and `outcome`: `sent`, or `failed` when the transport refused it (the job tries again). |
+| `una_notify_email_waiting` | gauge | - | Notifications waiting out the hold (`notify.email_hold_seconds`) before they go out by email, each once however many jobs its recipient has queued, up to 100,000. |
 
 ### Reading them
 

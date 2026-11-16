@@ -231,6 +231,18 @@ pub async fn load(conn: &mut PgConnection, id: Id) -> Result<Option<ContentMeta>
     Ok(row.map(ContentMeta::from))
 }
 
+/// The rows of `content` among `ids` without visibility checks, in one
+/// query; ids with no row are left out.
+pub async fn load_all(conn: &mut PgConnection, ids: &[Id]) -> Result<Vec<ContentMeta>> {
+    let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let mut query = QueryBuilder::new(format!(
+        "SELECT {META_COLUMNS} FROM content c WHERE c.id = ANY("
+    ));
+    query.push_bind(ids).push(")");
+    let rows: Vec<MetaRow> = query.build_query_as().fetch_all(conn).await?;
+    Ok(rows.into_iter().map(ContentMeta::from).collect())
+}
+
 #[derive(Debug, Clone)]
 pub struct NewContent {
     pub kind: &'static str,

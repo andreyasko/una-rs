@@ -1996,6 +1996,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
 
 [[package]]
+name = "minijinja"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4508,12 +4517,26 @@ name = "una-mail"
 version = "0.6.0"
 dependencies = [
  "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "futures",
+ "hmac",
+ "http-body-util",
  "lettre",
+ "metrics",
+ "minijinja",
  "serde",
+ "serde_json",
+ "sha2 0.11.1",
  "sqlx",
+ "subtle",
+ "tokio",
+ "tower",
  "tracing",
  "una-core",
+ "una-db",
  "una-kernel",
+ "una-testkit",
 ]
 
 [[package]]
@@ -4546,6 +4569,7 @@ dependencies = [
  "una-graph",
  "una-identity",
  "una-kernel",
+ "una-mail",
  "una-testkit",
  "utoipa",
  "utoipa-axum",
@@ -4590,8 +4614,10 @@ dependencies = [
  "axum",
  "chrono",
  "futures",
+ "metrics",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "sqlx",
  "tokio",
  "tokio-tungstenite 0.30.0",
@@ -4603,6 +4629,9 @@ dependencies = [
  "una-graph",
  "una-identity",
  "una-kernel",
+ "una-mail",
+ "una-media",
+ "una-posts",
  "una-realtime",
  "una-social",
  "una-testkit",

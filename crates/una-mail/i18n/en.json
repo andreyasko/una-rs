@@ -1,0 +1,9 @@
+{
+  "mail.action.fallback": "If the button doesn't work, open this link:",
+  "mail.action.open": "Open",
+  "mail.footer.news": "You're getting this email because you chose to get news from {site}.",
+  "mail.footer.notification": "You're getting this email because notifications by email are on for your {site} account.",
+  "mail.footer.settings": "Notification settings",
+  "mail.footer.system": "This email was sent by {site}.",
+  "mail.footer.unsubscribe": "Unsubscribe"
+}

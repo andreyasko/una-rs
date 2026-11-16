@@ -54,6 +54,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     delete_any: permissions::DELETE_ANY,
     spam_kind: "blog-post",
     review_exempt: una_social::permissions::MODERATE,
+    path: "/events/{id}",
 };
 
 pub struct EventsModule;
@@ -72,6 +73,7 @@ impl Module for EventsModule {
         r.settings::<EventsSettings>();
         r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(EventCards));
+            una_social::kind::install_path(&state, &SPEC);
             state
                 .ext::<una_social::ModerationRegistry>()
                 .install(KIND, Arc::new(una_social::Announced));

@@ -97,6 +97,12 @@ impl Module for MediaModule {
             process::PruneUploads,
         );
         r.settings::<BrandingSettings>();
+        r.install(|state: AppState| async move {
+            state
+                .ext::<una_mail::Branding>()
+                .install(std::sync::Arc::new(branding::EmailBrand));
+            Ok(())
+        });
         r.routes(
             api::routes()
                 .merge(profile_images::routes())

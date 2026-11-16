@@ -219,6 +219,59 @@ before, and by reading the commits between them.
   start. `una_notify::deliver_all` delivers many notes for one event (a
   fan-out to followers) and reads every recipient's channels for a kind
   in one query. Nothing changes for API clients.
+- New: emails come as text and HTML, in one layout with the site's name
+  or logo (the `logo` branding image) and its accent colour, the wording
+  from the catalogs in the recipient's language (`identity.email.*`,
+  `invites.email.*`, `admin.email.*`, `<module>.notification.<name>.email.*`,
+  changed with message overrides). A message's `{link}` is the email's
+  button, labelled `<template>.action` (`identity.email.verify.action` ...)
+  or `mail.action.open`; the footer is `mail.footer.*`. Emails about the
+  account (confirming an address, a new password, invitations, roles) can't
+  be unsubscribed from; notification and news emails have an unsubscribe
+  link to `<app_url>/unsubscribe?token=` and the `List-Unsubscribe` and
+  `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers (RFC 8058).
+- New: `POST /email/unsubscribe` (`unsubscribeEmail`), open to guests,
+  switches off the emails an unsubscribe link came with, for the account
+  it went to: notification emails (`email_notifications`) or news
+  (`email_news`). It takes the token as `?token=` (as mail apps send it,
+  with the form-encoded body `List-Unsubscribe=One-Click`), or in a JSON
+  (`UnsubscribeRequest`) or form-encoded body. It answers `204` for any
+  token, so it tells nothing about accounts; `422 invalid_input`
+  (`token`, `required`) without one.
+- New: `GET /email/unsubscribe` (`openUnsubscribeLink`), open to guests,
+  answers `303 See Other` to `<app_url>/unsubscribe?token=` with the token
+  it was given (the page alone without one), for mail apps that open the
+  `List-Unsubscribe` address instead of posting to it. It changes nothing.
+- New: the page `/unsubscribe`, open to everyone, with the
+  `identity.unsubscribe` form (its hidden `token` comes from the link).
+- New: `BrandingSettings` and `Branding` have `accent_color` (`#2563eb`
+  by default): buttons and links in emails.
+- New: notifications go out by email. A notification whose recipient
+  gets its kind by email waits `email_hold_seconds` (the new `notify`
+  settings group, 120 by default, 0 to 3600); whatever else comes for the
+  recipient meanwhile goes in the same email, one notification as its
+  kind's email, several as "N new" (`notify.email.digest.*`) with the
+  newest ten. One read in the app during the hold isn't sent, nor one the
+  recipient can no longer see, and the recipient's settings, account
+  switch, confirmed address and account status are read again when it
+  goes out, as is whether either has blocked the actor since. Each email
+  goes out once; a notification that gathers more actors after it was
+  emailed goes out again, and one not shown in the app starts afresh
+  after its email. A notification that gathered
+  several actors names them as `notify.email.actor_and_one` or
+  `notify.email.actor_and_others` in `{actor}`.
+- Module API (sites built outside this repository): `KindSpec` has `path`,
+  the item's page (`/posts/{id}`), which `una_social::kind::install_path`
+  installs for links in emails; `una_social::kind::Paths` also takes the
+  page of a profile kind (`install_profile`). `NotificationSpec::about_profile(field)`
+  names the field of `data` holding the profile (a group) a notification
+  is about. `una_mail::SendEmail` has `class` (`EmailClass::System` by
+  default), `account`, `items` and `action`, and `queue_once` to queue it
+  under a key; `SentEmail` has `html`, `headers` and `raw`. Emails take the
+  site's branding from the `una_mail::Branding` registry.
+  `una_content::load_all` reads many items' rows in one query, and
+  `una_graph::blocked_among` which of some profiles one blocks or is
+  blocked by.
 
 ## 0.6.0 (16 November 2026)
 

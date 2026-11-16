@@ -179,3 +179,25 @@ What a profile gets where, as UNA's `bx_notifications_settings`:
   about the same thing coalesce only with rows the app shows the same
   way, so one sent only by email never joins (or bumps) one in the list,
   and marking notifications read leaves the ones the app doesn't show.
+
+## Notification emails
+
+As UNA's notifications cron with its `delivery_timeout`:
+
+- A notification that goes out by email waits `notify.email_hold_seconds`
+  (120, UNA's 120 s), and whatever else comes for the recipient meanwhile
+  joins it: one email, with the kind's own wording for one notification
+  and "N new" with the newest ten for several. UNA sent one email per
+  event; there is no digest in either.
+- Reading it in the app during the hold cancels it, as reading emptied
+  UNA's queue. The settings, the account's switch, its confirmed address
+  and its status are read again when it goes out.
+- It goes out in the recipient's language (UNA's went in the site's), in
+  the one layout every email has; wording is the catalogs', changed with
+  message overrides (Polyglot), not per-kind templates.
+- The unsubscribe link and the one-click header (RFC 8058) switch the
+  account's notification emails off (`receive_updates`), and the link's
+  page offers the settings per kind. UNA's links were `md5(email.salt.secret)`;
+  these are a signature over the account and the kind of email.
+- Links go to the item's page in the web app (`KindSpec::path` after
+  `http.app_url`), a group's page for group kinds, else the actor's.

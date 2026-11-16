@@ -110,6 +110,9 @@ pub struct NotificationSpec {
     /// Per channel: `None` when the kind doesn't go out on it, else
     /// whether it does by default.
     defaults: [Option<bool>; 3],
+    /// The field of `data` naming the profile (a group) the notification
+    /// is about, for one about no content.
+    about: Option<&'static str>,
 }
 
 impl NotificationSpec {
@@ -122,7 +125,22 @@ impl NotificationSpec {
             payload: PayloadSpec::new::<T>(kind, description),
             group: NotificationGroup::Personal,
             defaults: [Some(true), None, None],
+            about: None,
         }
+    }
+
+    /// Says which field of `data` holds the profile (a group, say) the
+    /// notification is about, when it's about no content: emails link to
+    /// that profile's page and call it `{title}`. Without it, and without
+    /// content, they link to the actor's.
+    pub fn about_profile(mut self, field: &'static str) -> Self {
+        self.about = Some(field);
+        self
+    }
+
+    /// See [`NotificationSpec::about_profile`].
+    pub fn profile_field(&self) -> Option<&'static str> {
+        self.about
     }
 
     pub fn group(mut self, group: NotificationGroup) -> Self {

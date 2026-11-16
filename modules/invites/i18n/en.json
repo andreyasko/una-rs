@@ -18,5 +18,7 @@
   "invites.notification.joined.email.subject": "{actor} accepted your invitation",
   "invites.notification.joined.email.body": "Hi,\n\n{actor} joined {site} with your invitation.\n\n{link}",
   "invites.notification.joined.push.title": "Invitation accepted",
-  "invites.notification.joined.push.body": "{actor} joined {site} with your invitation"
+  "invites.notification.joined.push.body": "{actor} joined {site} with your invitation",
+  "invites.email.invite.action": "Accept invitation",
+  "invites.email.site_invite.action": "Create your account"
 }

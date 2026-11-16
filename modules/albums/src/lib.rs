@@ -51,6 +51,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     delete_any: permissions::DELETE_ANY,
     spam_kind: "message",
     review_exempt: una_social::permissions::MODERATE,
+    path: "/albums/{id}",
 };
 
 pub struct AlbumsModule;
@@ -69,6 +70,7 @@ impl Module for AlbumsModule {
         r.settings::<AlbumsSettings>();
         r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(AlbumCards));
+            una_social::kind::install_path(&state, &SPEC);
             state
                 .ext::<una_social::ModerationRegistry>()
                 .install(KIND, Arc::new(AlbumModeration));

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts SET email_notifications = false, updated_at = now()\n                 WHERE id = $1 AND email_notifications",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da93cd12a292806586e5a476542a0ab673abdb7d3d08099143c1af85949596cc"
+}

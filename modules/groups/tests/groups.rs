@@ -796,3 +796,40 @@ async fn closing_a_group_covers_whatever_is_written_into_it(pool: PgPool) {
         .unwrap();
     assert_eq!(audience, "context");
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_invitation_email_names_and_links_the_group(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, cyd) = (app.member("ana").await, app.member("cyd").await);
+    let id = group(&app, &ana, json!({ "display_name": "Garden club" })).await;
+    let reply = app
+        .post(
+            &format!("/api/v1/groups/{id}/invitations"),
+            &ana.auth,
+            json!({ "profile_id": cyd.profile_id }),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    app.kernel.run_pending().await.unwrap();
+    // The hold is over.
+    sqlx::query("UPDATE jobs SET run_at = now() WHERE kind = 'notify.email'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let sent: Vec<_> = app
+        .emails()
+        .await
+        .into_iter()
+        .filter(|e| e.to == "cyd@example.com" && !e.subject.starts_with("Confirm"))
+        .collect();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].subject, "ana invited you to join Garden club");
+    assert!(
+        sent[0]
+            .body
+            .contains(&format!("https://app.example/groups/{id}")),
+        "{}",
+        sent[0].body
+    );
+}

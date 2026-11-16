@@ -328,6 +328,7 @@ pub(super) async fn send_verification(
         locale: locale.to_owned(),
         template: "identity.email.verify".into(),
         args: BTreeMap::from([("name".into(), name.to_owned()), ("link".into(), link)]),
+        ..Default::default()
     }
     .queue(conn, state.ids())
     .await?;
@@ -776,6 +777,7 @@ pub(crate) async fn forgot_password(
                 ),
             ),
         ]),
+        ..Default::default()
     }
     .queue(&mut tx, state.ids())
     .await?;

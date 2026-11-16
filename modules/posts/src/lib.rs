@@ -49,6 +49,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     delete_any: permissions::DELETE_ANY,
     spam_kind: "blog-post",
     review_exempt: permissions::MODERATE,
+    path: "/posts/{id}",
 };
 
 pub struct PostsModule;
@@ -67,6 +68,7 @@ impl Module for PostsModule {
         r.settings::<PostsSettings>();
         r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(PostCards));
+            una_social::kind::install_path(&state, &SPEC);
             state
                 .ext::<una_social::ModerationRegistry>()
                 .install(KIND, Arc::new(una_social::Announced));

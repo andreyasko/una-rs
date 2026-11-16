@@ -5,6 +5,7 @@ pub use profiles::{ProfileImage, profile_to_edit, set_profile_image};
 mod auth;
 mod oauth;
 mod profiles;
+mod unsubscribe;
 
 pub use oauth::{OAuthClient, OAuthSettings};
 
@@ -124,6 +125,14 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
         "Confirm an email address from the emailed link.",
         FormMethod::Post,
         "/auth/email/verify",
+        None,
+        const { &[FieldHint::new("token", Widget::Hidden)] },
+    ));
+    r.form(FormSpec::new::<unsubscribe::UnsubscribeRequest>(
+        "identity.unsubscribe",
+        "Switch off the emails an emailed unsubscribe link was sent with.",
+        FormMethod::Post,
+        "/email/unsubscribe",
         None,
         const { &[FieldHint::new("token", Widget::Hidden)] },
     ));
@@ -256,6 +265,10 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::forgot_password))
         .routes(routes!(auth::reset_password))
         .routes(routes!(account::me, account::update_me))
+        .routes(routes!(
+            unsubscribe::unsubscribe_page,
+            unsubscribe::unsubscribe
+        ))
         .routes(routes!(crate::dashboard::dashboard))
         .routes(routes!(account::my_permission))
         .routes(routes!(account::set_active_profile))

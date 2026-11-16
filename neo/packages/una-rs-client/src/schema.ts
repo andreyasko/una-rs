@@ -1683,6 +1683,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/email/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sends a mail app or browser that opens the `List-Unsubscribe` address
+         *     (instead of posting to it, RFC 8058) on to the web page that
+         *     unsubscribes, `{app_url}/unsubscribe?token=`, with the token. It changes
+         *     nothing: links are opened by mail scanners as well as people, so only
+         *     the page's own request (`unsubscribeEmail`) switches emails off.
+         * @description Open to everyone, as the link must work signed out. Any token is sent
+         *     on alike; without one, or one too long to be real, to the page alone.
+         */
+        get: operations["openUnsubscribeLink"];
+        put?: never;
+        /**
+         * Switches off the emails an unsubscribe link was sent with: notification
+         *     emails (`email_notifications`) or the site's news (`email_news`), for
+         *     the account the email went to. Each kind of notification can then be
+         *     switched back on, by email or not, on the notification settings page.
+         * @description Open to everyone, as the link must work signed out and mail apps send
+         *     no session. It answers 204 for every token, so it never says whether an
+         *     account exists, nor whether the token was one the site made. The token
+         *     comes in the address (`?token=`, as mail apps send it) or in the body.
+         *
+         *     This route reads its own body instead of taking JSON only: mail apps
+         *     post the form-encoded `List-Unsubscribe=One-Click` (RFC 8058).
+         */
+        post: operations["unsubscribeEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events": {
         parameters: {
             query?: never;
@@ -4151,6 +4189,8 @@ export interface components {
             app_short_name: string;
             theme_color: string;
             background_color: string;
+            /** @description Buttons and links in emails. */
+            accent_color: string;
         };
         BrandingImageRequest: {
             /** @description An image the admin uploaded and hasn't attached to anything else. */
@@ -5847,6 +5887,14 @@ export interface components {
             expires_in: number;
             session_id: components["schemas"]["Id"];
         };
+        /**
+         * @description What a mail app sends for a one-click unsubscribe (RFC 8058). For the
+         *     document: the handler reads the body itself.
+         */
+        OneClickUnsubscribe: {
+            /** @description Always `One-Click`. */
+            "List-Unsubscribe": string;
+        };
         OpenReport: {
             id: components["schemas"]["Id"];
             target_id: components["schemas"]["Id"];
@@ -6838,6 +6886,10 @@ export interface components {
         UnreadCount: {
             /** Format: int64 */
             unread: number;
+        };
+        UnsubscribeRequest: {
+            /** @description The token from the emailed link. */
+            token: string;
         };
         /**
          * @description Fields to change; omitted fields stay as they are. `handle: null`
@@ -14646,6 +14698,73 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openUnsubscribeLink: {
+        parameters: {
+            query?: {
+                /** @description The token, as the `List-Unsubscribe` header's address carries it. */
+                token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description On to the web page that unsubscribes. */
+            303: {
+                headers: {
+                    /** @description `{app_url}/unsubscribe`, with `?token=` when one was given. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    unsubscribeEmail: {
+        parameters: {
+            query?: {
+                /** @description The token, as the `List-Unsubscribe` header's address carries it. */
+                token?: string;
+            };
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnsubscribeRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["OneClickUnsubscribe"];
+            };
+        };
+        responses: {
+            /** @description Done, or nothing to do. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No `token`. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM push_devices WHERE session_id = $1 AND provider = $2 AND token <> $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "05238c23fa2c9f58f18feb9f14ac49bd70463d84ac32dc92639fcaaad1c4cc0c"
+}

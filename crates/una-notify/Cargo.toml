@@ -22,13 +22,18 @@ una-social = { workspace = true }
 anyhow = { workspace = true }
 arc-swap = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
 metrics = { workspace = true }
+# APNs speaks only HTTP/2.
+reqwest = { workspace = true, features = ["http2", "json", "form"] }
+ring = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true }
+tracing = { workspace = true }
 utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
@@ -40,6 +45,11 @@ futures = { workspace = true }
 tokio = { workspace = true }
 tokio-tungstenite = "0.30.0"
 tokio-util = { workspace = true }
+# A local HTTP/2 server standing in for APNs and FCM.
+bytes = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { version = "1.12.0", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1.21", features = ["tokio", "server-auto"] }
 
 [lints]
 workspace = true

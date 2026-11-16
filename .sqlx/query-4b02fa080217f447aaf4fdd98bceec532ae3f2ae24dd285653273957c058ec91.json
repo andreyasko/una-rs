@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM push_devices WHERE account_id = $1 AND id NOT IN (\n             SELECT id FROM push_devices WHERE account_id = $1\n             ORDER BY last_used_at DESC, id DESC LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b02fa080217f447aaf4fdd98bceec532ae3f2ae24dd285653273957c058ec91"
+}

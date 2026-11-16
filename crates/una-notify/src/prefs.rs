@@ -12,8 +12,9 @@
 //! ```
 //!
 //! where email needs the account's notification emails switched on, a
-//! confirmed address and an active account, and push a device that can
-//! take it (none can yet: devices are registered in a later slice).
+//! confirmed address and an active account, and push an active account
+//! with a device registered by a live session, through a service this
+//! server sends with ([`crate::push`]).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -92,6 +93,7 @@ pub(crate) async fn read_overrides<'e>(
 /// What one profile chose for a kind, and what its account allows.
 struct Recipient {
     email_ok: bool,
+    push_ok: bool,
     chosen: [Option<bool>; 3],
 }
 
@@ -109,7 +111,7 @@ fn reachable(channel: Channel, recipient: &Recipient) -> bool {
     match channel {
         Channel::InApp => true,
         Channel::Email => recipient.email_ok,
-        Channel::Push => false,
+        Channel::Push => recipient.push_ok,
     }
 }
 
@@ -126,7 +128,8 @@ pub async fn resolve(state: &AppState, kind: &str, recipients: &[Id]) -> Result<
         return Err(anyhow::anyhow!("notification kind `{kind}` isn't registered").into());
     };
     let defaults = state.ext::<AdminDefaults>();
-    let rows = read_recipients(state.db().ro(), kind, recipients).await?;
+    let services = state.ext::<crate::push::Pusher>().service_names();
+    let rows = read_recipients(state.db().ro(), kind, recipients, &services).await?;
     Ok(rows
         .into_iter()
         .map(|(id, recipient)| {
@@ -150,11 +153,16 @@ async fn read_recipients<'e>(
     db: impl sqlx::PgExecutor<'e>,
     kind: &str,
     recipients: &[Id],
+    services: &[String],
 ) -> Result<Vec<(Id, Recipient)>> {
     let ids: Vec<i64> = recipients.iter().map(|id| id.get()).collect();
     let rows = sqlx::query!(
         r#"SELECT p.id AS "id: Id",
                   (a.email_notifications AND a.email_verified_at IS NOT NULL AND a.status = 'active') AS "email_ok!",
+                  (a.status = 'active' AND EXISTS (
+                      SELECT 1 FROM push_devices d JOIN sessions s ON s.id = d.session_id
+                      WHERE d.account_id = a.id AND d.provider = ANY($3)
+                        AND s.revoked_at IS NULL AND s.expires_at > now())) AS "push_ok!",
                   i.enabled AS "in_app?", e.enabled AS "email?", u.enabled AS "push?"
            FROM profiles p
            JOIN accounts a ON a.id = p.account_id
@@ -164,6 +172,7 @@ async fn read_recipients<'e>(
            WHERE p.id = ANY($1)"#,
         &ids,
         kind,
+        services,
     )
     .fetch_all(db)
     .await?;
@@ -174,6 +183,7 @@ async fn read_recipients<'e>(
                 r.id,
                 Recipient {
                     email_ok: r.email_ok,
+                    push_ok: r.push_ok,
                     chosen: [r.in_app, r.email, r.push],
                 },
             )
@@ -207,7 +217,8 @@ pub struct ChannelSetting {
     /// Whether what the channel needs besides the choice is there, so that
     /// it goes out when `enabled`. Email needs the account's notification
     /// emails on (`email_notifications` on `/me`), a confirmed address and
-    /// an active account; push needs a device that takes it.
+    /// an active account; push needs a device of the account's that takes
+    /// it (`POST /me/push-devices`).
     pub reachable: bool,
     /// Whether notifications go out on it now: `enabled` and `reachable`.
     pub delivered: bool,
@@ -222,10 +233,16 @@ async fn settings_of(state: &AppState, profile: Id) -> Result<Vec<NotificationSe
         .flat_map(|g| state.notifications().iter().filter(move |n| n.group == *g))
         .collect();
     // One query for every kind: the account and the profile's choices.
+    let services = state.ext::<crate::push::Pusher>().service_names();
     let account = sqlx::query!(
-        r#"SELECT (a.email_notifications AND a.email_verified_at IS NOT NULL AND a.status = 'active') AS "email_ok!"
+        r#"SELECT (a.email_notifications AND a.email_verified_at IS NOT NULL AND a.status = 'active') AS "email_ok!",
+                  (a.status = 'active' AND EXISTS (
+                      SELECT 1 FROM push_devices d JOIN sessions s ON s.id = d.session_id
+                      WHERE d.account_id = a.id AND d.provider = ANY($2)
+                        AND s.revoked_at IS NULL AND s.expires_at > now())) AS "push_ok!"
            FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1"#,
         profile.get(),
+        &services,
     )
     .fetch_optional(state.db().ro())
     .await?
@@ -243,6 +260,7 @@ async fn settings_of(state: &AppState, profile: Id) -> Result<Vec<NotificationSe
     for spec in kinds {
         let mut recipient = Recipient {
             email_ok: account.email_ok,
+            push_ok: account.push_ok,
             chosen: [None; 3],
         };
         for c in Channel::ALL {

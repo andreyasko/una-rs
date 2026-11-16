@@ -173,7 +173,8 @@ What a profile gets where, as UNA's `bx_notifications_settings`:
 - What goes out is: allowed, and the profile's choice or else the site's
   default, and what the channel needs: for email the account's
   `email_notifications` (UNA's `receive_updates`), a confirmed address and
-  an active account; for push a registered device.
+  an active account; for push an active account with a device registered
+  by a live session (`POST /me/push-devices`).
 - The account's `email_news` is UNA's `receive_news`.
 - A notification's row keeps the channels it went out on. Unread rows
   about the same thing coalesce only with rows the app shows the same
@@ -201,3 +202,39 @@ As UNA's notifications cron with its `delivery_timeout`:
   these are a signature over the account and the kind of email.
 - Links go to the item's page in the web app (`KindSpec::path` after
   `http.app_url`), a group's page for group kinds, else the actor's.
+
+## Push notifications
+
+UNA pushed through OneSignal or WonderPush, matched to people by a tag the
+client set, in English. una-rs talks to APNs and FCM itself:
+
+- A signed-in session registers the device it runs on (`POST
+  /me/push-devices`) with a service discovery lists (`push.providers`)
+  and the service's token. The device belongs to the session: signing out
+  or revoking the session removes it, and the sessions list shows each
+  session's devices. A token registered again moves to the newest session
+  and account; a session keeps one device per service, and an account
+  `push.max_devices` (10), dropping those used longest ago.
+- A notification that goes out by push is sent at once, with no hold, to
+  every device of the recipient's account, whichever of its profiles it
+  went to: `profile_id` in the push's data says which, so the app can
+  switch to it.
+- Its title and body are the kind's `push.title` and `push.body`, worded
+  on the server in the device's language (or the account's). The data has
+  `notification_id`, `kind`, `profile_id`, `object_id` (content only) and
+  `path`, the web app's page for it, as email links have. The collapse id
+  is the notification's id, so one that gathers more actors replaces
+  itself on the device; the badge is the unread count of all the
+  account's profiles.
+- When it goes out the session, the account, the settings, blocks and
+  visibility are read again, and one read in the app since isn't sent.
+  A device gets `push.per_minute` pushes a minute at most.
+- A device whose token the service no longer takes is removed at once,
+  and one whose token it refused three times in a row too. A refusal about
+  our configuration or credentials, or the service failing, is retried by
+  the job and never counts against the device. A service that asks to
+  slow down (`429`) is tried again after what it asked, up to five times.
+- Delivery writes one job per notification event in the notification's
+  transaction; that job queues one per device.
+- The services' credentials are configuration (`[push]` in `una.toml` and
+  the environment), never settings.

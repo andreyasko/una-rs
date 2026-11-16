@@ -15957,12 +15957,134 @@
         ]
       }
     },
+    "/me/push-devices": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Registers the device this session runs on for push notifications, or\nregisters it again (a token already registered, by this session or\nanother, moves to this one and this account). A session keeps one\ndevice per provider: the one it registered before is replaced. An\naccount keeps `push.max_devices` (10 by default): registering one more\nremoves those registered or sent to longest ago. The device is removed\nwhen the session is signed out or revoked.",
+        "operationId": "registerPushDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPushDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushDevice"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/me/push-devices/{id}": {
+      "delete": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Stops push notifications to one of the account's devices.",
+        "operationId": "deletePushDevice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/me/sessions": {
       "get": {
         "tags": [
           "account"
         ],
-        "summary": "The account's live sessions, most recently used first.",
+        "summary": "The account's live sessions, most recently used first, each with the\ndevices it takes push notifications on.",
         "operationId": "listSessions",
         "responses": {
           "200": {
@@ -20798,7 +20920,7 @@
         "tags": [
           "system"
         ],
-        "summary": "What a client reads first: the API prefixes this server speaks, its\nversion, the enabled modules, the WebSocket's limits, and the oldest\nclient versions it still works with.",
+        "summary": "What a client reads first: the API prefixes this server speaks, its\nversion, the enabled modules, the WebSocket's limits, the push services\nit delivers through, and the oldest client versions it still works with.",
         "operationId": "getDiscovery",
         "responses": {
           "200": {
@@ -22808,7 +22930,7 @@
           },
           "reachable": {
             "type": "boolean",
-            "description": "Whether what the channel needs besides the choice is there, so that\nit goes out when `enabled`. Email needs the account's notification\nemails on (`email_notifications` on `/me`), a confirmed address and\nan active account; push needs a device that takes it."
+            "description": "Whether what the channel needs besides the choice is there, so that\nit goes out when `enabled`. Email needs the account's notification\nemails on (`email_notifications` on `/me`), a confirmed address and\nan active account; push needs a device of the account's that takes\nit (`POST /me/push-devices`)."
           },
           "delivered": {
             "type": "boolean",
@@ -23469,6 +23591,7 @@
           "api",
           "server",
           "modules",
+          "push",
           "min_client",
           "realtime"
         ],
@@ -23502,6 +23625,10 @@
               }
             ]
           },
+          "push": {
+            "$ref": "#/components/schemas/DiscoveryPush",
+            "description": "Push notifications: the services devices may register with."
+          },
           "min_client": {
             "type": "object",
             "description": "Per client family (`neo-web`, `neo-ios`, ...), the oldest version\nthis server still works with. A family not listed has no minimum.",
@@ -23526,6 +23653,21 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "DiscoveryPush": {
+        "type": "object",
+        "required": [
+          "providers"
+        ],
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PushService"
+            },
+            "description": "The services this server delivers push notifications through, which\na device registers with (`POST /me/push-devices`); empty when it\nsends none."
           }
         }
       },
@@ -29843,6 +29985,57 @@
           "openai"
         ]
       },
+      "PushDevice": {
+        "type": "object",
+        "description": "A device that takes push notifications for the account.",
+        "required": [
+          "id",
+          "provider",
+          "created_at",
+          "last_used_at",
+          "app",
+          "locale"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/PushService"
+          },
+          "app": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The app that registered it, as it said: a bundle id or package name."
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language its notifications are worded in; the account's when\n`null`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it last registered or was sent a notification."
+          }
+        }
+      },
+      "PushService": {
+        "type": "string",
+        "description": "A service that delivers push notifications to devices.",
+        "enum": [
+          "apns",
+          "fcm"
+        ]
+      },
       "QueueState": {
         "type": "object",
         "required": [
@@ -30017,6 +30210,37 @@
               "type": "string"
             },
             "description": "Shown once. Each works one time in place of an authenticator code."
+          }
+        }
+      },
+      "RegisterPushDevice": {
+        "type": "object",
+        "required": [
+          "provider",
+          "token"
+        ],
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/PushService",
+            "description": "One of the services discovery lists (`push.providers`)."
+          },
+          "token": {
+            "type": "string",
+            "description": "The provider's token for this device: APNs's device token in hex,\nFCM's registration token."
+          },
+          "app": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The app registering it: a bundle id or package name."
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language to word its notifications in; the account's when\nabsent."
           }
         }
       },
@@ -30801,6 +31025,7 @@
           "created_at",
           "last_seen_at",
           "expires_at",
+          "push_devices",
           "ip",
           "user_agent"
         ],
@@ -30838,6 +31063,13 @@
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "push_devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PushDevice"
+            },
+            "description": "The devices it takes push notifications on."
           }
         }
       },

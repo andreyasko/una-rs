@@ -1,5 +1,5 @@
-//! What the realtime module tells the discovery document, kept here so the
-//! HTTP application doesn't depend on the module.
+//! What the realtime and notify modules tell the discovery document, kept
+//! here so the HTTP application doesn't depend on them.
 
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -33,4 +33,37 @@ pub struct RealtimeInfo {
     /// Protocol versions spoken, oldest first.
     pub protocols: &'static [u32],
     pub limits: RealtimeLimits,
+}
+
+/// A service that delivers push notifications to devices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, serde::Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PushService {
+    /// Apple Push Notification service: iOS, iPadOS and macOS apps.
+    Apns,
+    /// Firebase Cloud Messaging: Android apps, and others built on Firebase.
+    Fcm,
+}
+
+impl PushService {
+    pub const ALL: [Self; 2] = [Self::Apns, Self::Fcm];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Apns => "apns",
+            Self::Fcm => "fcm",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.as_str() == name)
+    }
+}
+
+/// Registered by the notify module with `Registrar::extension`: the push
+/// services this server delivers through, which devices may register
+/// with. Discovery states them.
+#[derive(Debug, Clone, Default)]
+pub struct PushInfo {
+    pub services: Vec<PushService>,
 }

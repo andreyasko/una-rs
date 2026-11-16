@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use una_core::FieldError;
 use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem};
 use una_kernel::{
-    AppState, Manifest, Module, RealtimeInfo, RealtimeLimits, Registrar, SettingsGroup,
+    AppState, Manifest, Module, PushInfo, PushService, RealtimeInfo, RealtimeLimits, Registrar,
+    SettingsGroup,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -94,6 +95,8 @@ pub struct Discovery {
     pub modules: Vec<DiscoveryModule>,
     /// The WebSocket; `null` on a server without it.
     pub realtime: Option<DiscoveryRealtime>,
+    /// Push notifications: the services devices may register with.
+    pub push: DiscoveryPush,
     /// Per client family (`neo-web`, `neo-ios`, ...), the oldest version
     /// this server still works with. A family not listed has no minimum.
     pub min_client: BTreeMap<String, String>,
@@ -133,9 +136,17 @@ pub struct DiscoveryRealtime {
     pub limits: RealtimeLimits,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiscoveryPush {
+    /// The services this server delivers push notifications through, which
+    /// a device registers with (`POST /me/push-devices`); empty when it
+    /// sends none.
+    pub providers: Vec<PushService>,
+}
+
 /// What a client reads first: the API prefixes this server speaks, its
-/// version, the enabled modules, the WebSocket's limits, and the oldest
-/// client versions it still works with.
+/// version, the enabled modules, the WebSocket's limits, the push services
+/// it delivers through, and the oldest client versions it still works with.
 #[utoipa::path(
     get,
     path = "/system/discovery",
@@ -167,6 +178,12 @@ async fn discovery(State(state): State<AppState>) -> Json<Discovery> {
             })
             .collect(),
         realtime,
+        push: DiscoveryPush {
+            providers: state
+                .try_ext::<PushInfo>()
+                .map(|p| p.services.clone())
+                .unwrap_or_default(),
+        },
         min_client: state.settings().get::<ClientSettings>().min.clone(),
     })
 }

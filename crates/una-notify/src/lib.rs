@@ -10,11 +10,13 @@
 //! defaults and the recipient's choices say ([`prefs`]). A notification's
 //! row is written when it goes out on any channel, with the channels it is
 //! for; the list and the unread count are of the in-app ones. Email goes
-//! out after a hold, gathered per recipient ([`email`]).
+//! out after a hold, gathered per recipient ([`email`]); push at once, to
+//! each device of the recipient's account ([`push`]).
 
 mod admin;
 mod email;
 pub mod prefs;
+pub mod push;
 mod stream;
 
 use std::collections::HashMap;
@@ -52,7 +54,26 @@ impl Module for NotifyModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<email::NotifySettings>();
+        r.config::<push::PushConfig>("push");
+        r.extension(|state: AppState| async move {
+            let config: push::PushConfig = state.config().section("push")?;
+            push::Pusher::new(&config, state.config().environment)
+        });
+        // Discovery states the services from here, so what it states is what
+        // registration takes.
+        r.extension(|state: AppState| async move {
+            let config: push::PushConfig = state.config().section("push")?;
+            let mut services = Vec::new();
+            for service in config.providers {
+                if !services.contains(&service) {
+                    services.push(service);
+                }
+            }
+            Ok(una_kernel::PushInfo { services })
+        });
         r.job::<email::SendEmails>();
+        r.job::<push::send::FanOut>();
+        r.job::<push::send::SendPush>();
         r.gauges("notify", email::gauges);
         r.extension(|state: AppState| async move { prefs::AdminDefaults::load(state.db()).await });
         r.on_change(prefs::CHANGE_TOPIC, |state: AppState| async move {
@@ -63,6 +84,9 @@ impl Module for NotifyModule {
             state
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::NotificationsSync));
+            state
+                .ext::<una_identity::SessionDevices>()
+                .install(Arc::new(push::devices::Devices));
             Ok(())
         });
         r.on(
@@ -170,7 +194,9 @@ impl Module for NotifyModule {
                 .routes(routes!(unread_count))
                 .routes(routes!(mark_read))
                 .routes(routes!(prefs::get_settings, prefs::update_settings))
-                .routes(routes!(admin::list_defaults, admin::update_defaults)),
+                .routes(routes!(admin::list_defaults, admin::update_defaults))
+                .routes(routes!(push::devices::register))
+                .routes(routes!(push::devices::unregister)),
         );
     }
 }
@@ -361,7 +387,7 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         tx.commit().await?;
         return Ok(());
     }
-    let id = sqlx::query_scalar!(
+    let written = sqlx::query!(
         r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event, channels)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (recipient_id, group_key, (channels & 1)) WHERE read_at IS NULL DO UPDATE SET
@@ -373,7 +399,7 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
                            THEN EXCLUDED.data ELSE notifications.data END,
                last_event = GREATEST(notifications.last_event, EXCLUDED.last_event),
                updated_at = now()
-           RETURNING id AS "id: Id""#,
+           RETURNING id AS "id: Id", last_event AS "last_event: Id""#,
         state.new_id()?.get(),
         note.recipient.get(),
         note.kind,
@@ -386,6 +412,7 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
     )
     .fetch_one(&mut *tx)
     .await?;
+    let id = written.id;
     if channels & Channel::InApp.bit() != 0 {
         let unread = unread(&mut tx, note.recipient).await?;
         una_realtime::publish(
@@ -398,6 +425,9 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
     }
     if channels & Channel::Email.bit() != 0 {
         email::hold(&mut tx, state, note.recipient).await?;
+    }
+    if channels & Channel::Push.bit() != 0 {
+        push::send::queue(&mut tx, state, id, written.last_event).await?;
     }
     tx.commit().await?;
     Ok(())
@@ -575,6 +605,17 @@ impl Job for PruneDeliveries {
             let done = sqlx::query!(
                 "DELETE FROM notifications WHERE id IN (
                      SELECT id FROM notifications WHERE read_at < now() - interval '180 days' LIMIT $1)",
+                PRUNE_BATCH,
+            )
+            .execute(state.db().rw())
+            .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
+        una_kernel::jobs::in_batches(PRUNE_BATCH as u64, budget, || async {
+            let done = sqlx::query!(
+                "DELETE FROM push_deliveries WHERE key IN (
+                     SELECT key FROM push_deliveries WHERE sent_at < now() - interval '7 days' LIMIT $1)",
                 PRUNE_BATCH,
             )
             .execute(state.db().rw())

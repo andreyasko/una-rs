@@ -259,6 +259,12 @@ pub const METRICS: &[MetricSpec] = &[
         "Emails handed to the transport, by `class` (`system`, `notification` or `news`) and `outcome`: `sent`, or `failed` when the transport refused it (the job tries again).",
     ),
     metric(
+        "una_push_sent_total",
+        MetricKind::Counter,
+        &["provider", "outcome"],
+        "Pushes handed to a provider, by `provider` (`apns` or `fcm`) and `outcome`: `delivered`; `invalid_token` when the provider no longer knows the device (its row is removed); `retry` when it asked to be tried later (a later job does); `failed` when it refused the device's token, counted against the device, which is removed after three in a row; `error` when the provider couldn't be reached, refused our credentials or configuration, or failed itself (the job tries again, and the device isn't blamed); `capped` when the device had had `push.per_minute` already and the push was dropped.",
+    ),
+    metric(
         "una_notify_email_waiting",
         MetricKind::Gauge,
         &[],

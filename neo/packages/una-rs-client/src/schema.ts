@@ -2803,6 +2803,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/push-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registers the device this session runs on for push notifications, or
+         *     registers it again (a token already registered, by this session or
+         *     another, moves to this one and this account). A session keeps one
+         *     device per provider: the one it registered before is replaced. An
+         *     account keeps `push.max_devices` (10 by default): registering one more
+         *     removes those registered or sent to longest ago. The device is removed
+         *     when the session is signed out or revoked.
+         */
+        post: operations["registerPushDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/push-devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stops push notifications to one of the account's devices. */
+        delete: operations["deletePushDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/sessions": {
         parameters: {
             query?: never;
@@ -2810,7 +2852,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The account's live sessions, most recently used first. */
+        /**
+         * The account's live sessions, most recently used first, each with the
+         *     devices it takes push notifications on.
+         */
         get: operations["listSessions"];
         put?: never;
         post?: never;
@@ -3719,8 +3764,8 @@ export interface paths {
         };
         /**
          * What a client reads first: the API prefixes this server speaks, its
-         *     version, the enabled modules, the WebSocket's limits, and the oldest
-         *     client versions it still works with.
+         *     version, the enabled modules, the WebSocket's limits, the push services
+         *     it delivers through, and the oldest client versions it still works with.
          */
         get: operations["getDiscovery"];
         put?: never;
@@ -4256,7 +4301,8 @@ export interface components {
              * @description Whether what the channel needs besides the choice is there, so that
              *     it goes out when `enabled`. Email needs the account's notification
              *     emails on (`email_notifications` on `/me`), a confirmed address and
-             *     an active account; push needs a device that takes it.
+             *     an active account; push needs a device of the account's that takes
+             *     it (`POST /me/push-devices`).
              */
             reachable: boolean;
             /** @description Whether notifications go out on it now: `enabled` and `reachable`. */
@@ -4487,6 +4533,8 @@ export interface components {
             /** @description The enabled modules. */
             modules: components["schemas"]["DiscoveryModule"][];
             realtime: components["schemas"]["DiscoveryRealtime"] | null;
+            /** @description Push notifications: the services devices may register with. */
+            push: components["schemas"]["DiscoveryPush"];
             /**
              * @description Per client family (`neo-web`, `neo-ios`, ...), the oldest version
              *     this server still works with. A family not listed has no minimum.
@@ -4498,6 +4546,14 @@ export interface components {
         DiscoveryModule: {
             name: string;
             version: string;
+        };
+        DiscoveryPush: {
+            /**
+             * @description The services this server delivers push notifications through, which
+             *     a device registers with (`POST /me/push-devices`); empty when it
+             *     sends none.
+             */
+            providers: components["schemas"]["PushService"][];
         };
         DiscoveryRealtime: {
             /** @description The socket's full path, for example `/api/v1/realtime`. */
@@ -6392,6 +6448,30 @@ export interface components {
         };
         /** @enum {string} */
         ProviderKind: "anthropic" | "openai";
+        /** @description A device that takes push notifications for the account. */
+        PushDevice: {
+            id: components["schemas"]["Id"];
+            provider: components["schemas"]["PushService"];
+            /** @description The app that registered it, as it said: a bundle id or package name. */
+            app: string | null;
+            /**
+             * @description The language its notifications are worded in; the account's when
+             *     `null`.
+             */
+            locale: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When it last registered or was sent a notification.
+             */
+            last_used_at: string;
+        };
+        /**
+         * @description A service that delivers push notifications to devices.
+         * @enum {string}
+         */
+        PushService: "apns" | "fcm";
         QueueState: {
             /** Format: int64 */
             jobs_waiting: number;
@@ -6475,6 +6555,22 @@ export interface components {
         RecoveryCodes: {
             /** @description Shown once. Each works one time in place of an authenticator code. */
             codes: string[];
+        };
+        RegisterPushDevice: {
+            /** @description One of the services discovery lists (`push.providers`). */
+            provider: components["schemas"]["PushService"];
+            /**
+             * @description The provider's token for this device: APNs's device token in hex,
+             *     FCM's registration token.
+             */
+            token: string;
+            /** @description The app registering it: a bundle id or package name. */
+            app?: string | null;
+            /**
+             * @description The language to word its notifications in; the account's when
+             *     absent.
+             */
+            locale?: string | null;
         };
         RegisterRequest: {
             email: string;
@@ -6682,6 +6778,8 @@ export interface components {
             last_seen_at: string;
             /** Format: date-time */
             expires_at: string;
+            /** @description The devices it takes push notifications on. */
+            push_devices: components["schemas"]["PushDevice"][];
         };
         SetMessageRequest: {
             /**
@@ -18052,6 +18150,74 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    registerPushDevice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterPushDevice"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushDevice"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deletePushDevice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

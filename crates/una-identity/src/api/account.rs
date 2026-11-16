@@ -468,15 +468,18 @@ pub struct SessionSummary {
     pub created_at: DateTime<Utc>,
     pub last_seen_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+    /// The devices it takes push notifications on.
+    pub push_devices: Vec<crate::PushDevice>,
 }
 
-/// The account's live sessions, most recently used first.
+/// The account's live sessions, most recently used first, each with the
+/// devices it takes push notifications on.
 #[utoipa::path(get, path = "/me/sessions", tag = "account", operation_id = "listSessions", responses((status = 200, body = Vec<SessionSummary>)))]
 pub(crate) async fn list_sessions(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<SessionSummary>>> {
-    let sessions = sqlx::query!(
+    let rows = sqlx::query!(
         r#"SELECT id AS "id: Id", kind AS "kind: SessionKind", ip, user_agent, created_at, last_seen_at, expires_at
            FROM sessions
            WHERE account_id = $1 AND revoked_at IS NULL AND expires_at > now()
@@ -485,19 +488,26 @@ pub(crate) async fn list_sessions(
     )
     .fetch_all(state.db().rw())
     .await
-    .map_err(Error::from)?
-    .into_iter()
-    .map(|s| SessionSummary {
-        current: s.id == viewer.session_id,
-        id: s.id,
-        kind: s.kind,
-        ip: s.ip,
-        user_agent: s.user_agent,
-        created_at: s.created_at,
-        last_seen_at: s.last_seen_at,
-        expires_at: s.expires_at,
-    })
-    .collect();
+    .map_err(Error::from)?;
+    let ids: Vec<Id> = rows.iter().map(|s| s.id).collect();
+    let mut devices = state
+        .ext::<crate::SessionDevices>()
+        .of(&state, &ids)
+        .await?;
+    let sessions = rows
+        .into_iter()
+        .map(|s| SessionSummary {
+            current: s.id == viewer.session_id,
+            push_devices: devices.remove(&s.id).unwrap_or_default(),
+            id: s.id,
+            kind: s.kind,
+            ip: s.ip,
+            user_agent: s.user_agent,
+            created_at: s.created_at,
+            last_seen_at: s.last_seen_at,
+            expires_at: s.expires_at,
+        })
+        .collect();
     Ok(Json(sessions))
 }
 

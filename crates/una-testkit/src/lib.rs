@@ -236,6 +236,11 @@ impl TestApp {
         config
             .sections
             .insert("mail".into(), json!({ "transport": "capture" }));
+        // Pushes are kept too, through every service a device may register with.
+        config.sections.insert(
+            "push".into(),
+            json!({ "transport": "capture", "providers": ["apns", "fcm"] }),
+        );
         // Tests that run agents serve their model provider on this machine.
         config
             .sections

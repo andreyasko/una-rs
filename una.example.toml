@@ -116,6 +116,34 @@ transport = "log"              # log (writes emails to the log) | smtp | capture
 # smtp_url = "smtp://localhost:51025"
 from = "UNA <no-reply@localhost>"
 
+[push]
+# Where pushes go: log (writes them to the log) | send (to the providers) |
+# capture (tests).
+transport = "log"
+# The services devices may register with and pushes go out through: "apns"
+# (Apple) and "fcm" (Firebase). Discovery lists them. With transport = "send"
+# each needs its credentials below, or the server refuses to start. Keys come
+# from files or from the environment (UNA_PUSH__APNS_KEY,
+# UNA_PUSH__FCM_SERVICE_ACCOUNT); they are never logged and never settings.
+providers = []
+per_minute = 10                # the most pushes one device is sent in a minute; more are dropped
+max_devices = 10               # the most devices one account keeps; one more removes those used longest ago
+# apns_key_id = "ABC123DEFG"   # the APNs signing key's id
+# apns_team_id = "DEF123GHIJ"  # the Apple Developer team that owns the key
+# apns_key_path = "/etc/una/AuthKey_ABC123DEFG.p8"  # the .p8 key
+# apns_key = "-----BEGIN PRIVATE KEY-----..."       # or the key itself, from UNA_PUSH__APNS_KEY
+# apns_topic = "com.example.app"  # the app's bundle id
+# Apple's development service, for tokens of development builds. It must match
+# the app's build: APNs refuses every token of the other kind (BadDeviceToken),
+# and each device so refused is removed.
+apns_sandbox = false
+# apns_url = "http://127.0.0.1:8443"  # another address than Apple's, for tests
+# fcm_project_id = "example-app"      # the Firebase project; the service account's when unset
+# fcm_service_account_path = "/etc/una/firebase.json"  # the service account's JSON key
+# fcm_service_account = "{...}"       # or the key itself, from UNA_PUSH__FCM_SERVICE_ACCOUNT
+# fcm_url = "http://127.0.0.1:8444"   # another address than Google's, for tests
+# fcm_token_url = "http://127.0.0.1:8444/token"  # another token endpoint than the service account's, for tests
+
 [media]
 backend = "local"              # local | s3 (any S3-compatible service)
 local_path = "data/media"      # where the local backend keeps files

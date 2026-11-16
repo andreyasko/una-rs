@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id AS \"id: Id\" FROM notifications n\n               JOIN profiles p ON p.id = n.recipient_id\n               JOIN push_devices d ON d.account_id = p.account_id\n               JOIN sessions s ON s.id = d.session_id\n               WHERE n.id = $1 AND d.provider = ANY($2)\n                 AND s.revoked_at IS NULL AND s.expires_at > now()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "push_devices",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7a302777555087010e4994034acf4a44c09d8a682924add9a1306e3daf7f4487"
+}

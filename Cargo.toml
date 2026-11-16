@@ -86,6 +86,7 @@ minijinja = { version = "3.1.0", default-features = false, features = ["builtins
 object_store = { version = "0.14.2", default-features = false, features = ["aws", "fs"] }
 metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
 rand = "0.10.3"
+ring = "0.17.14"
 regex = "1.13.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }

@@ -16,6 +16,7 @@
 mod api;
 mod crypto;
 pub mod dashboard;
+pub mod devices;
 pub mod events;
 mod fields;
 mod model;
@@ -40,6 +41,7 @@ pub use api::{
 };
 pub use crypto::hash_password;
 pub use dashboard::{DashboardSource, DashboardSources, DashboardTile};
+pub use devices::{PushDevice, SessionDevices, SessionDevicesSource};
 pub use fields::{
     FieldAudience, FieldInput, FieldValue, FieldsForm, FieldsSave, FieldsWrite, ProfileFields,
     ProfileFieldsHook,
@@ -47,7 +49,7 @@ pub use fields::{
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
 pub use service::{
     ImagePath, Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
-    mark_email_verified, owned_profile_ids, validate_email,
+    mark_email_verified, owned_profile_ids, validate_email, validate_locale,
 };
 pub use service_accounts::{
     ServiceIdentity, create_service_profile, delete_service_profile, open_secret,
@@ -88,6 +90,7 @@ impl Module for IdentityModule {
         r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
         r.extension(|_state: AppState| async { Ok(fields::ProfileFields::default()) });
         r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });
+        r.extension(|_state: AppState| async { Ok(devices::SessionDevices::default()) });
         r.on_change_detail(
             service::PROFILES_CHANGED,
             |state: AppState, profile: Option<String>| async move {

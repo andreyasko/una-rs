@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id AS \"id: Id\",\n                  (a.email_notifications AND a.email_verified_at IS NOT NULL AND a.status = 'active') AS \"email_ok!\",\n                  (a.status = 'active' AND EXISTS (\n                      SELECT 1 FROM push_devices d JOIN sessions s ON s.id = d.session_id\n                      WHERE d.account_id = a.id AND d.provider = ANY($3)\n                        AND s.revoked_at IS NULL AND s.expires_at > now())) AS \"push_ok!\",\n                  i.enabled AS \"in_app?\", e.enabled AS \"email?\", u.enabled AS \"push?\"\n           FROM profiles p\n           JOIN accounts a ON a.id = p.account_id\n           LEFT JOIN notification_prefs i ON i.profile_id = p.id AND i.kind = $2 AND i.channel = 'in_app'\n           LEFT JOIN notification_prefs e ON e.profile_id = p.id AND e.kind = $2 AND e.channel = 'email'\n           LEFT JOIN notification_prefs u ON u.profile_id = p.id AND u.kind = $2 AND u.channel = 'push'\n           WHERE p.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email_ok!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "push_ok!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "in_app?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_prefs",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "email?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_prefs",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "push?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_prefs",
+            "name": "enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7c36c5307e80e352c705f02cd99907efe0badaa074070ab56d7986fd1870b9df"
+}

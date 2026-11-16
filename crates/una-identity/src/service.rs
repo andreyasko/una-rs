@@ -443,7 +443,8 @@ pub(crate) fn validate_handle(handle: &str) -> std::result::Result<String, Field
     Ok(handle)
 }
 
-pub(crate) fn validate_locale(locale: &str) -> std::result::Result<String, FieldError> {
+/// A BCP 47 language tag, normalized (`pt_BR` is `pt-br`), or why not.
+pub fn validate_locale(locale: &str) -> std::result::Result<String, FieldError> {
     let locale = locale.trim().replace('_', "-").to_ascii_lowercase();
     if (2..=35).contains(&locale.len())
         && locale

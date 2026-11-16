@@ -135,7 +135,16 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
         .await;
     assert_eq!(posted.status, StatusCode::CREATED, "{}", posted.body);
     assert!(app.kernel.run_pending().await.unwrap() > 0);
-    // A follow, whose notification email waits out its hold.
+    // A follow, whose notification email waits out its hold, and which is
+    // pushed at once to the phone ana registered.
+    let device = app
+        .post(
+            "/api/v1/me/push-devices",
+            &ana.auth,
+            json!({ "provider": "apns", "token": "00112233445566778899aabbccddeeff" }),
+        )
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.body);
     let bob = app.member("bob").await;
     let followed = app
         .post(
@@ -163,6 +172,8 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
     let system = [("class", "system"), ("outcome", "sent")];
     assert_eq!(before.value("una_mail_sent_total", &system), 2.0);
     assert_eq!(before.value("una_notify_email_waiting", &[]), 1.0);
+    let pushed = [("provider", "apns"), ("outcome", "delivered")];
+    assert_eq!(before.value("una_push_sent_total", &pushed), 1.0);
     assert_eq!(before.value("una_realtime_connections", &[]), 0.0);
     assert_eq!(before.value("una_realtime_outbox_rows", &[]), 0.0);
     assert_eq!(before.value("una_outbox_pending", &[]), 0.0);

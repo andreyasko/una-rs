@@ -272,6 +272,53 @@ before, and by reading the commits between them.
   `una_content::load_all` reads many items' rows in one query, and
   `una_graph::blocked_among` which of some profiles one blocks or is
   blocked by.
+- New: push devices. `POST /me/push-devices` (`registerPushDevice`)
+  registers the device the session runs on: `provider` (`PushService`,
+  `apns` or `fcm`, one of those discovery lists), the provider's `token`,
+  and optionally `app` (bundle id or package name) and `locale` (the
+  language its pushes are worded in; the account's otherwise). It answers
+  the `PushDevice` (`id`, `provider`, `app`, `locale`, `created_at`,
+  `last_used_at`; never the token). A token already registered moves to
+  this session and account, and a session keeps one device per provider,
+  so registering a new token replaces its old one. An account keeps
+  `push.max_devices` (10 by default): registering one more removes those
+  registered or sent to longest ago. A token is at most 2048 characters.
+  Problems answer `422
+  invalid_input` under `provider` (`not_enabled`), `token`
+  (`invalid_token`), `app` (`invalid_app`) or `locale` (`invalid_locale`).
+  `DELETE /me/push-devices/{id}` (`deletePushDevice`) removes one of the
+  account's devices; another account's is `404 not_found`. Signing a
+  session out or revoking it removes its devices.
+- New: `SessionSummary` (in `GET /me/sessions`) has `push_devices`, the
+  devices the session registered.
+- New: `Discovery` has `push`, `{ providers }`: the services this server
+  sends pushes through, empty when none.
+- New: notifications go out by push, at once, to every device of the
+  recipient's account (any of its profiles), when the kind offers push and
+  the profile wants it. In the notification settings, push is `reachable`
+  once the account has a device. The title and body are the kind's
+  `<module>.notification.<name>.push.title` and `.push.body`, in the
+  device's language, with the arguments emails have. The push's data has
+  `notification_id`, `kind`, `profile_id` (the profile it went to, for an
+  app to switch to), `object_id` (when it's about content) and `path` (the
+  page to open); its collapse id is the notification's id, so one that
+  gathers more actors replaces itself, and its badge is the unread count
+  of all the account's profiles. When it goes out the session, the account and profile,
+  the settings, blocks and whether the profile can still see what it's
+  about are read again, and one read in the app meanwhile isn't sent. A
+  device gets `push.per_minute` pushes a minute at most (10 by default).
+  A device whose token the provider no longer takes is removed, and so is
+  one whose token it refused three times in a row; a refusal about the
+  server's configuration or credentials, or the provider failing, never
+  counts against the device.
+- Module API (sites built outside this repository): the `[push]`
+  configuration section (`transport`, `providers`, `per_minute`,
+  `max_devices` and each
+  service's credentials; the keys from files or the environment).
+  `una_identity::SessionDevices` is where the sessions list reads devices
+  from, and `una_kernel::PushInfo` what discovery states;
+  `una_notify::push::Pusher` sends, and with `transport = "capture"` keeps
+  what it sent (`captured`), as the test kit configures it.
 
 ## 0.6.0 (16 November 2026)
 

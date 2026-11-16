@@ -133,12 +133,13 @@ impl Job for SendEmails {
     }
 }
 
-struct Row {
-    kind: String,
-    actor_id: Option<Id>,
-    actors: i32,
-    object_id: Option<Id>,
-    data: Value,
+/// A notification as email and push word it.
+pub(crate) struct Row {
+    pub(crate) kind: String,
+    pub(crate) actor_id: Option<Id>,
+    pub(crate) actors: i32,
+    pub(crate) object_id: Option<Id>,
+    pub(crate) data: Value,
 }
 
 /// The email's key, from the rows it is of and how far each had come
@@ -234,7 +235,7 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
         })
         .collect();
     let kept = if recipient.reachable {
-        still_wanted(state, profile, rows).await?
+        still_wanted(state, profile, rows, Channel::Email).await?
     } else {
         Vec::new()
     };
@@ -253,10 +254,15 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The rows the profile still wants by email now: kinds it gets by email,
+/// The rows the profile still wants on `channel` now: kinds it gets there,
 /// about what it may still see, from actors it hasn't blocked (nor been
 /// blocked by) since.
-async fn still_wanted(state: &AppState, profile: Id, rows: Vec<Row>) -> anyhow::Result<Vec<Row>> {
+pub(crate) async fn still_wanted(
+    state: &AppState,
+    profile: Id,
+    rows: Vec<Row>,
+    channel: Channel,
+) -> anyhow::Result<Vec<Row>> {
     let kinds: HashSet<&str> = rows.iter().map(|r| r.kind.as_str()).collect();
     let mut wanted: HashSet<String> = HashSet::new();
     for kind in kinds {
@@ -264,10 +270,7 @@ async fn still_wanted(state: &AppState, profile: Id, rows: Vec<Row>) -> anyhow::
             continue;
         }
         let bits = crate::prefs::resolve(state, kind, &[profile]).await?;
-        if bits
-            .get(&profile)
-            .is_some_and(|b| b & Channel::Email.bit() != 0)
-        {
+        if bits.get(&profile).is_some_and(|b| b & channel.bit() != 0) {
             wanted.insert(kind.to_owned());
         }
     }
@@ -301,20 +304,27 @@ async fn still_wanted(state: &AppState, profile: Id, rows: Vec<Row>) -> anyhow::
         .collect())
 }
 
-/// One email for `rows`, newest first.
-async fn compose(
+/// What a notification's wording says: the arguments of its catalog
+/// strings (`actor`, `others`, `count`, `title` and `link`; the caller
+/// adds `site`), and the path of the page it leads to.
+pub(crate) struct Described {
+    pub(crate) args: BTreeMap<String, String>,
+    /// Under the app's address: `/posts/1`, a profile's page, or
+    /// `/notifications`.
+    pub(crate) path: String,
+}
+
+/// The wording of each of `rows`, in `locale`: what each names (actors,
+/// profiles it's about, items) read once for them all.
+pub(crate) async fn describe(
     state: &AppState,
     rows: &[Row],
-    to: String,
-    locale: String,
-    account: Id,
-) -> anyhow::Result<SendEmail> {
-    let shown = &rows[..rows.len().min(SHOWN)];
+    locale: &str,
+) -> anyhow::Result<Vec<Described>> {
     let app_url = state.config().http.app_url().to_owned();
     let paths = state.ext::<una_social::kind::Paths>();
     let i18n = state.i18n();
 
-    // What the shown ones name: actors, profiles they're about, items.
     let about = |row: &Row| -> Option<Id> {
         let field = crate::prefs::spec(state, &row.kind)?.profile_field()?;
         row.data
@@ -324,14 +334,14 @@ async fn compose(
             .ok()
             .map(Id::from_raw)
     };
-    let mut profile_ids: Vec<Id> = shown.iter().filter_map(|r| r.actor_id).collect();
-    profile_ids.extend(shown.iter().filter_map(about));
+    let mut profile_ids: Vec<Id> = rows.iter().filter_map(|r| r.actor_id).collect();
+    profile_ids.extend(rows.iter().filter_map(about));
     let profiles: HashMap<Id, Profile> = una_identity::load_profiles_by_ids(state, &profile_ids)
         .await?
         .into_iter()
         .map(|p| (p.id, p))
         .collect();
-    let objects: Vec<Id> = shown.iter().filter_map(|r| r.object_id).collect();
+    let objects: Vec<Id> = rows.iter().filter_map(|r| r.object_id).collect();
     let items: Vec<(Id, String)> = if objects.is_empty() {
         Vec::new()
     } else {
@@ -348,58 +358,71 @@ async fn compose(
         .load(state, &items)
         .await?;
 
-    let untitled = i18n.translate(&locale, "notify.email.untitled", &[]);
-    let args_of = |row: &Row| -> (BTreeMap<String, String>, String) {
-        let actor = row.actor_id.and_then(|a| profiles.get(&a));
-        let mut title = String::new();
-        let mut path = None;
-        if let Some(object) = row.object_id {
-            if let Some(card) = cards.get(&object) {
-                title = card
-                    .title
-                    .clone()
-                    .filter(|t| !t.trim().is_empty())
-                    .unwrap_or_else(|| excerpt(&card.text, 60));
+    let untitled = i18n.translate(locale, "notify.email.untitled", &[]);
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let actor = row.actor_id.and_then(|a| profiles.get(&a));
+            let mut title = String::new();
+            let mut path = None;
+            if let Some(object) = row.object_id {
+                if let Some(card) = cards.get(&object) {
+                    title = card
+                        .title
+                        .clone()
+                        .filter(|t| !t.trim().is_empty())
+                        .unwrap_or_else(|| excerpt(&card.text, 60));
+                }
+                path = kinds.get(&object).and_then(|k| paths.item(k, object));
+            } else if let Some(profile) = about(row).and_then(|p| profiles.get(&p)) {
+                title = profile.display_name.clone();
+                path = Some(paths.profile(&profile_kind(profile), profile.id));
             }
-            path = kinds.get(&object).and_then(|k| paths.item(k, object));
-        } else if let Some(profile) = about(row).and_then(|p| profiles.get(&p)) {
-            title = profile.display_name.clone();
-            path = Some(paths.profile(&profile_kind(profile), profile.id));
-        }
-        if path.is_none()
-            && let Some(actor) = actor
-        {
-            path = Some(paths.profile(&profile_kind(actor), actor.id));
-        }
-        if title.trim().is_empty() {
-            title = untitled.clone();
-        }
-        let link = format!(
-            "{app_url}{}",
-            path.unwrap_or_else(|| "/notifications".into())
-        );
-        let actors = row.actors.max(1);
-        let name = actor.map(|a| a.display_name.clone()).unwrap_or_default();
-        // "Ana and 2 others", for a notification that gathered several.
-        let others = (actors - 1).to_string();
-        let named = match actors {
-            1 => name,
-            2 => i18n.translate(&locale, "notify.email.actor_and_one", &[("actor", &name)]),
-            _ => i18n.translate(
-                &locale,
-                "notify.email.actor_and_others",
-                &[("actor", &name), ("others", &others)],
-            ),
-        };
-        let args = BTreeMap::from([
-            ("actor".to_owned(), named),
-            ("others".to_owned(), (actors - 1).to_string()),
-            ("count".to_owned(), actors.to_string()),
-            ("title".to_owned(), title),
-            ("link".to_owned(), link.clone()),
-        ]);
-        (args, link)
-    };
+            if path.is_none()
+                && let Some(actor) = actor
+            {
+                path = Some(paths.profile(&profile_kind(actor), actor.id));
+            }
+            if title.trim().is_empty() {
+                title = untitled.clone();
+            }
+            let path = path.unwrap_or_else(|| "/notifications".into());
+            let actors = row.actors.max(1);
+            let name = actor.map(|a| a.display_name.clone()).unwrap_or_default();
+            // "Ana and 2 others", for a notification that gathered several.
+            let others = (actors - 1).to_string();
+            let named = match actors {
+                1 => name,
+                2 => i18n.translate(locale, "notify.email.actor_and_one", &[("actor", &name)]),
+                _ => i18n.translate(
+                    locale,
+                    "notify.email.actor_and_others",
+                    &[("actor", &name), ("others", &others)],
+                ),
+            };
+            let args = BTreeMap::from([
+                ("actor".to_owned(), named),
+                ("others".to_owned(), others),
+                ("count".to_owned(), actors.to_string()),
+                ("title".to_owned(), title),
+                ("link".to_owned(), format!("{app_url}{path}")),
+            ]);
+            Described { args, path }
+        })
+        .collect())
+}
+
+/// One email for `rows`, newest first.
+async fn compose(
+    state: &AppState,
+    rows: &[Row],
+    to: String,
+    locale: String,
+    account: Id,
+) -> anyhow::Result<SendEmail> {
+    let shown = &rows[..rows.len().min(SHOWN)];
+    let app_url = state.config().http.app_url().to_owned();
+    let described = describe(state, shown, &locale).await?;
 
     let mut email = SendEmail {
         to,
@@ -408,13 +431,13 @@ async fn compose(
         account: Some(account),
         ..SendEmail::default()
     };
-    match rows {
-        [row] => {
+    match (rows, described.as_slice()) {
+        ([row], [described]) => {
             let spec = crate::prefs::spec(state, &row.kind).ok_or_else(|| {
                 anyhow::anyhow!("notification kind `{}` isn't registered", row.kind)
             })?;
             email.template = spec.string_key("email");
-            email.args = args_of(row).0;
+            email.args = described.args.clone();
             email.action = Some("notify.email.action".into());
         }
         _ => {
@@ -424,15 +447,15 @@ async fn compose(
                 ("link".to_owned(), format!("{app_url}/notifications")),
             ]);
             email.action = Some("notify.email.digest.action".into());
-            for row in shown {
+            for (row, described) in shown.iter().zip(described) {
                 let Some(spec) = crate::prefs::spec(state, &row.kind) else {
                     continue;
                 };
-                let (args, link) = args_of(row);
+                let link = described.args.get("link").cloned();
                 email.items.push(EmailItem {
                     template: spec.string_key("email.subject"),
-                    args,
-                    link: Some(link),
+                    args: described.args,
+                    link,
                 });
             }
             if rows.len() > SHOWN {

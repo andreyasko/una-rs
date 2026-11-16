@@ -13,6 +13,30 @@ at 0.n and private, so breaking changes have been made without notice; from
 Each release was checked by comparing `openapi.json` at its tag with the one
 before, and by reading the commits between them.
 
+## Unreleased
+
+- New: a site's own wording. `PUT /admin/i18n/{locale}/{key}` with
+  `{ "message": ... }` replaces one built-in message in one locale, and
+  `DELETE` on the same path restores the built-in one (deleting one that
+  isn't there answers `204` too). Both need a confirmed admin
+  (`confirmation_required` otherwise) and are written to the audit log as
+  `i18n.set` and `i18n.delete`. `GET /admin/i18n` (`?locale=` optional)
+  pages through the overrides by locale and key; each `MessageOverride`
+  carries the `builtin` message it replaces (`null` for an imported key no
+  catalog defines) and its `source`, `admin` or `import`. A `PUT` answers
+  `422 invalid_input` when the locale isn't one the site serves
+  (`unserved_locale`) or isn't a language tag (`invalid_locale`), when no
+  catalog defines the key (`unknown_key`), or when the message is empty
+  (`required`), longer than 10,000 characters (`too_long`), has a `{` that
+  is neither `{{` nor an argument `{name}` (`invalid_placeholder`), or
+  names an argument the built-in message doesn't take
+  (`unknown_argument`).
+- Changed: `GET /i18n/{locale}` answers with the site's overrides merged
+  over the built-in messages, and its `ETag` changes when one changes. An
+  override for a language (`en`) answers for its regions (`en-gb`) unless
+  a region has a message of its own. Emails are written with the same
+  wording.
+
 ## 0.6.0 (16 November 2026)
 
 - New: `GET /system/info` answers `commit`, the full hash of the commit the

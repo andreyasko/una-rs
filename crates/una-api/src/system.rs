@@ -237,7 +237,9 @@ pub struct MessageCatalog {
 }
 
 /// Every message for a locale, with fallbacks to its language and to the
-/// default locale already applied.
+/// default locale already applied, and the site's own wording
+/// (`/admin/i18n`) in place of the built-in messages it overrides. The
+/// `ETag` changes when an override does.
 #[utoipa::path(
     get,
     path = "/i18n/{locale}",

@@ -80,8 +80,13 @@ pub struct TestApp {
     _tasks: tokio::task::JoinSet<()>,
 }
 
-/// Notices the listener has applied, so a test knows it caught up.
-struct Synced(AtomicU64);
+/// Notices the listener has applied, so a test knows it caught up. Each
+/// app's markers carry its own `app`: two apps on one database (two
+/// servers, for a test of what reaches the other) hear each other's.
+struct Synced {
+    app: String,
+    seen: AtomicU64,
+}
 
 const SYNC_TOPIC: &str = "testkit.sync";
 
@@ -99,12 +104,23 @@ impl Module for TestkitModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
-        r.extension(|_state: AppState| async { Ok(Synced(AtomicU64::new(0))) });
+        r.extension(|_state: AppState| async {
+            Ok(Synced {
+                app: rand_suffix(),
+                seen: AtomicU64::new(0),
+            })
+        });
         r.on_change_detail(
             SYNC_TOPIC,
             |state: AppState, detail: Option<String>| async move {
-                if let Some(n) = detail.and_then(|d| d.parse::<u64>().ok()) {
-                    state.ext::<Synced>().0.fetch_max(n, Ordering::AcqRel);
+                let synced = state.ext::<Synced>();
+                let n = detail
+                    .as_deref()
+                    .and_then(|d| d.split_once(':'))
+                    .filter(|(app, _)| *app == synced.app)
+                    .and_then(|(_, n)| n.parse::<u64>().ok());
+                if let Some(n) = n {
+                    synced.seen.fetch_max(n, Ordering::AcqRel);
                 }
                 Ok(())
             },
@@ -328,12 +344,12 @@ impl TestApp {
             // Sent again until it arrives: the first ones may go out before
             // the listener is listening.
             sqlx::query("SELECT pg_notify('una_changes', $1) /* testkit */")
-                .bind(format!("ext:{SYNC_TOPIC}:{n}"))
+                .bind(format!("ext:{SYNC_TOPIC}:{}:{n}", synced.app))
                 .execute(self.state().db().rw())
                 .await
                 .unwrap();
             for _ in 0..50 {
-                if synced.0.load(Ordering::Acquire) >= n {
+                if synced.seen.load(Ordering::Acquire) >= n {
                     return;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(2)).await;

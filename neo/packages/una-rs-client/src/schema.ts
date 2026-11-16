@@ -366,6 +366,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/i18n": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The site's message overrides, by locale and then key. */
+        get: operations["listMessageOverrides"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/i18n/{locale}/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Sets the site's wording for one message in one locale. The key must
+         *     be one a built-in catalog defines and the locale one the site serves.
+         *     Every server shows it once the change reaches it, a moment later.
+         */
+        put: operations["setMessageOverride"];
+        post?: never;
+        /**
+         * Removes the site's wording for one message in one locale, so the
+         *     built-in message shows again. Removing one that isn't there does
+         *     nothing.
+         */
+        delete: operations["deleteMessageOverride"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/layout/blocks": {
         parameters: {
             query?: never;
@@ -2160,7 +2203,9 @@ export interface paths {
         };
         /**
          * Every message for a locale, with fallbacks to its language and to the
-         *     default locale already applied.
+         *     default locale already applied, and the site's own wording
+         *     (`/admin/i18n`) in place of the built-in messages it overrides. The
+         *     `ETag` changes when an override does.
          */
         get: operations["getMessageCatalog"];
         put?: never;
@@ -4929,6 +4974,24 @@ export interface components {
             /** @description As for `sendMessage`. */
             text: string;
         };
+        MessageOverride: {
+            /** @description Lower case, as catalogs are looked up: `pt-br`. */
+            locale: string;
+            key: string;
+            /**
+             * @description What the site shows instead of the built-in message. Arguments are
+             *     written `{name}`.
+             */
+            message: string;
+            /**
+             * @description What the key says without the override, fallbacks applied; `null`
+             *     for a key no built-in catalog defines, as imported ones may be.
+             */
+            builtin: string | null;
+            source: components["schemas"]["MessageSource"];
+            /** Format: date-time */
+            updated_at: string;
+        };
         /** @description The message a message replies to, in short. */
         MessageReply: {
             id: components["schemas"]["Id"];
@@ -4936,6 +4999,11 @@ export interface components {
             /** @description A plain excerpt of up to 140 characters; empty when deleted. */
             text: string;
         };
+        /**
+         * @description Who wrote an override.
+         * @enum {string}
+         */
+        MessageSource: "admin" | "import";
         /** @description What the viewer may do with a message. */
         MessageViewer: {
             can_edit: boolean;
@@ -5503,6 +5571,12 @@ export interface components {
             next_cursor: string | null;
         };
         /** @description A page of results. */
+        Page_MessageOverride: {
+            items: components["schemas"]["MessageOverride"][];
+            /** @description Send it as `cursor` for the next page; `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
         Page_Notification: {
             items: components["schemas"]["Notification"][];
             /** @description Send it as `cursor` for the next page; `null` on the last one. */
@@ -6040,6 +6114,13 @@ export interface components {
             last_seen_at: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        SetMessageRequest: {
+            /**
+             * @description 1 to 10000 characters. Arguments are written `{name}` and may be
+             *     only those the built-in message takes; a literal brace is `{{`.
+             */
+            message: string;
         };
         /** @description One settings group as an administrator sees it. */
         SettingsGroupInfo: {
@@ -8914,6 +8995,150 @@ export interface operations {
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMessageOverrides: {
+        parameters: {
+            query?: {
+                /** @description Only this locale's overrides. */
+                locale?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_MessageOverride"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setMessageOverride: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description BCP 47 language tag, for example `en` or `pt-BR`. */
+                locale: string;
+                /** @description The message key, for example `identity.email.verify.subject`. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageOverride"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: the locale isn't served (`unserved_locale`), no catalog defines the key (`unknown_key`), or the message is empty, too long, has a broken placeholder (`invalid_placeholder`) or names an argument the message doesn't take (`unknown_argument`). */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteMessageOverride: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description BCP 47 language tag, for example `en` or `pt-BR`. */
+                locale: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {

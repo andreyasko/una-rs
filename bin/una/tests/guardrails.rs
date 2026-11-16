@@ -81,6 +81,13 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listMessageOverrides",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/i18n".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
         operation: "listMyAgentThreads",
         viewer: As::Ana,
         path: |w| format!("/api/v1/agents/{}/threads", w.agent),
@@ -805,6 +812,25 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    // The site's own wording for three messages.
+    for key in [
+        "identity.email.verify.subject",
+        "identity.email.reset.subject",
+        "problem.email_taken",
+    ] {
+        ok(
+            app,
+            app.put(
+                &format!("/api/v1/admin/i18n/en/{key}"),
+                &boss.auth,
+                json!({ "message": "Our own words" }),
+            )
+            .await,
+            "message override",
+        )
+        .await;
     }
 
     // Posts waiting for moderation.

@@ -19,6 +19,9 @@ const CHANGES: &str = "una_changes";
 pub(crate) const MODULES_CHANGED: &str = "modules";
 pub(crate) const SETTINGS_CHANGED: &str = "settings:";
 pub(crate) const EXTENSION_CHANGED: &str = "ext:";
+/// Sent by the triggers on `i18n_messages`: `i18n:<locale>:<key>` for one
+/// override, or `i18n` alone when many changed.
+const I18N_CHANGED: &str = "i18n";
 
 #[derive(Clone, Default)]
 pub(crate) struct Signals {
@@ -81,6 +84,16 @@ async fn apply_change(state: &AppState, what: &str) {
         state.modules().reload(state.db()).await
     } else if let Some(key) = what.strip_prefix(SETTINGS_CHANGED) {
         state.settings().reload(state.db(), key).await
+    } else if what == I18N_CHANGED {
+        state.i18n().reload_all(state.db()).await
+    } else if let Some(change) = what
+        .strip_prefix(I18N_CHANGED)
+        .and_then(|rest| rest.strip_prefix(':'))
+    {
+        match change.split_once(':') {
+            Some((locale, key)) => state.i18n().reload_one(state.db(), locale, key).await,
+            None => state.i18n().reload_all(state.db()).await,
+        }
     } else if let Some(change) = what.strip_prefix(EXTENSION_CHANGED) {
         let (topic, detail) = match change.split_once(':') {
             Some((topic, detail)) => (topic, Some(detail)),
@@ -103,6 +116,9 @@ async fn catch_up(state: &AppState, signals: &Signals) {
     }
     if let Err(e) = state.settings().load_all(state.db()).await {
         warn!(error = %e, "failed to reload settings");
+    }
+    if let Err(e) = state.i18n().reload_all(state.db()).await {
+        warn!(error = %e, "failed to reload message overrides");
     }
     signals.jobs.notify_one();
     signals.outbox.notify_one();

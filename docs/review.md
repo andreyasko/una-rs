@@ -652,6 +652,17 @@ messenger completion; the rich editor; sitemap, page meta and redirects from
 UNA URLs; payments and paid levels; outbound webhooks. Then a pilot cutover of
 one real client site with a full runbook.
 
+In slices (mapped 16 November against UNA and una-rs): message overrides in
+the database first (F0), which the next two blockers both need; then custom
+fields as data (definitions and lists as rows, typed values one row per
+value, an audience per value, `GET /profiles/{id}/info`, forms that gain
+fields at runtime, a Studio builder, search by field, import) and
+notifications by channel (kinds declare a group and defaults per channel,
+preferences per profile, kind and channel, HTML email with one-click
+unsubscribe, notification emails held and batched, push devices and an
+APNs, FCM and OneSignal provider, import of UNA's settings). Both tracks are
+server work that any client uses.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

@@ -2315,6 +2315,277 @@
         ]
       }
     },
+    "/admin/i18n": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The site's message overrides, by locale and then key.",
+        "operationId": "listMessageOverrides",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Only this locale's overrides.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MessageOverride"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/i18n/{locale}/{key}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sets the site's wording for one message in one locale. The key must\nbe one a built-in catalog defines and the locale one the site serves.\nEvery server shows it once the change reaches it, a moment later.",
+        "operationId": "setMessageOverride",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "BCP 47 language tag, for example `en` or `pt-BR`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The message key, for example `identity.email.verify.subject`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOverride"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: the locale isn't served (`unserved_locale`), no catalog defines the key (`unknown_key`), or the message is empty, too long, has a broken placeholder (`invalid_placeholder`) or names an argument the message doesn't take (`unknown_argument`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Removes the site's wording for one message in one locale, so the\nbuilt-in message shows again. Removing one that isn't there does\nnothing.",
+        "operationId": "deleteMessageOverride",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "BCP 47 language tag, for example `en` or `pt-BR`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/admin/layout/blocks": {
       "get": {
         "tags": [
@@ -12927,7 +13198,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Every message for a locale, with fallbacks to its language and to the\ndefault locale already applied.",
+        "summary": "Every message for a locale, with fallbacks to its language and to the\ndefault locale already applied, and the site's own wording\n(`/admin/i18n`) in place of the built-in messages it overrides. The\n`ETag` changes when an override does.",
         "operationId": "getMessageCatalog",
         "parameters": [
           {
@@ -25042,6 +25313,44 @@
         },
         "additionalProperties": false
       },
+      "MessageOverride": {
+        "type": "object",
+        "required": [
+          "locale",
+          "key",
+          "message",
+          "source",
+          "updated_at",
+          "builtin"
+        ],
+        "properties": {
+          "locale": {
+            "type": "string",
+            "description": "Lower case, as catalogs are looked up: `pt-br`."
+          },
+          "key": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "description": "What the site shows instead of the built-in message. Arguments are\nwritten `{name}`."
+          },
+          "builtin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the key says without the override, fallbacks applied; `null`\nfor a key no built-in catalog defines, as imported ones may be."
+          },
+          "source": {
+            "$ref": "#/components/schemas/MessageSource"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "MessageReply": {
         "type": "object",
         "description": "The message a message replies to, in short.",
@@ -25069,6 +25378,14 @@
             "description": "A plain excerpt of up to 140 characters; empty when deleted."
           }
         }
+      },
+      "MessageSource": {
+        "type": "string",
+        "description": "Who wrote an override.",
+        "enum": [
+          "admin",
+          "import"
+        ]
       },
       "MessageViewer": {
         "type": "object",
@@ -26865,6 +27182,29 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Message"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one."
+          }
+        }
+      },
+      "Page_MessageOverride": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageOverride"
             }
           },
           "next_cursor": {
@@ -28929,6 +29269,18 @@
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "SetMessageRequest": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "1 to 10000 characters. Arguments are written `{name}` and may be\nonly those the built-in message takes; a literal brace is `{{`."
           }
         }
       },

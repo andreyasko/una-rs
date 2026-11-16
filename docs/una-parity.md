@@ -50,7 +50,7 @@ and settings, sanitized rich text, the REST API, caches), and say so here.
 | Designer: template, logo and mark (light and dark), icons, cover, splash, injections, PWA, settings | Designer with logo, icon, cover, splash and app pages (`/admin/branding`) | First cut. Missing: templates and PWA colours; no code injection, on purpose |
 | Page builder: sidebar of system, custom and module pages; real-layout canvas; drag and drop; add-block modal; block and page settings modals; layout pictures | A list page and an inline editor | Planned |
 | Menu builder: menus, sets, items grids, import | One card per item | Later |
-| Polyglot: key search and overrides, email templates | Missing | Later: overrides table merged over the catalogs |
+| Polyglot: key search and overrides, email templates | Partial | Overrides per locale and key in `i18n_messages`, merged over the catalogs on every server and used by emails (`/admin/i18n`); key search, new languages and Studio's page later |
 | Shell, navigators and components (`docs` of the visual spec below) | Close, with many value differences | In progress |
 
 ### Studio look, from UNA's CSS

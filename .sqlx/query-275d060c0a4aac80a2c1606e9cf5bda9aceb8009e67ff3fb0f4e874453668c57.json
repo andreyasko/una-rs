@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO profile_field_values (profile_id, field_id, ord, t, n, d, ts, b, audience, searchable)\n                 SELECT $1, f, o, t, n, d, ts, b, a::audience, s\n                 FROM UNNEST($2::bigint[], $3::smallint[], $4::text[], $5::float8[], $6::date[],\n                             $7::timestamptz[], $8::bool[], $9::text[], $10::bool[])\n                      AS u(f, o, t, n, d, ts, b, a, s)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int2Array",
+        "TextArray",
+        "Float8Array",
+        "DateArray",
+        "TimestamptzArray",
+        "BoolArray",
+        "TextArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "275d060c0a4aac80a2c1606e9cf5bda9aceb8009e67ff3fb0f4e874453668c57"
+}

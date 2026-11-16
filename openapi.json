@@ -6150,7 +6150,7 @@
             "description": "Created."
           },
           "409": {
-            "description": "`email_taken` or `handle_taken`.",
+            "description": "`email_taken`, `handle_taken` or `field_value_taken`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18083,7 +18083,7 @@
             }
           },
           "409": {
-            "description": "`profile_limit` or `handle_taken`.",
+            "description": "`profile_limit`, `handle_taken` or `field_value_taken`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18094,6 +18094,21 @@
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
               }
             }
           },
@@ -18164,6 +18179,77 @@
               }
             },
             "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/profiles/fields": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "The fields of person or organization profiles, in display order: at\nmost 100. Each says where it appears (sign-up, edit, info, card), so a\nclient draws every form and page from one answer.",
+        "operationId": "listProfileFields",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Which profiles' fields.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Which profiles a field belongs to.",
+              "enum": [
+                "person",
+                "organization"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProfileField"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -18341,7 +18427,7 @@
             "description": "Not Found."
           },
           "409": {
-            "description": "`handle_taken`.",
+            "description": "`handle_taken` or `field_value_taken`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18352,6 +18438,21 @@
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
               }
             }
           },
@@ -22622,6 +22723,13 @@
               "string",
               "null"
             ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldInput"
+            },
+            "description": "Values of the kind's fields shown at sign-up (`GET /profiles/fields`);\nthe required ones must be given."
           }
         }
       },
@@ -23611,6 +23719,43 @@
           }
         }
       },
+      "FieldAudience": {
+        "type": "string",
+        "description": "Who may see one field's value. A profile isn't posted into a group, so\nthe content audience `context` doesn't apply.",
+        "enum": [
+          "public",
+          "members",
+          "followers",
+          "friends",
+          "private"
+        ]
+      },
+      "FieldChoice": {
+        "type": "object",
+        "description": "One value a choice field may have.",
+        "required": [
+          "value",
+          "label_key"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label_key": {
+            "type": "string"
+          }
+        }
+      },
+      "FieldDisplay": {
+        "type": "string",
+        "description": "Where a field appears.",
+        "enum": [
+          "signup",
+          "edit",
+          "info",
+          "card"
+        ]
+      },
       "FieldError": {
         "type": "object",
         "description": "One invalid input field.",
@@ -23677,6 +23822,41 @@
           }
         }
       },
+      "FieldInput": {
+        "type": "object",
+        "description": "One field of a profile to set, clear or change the audience of.",
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The field's name, from `GET /profiles/fields`."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldValue",
+                "description": "The new value, of the field's type; `null` clears it. Left out, the\nvalue stays and only `audience` changes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldAudience",
+                "description": "Who may see the value, where the field lets its owner choose and the\nwriter holds `fields.set_privacy`. Left out, a value keeps the\naudience it had, and a new one gets the field's default."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "FieldLink": {
         "type": "object",
         "description": "A link drawn with a field, at the end of its label's line (UNA's\n\"Forgot password?\" by the sign-in form's Password).",
@@ -23694,6 +23874,191 @@
             "description": "A page of this site it leads to, such as `/forgot-password`."
           }
         }
+      },
+      "FieldRules": {
+        "type": "object",
+        "description": "Checks on a field's values. Each applies to some types only; rules a\ntype can't have make the definition invalid rather than ignored.",
+        "properties": {
+          "min_length": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Fewest characters (text, textarea and rich text, counting its words).",
+            "default": null,
+            "minimum": 0
+          },
+          "max_length": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Most characters, at most 2,000 (as `min_length`).",
+            "default": null,
+            "minimum": 0
+          },
+          "pattern": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A regular expression the whole value must match (text), in Rust's\n`regex` syntax, at most 200 characters.",
+            "default": null
+          },
+          "min": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Smallest number (number, and both ends of a range).",
+            "default": null
+          },
+          "max": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Largest number (as `min`).",
+            "default": null
+          },
+          "integer": {
+            "type": "boolean",
+            "description": "Whole numbers only (number and range).",
+            "default": false
+          },
+          "min_age": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Youngest age in whole years on the server's today (date).",
+            "default": null,
+            "minimum": 0
+          },
+          "max_age": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Oldest age (as `min_age`).",
+            "default": null,
+            "minimum": 0
+          },
+          "min_choices": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Fewest choices (multi-choice).",
+            "default": null,
+            "minimum": 0
+          },
+          "max_choices": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Most choices, at most 200 (multi-choice).",
+            "default": null,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "min_length",
+          "max_length",
+          "pattern",
+          "min",
+          "max",
+          "min_age",
+          "max_age",
+          "min_choices",
+          "max_choices"
+        ]
+      },
+      "FieldType": {
+        "type": "string",
+        "description": "What kind of value a field holds.",
+        "enum": [
+          "text",
+          "textarea",
+          "rich_text",
+          "number",
+          "date",
+          "datetime",
+          "boolean",
+          "select",
+          "radio",
+          "multi_select",
+          "checkboxes",
+          "range"
+        ]
+      },
+      "FieldValue": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/FieldValueText"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueTextarea"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueRichText"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueNumber"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueDate"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueDatetime"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueBoolean"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueSelect"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueRadio"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueMultiSelect"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueCheckboxes"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueRange"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "text": "#/components/schemas/FieldValueText",
+            "textarea": "#/components/schemas/FieldValueTextarea",
+            "rich_text": "#/components/schemas/FieldValueRichText",
+            "number": "#/components/schemas/FieldValueNumber",
+            "date": "#/components/schemas/FieldValueDate",
+            "datetime": "#/components/schemas/FieldValueDatetime",
+            "boolean": "#/components/schemas/FieldValueBoolean",
+            "select": "#/components/schemas/FieldValueSelect",
+            "radio": "#/components/schemas/FieldValueRadio",
+            "multi_select": "#/components/schemas/FieldValueMultiSelect",
+            "checkboxes": "#/components/schemas/FieldValueCheckboxes",
+            "range": "#/components/schemas/FieldValueRange"
+          }
+        },
+        "description": "A field's value, tagged with the field's type. Text is plain; a\n`rich_text` value is HTML, sanitized before it is kept."
       },
       "FileItem": {
         "type": "object",
@@ -28213,6 +28578,7 @@
           "category_not_empty",
           "comments_closed",
           "confirmation_required",
+          "contended",
           "core_module",
           "csrf_failed",
           "discussion_locked",
@@ -28220,6 +28586,7 @@
           "event_ended",
           "event_full",
           "event_not_published",
+          "field_value_taken",
           "gone",
           "group_limit",
           "handle_taken",
@@ -28357,6 +28724,87 @@
           "featured": {
             "type": "boolean",
             "description": "Featured by staff, for showcases such as Explore."
+          }
+        }
+      },
+      "ProfileField": {
+        "type": "object",
+        "description": "A field profiles of one kind have.",
+        "required": [
+          "name",
+          "type",
+          "label_key",
+          "required",
+          "unique",
+          "displays",
+          "audience_default",
+          "audience_choosable",
+          "searchable",
+          "rules",
+          "choices",
+          "module",
+          "list"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What writes send it as, in `fields[].field`."
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType",
+            "description": "The type of its value, which is also the `type` its value is sent with."
+          },
+          "label_key": {
+            "type": "string",
+            "description": "The catalog key of its label, `form.fields.<name>`; its help line,\nwhere the catalog has one, is under `<label_key>.help`."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "The form must give a value where it shows the field."
+          },
+          "unique": {
+            "type": "boolean",
+            "description": "No two profiles may have the same value."
+          },
+          "displays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDisplay"
+            },
+            "description": "Where it appears; none: hidden."
+          },
+          "audience_default": {
+            "$ref": "#/components/schemas/FieldAudience",
+            "description": "Who sees a value unless its owner chooses otherwise."
+          },
+          "audience_choosable": {
+            "type": "boolean",
+            "description": "Whether the owner may choose who sees the value (with\n`fields.set_privacy`)."
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "Values may be searched for, where their audience allows it."
+          },
+          "rules": {
+            "$ref": "#/components/schemas/FieldRules"
+          },
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The list a choice field draws from."
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldChoice"
+            },
+            "description": "The list's values in order, each worded by the catalog's\n`list.<list>.<value>`; none for other fields."
+          },
+          "module": {
+            "type": "string",
+            "description": "`identity` for the standard fields, which may be hidden but not\ndeleted; `custom` for the site's own."
           }
         }
       },
@@ -28660,6 +29108,13 @@
               "null"
             ],
             "description": "An invitation code, from the link in an invitation email."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldInput"
+            },
+            "description": "Values of the person fields shown at sign-up (`GET\n/profiles/fields?kind=person`); the required ones must be given."
           }
         }
       },
@@ -30045,6 +30500,13 @@
               "string",
               "null"
             ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldInput"
+            },
+            "description": "The profile's fields to change, of those its edit form shows\n(`GET /profiles/fields`); the others stay as they are."
           }
         }
       },
@@ -35193,6 +35655,244 @@
           "gone": {
             "type": "boolean",
             "description": "The viewer may no longer see it: drop it."
+          }
+        }
+      },
+      "FieldValueText": {
+        "type": "object",
+        "description": "One line.",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text"
+            ]
+          }
+        }
+      },
+      "FieldValueTextarea": {
+        "type": "object",
+        "description": "Several lines.",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "textarea"
+            ]
+          }
+        }
+      },
+      "FieldValueRichText": {
+        "type": "object",
+        "required": [
+          "value_html",
+          "type"
+        ],
+        "properties": {
+          "value_html": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "rich_text"
+            ]
+          }
+        }
+      },
+      "FieldValueNumber": {
+        "type": "object",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "value": {
+            "type": "number",
+            "format": "double"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "number"
+            ]
+          }
+        }
+      },
+      "FieldValueDate": {
+        "type": "object",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "value": {
+            "type": "string",
+            "format": "date"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "date"
+            ]
+          }
+        }
+      },
+      "FieldValueDatetime": {
+        "type": "object",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "value": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "datetime"
+            ]
+          }
+        }
+      },
+      "FieldValueBoolean": {
+        "type": "object",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "value": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "boolean"
+            ]
+          }
+        }
+      },
+      "FieldValueSelect": {
+        "type": "object",
+        "description": "One of the list's values.",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "select"
+            ]
+          }
+        }
+      },
+      "FieldValueRadio": {
+        "type": "object",
+        "description": "One of the list's values.",
+        "required": [
+          "value",
+          "type"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "radio"
+            ]
+          }
+        }
+      },
+      "FieldValueMultiSelect": {
+        "type": "object",
+        "description": "Some of the list's values.",
+        "required": [
+          "values",
+          "type"
+        ],
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "multi_select"
+            ]
+          }
+        }
+      },
+      "FieldValueCheckboxes": {
+        "type": "object",
+        "description": "Some of the list's values.",
+        "required": [
+          "values",
+          "type"
+        ],
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "checkboxes"
+            ]
+          }
+        }
+      },
+      "FieldValueRange": {
+        "type": "object",
+        "description": "From `min` to `max`, both included.",
+        "required": [
+          "min",
+          "max",
+          "type"
+        ],
+        "properties": {
+          "min": {
+            "type": "number",
+            "format": "double"
+          },
+          "max": {
+            "type": "number",
+            "format": "double"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "range"
+            ]
           }
         }
       },

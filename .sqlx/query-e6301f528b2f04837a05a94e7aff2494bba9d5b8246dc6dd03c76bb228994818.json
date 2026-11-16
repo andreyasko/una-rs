@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO field_unique_values (field_id, digest, profile_id)\n                 SELECT f, d, $1 FROM UNNEST($2::bigint[], $3::bytea[]) WITH ORDINALITY AS u(f, d, i)\n                 ORDER BY i\n                 ON CONFLICT DO NOTHING\n                 RETURNING field_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "field_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "field_unique_values",
+            "name": "field_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "ByteaArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e6301f528b2f04837a05a94e7aff2494bba9d5b8246dc6dd03c76bb228994818"
+}

@@ -81,6 +81,13 @@ impl ApiError {
         self
     }
 
+    /// Names the fields the problem is about, as validation problems do:
+    /// a conflict over one field's value says which.
+    pub fn with_errors(mut self, errors: Vec<FieldError>) -> Self {
+        self.errors = errors;
+        self
+    }
+
     pub fn status(&self) -> StatusCode {
         self.status
     }

@@ -13,6 +13,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::auth::insert_profile;
 use crate::events::{ProfileCreated, ProfileUpdated};
+use crate::fields::{FieldInput, FieldsForm, FieldsWrite, ProfileFields};
 use crate::model::{ProfileKind, ProfileStatus};
 use crate::service::{self, ImagePath, Profile, Validator};
 use crate::viewer::{MaybeViewer, Viewer};
@@ -30,6 +31,10 @@ pub struct CreateProfileRequest {
     pub kind: NewProfileKind,
     pub display_name: String,
     pub handle: Option<String>,
+    /// Values of the kind's fields shown at sign-up (`GET /profiles/fields`);
+    /// the required ones must be given.
+    #[serde(default)]
+    pub fields: Vec<FieldInput>,
 }
 
 /// Creates another profile for the signed-in account.
@@ -42,7 +47,8 @@ pub struct CreateProfileRequest {
     responses(
         (status = 201, body = Profile),
         (status = 403, description = "`permission_denied`.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`profile_limit` or `handle_taken`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`profile_limit`, `handle_taken` or `field_value_taken`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Invalid fields.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn create_profile(
@@ -66,13 +72,23 @@ pub(crate) async fn create_profile(
         .handle
         .as_deref()
         .and_then(|h| v.check(service::validate_handle(h)));
-    v.finish()?;
-    let Some(display_name) = display_name else {
-        unreachable!("validated above")
-    };
     let kind = match request.kind {
         NewProfileKind::Person => ProfileKind::Person,
         NewProfileKind::Organization => ProfileKind::Organization,
+    };
+    let fields = state.ext::<ProfileFields>().check(
+        &state,
+        &FieldsWrite {
+            kind,
+            form: FieldsForm::Signup,
+            roles: &viewer.roles,
+            inputs: &request.fields,
+        },
+        v.errors(),
+    )?;
+    v.finish()?;
+    let Some(display_name) = display_name else {
+        unreachable!("validated above")
     };
     let status = if settings.auto_approve_profiles {
         ProfileStatus::Active
@@ -110,6 +126,7 @@ pub(crate) async fn create_profile(
         status,
     )
     .await?;
+    fields.save(&mut tx, id).await?;
     publish(
         &mut tx,
         state.ids(),
@@ -211,6 +228,10 @@ pub struct UpdateProfileRequest {
     #[schema(value_type = Option<String>)]
     pub handle: Option<Option<String>>,
     pub about: Option<String>,
+    /// The profile's fields to change, of those its edit form shows
+    /// (`GET /profiles/fields`); the others stay as they are.
+    #[serde(default)]
+    pub fields: Vec<FieldInput>,
 }
 
 /// Edits a profile the account owns, or any profile with `edit_any`.
@@ -225,7 +246,8 @@ pub struct UpdateProfileRequest {
         (status = 200, body = Profile),
         (status = 403, body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`handle_taken`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`handle_taken` or `field_value_taken`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Invalid fields.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn update_profile(
@@ -234,7 +256,7 @@ pub(crate) async fn update_profile(
     Path(id): Path<Id>,
     Json(request): Json<UpdateProfileRequest>,
 ) -> ApiResult<Json<Profile>> {
-    profile_to_edit(&state, &viewer, id).await?;
+    let editing = profile_to_edit(&state, &viewer, id).await?;
 
     let mut v = Validator::default();
     let display_name = request
@@ -254,6 +276,16 @@ pub(crate) async fn update_profile(
             "Use at most 5000 characters.",
         )));
     }
+    let fields = state.ext::<ProfileFields>().check(
+        &state,
+        &FieldsWrite {
+            kind: editing.kind,
+            form: FieldsForm::Edit,
+            roles: &viewer.roles,
+            inputs: &request.fields,
+        },
+        v.errors(),
+    )?;
     v.finish()?;
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
@@ -282,6 +314,9 @@ pub(crate) async fn update_profile(
         }
         other => other.map_err(Error::from)?,
     };
+    // After the profile's row is updated, which holds concurrent edits of
+    // the same profile back until this one commits.
+    fields.save(&mut tx, id).await?;
     publish(&mut tx, state.ids(), &ProfileUpdated { profile_id: id }).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(profile))

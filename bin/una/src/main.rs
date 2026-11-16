@@ -217,24 +217,105 @@ mod tests {
         );
     }
 
-    /// Every `$ref` in the API document points at a schema it defines;
-    /// client generators refuse documents that don't.
+    /// Every `$ref` anywhere in the API document (schemas, parameters,
+    /// responses, headers, wherever it appears) points at something the
+    /// document defines; client generators refuse documents that don't.
     #[test]
     fn openapi_references_resolve() {
         let registry = una_kernel::Registry::build(&super::modules::all()).unwrap();
         let doc = serde_json::to_value(una_api::openapi(registry)).unwrap();
-        let defined: std::collections::HashSet<String> = doc["components"]["schemas"]
-            .as_object()
-            .map(|s| s.keys().cloned().collect())
-            .unwrap_or_default();
-        let text = doc.to_string();
-        let missing: Vec<&str> = text
-            .split("\"#/components/schemas/")
-            .skip(1)
-            .filter_map(|rest| rest.split('"').next())
-            .filter(|name| !defined.contains(*name))
-            .collect();
-        assert!(missing.is_empty(), "undefined schemas: {missing:?}");
+        let mut refs = 0;
+        count_refs(&doc, &mut refs);
+        assert!(refs > 1000, "the walk found only {refs} references");
+        let missing = dangling_refs(&doc);
+        assert!(
+            missing.is_empty(),
+            "references that resolve to nothing: {missing:#?}"
+        );
+    }
+
+    /// The check above finds a dangling reference wherever it is, as a
+    /// parameter's or a response's, not only a schema's.
+    #[test]
+    fn dangling_references_are_found_anywhere() {
+        let registry = una_kernel::Registry::build(&super::modules::all()).unwrap();
+        let doc = serde_json::to_value(una_api::openapi(registry)).unwrap();
+        assert!(dangling_refs(&doc).is_empty());
+        for (at, reference) in [
+            ("/paths/~1me/get/parameters", "#/components/parameters/Nope"),
+            (
+                "/paths/~1me/get/responses/418",
+                "#/components/responses/Nope",
+            ),
+            ("/components/headers/Nope", "#/components/schemas/Nope"),
+            ("/paths/~1me/get/x-ref", "#/components/schemas"),
+            (
+                "/paths/~1me/get/x-ref",
+                "https://example.com/elsewhere.json",
+            ),
+        ] {
+            let mut broken = doc.clone();
+            let reference = serde_json::json!({ "$ref": reference });
+            match broken.pointer_mut(at) {
+                Some(serde_json::Value::Array(list)) => list.push(reference),
+                _ => {
+                    let (parent, key) = at.rsplit_once('/').unwrap();
+                    broken.pointer_mut(parent).unwrap()[key] = reference;
+                }
+            }
+            assert_eq!(dangling_refs(&broken).len(), 1, "{at}: not found");
+        }
+    }
+
+    fn count_refs(value: &serde_json::Value, count: &mut usize) {
+        match value {
+            serde_json::Value::Object(map) => {
+                *count += usize::from(map.get("$ref").is_some_and(|r| r.is_string()));
+                map.values().for_each(|v| count_refs(v, count));
+            }
+            serde_json::Value::Array(list) => list.iter().for_each(|v| count_refs(v, count)),
+            _ => {}
+        }
+    }
+
+    /// Each `$ref` that isn't a pointer into the document, or points at
+    /// nothing there, with where it is. A reference must name one
+    /// definition (`#/components/<kind>/<name>`), not a whole section.
+    fn dangling_refs(doc: &serde_json::Value) -> Vec<String> {
+        fn walk(
+            doc: &serde_json::Value,
+            value: &serde_json::Value,
+            at: String,
+            out: &mut Vec<String>,
+        ) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    if let Some(reference) = map.get("$ref") {
+                        let resolves = reference
+                            .as_str()
+                            .and_then(|r| r.strip_prefix('#'))
+                            .filter(|pointer| pointer.matches('/').count() >= 3)
+                            .is_some_and(|pointer| doc.pointer(pointer).is_some());
+                        if !resolves {
+                            out.push(format!("{at}: {reference}"));
+                        }
+                    }
+                    for (key, v) in map {
+                        let key = key.replace('~', "~0").replace('/', "~1");
+                        walk(doc, v, format!("{at}/{key}"), out);
+                    }
+                }
+                serde_json::Value::Array(list) => {
+                    for (i, v) in list.iter().enumerate() {
+                        walk(doc, v, format!("{at}/{i}"), out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        walk(doc, doc, String::new(), &mut out);
+        out
     }
 
     /// Every block type in `x-una-blocks` names a GET route of the document,

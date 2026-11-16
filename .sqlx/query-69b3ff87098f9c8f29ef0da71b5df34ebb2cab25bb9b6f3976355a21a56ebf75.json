@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profiles SET status = 'suspended', updated_at = now()\n           WHERE account_id = $1 AND kind <> 'group'\n           RETURNING id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "69b3ff87098f9c8f29ef0da71b5df34ebb2cab25bb9b6f3976355a21a56ebf75"
+}

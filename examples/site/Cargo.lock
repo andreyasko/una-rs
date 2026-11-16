@@ -3970,6 +3970,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "una-fields"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "axum",
+ "chrono",
+ "futures",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tracing",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-identity",
+ "una-kernel",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "una-files"
 version = "0.6.0"
 dependencies = [
@@ -4326,6 +4351,7 @@ dependencies = [
  "una-db",
  "una-discussions",
  "una-events",
+ "una-fields",
  "una-files",
  "una-graph",
  "una-groups",

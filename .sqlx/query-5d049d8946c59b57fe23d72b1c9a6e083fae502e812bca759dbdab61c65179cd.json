@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT 1 AS locked FROM field_unique_values\n                 WHERE (profile_id = $1 AND field_id = ANY($2))\n                    OR (field_id, digest) IN (SELECT f, d FROM UNNEST($3::bigint[], $4::bytea[]) AS u(f, d))\n                 ORDER BY field_id, digest\n                 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "locked",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int8Array",
+        "ByteaArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5d049d8946c59b57fe23d72b1c9a6e083fae502e812bca759dbdab61c65179cd"
+}

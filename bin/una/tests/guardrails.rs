@@ -406,6 +406,10 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listPermissions", "compiled in"),
     ("listPostCategories", "set up by admins"),
     ("listPostRevisions", "capped at 200; to become a page"),
+    (
+        "listProfileFields",
+        "set up by admins; at most 100 per kind",
+    ),
     ("listReactionKinds", "a setting"),
     ("listRoles", "set up by admins"),
     ("listSessions", "one account's devices"),

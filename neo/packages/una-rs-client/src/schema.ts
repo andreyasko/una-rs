@@ -3183,6 +3183,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profiles/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The fields of person or organization profiles, in display order: at
+         *     most 100. Each says where it appears (sign-up, edit, info, card), so a
+         *     client draws every form and page from one answer.
+         */
+        get: operations["listProfileFields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profiles/{id}": {
         parameters: {
             query?: never;
@@ -4242,6 +4263,11 @@ export interface components {
             kind: components["schemas"]["NewProfileKind"];
             display_name: string;
             handle?: string | null;
+            /**
+             * @description Values of the kind's fields shown at sign-up (`GET /profiles/fields`);
+             *     the required ones must be given.
+             */
+            fields?: components["schemas"]["FieldInput"][];
         };
         CreatedInvite: {
             invite: components["schemas"]["Invite"];
@@ -4503,6 +4529,22 @@ export interface components {
         FeedPostChanges: {
             body_html: string;
         };
+        /**
+         * @description Who may see one field's value. A profile isn't posted into a group, so
+         *     the content audience `context` doesn't apply.
+         * @enum {string}
+         */
+        FieldAudience: "public" | "members" | "followers" | "friends" | "private";
+        /** @description One value a choice field may have. */
+        FieldChoice: {
+            value: string;
+            label_key: string;
+        };
+        /**
+         * @description Where a field appears.
+         * @enum {string}
+         */
+        FieldDisplay: "signup" | "edit" | "info" | "card";
         /** @description One invalid input field. */
         FieldError: {
             /** @description Path of the field, for example `title` or `options[2].text`. */
@@ -4527,6 +4569,13 @@ export interface components {
             accept: string | null;
             link: components["schemas"]["FieldLink"] | null;
         };
+        /** @description One field of a profile to set, clear or change the audience of. */
+        FieldInput: {
+            /** @description The field's name, from `GET /profiles/fields`. */
+            field: string;
+            value?: components["schemas"]["FieldValue"] | null;
+            audience?: components["schemas"]["FieldAudience"] | null;
+        };
         /**
          * @description A link drawn with a field, at the end of its label's line (UNA's
          *     "Forgot password?" by the sign-in form's Password).
@@ -4537,6 +4586,81 @@ export interface components {
             /** @description A page of this site it leads to, such as `/forgot-password`. */
             path: string;
         };
+        /**
+         * @description Checks on a field's values. Each applies to some types only; rules a
+         *     type can't have make the definition invalid rather than ignored.
+         */
+        FieldRules: {
+            /**
+             * Format: int32
+             * @description Fewest characters (text, textarea and rich text, counting its words).
+             * @default null
+             */
+            min_length: number | null;
+            /**
+             * Format: int32
+             * @description Most characters, at most 2,000 (as `min_length`).
+             * @default null
+             */
+            max_length: number | null;
+            /**
+             * @description A regular expression the whole value must match (text), in Rust's
+             *     `regex` syntax, at most 200 characters.
+             * @default null
+             */
+            pattern: string | null;
+            /**
+             * Format: double
+             * @description Smallest number (number, and both ends of a range).
+             * @default null
+             */
+            min: number | null;
+            /**
+             * Format: double
+             * @description Largest number (as `min`).
+             * @default null
+             */
+            max: number | null;
+            /**
+             * @description Whole numbers only (number and range).
+             * @default false
+             */
+            integer?: boolean;
+            /**
+             * Format: int32
+             * @description Youngest age in whole years on the server's today (date).
+             * @default null
+             */
+            min_age: number | null;
+            /**
+             * Format: int32
+             * @description Oldest age (as `min_age`).
+             * @default null
+             */
+            max_age: number | null;
+            /**
+             * Format: int32
+             * @description Fewest choices (multi-choice).
+             * @default null
+             */
+            min_choices: number | null;
+            /**
+             * Format: int32
+             * @description Most choices, at most 200 (multi-choice).
+             * @default null
+             */
+            max_choices: number | null;
+        };
+        /**
+         * @description What kind of value a field holds.
+         * @enum {string}
+         */
+        FieldType: "text" | "textarea" | "rich_text" | "number" | "date" | "datetime" | "boolean" | "select" | "radio" | "multi_select" | "checkboxes" | "range";
+        /**
+         * @description A field's value, tagged with the field's type. Text is plain; a
+         *     `rich_text` value is HTML, sanitized before it is kept.
+         */
+        FieldValue: components["schemas"]["FieldValueText"] | components["schemas"]["FieldValueTextarea"] | components["schemas"]["FieldValueRichText"] | components["schemas"]["FieldValueNumber"] | components["schemas"]["FieldValueDate"] | components["schemas"]["FieldValueDatetime"] | components["schemas"]["FieldValueBoolean"] | components["schemas"]["FieldValueSelect"] | components["schemas"]["FieldValueRadio"] | components["schemas"]["FieldValueMultiSelect"] | components["schemas"]["FieldValueCheckboxes"] | components["schemas"]["FieldValueRange"];
         /** @description A photo, a video or a file. */
         FileItem: {
             id: components["schemas"]["Id"];
@@ -5865,7 +5989,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unsupported_media_type" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_value_taken" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unsupported_media_type" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -5880,6 +6004,46 @@ export interface components {
             created_at: string;
             /** @description Featured by staff, for showcases such as Explore. */
             featured: boolean;
+        };
+        /** @description A field profiles of one kind have. */
+        ProfileField: {
+            /** @description What writes send it as, in `fields[].field`. */
+            name: string;
+            /** @description The type of its value, which is also the `type` its value is sent with. */
+            type: components["schemas"]["FieldType"];
+            /**
+             * @description The catalog key of its label, `form.fields.<name>`; its help line,
+             *     where the catalog has one, is under `<label_key>.help`.
+             */
+            label_key: string;
+            /** @description The form must give a value where it shows the field. */
+            required: boolean;
+            /** @description No two profiles may have the same value. */
+            unique: boolean;
+            /** @description Where it appears; none: hidden. */
+            displays: components["schemas"]["FieldDisplay"][];
+            /** @description Who sees a value unless its owner chooses otherwise. */
+            audience_default: components["schemas"]["FieldAudience"];
+            /**
+             * @description Whether the owner may choose who sees the value (with
+             *     `fields.set_privacy`).
+             */
+            audience_choosable: boolean;
+            /** @description Values may be searched for, where their audience allows it. */
+            searchable: boolean;
+            rules: components["schemas"]["FieldRules"];
+            /** @description The list a choice field draws from. */
+            list: string | null;
+            /**
+             * @description The list's values in order, each worded by the catalog's
+             *     `list.<list>.<value>`; none for other fields.
+             */
+            choices: components["schemas"]["FieldChoice"][];
+            /**
+             * @description `identity` for the standard fields, which may be hidden but not
+             *     deleted; `custom` for the site's own.
+             */
+            module: string;
         };
         ProfileImageRequest: {
             /** @description An image the account uploaded and hasn't attached to anything else. */
@@ -5995,6 +6159,11 @@ export interface components {
             client?: components["schemas"]["ClientKind"];
             /** @description An invitation code, from the link in an invitation email. */
             invite?: string | null;
+            /**
+             * @description Values of the person fields shown at sign-up (`GET
+             *     /profiles/fields?kind=person`); the required ones must be given.
+             */
+            fields?: components["schemas"]["FieldInput"][];
         };
         Registered: {
             account_id: components["schemas"]["Id"];
@@ -6400,6 +6569,11 @@ export interface components {
             display_name?: string | null;
             handle?: string | null;
             about?: string | null;
+            /**
+             * @description The profile's fields to change, of those its edit form shows
+             *     (`GET /profiles/fields`); the others stay as they are.
+             */
+            fields?: components["schemas"]["FieldInput"][];
         };
         UploadForm: {
             /** Format: binary */
@@ -8189,6 +8363,115 @@ export interface components {
             data: components["schemas"]["Notification"] | null;
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
+        };
+        /** @description One line. */
+        FieldValueText: {
+            value: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
+        };
+        /** @description Several lines. */
+        FieldValueTextarea: {
+            value: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "textarea";
+        };
+        FieldValueRichText: {
+            value_html: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "rich_text";
+        };
+        FieldValueNumber: {
+            /** Format: double */
+            value: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "number";
+        };
+        FieldValueDate: {
+            /** Format: date */
+            value: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "date";
+        };
+        FieldValueDatetime: {
+            /** Format: date-time */
+            value: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "datetime";
+        };
+        FieldValueBoolean: {
+            value: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "boolean";
+        };
+        /** @description One of the list's values. */
+        FieldValueSelect: {
+            value: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "select";
+        };
+        /** @description One of the list's values. */
+        FieldValueRadio: {
+            value: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "radio";
+        };
+        /** @description Some of the list's values. */
+        FieldValueMultiSelect: {
+            values: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "multi_select";
+        };
+        /** @description Some of the list's values. */
+        FieldValueCheckboxes: {
+            values: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "checkboxes";
+        };
+        /** @description From `min` to `max`, both included. */
+        FieldValueRange: {
+            /** Format: double */
+            min: number;
+            /** Format: double */
+            max: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "range";
         };
         LoginResultSignedIn: {
             session: components["schemas"]["SessionInfo"];
@@ -11865,7 +12148,7 @@ export interface operations {
                     "application/json": components["schemas"]["Registered"];
                 };
             };
-            /** @description `email_taken` or `handle_taken`. */
+            /** @description `email_taken`, `handle_taken` or `field_value_taken`. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18580,10 +18863,20 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `profile_limit` or `handle_taken`. */
+            /** @description `profile_limit`, `handle_taken` or `field_value_taken`. */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid fields. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18634,6 +18927,43 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listProfileFields: {
+        parameters: {
+            query: {
+                /** @description Which profiles' fields. */
+                kind: "person" | "organization";
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileField"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
@@ -18733,10 +19063,20 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `handle_taken`. */
+            /** @description `handle_taken` or `field_value_taken`. */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid fields. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {

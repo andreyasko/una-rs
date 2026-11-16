@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM field_unique_values WHERE profile_id = $1 AND field_id = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2a3ff771f7a1832f7e4c96fac6bd907902926e538aafe2bbb24ad0713cd91a10"
+}

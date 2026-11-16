@@ -17,6 +17,7 @@ mod api;
 mod crypto;
 pub mod dashboard;
 pub mod events;
+mod fields;
 mod model;
 mod service;
 mod service_accounts;
@@ -39,6 +40,10 @@ pub use api::{
 };
 pub use crypto::hash_password;
 pub use dashboard::{DashboardSource, DashboardSources, DashboardTile};
+pub use fields::{
+    FieldAudience, FieldInput, FieldValue, FieldsForm, FieldsSave, FieldsWrite, ProfileFields,
+    ProfileFieldsHook,
+};
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
 pub use service::{
     ImagePath, Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
@@ -81,6 +86,7 @@ impl Module for IdentityModule {
             }))
         });
         r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
+        r.extension(|_state: AppState| async { Ok(fields::ProfileFields::default()) });
         r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });
         r.on_change_detail(
             service::PROFILES_CHANGED,

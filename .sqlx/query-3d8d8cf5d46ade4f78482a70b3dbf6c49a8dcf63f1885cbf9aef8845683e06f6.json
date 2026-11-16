@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT list_key, value FROM field_list_values ORDER BY list_key, position, value",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "list_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_list_values",
+            "name": "list_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_list_values",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "3d8d8cf5d46ade4f78482a70b3dbf6c49a8dcf63f1885cbf9aef8845683e06f6"
+}

@@ -15,6 +15,51 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: profile fields, as UNA's profile forms have them.
+  `GET /profiles/fields?kind=person` (or `organization`), open to guests,
+  lists a kind's fields in display order, at most 100: each
+  `ProfileField` has its `name`, `type` (`text`, `textarea`, `rich_text`,
+  `number`, `date`, `datetime`, `boolean`, `select`, `radio`,
+  `multi_select`, `checkboxes` or `range`), `label_key`
+  (`form.fields.<name>`), `required`, `unique`, `displays` (`signup`,
+  `edit`, `info`, `card`; none: hidden), `audience_default`,
+  `audience_choosable`, `searchable`, `rules` (`min_length`,
+  `max_length`, `pattern`, `min`, `max`, `integer`, `min_age`, `max_age`,
+  `min_choices`, `max_choices`, each `null` when unset), the `list` a
+  choice field draws from, its `choices` (`value` and `label_key`,
+  `list.<list>.<value>`) and `module` (`identity` for UNA's standard
+  fields, which can be hidden but not deleted). The standard fields are
+  UNA's: a person's `gender` (list `Sex`), `birthday` (aged 18 to 99) and
+  `last_name` (hidden), an organization's `org_cat` (list
+  `bx_organizations_cats`) and `join_confirmation` (hidden); the `Country`
+  list is there for fields that want it.
+- New: `POST /auth/register`, `POST /profiles` and `PATCH /profiles/{id}`
+  take `fields`, a list of `FieldInput`: the field's `name` in `field`, a
+  `value` tagged with the field's type (`{ "type": "date", "value":
+  "1990-04-01" }`; rich text as `value_html`, sanitized; `null` clears it;
+  left out, only the audience changes) and an optional `audience`
+  (`public`, `members`, `followers`, `friends` or `private`). They are
+  saved with the profile, in one transaction. A sign-up or new profile
+  must give the required fields its form shows, and an edit may not clear
+  one. Choosing an audience needs a field that lets its owner choose
+  (`audience_fixed` otherwise) and the `fields.set_privacy` permission
+  (`403 permission_denied` otherwise), which every signed-in role holds by
+  default; without one, a new value gets the field's default and a
+  changed one keeps its own. A field whose owner may not choose always
+  has its default. One-line `text` holds no line breaks (`\r`, `\n`,
+  U+2028, U+2029 are `invalid_characters`); `textarea` may. Problems answer `422 invalid_input`, each
+  under `fields.<name>` (`required`, `not_in_form`, `audience_fixed`,
+  `wrong_type`, `too_long`, `too_short`, `invalid_characters`,
+  `pattern_mismatch`, `not_integer`, `out_of_range`, `age_out_of_range`,
+  `not_a_choice`, `too_many`, `too_few`, `duplicate_choice`,
+  `min_above_max`) or `fields[i].field` (`unknown_field`, `duplicate`), or
+  `fields` for more than 100 (`too_many`), with the form's other
+  problems. A value another profile has, in a field no two may share,
+  answers `409 field_value_taken`, its `errors` naming each such field
+  (`fields.<name>`, `taken`); two writes contending for each other's
+  values at once may answer `503 contended`, to be retried. Deleting an
+  account (`POST /me/delete`) removes its profiles' values and frees the
+  unique ones.
 - New: a site's own wording. `PUT /admin/i18n/{locale}/{key}` with
   `{ "message": ... }` replaces one built-in message in one locale, and
   `DELETE` on the same path restores the built-in one (deleting one that

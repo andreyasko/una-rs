@@ -3,8 +3,8 @@ use std::sync::Arc;
 use una_kernel::Module;
 
 /// The modules every site runs and the others build on, in registration
-/// order: the API's system routes, accounts, permissions, content, media,
-/// realtime, notifications, search, administration and layout.
+/// order: the API's system routes, accounts, permissions, content, profile
+/// fields, media, realtime, notifications, search, administration and layout.
 pub fn platform_modules() -> Vec<Arc<dyn Module>> {
     vec![
         Arc::new(una_api::SystemModule),
@@ -13,6 +13,7 @@ pub fn platform_modules() -> Vec<Arc<dyn Module>> {
         Arc::new(una_identity::IdentityModule),
         Arc::new(una_graph::GraphModule),
         Arc::new(una_content::ContentModule),
+        Arc::new(una_fields::FieldsModule),
         Arc::new(una_social::SocialModule),
         Arc::new(una_media::MediaModule),
         Arc::new(una_realtime::RealtimeModule),

@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (field_id) field_id, audience::text AS \"audience!\"\n                   FROM profile_field_values\n                   WHERE profile_id = $1 AND field_id = ANY($2)\n                   ORDER BY field_id, ord",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "field_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profile_field_values",
+            "name": "field_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "audience!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "5307742180f61ec684479d8848771a351a27af44524dc7623b568b0b245baf1b"
+}

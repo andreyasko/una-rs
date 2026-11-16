@@ -52,6 +52,7 @@ una-notify = { path = "crates/una-notify" }
 una-realtime = { path = "crates/una-realtime" }
 una-search = { path = "crates/una-search" }
 una-mail = { path = "crates/una-mail" }
+una-fields = { path = "crates/una-fields" }
 
 ammonia = "4.2.4"
 anyhow = "1.0.104"
@@ -84,6 +85,7 @@ metrics = "0.24.6"
 object_store = { version = "0.14.2", default-features = false, features = ["aws", "fs"] }
 metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
 rand = "0.10.3"
+regex = "1.13.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }

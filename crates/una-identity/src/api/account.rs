@@ -343,14 +343,22 @@ pub(crate) async fn delete_account(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    sqlx::query!(
+    let suspended = sqlx::query_scalar!(
         // A group outlives the account that created it; its owner is a member.
-        "UPDATE profiles SET status = 'suspended', updated_at = now() WHERE account_id = $1 AND kind <> 'group'",
+        r#"UPDATE profiles SET status = 'suspended', updated_at = now()
+           WHERE account_id = $1 AND kind <> 'group'
+           RETURNING id AS "id: Id""#,
         account.id.get(),
     )
-    .execute(&mut *tx)
+    .fetch_all(&mut *tx)
     .await
     .map_err(Error::from)?;
+    // What the profiles said about the person goes with the account, and
+    // the unique values they held are free for others.
+    state
+        .ext::<crate::fields::ProfileFields>()
+        .forget(&mut tx, &suspended)
+        .await?;
     sqlx::query!(
         "DELETE FROM totp_credentials WHERE account_id = $1",
         account.id.get()

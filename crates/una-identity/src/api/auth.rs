@@ -18,6 +18,7 @@ use utoipa::ToSchema;
 use super::{ClientKind, SessionInfo, client_info, session_parts, with_cookies};
 use crate::crypto::{self, PasswordCheck};
 use crate::events::{AccountRegistered, ProfileCreated};
+use crate::fields::{FieldInput, FieldsForm, FieldsSave, FieldsWrite, ProfileFields};
 use crate::model::{AccountStatus, ProfileKind, ProfileStatus, SessionKind, TokenPurpose};
 use crate::service::{self, ImagePath, Profile, Validator};
 use crate::signup::{SignupAttempt, SignupChecks};
@@ -42,6 +43,10 @@ pub struct RegisterRequest {
     pub client: ClientKind,
     /// An invitation code, from the link in an invitation email.
     pub invite: Option<String>,
+    /// Values of the person fields shown at sign-up (`GET
+    /// /profiles/fields?kind=person`); the required ones must be given.
+    #[serde(default)]
+    pub fields: Vec<FieldInput>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -62,7 +67,7 @@ pub struct Registered {
     request_body = RegisterRequest,
     responses(
         (status = 201, body = Registered),
-        (status = 409, description = "`email_taken` or `handle_taken`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`email_taken`, `handle_taken` or `field_value_taken`.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Invalid fields.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -120,6 +125,8 @@ struct Signup {
     locale: String,
     client: ClientKind,
     attempt: SignupAttempt,
+    /// The person profile's fields, checked.
+    fields: Box<dyn FieldsSave>,
 }
 
 impl Signup {
@@ -142,6 +149,25 @@ impl Signup {
             .handle
             .as_deref()
             .and_then(|h| v.check(service::validate_handle(h)));
+        // The roles the new account will have, which decide what its
+        // fields may set (choosing who sees a value).
+        let roles = una_acl::Standing {
+            signed_in: true,
+            require_verified_email: settings.require_verified_email,
+            profile_pending: !settings.auto_approve_profiles,
+            ..Default::default()
+        }
+        .roles();
+        let fields = state.ext::<ProfileFields>().check(
+            state,
+            &FieldsWrite {
+                kind: ProfileKind::Person,
+                form: FieldsForm::Signup,
+                roles: &roles,
+                inputs: &request.fields,
+            },
+            v.errors(),
+        )?;
         let locale = match request.locale.as_deref() {
             Some(locale) => v.check(service::validate_locale(locale)),
             None => Some(
@@ -169,6 +195,7 @@ impl Signup {
             locale,
             client: request.client,
             attempt,
+            fields,
         })
     }
 }
@@ -215,6 +242,7 @@ async fn create_account(
         status,
     )
     .await?;
+    signup.fields.save(&mut *conn, profile_id).await?;
     send_verification(
         &mut *conn,
         state,

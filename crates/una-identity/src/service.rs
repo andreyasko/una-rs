@@ -465,6 +465,12 @@ impl Validator {
         result.map_err(|e| self.0.push(e)).ok()
     }
 
+    /// Where another check (a profile's fields) adds its problems, so they
+    /// are answered with these.
+    pub(crate) fn errors(&mut self) -> &mut Vec<FieldError> {
+        &mut self.0
+    }
+
     pub(crate) fn finish(self) -> Result<()> {
         if self.0.is_empty() {
             Ok(())

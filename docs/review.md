@@ -35,12 +35,12 @@ Two things would make each next month cheaper if done first:
 
 ## Scores
 
-Now at **0.6**: Phase 3 (shippable to client projects) is done as far as it goes without publishing, and tagged `v0.6.0`.
+Now at **0.6**, tagged `v0.6.0`, with Phase 4 under way; the scores below are interim for 0.7.
 
 | Aspect | Score | One line |
 |---|---|---|
 | Parity: stock UNA install | 7/10 | The fourteen stock modules are mostly there |
-| Parity: what NEO client sites run | 5/10 | About 55%; profile fields, email and push, payments missing |
+| Parity: what NEO client sites run | 5.5/10 | About 60%: custom profile fields (definitions, values with an audience each, the info block, forms) and notification preferences and emails are in; push, payments, the field builder in Studio and import of fields are missing |
 | Parity: full 95-module catalogue | 2/10 | About 20%; much of the rest is legacy or not planned |
 | Structure | 8/10 | Clean crate graph, one kernel, files split by concern, the long handlers over service functions; services not yet shared with jobs |
 | No duplicated systems | 8/10 | Kinds share their rules, listing, page loader, attachments, published event and helpers |
@@ -662,6 +662,15 @@ preferences per profile, kind and channel, HTML email with one-click
 unsubscribe, notification emails held and batched, push devices and an
 APNs, FCM and OneSignal provider, import of UNA's settings). Both tracks are
 server work that any client uses.
+
+Done so far (16 November): F0 message overrides; F1 to F4 custom profile
+fields (definitions, values, `GET /profiles/{id}/info`, forms at runtime and
+NEO's widgets); N1 to N3 notification channels, preferences, HTML email
+with one-click unsubscribe, and notification emails held and batched. The
+splash and sign-in block were brought to UNA's latest design on the way.
+Next: F5 (field builder in Studio), F6 (search by field), F7 (import of
+fields), N4 to N8 (push devices and providers, messages, import of
+settings).
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

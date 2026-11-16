@@ -42,7 +42,7 @@ export function useSettingsData(): SettingsData {
 
 /** Whether a settings group belongs to a core module (and so to the Settings app). */
 /** Settings groups the Designer edits; the Settings app leaves them out. */
-export const DESIGNER_GROUPS = ['splash', 'branding'];
+export const DESIGNER_GROUPS = ['splash', 'branding', 'forms'];
 
 export function isCoreGroup(group: Group, modules?: ModuleState[]): boolean {
     if (DESIGNER_GROUPS.includes(group.key)) return false;

@@ -559,5 +559,6 @@
     "Activities": "Activités",
     "Objects": "Objets",
     "Symbols": "Symboles",
-    "Flags": "Drapeaux"
+    "Flags": "Drapeaux",
+    "optional": "facultatif"
 }

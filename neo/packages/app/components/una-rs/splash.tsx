@@ -28,13 +28,29 @@ function words(splash: Splash, language: string) {
     return translations[language] ?? translations[language.split('-')[0] ?? ''] ?? { title: splash.title, slogan: splash.slogan };
 }
 
+/**
+ * The sign-in block as the splash shows it: without its line to sign up when the splash's
+ * settings leave that out. What the block carries, and whether its Password field has the
+ * "Forgot password?" link (a una-rs older than both draws neither).
+ */
+function signInBlock(block: PageElement, signUp: boolean) {
+    const item = block.content?.[0];
+    const form = item?.data?.data as Schema<'Form'> | null | undefined;
+    const forgot = !!form?.fields?.some((field) => field.link);
+    const shown = signUp || !item?.auth ? block : { ...block, content: [{ ...item, auth: undefined }, ...(block.content ?? []).slice(1)] };
+    return { shown, forgot, switches: !!item?.auth };
+}
+
 export default function RsSplash({ data }: { data: Splash }) {
     const { t, i18n } = useTranslation();
     const { title, slogan } = words(data, i18n.language || '');
+    const block = data.sign_in && data.sign_in_block ? signInBlock(data.sign_in_block, data.sign_up) : null;
     return (
         <View className="flex-auto">
             <PageHeaderOptions band={false} showTitle={false} />
             <View className={`flex-auto items-center justify-center lg:flex-row p-4 sm:p-6 lg:p-12 gap-6 lg:gap-12 w-full mx-auto ${appSetting('layout', 'max_width_landing')}`}>
+                {/* As UNA's splash text (default/static.js): it grows on every tier, so on phones and
+                    tablets the words sit at the top and the sign-in block at the bottom. */}
                 <View className="items-center lg:items-start gap-6 my-auto flex-auto w-full">
                     {data.illustration && (
                         <View className="h-48 w-48">
@@ -53,23 +69,23 @@ export default function RsSplash({ data }: { data: Splash }) {
                 {(data.sign_in || data.sign_up) && (
                     <View className="w-full max-w-md gap-6">
                         {/* The home page's sign-in form block, with its design, as UNA's splash shows its
-                            Log in block. A server without that block: the form in a titled block. */}
-                        {data.sign_in && data.sign_in_block && (
-                            <Block uri="/" block={data.sign_in_block} extraProps={{ splash: true }} />
-                        )}
-                        {data.sign_in && !data.sign_in_block && (
+                            Log in block: its header, "Forgot password?" on the Password label's line, the
+                            line to sign up and the terms in its footer. A server without that block: the
+                            form in a titled block, with the same lines. */}
+                        {block && <Block uri="/" block={block.shown} extraProps={{ splash: true }} />}
+                        {data.sign_in && !block && (
                             <BlockWrapper block={{ id: 'rs-splash-sign-in', designbox_id: 11, title: t('Log in') }}>
-                                <RsSignInForm signUp={false} compact />
+                                <RsSignInForm signUp={data.sign_up} />
                             </BlockWrapper>
                         )}
-                        {data.sign_in && (
+                        {block && !block.forgot && (
                             <Row className="justify-center">
                                 <Link variant="accent" size="md" href="/forgot-password">
                                     {t('Forgot password?')}
                                 </Link>
                             </Row>
                         )}
-                        {data.sign_up && (
+                        {data.sign_up && !(block?.switches) && !(data.sign_in && !block) && (
                             <Row className="mx-auto gap-1 justify-center items-center text-center">
                                 <Text className="text-secondary-foreground text-base" accessibilityRole="text">
                                     {t('splash_page_login2')}

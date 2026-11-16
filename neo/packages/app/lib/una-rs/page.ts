@@ -5,7 +5,7 @@
  */
 import { Platform } from 'react-native';
 import type { Schema } from 'una-rs-client';
-import type { PageData, PageElement } from 'app/lib/util/page-data';
+import type { NoticePart, PageData, PageElement } from 'app/lib/util/page-data';
 import { unaRsRequest, type UnaRsResponse } from './http';
 import { LOGIN_FORM_REQUEST, SEEDED_MENUS, menuRequest, normalizePagePath, resolveRequest } from './page-requests';
 import { mayHaveSession, saveSession } from './session';
@@ -15,6 +15,8 @@ import { imageUrl } from './client';
 import { queryClient } from 'app/lib/platform/query-client';
 import { seedLists } from './keep';
 import * as store from './store';
+import { UNA_LOGO_SVG } from './una-logo';
+import { copyrightArgs } from './copyright';
 
 type ResolvedPage = Schema<'ResolvedPage'>;
 type ResolvedBlock = Schema<'ResolvedBlock'>;
@@ -75,6 +77,29 @@ function itemName(item: { label: string; label_key?: string | null }): string {
     return (item.label_key || item.label).split('.').pop() || item.label;
 }
 
+/** Where the footer's UNA logo leads. */
+const UNA_SITE = 'https://unacms.com';
+
+/**
+ * What NEO's footer draws for una-rs's items that aren't links (`menu-footer.tsx`, as UNA sends
+ * them): the copyright line as text, the language switcher with the site's languages, and the
+ * UNA logo as a badge, from NEO's own asset (no SVG comes from una-rs).
+ */
+function footerItem(item: any, label: (item: any) => string, messages: Messages) {
+    const type = item.target?.type;
+    if (type === 'text') return { display_type: 'text', text: label(item) };
+    if (type === 'copyright') {
+        const year = new Date().getFullYear();
+        const owner = item.owner ?? '';
+        const full = item.label_key && messages[item.label_key] ? format(messages[item.label_key]!, copyrightArgs(owner, year)) : item.label;
+        const short = messages[(item.label_key ?? '') + '_short'];
+        return { display_type: 'text', text: full, text_short: short ? format(short, copyrightArgs(owner, year, true)) : full };
+    }
+    if (type === 'powered_by') return { name: 'powered_by', title: '', title_attr: label(item), link: UNA_SITE, icon: UNA_LOGO_SVG };
+    if (type === 'action' && item.target.action === 'switch_language') return { name: 'switch_language', languages: item.locales ?? [] };
+    return null;
+}
+
 /** A una-rs menu as the `menu` element's content. */
 export function menuContent(items: Schema<'MenuItem'>[], messages: Messages = {}) {
     const label = (item: any) => (item.label_key && messages[item.label_key]) || item.label;
@@ -90,6 +115,7 @@ export function menuContent(items: Schema<'MenuItem'>[], messages: Messages = {}
                 icon: lucide(item.icon),
                 // Studio's "Hidden on", in UNA's names (`phone`, `tablet` …), as NEO's menus read it.
                 hidden_on: item.hidden_on?.length ? item.hidden_on : false,
+                ...footerItem(item, label, messages),
                 subitems: (item.children ?? []).map((child: any) => ({
                     id: child.id,
                     name: itemName(child),
@@ -187,6 +213,43 @@ function blockConfig(block: ResolvedBlock): Record<string, any> | '' {
     return { designbox: { rounded: TIERS.filter(([, screen]) => rounded.includes(screen as never)).map(([tier]) => tier) } };
 }
 
+/** A una-rs line with links (`FormNotice`: a notice, or the line to the other form) as text and links, in order. */
+export function lineParts(line: Schema<'FormNotice'> | null | undefined, messages: Messages): NoticePart[] {
+    const message = line ? messages[line.key] : undefined;
+    if (!line || !message) return [];
+    const parts: NoticePart[] = [];
+    let last = 0;
+    for (const match of message.matchAll(/\{(\w+)\}/g)) {
+        const link = line.links.find((l) => l.name === match[1]);
+        if (!link) continue;
+        if (match.index > last) parts.push({ text: message.slice(last, match.index) });
+        parts.push({ text: messages[link.label_key] ?? link.name, href: link.path });
+        last = match.index + match[0].length;
+    }
+    if (last < message.length) parts.push({ text: message.slice(last) });
+    return parts.filter((part) => part.text !== '');
+}
+
+/**
+ * The parts of a form's block around the form, as UNA sends them with its sign-in and join forms
+ * (`blockAuthPart`): the line to the other form (`auth.switch`, drawn under the form) and the notice
+ * for the block's footer (`notice`, as text and links).
+ */
+function formParts(block: ResolvedBlock, messages: Messages) {
+    if (block.kind !== 'layout.form') return {};
+    const form = block.data as Schema<'Form'> | null | undefined;
+    const notice = lineParts(form?.notice, messages);
+    const line = lineParts(form?.switch, messages);
+    const at = line.findIndex((part) => part.href);
+    const link = line[at];
+    const parts: { notice?: NoticePart[]; auth?: { switch: { text: string; action: string; url: string } } } = {};
+    if (notice.length) parts.notice = notice;
+    if (link?.href) {
+        parts.auth = { switch: { text: line.slice(0, at).map((p) => p.text).join('').trim(), action: link.text, url: link.href } };
+    }
+    return parts;
+}
+
 /** The home page's sign-in form, which the guest splash shows. */
 function isSignInForm(element: PageElement): boolean {
     const block = element.content?.[0]?.data as ResolvedBlock | undefined;
@@ -198,7 +261,7 @@ function isSignInForm(element: PageElement): boolean {
  * resolved block, drawn by the component for its kind (`components/una-rs`).
  * Its design per screen (Studio's Pages builder) goes as UNA sends it.
  */
-function toElement(block: ResolvedBlock): PageElement | null {
+function toElement(block: ResolvedBlock, messages: Messages = {}): PageElement | null {
     if (block.error) return null;
     // An empty showcase is left out, as UNA leaves it out of the page: a page of empty showcases
     // (Explore with nothing featured) then says it has nothing to show, as UNA's does.
@@ -211,6 +274,10 @@ function toElement(block: ResolvedBlock): PageElement | null {
         source: 'una-rs:' + block.kind,
         module: 'una_rs',
         title: block.title,
+        // UNA's block header: the line under the title, the title icon and the header icon (Lucide names).
+        description: block.description || (block.description_key && messages[block.description_key]) || '',
+        icon: block.icon ? lucide(block.icon) : '',
+        header_icon: block.header_icon ? lucide(block.header_icon) : '',
         designbox_id: designBox(block, list),
         config_api: blockConfig(block),
         menu: '',
@@ -219,7 +286,7 @@ function toElement(block: ResolvedBlock): PageElement | null {
         bg_hidden_on: screens(design.bg_hidden_on),
         padding_hidden_on: screens(design.padding_hidden_on),
         content_empty: '',
-        content: [{ id: 1, type: 'una_rs_block', data: block }],
+        content: [{ id: 1, type: 'una_rs_block', data: block, ...formParts(block, messages) }],
     };
 }
 
@@ -631,7 +698,7 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
     const elements: Record<string, any> = {};
     for (const cell of page.cells) {
         const key = cells[cell.name] ?? 'cell_center';
-        const blocks = cell.blocks.map(toElement).filter((b): b is PageElement => b !== null);
+        const blocks = cell.blocks.map((block) => toElement(block, messages)).filter((b): b is PageElement => b !== null);
         elements[key] = [...(elements[key] ?? []), ...blocks];
     }
     // A guest on the home page gets the splash instead (settings in Studio's Designer). It shows
@@ -671,8 +738,9 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
             module: pageModule(page),
             type: 1,
             // A page that is only a form (sign-in, an editor) takes a narrower column.
+            // The splash takes the page's height, to sit in the middle of it as UNA's does.
             layout: page.splash
-                ? 'layout_1_column'
+                ? 'una_rs_splash'
                 : formPage === 'content'
                   ? 'layout_1_column'
                   : formPage

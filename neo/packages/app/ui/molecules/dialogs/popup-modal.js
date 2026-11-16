@@ -3,14 +3,20 @@ import { Text } from 'app/design/typography'
 import { NeoButtonLink } from 'app/design/controls'
 import React from 'react'
 import BlockByUrl from 'app/ui/molecules/page/block'
-import AuthPanel from 'app/ui/molecules/auth/auth'
+import AuthPanel, { hasAltAuth } from 'app/ui/molecules/auth/auth'
 import { useTranslation } from 'react-i18next'
+import { appSetting } from 'app/lib/util'
 import { USES_UNA_RS } from 'app/lib/una-rs'
 import { RsSignInForm } from 'app/components/una-rs/form'
 
 export default function () {
     const { t } = useTranslation()
-
+    // "Forgot password?" only when the Password field doesn't carry it: una-rs's form sends the
+    // field's link, and UNA's sys_login draws `forms.sys_login.forgot_password_link`.
+    const forgot = !USES_UNA_RS && !appSetting('forms', 'sys_login')?.forgot_password_link
+    // una-rs's form draws its own line to sign up (left out while registration is closed).
+    const createAccount = !USES_UNA_RS
+    const below = hasAltAuth() || forgot || createAccount
 
     return (
         <View className="gap-y-6 sm:p-2 w-full max-w-lg mx-auto">
@@ -23,29 +29,34 @@ export default function () {
                 </Text>
             </View>
             {USES_UNA_RS ? <RsSignInForm /> : <BlockByUrl url="/api.php?r=system/login_form/TemplServiceLogin" formProps={{ auto_focus: true, hide_errors: true, button_full_width: true }} />}
-            <View className="flex-row items-center justify-center w-full">
-                <View className="flex-1 h-px w-full bg-secondary dark:bg-muted-foreground" />
-                <Text className="mx-4 text-xs text-muted-foreground  font-normal">{t('OR')}</Text>
-                <View className="flex-1 h-px w-full bg-secondary dark:bg-muted-foreground" />
-            </View>
-            <View className="gap-y-2 w-full">
-                <Row className="flex-row gap-y-2 flex-wrap gap-x-2 w-full items-center justify-center"><AuthPanel /></Row>
-               
-                    <NeoButtonLink
-                        label={t('login_modal_fp')}
-                        image="RotateCcw"
-                        width="fill"
-                        href="/forgot-password"
-                    />
-                
-                    <NeoButtonLink
-                        label={t('login_modal_new_account')}
-                        width="fill"
-                        image="UserRoundPlus"
-                        href="/create-account"
-                    />
-             
-            </View>
+            {below && (
+                <View className="flex-row items-center justify-center w-full">
+                    <View className="flex-1 h-px w-full bg-secondary dark:bg-muted-foreground" />
+                    <Text className="mx-4 text-xs text-muted-foreground  font-normal">{t('OR')}</Text>
+                    <View className="flex-1 h-px w-full bg-secondary dark:bg-muted-foreground" />
+                </View>
+            )}
+            {below && (
+                <View className="gap-y-2 w-full">
+                    <Row className="flex-row gap-y-2 flex-wrap gap-x-2 w-full items-center justify-center"><AuthPanel /></Row>
+                    {forgot && (
+                        <NeoButtonLink
+                            label={t('login_modal_fp')}
+                            image="RotateCcw"
+                            width="fill"
+                            href="/forgot-password"
+                        />
+                    )}
+                    {createAccount && (
+                        <NeoButtonLink
+                            label={t('login_modal_new_account')}
+                            width="fill"
+                            image="UserRoundPlus"
+                            href="/create-account"
+                        />
+                    )}
+                </View>
+            )}
         </View>
     )
 }

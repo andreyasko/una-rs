@@ -374,6 +374,22 @@ function BlockCard({ block, type, cells, errors, path, selected, onSelect, onDra
                     <Field label="Title" error={errors[`${path}.title`]}>
                         <Input value={block.title ?? ''} onChange={(e) => onChange({ title: e.target.value })} placeholder={block.title_key ?? ''} />
                     </Field>
+                    <Field label="Description" hint="A line under the title." error={errors[`${path}.description`]}>
+                        <Input
+                            value={block.description ?? ''}
+                            maxLength={300}
+                            onChange={(e) => onChange({ description: e.target.value })}
+                            placeholder={block.description_key ? `Translated (${block.description_key})` : ''}
+                        />
+                    </Field>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Title icon" hint="A small icon before the title, on its line. A Lucide name." error={errors[`${path}.icon`]}>
+                            <Input value={block.icon ?? ''} onChange={(e) => onChange({ icon: e.target.value.trim() || null })} placeholder="user-round-key" />
+                        </Field>
+                        <Field label="Header icon" hint="A larger icon in a tile before the title and the description." error={errors[`${path}.header_icon`]}>
+                            <Input value={block.header_icon ?? ''} onChange={(e) => onChange({ header_icon: e.target.value.trim() || null })} placeholder="rocket" />
+                        </Field>
+                    </div>
                     <Field label="Visible to" hint="Roles, separated by commas. Empty for everyone.">
                         <Input
                             defaultValue={block.visible_to?.join(', ') ?? ''}

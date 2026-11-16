@@ -12,7 +12,6 @@ import { useTranslation } from 'react-i18next';
 import { components } from 'app/components/registry';
 import { useCurrentUser } from 'app/context/user';
 import { NeoButton, NeoButtonLink } from 'app/design/controls';
-import ElementLink from 'app/ui/atoms/link';
 import { Text } from 'app/design/typography';
 import { Row, View } from 'app/design/view';
 import { redirectTo, useLocalSearchParams, useRouter } from 'app/lib/hooks/router';
@@ -26,6 +25,10 @@ import { useCatalog } from 'app/lib/una-rs/use-catalog';
 import { choicesKey } from 'app/lib/una-rs/my-groups';
 import { toUser } from 'app/lib/una-rs/page';
 import { SESSION_CLIENT, saveSession } from 'app/lib/una-rs/session';
+import { lineParts } from 'app/lib/una-rs/page';
+import { resolveLabelStyle, type FormRequiredMark } from 'app/lib/form/label-style';
+import AuthBlockPart from 'app/ui/molecules/auth/auth-block-part';
+import BlockNotice from 'app/ui/molecules/page/block-notice';
 import { EMPTY_POLL, RsPollField, pollBody } from './attachments';
 import { ProfileImages, RsMediaField, type Accept } from './media';
 
@@ -53,6 +56,8 @@ type FieldDesc = {
     options?: string | null;
     /** For media fields: what may be uploaded. */
     accept?: Accept;
+    /** A link on the field's label line ("Forgot password?"). */
+    link?: Schema<'FieldLink'> | null;
 };
 
 /** A property's schema with `$ref`s followed and `null` alternatives folded into `nullable`. */
@@ -112,6 +117,7 @@ function describe(form: FormDoc): FieldDesc[] {
                 required: required.has(name),
                 options: hint?.options,
                 accept: hint?.accept as Accept | undefined,
+                link: hint?.link ?? null,
             };
         });
 }
@@ -279,11 +285,27 @@ const MESSAGES: Record<string, string> = {
 
 const ACCOUNT_FORMS = ['identity.login', 'identity.two_factor', 'identity.register'];
 
+/** Fields whose label carries the form's mark; toggles, media and polls draw their own label. */
+const MARKED: ReadonlySet<FieldDesc['widget']> = new Set(['text', 'textarea', 'rich_text', 'email', 'password', 'number', 'date_time', 'select', 'context']);
+
+/**
+ * Which fields carry a mark after their label, as UNA's forms mark the fewer (BxBaseFormView::getRequiredMark):
+ * none when every field is required or none is, "(optional)" on the optional ones when they are as few or fewer,
+ * an asterisk on the required ones otherwise.
+ */
+function requiredMark(fields: FieldDesc[]): FormRequiredMark {
+    const marked = fields.filter((f) => MARKED.has(f.widget));
+    const required = marked.filter((f) => f.required).length;
+    const optional = marked.length - required;
+    if (!required || !optional) return 'none';
+    return optional <= required ? 'optional' : 'required';
+}
+
 /**
  * One form: its fields, its submit button and the errors una-rs gave.
  * `hidden` fills fields that aren't shown (the sign-in client, a challenge).
  */
-export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth = false, labelsInside = false, beforeSubmit, onDone }: {
+export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth = false, beforeSubmit, onDone }: {
     form: FormDoc;
     hidden?: Record<string, unknown>;
     /** Starting values of a new item's fields (the group from `?context_id=`). */
@@ -291,9 +313,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     submitLabel?: string;
     /** The submit button across the form's width, as on the splash. */
     fullWidth?: boolean;
-    /** Labels inside the fields, as the splash's compact sign-in has them. */
-    labelsInside?: boolean;
-    /** What goes between the fields and the button ("Forgot password?" on sign-in). */
+    /** What goes between the fields and the button. */
     beforeSubmit?: ReactNode;
     onDone: (result: Submitted) => void | Promise<void>;
 }) {
@@ -322,6 +342,9 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     const [busy, setBusy] = useState(false);
     const [queued, setQueued] = useState(false);
     const errors = methods.formState.errors;
+    // The site's label style (Studio's Designer, or this form's own), and UNA's marks after labels.
+    const labelStyle = resolveLabelStyle(form.label_style);
+    const mark = requiredMark(shown);
 
     const submit = methods.handleSubmit(async (data: Record<string, unknown>) => {
         setFormError('');
@@ -404,9 +427,11 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
                         const base = {
                             name: field.name,
                             format: 'default',
-                            // The splash's compact sign-in floats its labels in the fields.
-                            use_caption_as_placeholder: labelsInside && ACCOUNT_FORMS.includes(form.name),
+                            label_style: labelStyle,
+                            required_mark: mark,
                             caption: formWord(messages, form.name, field.name) ?? (field.widget === 'context' ? t('Group') : t(humanize(field.name))),
+                            // On the label's line, or under the field when the label floats (`_field.js`).
+                            field_link: field.link ? { href: field.link.path, label: messages[field.link.label_key] ?? t('Forgot password?') } : undefined,
                             info: formWord(messages, form.name, `${field.name}.help`),
                             required: field.required,
                             value: initial[field.name],
@@ -519,21 +544,48 @@ const SUBMIT_LABELS: Record<string, string> = {
     'identity.delete_account': 'Delete account',
 };
 
-/** The sign-in form outside a page, for NEO's sign-in dialog and the splash. */
 /**
- * The sign-in form on its own. `compact` (the splash): the submit button
- * across the form and no links under it; the splash draws its own.
+ * The sign-in form outside a page's block, for NEO's sign-in dialog: with the line
+ * to sign up and the notice under it, which a block draws itself (`BlockWrapper`).
  */
-export function RsSignInForm({ signUp = true, compact = false }: { signUp?: boolean; compact?: boolean } = {}) {
+export function RsSignInForm({ signUp = true }: { signUp?: boolean } = {}) {
     const { data } = useQuery(['una-rs', 'form', 'identity.login'], async () =>
         (takeSeededForm('identity.login') as FormDoc | undefined) ??
         (await unaRsRequest<FormDoc>('/api/v1/forms/identity.login')).body,
     );
-    return data ? <FormBlock block={{ data }} signUp={signUp} compact={compact} /> : null;
+    return data ? <FormBlock block={{ data }} signUp={signUp} standalone /> : null;
 }
 
-/** The `layout.form` block: a form on its own page (sign-in, sign-up, editors). */
-export function FormBlock({ block, signUp = true, compact = false }: { block: Pick<TypedBlock<'layout.form'>, 'data'>; signUp?: boolean; compact?: boolean }) {
+/**
+ * The form's line to the other form and its notice, as a block draws them under it
+ * (`AuthBlockPart`, then `BlockNotice` in the footer), for a form drawn outside a block.
+ */
+function FormLines({ form, signUp }: { form: FormDoc; signUp: boolean }) {
+    const messages = useCatalog();
+    const notice = lineParts(form.notice, messages);
+    const line = signUp ? lineParts(form.switch, messages) : [];
+    const at = line.findIndex((part) => part.href);
+    const link = line[at];
+    return (
+        <>
+            {link?.href ? (
+                <AuthBlockPart auth={{ switch: { text: line.slice(0, at).map((p) => p.text).join('').trim(), action: link.text, url: link.href } }} />
+            ) : null}
+            {notice.length ? (
+                <View className="mt-4 items-center justify-center border-t border-border pt-4">
+                    <BlockNotice parts={notice} />
+                </View>
+            ) : null}
+        </>
+    );
+}
+
+/**
+ * The `layout.form` block: a form on its own page (sign-in, sign-up, editors). Its block draws the
+ * line to the other form and the notice (`lib/una-rs/page.ts`); `standalone` draws them here.
+ * `compact` (the splash, the sign-in and sign-up pages): the button across the form.
+ */
+export function FormBlock({ block, signUp = true, compact = false, standalone = false }: { block: Pick<TypedBlock<'layout.form'>, 'data'>; signUp?: boolean; compact?: boolean; standalone?: boolean }) {
     const { t } = useTranslation();
     const router = useRouter();
     const { currentUser, setCurrentUser } = useCurrentUser();
@@ -633,75 +685,39 @@ export function FormBlock({ block, signUp = true, compact = false }: { block: Pi
         form.fields.filter((f) => f.widget === 'context' && query[f.field]).map((f) => [f.field, query[f.field]]),
     );
     return (
-        <View className="gap-4">
-            {step && form.name === 'identity.two_factor' ? (
-                <Text className="text-sm text-muted-foreground">
-                    {t('Enter the code from your authenticator app, or a recovery code.')}
-                </Text>
-            ) : null}
-            {form.name === 'identity.profile' && profileOf(form) ? <ProfileImages profileId={profileOf(form)} /> : null}
-            {invited.data ? (
-                <Text accessibilityRole={invited.data.valid ? undefined : 'alert'} className={`text-sm ${invited.data.valid ? 'text-muted-foreground' : 'text-destructive-text'}`}>
-                    {invited.data.valid ? t('You were invited. Create your account to join.') : t(MESSAGES.invite_invalid!)}
-                </Text>
-            ) : null}
-            <RsForm
-                key={form.name}
-                form={form}
-                hidden={hidden}
-                preset={preset}
-                submitLabel={t(SUBMIT_LABELS[form.name] ?? 'Save')}
-                // Sign-in and sign-up span their thin column, as UNA's do.
-                fullWidth={compact || ACCOUNT_FORMS.includes(form.name)}
-                labelsInside={compact}
-                beforeSubmit={
-                    !compact && form.name === 'identity.login' ? (
-                        <Row className="justify-end">
-                            <NeoButtonLink style="link" label={t('Forgot password?')} href="/forgot-password" />
-                        </Row>
-                    ) : null
-                }
-                onDone={onDone}
-            />
-            {compact ? null : form.name === 'identity.login' ? (
-                // As UNA's sign-in: an account to create below a rule, then what signing in means.
-                <View className="gap-4">
-                    {signUp && (
-                        <View className="gap-4 border-t border-border/60 pt-4">
-                            <NeoButtonLink style="bordered" controlSize="large" width="fill" label={t('Create account')} href="/register" />
-                        </View>
-                    )}
-                    <View className="border-t border-border/60 pt-4">
-                        <Text className="text-xs text-muted-foreground">
-                            {t('By logging in, you agree to the')}{' '}
-                            <ElementLink href="/terms" mode="text" className="text-xs text-accent-foreground underline">
-                                {t('Terms of Service')}
-                            </ElementLink>{' '}
-                            {t('and')}{' '}
-                            <ElementLink href="/privacy" mode="text" className="text-xs text-accent-foreground underline">
-                                {t('Privacy Policy')}
-                            </ElementLink>
-                            .
-                        </Text>
-                    </View>
-                </View>
-            ) : form.name === 'identity.register' ? (
-                <View className="items-start">
+        // The lines under a form drawn outside a block sit outside the column's gap, as a block's
+        // own (BlockContent, then BlockFooter) do: their own top spacing is the whole gap.
+        <View>
+            <View className="gap-4">
+                {step && form.name === 'identity.two_factor' ? (
                     <Text className="text-sm text-muted-foreground">
-                        {t('By signing up, you agree to the')}{' '}
-                        <ElementLink href="/terms" mode="text" className="text-sm text-accent-foreground underline">
-                            {t('Terms of Service')}
-                        </ElementLink>{' '}
-                        {t('and')}{' '}
-                        <ElementLink href="/privacy" mode="text" className="text-sm text-accent-foreground underline">
-                            {t('Privacy Policy')}
-                        </ElementLink>
-                        .
+                        {t('Enter the code from your authenticator app, or a recovery code.')}
                     </Text>
-                    <NeoButtonLink style="link" label={t('I have an account')} href="/login" />
-                    {!hidden.invite && <NeoButtonLink style="link" label={t('Request an invitation')} href="/request-invite" />}
-                </View>
-            ) : null}
+                ) : null}
+                {form.name === 'identity.profile' && profileOf(form) ? <ProfileImages profileId={profileOf(form)} /> : null}
+                {invited.data ? (
+                    <Text accessibilityRole={invited.data.valid ? undefined : 'alert'} className={`text-sm ${invited.data.valid ? 'text-muted-foreground' : 'text-destructive-text'}`}>
+                        {invited.data.valid ? t('You were invited. Create your account to join.') : t(MESSAGES.invite_invalid!)}
+                    </Text>
+                ) : null}
+                <RsForm
+                    key={form.name}
+                    form={form}
+                    hidden={hidden}
+                    preset={preset}
+                    submitLabel={t(SUBMIT_LABELS[form.name] ?? 'Save')}
+                    // Sign-in and sign-up span their thin column, as UNA's do.
+                    fullWidth={compact || ACCOUNT_FORMS.includes(form.name)}
+                    onDone={onDone}
+                />
+                {!compact && form.name === 'identity.register' && !hidden.invite ? (
+                    <View className="items-start">
+                        <NeoButtonLink style="link" label={t('Request an invitation')} href="/request-invite" />
+                    </View>
+                ) : null}
+            </View>
+            {/* "Forgot password?" is on the Password field's label line (its `link`). */}
+            {standalone ? <FormLines form={form} signUp={signUp} /> : null}
         </View>
     );
 }

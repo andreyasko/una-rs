@@ -13,7 +13,7 @@ type Target = Schema<'Target'>;
 type Action = Schema<'Action'>;
 type Item = Link & { key: number; children: (Link & { key: number })[] };
 
-const ACTIONS: Action[] = ['sign_in', 'sign_up', 'sign_out', 'switch_profile', 'compose', 'studio'];
+const ACTIONS: Action[] = ['sign_in', 'sign_up', 'sign_out', 'switch_profile', 'compose', 'studio', 'switch_language'];
 
 export default function MenuEditor() {
     const { name } = useParams<{ name: string }>();
@@ -150,14 +150,28 @@ function LinkFields({ link, errors, path, onChange, onMove, onRemove }: {
                         value={target.type}
                         onChange={(e) => {
                             const type = e.target.value as Target['type'];
-                            setTarget(type === 'route' ? { type, path: '' } : type === 'url' ? { type, href: 'https://' } : { type, action: 'sign_in' });
+                            setTarget(
+                                type === 'route' ? { type, path: '' }
+                                    : type === 'url' ? { type, href: 'https://' }
+                                    : type === 'action' ? { type, action: 'sign_in' }
+                                    : { type },
+                            );
                         }}
                     >
                         <option value="route">A page</option>
                         <option value="url">Another site</option>
                         <option value="action">An action</option>
+                        <option value="text">Text, no link</option>
+                        <option value="copyright">The copyright line</option>
+                        <option value="powered_by">The UNA logo</option>
                     </Select>
                 </Field>
+                {target.type === 'copyright' && (
+                    <p className="self-end pb-2 text-xs text-muted">“© {'{year}'} {'{owner}'}. All rights reserved.”, with this year and the site’s name.</p>
+                )}
+                {target.type === 'powered_by' && (
+                    <p className="self-end pb-2 text-xs text-muted">The UNA logo, linking to unacms.com. The label is its name for screen readers.</p>
+                )}
                 {target.type === 'route' && (
                     <Field label="Path" error={errors[`${path}.target`] ?? errors[`${path}.target.path`]}>
                         <Input value={target.path} onChange={(e) => setTarget({ ...target, path: e.target.value })} placeholder="/posts" />
@@ -170,11 +184,14 @@ function LinkFields({ link, errors, path, onChange, onMove, onRemove }: {
                 )}
                 {target.type === 'action' && (
                     <Field label="Action">
-                        <Select value={target.action} onChange={(e) => setTarget({ ...target, action: e.target.value as Action })}>
+                        <Select value={target.action} onChange={(e) => setTarget({ ...target, action: e.target.value as Action })} aria-describedby={target.action === 'switch_language' ? `${path}-languages` : undefined}>
                             {ACTIONS.map((a) => (
                                 <option key={a} value={a}>{a}</option>
                             ))}
                         </Select>
+                        {target.action === 'switch_language' && (
+                            <p id={`${path}-languages`} className="mt-1 text-xs text-muted">Shown while the site serves two or more languages.</p>
+                        )}
                     </Field>
                 )}
             </div>

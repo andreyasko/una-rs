@@ -143,6 +143,40 @@ pub enum Widget {
     Hidden,
 }
 
+/// A link drawn with a field, at the end of its label's line (UNA's
+/// "Forgot password?" by the sign-in form's Password).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FieldLink {
+    /// The catalog key of its words.
+    pub label_key: &'static str,
+    /// A page of this site it leads to, such as `/forgot-password`.
+    pub path: &'static str,
+}
+
+/// A line of words with links drawn with a form: the notice under it, in
+/// its block's footer (the terms a visitor agrees to by signing in), or the
+/// line to the other form ("Don't have an account? Sign up"). A catalog key
+/// and the links its `{name}` arguments stand for; no markup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FormNotice {
+    /// The catalog key of the message, such as "By logging in, you agree
+    /// to the {terms} and {privacy}."
+    pub key: &'static str,
+    /// The links its arguments stand for, by argument name.
+    pub links: &'static [NoticeLink],
+}
+
+/// A link in a form's notice, drawn where the message has `{name}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct NoticeLink {
+    /// The argument it fills.
+    pub name: &'static str,
+    /// A page of this site.
+    pub path: &'static str,
+    /// The catalog key of the link's words.
+    pub label_key: &'static str,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub struct FieldHint {
     pub field: &'static str,
@@ -157,6 +191,8 @@ pub struct FieldHint {
     /// For `media` fields, what may be uploaded: `image`, `video`, `image,video`
     /// or `any`. Absent: images (and videos when the field takes several).
     pub accept: Option<&'static str>,
+    /// A link drawn on the field's label line.
+    pub link: Option<FieldLink>,
 }
 
 impl FieldHint {
@@ -167,6 +203,7 @@ impl FieldHint {
             options: None,
             from: None,
             accept: None,
+            link: None,
         }
     }
 
@@ -177,6 +214,7 @@ impl FieldHint {
             options: Some(options),
             from: None,
             accept: None,
+            link: None,
         }
     }
 
@@ -189,6 +227,13 @@ impl FieldHint {
     /// What a `media` field takes (see [`FieldHint::accept`]).
     pub const fn accept(mut self, kinds: &'static str) -> Self {
         self.accept = Some(kinds);
+        self
+    }
+
+    /// A link on the field's label line: its words' catalog key and the
+    /// page it leads to (see [`FieldHint::link`]).
+    pub const fn link(mut self, label_key: &'static str, path: &'static str) -> Self {
+        self.link = Some(FieldLink { label_key, path });
         self
     }
 
@@ -216,6 +261,13 @@ pub struct FormSpec {
     /// with `{id}`. Values are prefilled from it by field name; `x_id`
     /// also reads `x.id`, `x_ids` reads the ids in `x`.
     pub source: Option<&'static str>,
+    /// Words drawn under the form, in its block's footer (see [`FormNotice`]).
+    pub notice: Option<FormNotice>,
+    /// The line to the other form, under this one: sign-in's "Don't have an
+    /// account? Sign up". Read it with [`FormSpec::switch_for`], which asks
+    /// [`FormSpec::switch_when`]'s test.
+    pub switch: Option<FormNotice>,
+    switch_when: Option<fn(&crate::AppState) -> bool>,
     pub(crate) module: &'static str,
     schema: fn() -> Value,
 }
@@ -237,6 +289,9 @@ impl FormSpec {
             permission,
             fields,
             source: None,
+            notice: None,
+            switch: None,
+            switch_when: None,
             module: "",
             schema: schema_of::<B>,
         }
@@ -246,6 +301,33 @@ impl FormSpec {
     pub fn source(mut self, route: &'static str) -> Self {
         self.source = Some(route);
         self
+    }
+
+    /// Words under the form, such as the terms signing in agrees to.
+    pub fn notice(mut self, key: &'static str, links: &'static [NoticeLink]) -> Self {
+        self.notice = Some(FormNotice { key, links });
+        self
+    }
+
+    /// The line to the other form, such as sign-in's "Don't have an
+    /// account? {sign_up}".
+    pub fn switch(mut self, key: &'static str, links: &'static [NoticeLink]) -> Self {
+        self.switch = Some(FormNotice { key, links });
+        self
+    }
+
+    /// Shows the line to the other form only while `shown` says so, such as
+    /// sign-in's line to sign up while the site lets people register.
+    pub fn switch_when(mut self, shown: fn(&crate::AppState) -> bool) -> Self {
+        self.switch_when = Some(shown);
+        self
+    }
+
+    /// The line to the other form as `state` shows it now: `None` when the
+    /// form has none, or its [`FormSpec::switch_when`] test says no.
+    pub fn switch_for(&self, state: &crate::AppState) -> Option<FormNotice> {
+        self.switch
+            .filter(|_| self.switch_when.is_none_or(|shown| shown(state)))
     }
 
     pub fn module(&self) -> &'static str {

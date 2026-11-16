@@ -20,6 +20,8 @@ const PageCustomLogin = dynamic(() => import('app/components/page-layout/login')
 const PageLayoutPlay = dynamic(() => import('./play'), { loading: DynamicFallback });
 const PageCustomChat = dynamic(() => import('app/components/page-layout/chat'), { loading: DynamicFallback });
 const PageWiki = dynamic(() => import('app/components/page-layout/wiki'), { loading: DynamicFallback });
+// una-rs: the guest splash's page (lib/una-rs/page.ts).
+const PageRsSplash = dynamic(() => import('app/components/una-rs/splash-layout'), { loading: DynamicFallback });
 // Dev-only playgrounds.
 const PagePlayground = dynamic(() => import('app/components/page-layout/_playground/playground'), { loading: DynamicFallback });
 const PagePlaygroundForm = dynamic(() => import('app/components/page-layout/_playground/playground-form-layout'), { loading: DynamicFallback });
@@ -50,6 +52,7 @@ export const componentsMapDefault = {
     'layout_1_column_wiki': PageWiki,
     'layout_1_column_thin': PageLayoutDefault,
     'layout_1_column_half': PageLayoutDefault,
+    'una_rs_splash': PageRsSplash,
 
     'layout_bar_left': PageUniversal,
     'layout_bar_right': PageUniversal,

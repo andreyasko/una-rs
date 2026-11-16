@@ -140,6 +140,28 @@ impl I18n {
             .map(String::as_str)
     }
 
+    /// The locales the site serves: the catalogs' default one and every
+    /// locale a built-in catalog has, sorted, with `first` (the site's own
+    /// default language, `site.default_locale`) at the front when it is one
+    /// of them, else the catalogs' default. Only the built-in catalogs
+    /// count, as in [`I18n::has_locale`].
+    pub fn locales(&self, first: &str) -> Vec<String> {
+        let mut locales: Vec<String> = self
+            .builtin
+            .keys()
+            .filter(|l| **l != self.default_locale)
+            .cloned()
+            .collect();
+        locales.sort();
+        locales.insert(0, self.default_locale.clone());
+        let first = normalize(first);
+        if let Some(at) = locales.iter().position(|l| *l == first) {
+            let first = locales.remove(at);
+            locales.insert(0, first);
+        }
+        locales
+    }
+
     /// Whether `locale` or its language has messages of its own. Only the
     /// built-in catalogs count: a site doesn't add languages yet.
     pub fn has_locale(&self, locale: &str) -> bool {
@@ -545,6 +567,23 @@ mod tests {
         assert_eq!(catalog["only_en"], "English");
         assert!(i18n().has_locale("de-AT"));
         assert!(!i18n().has_locale("fr"));
+    }
+
+    #[test]
+    fn locales_list_the_default_first() {
+        assert_eq!(i18n().locales("en"), ["en", "de", "de-at"]);
+        assert_eq!(
+            I18n::new("en", &[("en", "{}")]).unwrap().locales("en"),
+            ["en"]
+        );
+    }
+
+    #[test]
+    fn locales_put_the_sites_default_first() {
+        assert_eq!(i18n().locales("de"), ["de", "en", "de-at"]);
+        assert_eq!(i18n().locales("de-AT"), ["de-at", "en", "de"]);
+        // A default the site has no catalog for leaves the catalogs' first.
+        assert_eq!(i18n().locales("fr"), ["en", "de", "de-at"]);
     }
 
     #[test]

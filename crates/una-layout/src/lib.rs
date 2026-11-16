@@ -22,7 +22,7 @@ mod splash;
 use serde::{Deserialize, Serialize};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar, SettingsGroup};
 
-pub use forms::FormBlock;
+pub use forms::{FormBlock, FormsSettings, LabelStyle};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
@@ -49,6 +49,7 @@ impl Module for LayoutModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.settings::<LayoutSettings>();
         r.settings::<SplashSettings>();
+        r.settings::<FormsSettings>();
         r.extension(|state: AppState| async move {
             let cache = cache::LayoutCache::default();
             cache.reload(state.db()).await?;

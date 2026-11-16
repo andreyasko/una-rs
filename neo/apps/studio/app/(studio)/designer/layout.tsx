@@ -1,6 +1,6 @@
 'use client';
 
-import { AppWindowMac, PanelTop, SquareSquare, TabletSmartphone, Volleyball } from 'lucide-static';
+import { AppWindowMac, PanelTop, SquareSquare, TabletSmartphone, TextCursorInput, Volleyball } from 'lucide-static';
 import { usePathname } from 'next/navigation';
 import { AppFrame } from '@/components/app-frame';
 import { LoadError } from '@/components/load-error';
@@ -14,6 +14,7 @@ const SECTIONS = [
     { id: 'cover', title: 'Cover', icon: PanelTop, href: '/designer/cover' },
     { id: 'splash', title: 'Splash', icon: AppWindowMac, href: '/designer/splash' },
     { id: 'app', title: 'App', icon: TabletSmartphone, href: '/designer/app' },
+    { id: 'forms', title: 'Forms', icon: TextCursorInput, href: '/designer/forms' },
 ];
 
 export default function DesignerLayout({ children }: { children: React.ReactNode }) {

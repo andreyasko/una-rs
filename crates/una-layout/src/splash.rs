@@ -131,6 +131,8 @@ pub struct Splash {
     pub translations: BTreeMap<String, SplashText>,
     pub illustration: bool,
     pub sign_in: bool,
+    /// The link to create an account: off too while the `identity`
+    /// settings don't let people register.
     pub sign_up: bool,
 }
 

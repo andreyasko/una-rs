@@ -19,7 +19,8 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::model::{
-    BlockDesign, Layout, Pattern, Platform, Screen, Target, check_key, check_roles, check_title,
+    BlockDesign, Layout, Pattern, Platform, Screen, Target, check_description, check_icon,
+    check_key, check_roles, check_title,
 };
 use crate::{Kind, MENU, MenuParams, TEXT, TextParams, kind};
 
@@ -104,6 +105,20 @@ pub struct BlockInput {
     #[serde(default)]
     pub title: String,
     pub title_key: Option<String>,
+    /// A line under the title, as plain text; `description_key` names the
+    /// catalog's words for it, shown when this is empty.
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub description_key: Option<String>,
+    /// A small icon before the title, on its line (UNA's "Title icon"): a
+    /// Lucide name such as `user-round-key`.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// A larger icon in a tile before the title and the description
+    /// (UNA's "Header icon").
+    #[serde(default)]
+    pub header_icon: Option<String>,
     /// Roles that see it; absent for everyone.
     pub visible_to: Option<Vec<String>>,
     /// Absent for every platform.
@@ -218,6 +233,14 @@ pub(crate) fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<V
         }
         check_title(at("title"), &block.title, &mut errors);
         check_key(at("title_key"), block.title_key.as_deref(), &mut errors);
+        check_description(at("description"), &block.description, &mut errors);
+        check_key(
+            at("description_key"),
+            block.description_key.as_deref(),
+            &mut errors,
+        );
+        check_icon(at("icon"), block.icon.as_deref(), &mut errors);
+        check_icon(at("header_icon"), block.header_icon.as_deref(), &mut errors);
         check_roles(at("visible_to"), block.visible_to.as_deref(), &mut errors);
         if let Some(path) = &block.design.more_path
             && let Err(message) = (crate::model::Target::Route { path: path.clone() }).check()
@@ -362,8 +385,9 @@ async fn write_blocks(
         let design =
             serde_json::to_value(block.design.clone().normalized()).map_err(anyhow::Error::from)?;
         sqlx::query!(
-            "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, title, title_key, visible_to, platforms, design, enabled)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, title, title_key,
+                 description, description_key, icon, header_icon, visible_to, platforms, design, enabled)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
             state.new_id()?.get(),
             page.get(),
             block.cell,
@@ -372,6 +396,10 @@ async fn write_blocks(
             params,
             block.title.trim(),
             block.title_key,
+            block.description.trim(),
+            block.description_key,
+            block.icon,
+            block.header_icon,
             block.visible_to.as_deref() as Option<&[String]>,
             platforms.as_deref() as Option<&[String]>,
             design,
@@ -393,7 +421,8 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     .await?
     .ok_or(Error::not_found("page"))?;
     let blocks = sqlx::query!(
-        r#"SELECT id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms, design, enabled
+        r#"SELECT id AS "id: Id", cell, kind, params, title, title_key, description, description_key,
+                  icon, header_icon, visible_to, platforms, design, enabled
            FROM page_blocks WHERE page_id = $1 ORDER BY cell, position"#,
         id.get()
     )
@@ -418,6 +447,10 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
                     params: b.params,
                     title: b.title,
                     title_key: b.title_key,
+                    description: b.description,
+                    description_key: b.description_key,
+                    icon: b.icon,
+                    header_icon: b.header_icon,
                     visible_to: b.visible_to,
                     platforms: b.platforms.map(|p| {
                         p.iter()
@@ -684,18 +717,7 @@ fn check_link(at: &str, link: &LinkInput, errors: &mut Vec<FieldError>) {
         link.visible_to.as_deref(),
         errors,
     );
-    if link.icon.as_deref().is_some_and(|i| {
-        !(1..=40).contains(&i.len())
-            || !i
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    }) {
-        errors.push(FieldError::new(
-            format!("{at}.icon"),
-            "invalid_icon",
-            "Use an icon name.",
-        ));
-    }
+    check_icon(format!("{at}.icon"), link.icon.as_deref(), errors);
     if let Err(message) = link.target.check() {
         errors.push(FieldError::new(
             format!("{at}.target"),

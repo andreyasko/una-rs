@@ -23,7 +23,8 @@ use utoipa_axum::routes;
 
 use crate::cache::{BlockRow, LayoutCache};
 use crate::model::{
-    BlockDesign, Layout, Pattern, Platform, Target, allows, endpoint_url, on_platform,
+    Action, BlockDesign, BlockHeader, Layout, Pattern, Platform, Target, allows, endpoint_url,
+    on_platform,
 };
 use crate::{Kind, LayoutSettings, MenuParams, kind};
 
@@ -66,6 +67,15 @@ pub struct ResolvedBlock {
     pub kind: String,
     pub title: String,
     pub title_key: Option<String>,
+    /// A line under the title; `description_key` is the catalog's words
+    /// for it, shown when this is empty.
+    pub description: String,
+    pub description_key: Option<String>,
+    /// A small icon before the title, on its line (UNA's "Title icon").
+    pub icon: Option<String>,
+    /// A larger icon in a tile before the title and the description
+    /// (UNA's "Header icon").
+    pub header_icon: Option<String>,
     /// The path the data came from, starting with `/api/v1` and with its
     /// query; for paged blocks, fetch more by adding `cursor`.
     pub endpoint: Option<String>,
@@ -207,7 +217,15 @@ async fn resolve(
     let splash = (viewer.0.is_none() && page.uri == "/")
         .then(|| state.settings().get::<crate::SplashSettings>())
         .filter(|s| s.shown_on(query.platform))
-        .map(|s| crate::Splash::from((*s).clone()));
+        .map(|s| crate::Splash::from((*s).clone()))
+        .map(|mut splash| {
+            // No link to a sign-up that refuses everyone (`registration_closed`).
+            splash.sign_up &= state
+                .settings()
+                .get::<una_identity::IdentitySettings>()
+                .allow_registration;
+            splash
+        });
     // A guest who gets the splash gets only the home page's sign-in form, which
     // the splash shows, as UNA's splash shows its home page's Log in block.
     let blocks = if splash.is_some() {
@@ -289,6 +307,10 @@ async fn fill(
         kind: row.kind.clone(),
         title: row.title.clone(),
         title_key: row.title_key.clone(),
+        description: row.header.description.clone(),
+        description_key: row.header.description_key.clone(),
+        icon: row.header.icon.clone(),
+        header_icon: row.header.header_icon.clone(),
         endpoint: None,
         paged: false,
         data: None,
@@ -444,6 +466,13 @@ pub struct MenuLink {
     /// Screens the item is hidden on (UNA's "Hidden on"); clients leave it out there.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden_on: Vec<crate::model::Screen>,
+    /// A `copyright` item's owner: the site's name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub owner: String,
+    /// The `switch_language` action's choices: the locales the site serves,
+    /// the site's default language (`site.default_locale`) first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub locales: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -503,15 +532,42 @@ pub(crate) async fn load_menu(
             allows(r.visible_to.as_deref(), &roles) && on_platform(r.platforms.as_deref(), platform)
         })
         .collect();
+    let site = state.settings().get::<una_kernel::SiteSettings>();
+    let locales = state.i18n().locales(&site.default_locale);
+    let registration = state
+        .settings()
+        .get::<una_identity::IdentitySettings>()
+        .allow_registration;
     let link = |r: &ItemRow| -> Option<MenuLink> {
-        Some(MenuLink {
+        let target: Target = serde_json::from_value(r.target.clone()).ok()?;
+        let mut link = MenuLink {
             id: r.id,
             label: r.label.clone(),
             label_key: r.label_key.clone(),
             icon: r.icon.clone(),
-            target: serde_json::from_value(r.target.clone()).ok()?,
+            target,
             hidden_on: crate::model::screens_from(&r.hidden_on),
-        })
+            owner: String::new(),
+            locales: Vec::new(),
+        };
+        match &link.target {
+            Target::Copyright => link.owner = site.name.clone(),
+            Target::Action {
+                action: Action::SwitchLanguage,
+            } => {
+                // As UNA's: nothing to switch between, no switcher.
+                if locales.len() < 2 {
+                    return None;
+                }
+                link.locales = locales.clone();
+            }
+            // Sign-up refuses everyone (`registration_closed`): no way to it.
+            Target::Action {
+                action: Action::SignUp,
+            } if !registration => return None,
+            _ => {}
+        }
+        Some(link)
     };
     Ok(shown
         .iter()
@@ -655,6 +711,13 @@ async fn preview(
             params,
             title: b.title.clone(),
             title_key: b.title_key.clone(),
+            header: BlockHeader {
+                description: b.description.clone(),
+                description_key: b.description_key.clone(),
+                icon: b.icon.clone(),
+                header_icon: b.header_icon.clone(),
+            }
+            .trimmed(),
             visible_to: b.visible_to.clone(),
             platforms: b
                 .platforms

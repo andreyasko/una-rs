@@ -10,15 +10,20 @@ import Page from 'app/ui/molecules/page/page'
 import Html from 'app/ui/atoms/html'
 import { appSetting, getPageForms } from 'app/lib/util'
 import { landingText } from 'app/lib/landing-text'
+import { pageHasAuthPart } from 'app/lib/util/page-data'
 import { PageHeaderOptions } from 'app/ui/molecules/header/options'
 import { PageChromeProvider } from 'app/ui/molecules/page/page-chrome'
 
-function PageContent({ children }) {
+// `withAuthLinks`: the page's own other sign-in methods, terms and sign-in link; a form block that
+// carries them draws them itself (AuthBlockPart, BlockNotice), as login.js leaves its own out.
+function PageContent({ children, withAuthLinks = true }) {
     const { t } = useTranslation()
 
     return (
         <View className="w-full justify-center max-w-md gap-6 mx-auto">
             {children}
+            {withAuthLinks ? (
+            <>
             <AuthPanel showSeparator={true} createAccountLink={false} loginLink={false} />
             <Html
                 customClassName="text-xs text-center text-muted-foreground u-html-links"
@@ -37,6 +42,8 @@ function PageContent({ children }) {
                     {t('create_account_page_sign_in')}
                 </Link>
             </Row>
+            </>
+            ) : null}
         </View>
     )
 }
@@ -118,7 +125,7 @@ export default function PageLayout({ data, blocks, children }) {
                 </View>
                 {/* The frame's padding keeps the form off the screen edge at every size. */}
                 <PageChromeProvider inset>
-                    <PageContent>{formContent}</PageContent>
+                    <PageContent withAuthLinks={!pageHasAuthPart(data)}>{formContent}</PageContent>
                 </PageChromeProvider>
             </View>
             <PageFooter />

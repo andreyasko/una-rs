@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use una_core::Id;
 use una_kernel::http::{ClientIp, Json};
 use una_kernel::{
-    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, NoParams, Registrar, Widget,
+    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, NoParams, NoticeLink,
+    Registrar, Widget,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -27,40 +28,84 @@ use crate::model::SessionKind;
 use crate::service::{ClientInfo, NewSession};
 use crate::viewer::session_cookies;
 
+/// The site's terms and privacy policy, which signing in or up agrees to.
+const AGREEMENT: &[NoticeLink] = &[
+    NoticeLink {
+        name: "terms",
+        path: "/terms",
+        label_key: "form.identity.notice.terms",
+    },
+    NoticeLink {
+        name: "privacy",
+        path: "/privacy",
+        label_key: "form.identity.notice.privacy",
+    },
+];
+
 /// Forms and blocks pages can use.
 pub(crate) fn layout(r: &mut Registrar<'_>) {
-    r.form(FormSpec::new::<auth::RegisterRequest>(
-        "identity.register",
-        "Create an account.",
-        FormMethod::Post,
-        "/auth/register",
-        None,
-        const {
-            &[
-                FieldHint::new("display_name", Widget::Text),
-                FieldHint::new("handle", Widget::Text),
-                FieldHint::new("email", Widget::Email),
-                FieldHint::new("password", Widget::Password),
-                FieldHint::new("locale", Widget::Hidden),
-                FieldHint::new("client", Widget::Hidden),
-                FieldHint::new("invite", Widget::Hidden),
-            ]
-        },
-    ));
-    r.form(FormSpec::new::<auth::LoginRequest>(
-        "identity.login",
-        "Sign in.",
-        FormMethod::Post,
-        "/auth/login",
-        None,
-        const {
-            &[
-                FieldHint::new("email", Widget::Email),
-                FieldHint::new("password", Widget::Password),
-                FieldHint::new("client", Widget::Hidden),
-            ]
-        },
-    ));
+    r.form(
+        FormSpec::new::<auth::RegisterRequest>(
+            "identity.register",
+            "Create an account.",
+            FormMethod::Post,
+            "/auth/register",
+            None,
+            const {
+                &[
+                    FieldHint::new("display_name", Widget::Text),
+                    FieldHint::new("handle", Widget::Text),
+                    FieldHint::new("email", Widget::Email),
+                    FieldHint::new("password", Widget::Password),
+                    FieldHint::new("locale", Widget::Hidden),
+                    FieldHint::new("client", Widget::Hidden),
+                    FieldHint::new("invite", Widget::Hidden),
+                ]
+            },
+        )
+        .notice("form.identity.register.notice", AGREEMENT)
+        .switch(
+            "form.identity.register.switch",
+            &[NoticeLink {
+                name: "sign_in",
+                path: "/login",
+                label_key: "form.identity.register.switch.sign_in",
+            }],
+        ),
+    );
+    r.form(
+        FormSpec::new::<auth::LoginRequest>(
+            "identity.login",
+            "Sign in.",
+            FormMethod::Post,
+            "/auth/login",
+            None,
+            const {
+                &[
+                    FieldHint::new("email", Widget::Email),
+                    FieldHint::new("password", Widget::Password)
+                        .link("form.identity.login.password.link", "/forgot-password"),
+                    FieldHint::new("client", Widget::Hidden),
+                ]
+            },
+        )
+        .notice("form.identity.login.notice", AGREEMENT)
+        .switch(
+            "form.identity.login.switch",
+            &[NoticeLink {
+                name: "sign_up",
+                path: "/register",
+                label_key: "form.identity.login.switch.sign_up",
+            }],
+        )
+        // No line to a form that refuses everyone (`registration_closed`).
+        .switch_when(|state| {
+            state
+                .settings()
+                .get::<crate::IdentitySettings>()
+                .allow_registration
+        }),
+    );
     r.form(FormSpec::new::<auth::TwoFactorRequest>(
         "identity.two_factor",
         "Finish signing in with an authenticator or recovery code.",

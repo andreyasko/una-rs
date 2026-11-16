@@ -1,10 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", cell, kind, params, title, title_key, visible_to, platforms, design, enabled\n           FROM page_blocks WHERE page_id = $1 ORDER BY cell, position",
+  "query": "SELECT page_id AS \"page_id: Id\", id AS \"id: Id\", cell, kind, params, title, title_key,\n                      description, description_key, icon, header_icon, visible_to, platforms, design\n               FROM page_blocks WHERE enabled ORDER BY page_id, cell, position",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "page_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "page_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
         "name": "id: Id",
         "type_info": "Int8",
         "origin": {
@@ -15,7 +26,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "cell",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "kind",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "params",
         "type_info": "Jsonb",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "title",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "title_key",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,51 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "description_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "description_key"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "icon",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "header_icon",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_blocks",
+            "name": "header_icon"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "visible_to",
         "type_info": "TextArray",
         "origin": {
@@ -81,7 +136,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 12,
         "name": "platforms",
         "type_info": "TextArray",
         "origin": {
@@ -92,7 +147,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 13,
         "name": "design",
         "type_info": "Jsonb",
         "origin": {
@@ -101,23 +156,10 @@
             "name": "design"
           }
         }
-      },
-      {
-        "ordinal": 9,
-        "name": "enabled",
-        "type_info": "Bool",
-        "origin": {
-          "Table": {
-            "table": "page_blocks",
-            "name": "enabled"
-          }
-        }
       }
     ],
     "parameters": {
-      "Left": [
-        "Int8"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -125,12 +167,16 @@
       false,
       false,
       false,
-      true,
-      true,
+      false,
       true,
       false,
+      true,
+      true,
+      true,
+      true,
+      true,
       false
     ]
   },
-  "hash": "f8782d19265c7fb5bac0f508d55af0d3760ab38375fbda6a06640bca83e0407e"
+  "hash": "921ed1ac3f6a3d4e938e53b6008f8538f2ca6e53951f09b9ba2297c5c791ebc5"
 }

@@ -35,6 +35,7 @@ pub(crate) struct BlockRow {
     pub(crate) params: serde_json::Value,
     pub(crate) title: String,
     pub(crate) title_key: Option<String>,
+    pub(crate) header: crate::model::BlockHeader,
     pub(crate) visible_to: Option<Vec<String>>,
     pub(crate) platforms: Option<Vec<String>>,
     pub(crate) design: crate::model::BlockDesign,
@@ -70,7 +71,8 @@ impl LayoutCache {
         })
         .collect::<Vec<_>>();
         let rows = sqlx::query!(
-            r#"SELECT page_id AS "page_id: Id", id AS "id: Id", cell, kind, params, title, title_key, visible_to, platforms, design
+            r#"SELECT page_id AS "page_id: Id", id AS "id: Id", cell, kind, params, title, title_key,
+                      description, description_key, icon, header_icon, visible_to, platforms, design
                FROM page_blocks WHERE enabled ORDER BY page_id, cell, position"#
         )
         .fetch_all(db.rw())
@@ -84,6 +86,12 @@ impl LayoutCache {
                 params: r.params,
                 title: r.title,
                 title_key: r.title_key,
+                header: crate::model::BlockHeader {
+                    description: r.description,
+                    description_key: r.description_key,
+                    icon: r.icon,
+                    header_icon: r.header_icon,
+                },
                 visible_to: r.visible_to,
                 platforms: r.platforms,
                 design: crate::model::BlockDesign::from_stored(r.design),

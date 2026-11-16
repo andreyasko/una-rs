@@ -9,32 +9,35 @@ use una_admin::AdminSettings;
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
-    let app = TestApp::new(
-        pool,
-        vec![
-            Arc::new(una_admin::AdminModule),
-            Arc::new(una_layout::LayoutModule),
-            Arc::new(una_graph::GraphModule),
-            Arc::new(una_content::ContentModule),
-            Arc::new(una_social::SocialModule),
-            Arc::new(una_media::MediaModule),
-            Arc::new(una_realtime::RealtimeModule),
-            Arc::new(una_notify::NotifyModule),
-            Arc::new(una_search::SearchModule),
-            Arc::new(una_events::EventsModule),
-            Arc::new(una_groups::GroupsModule),
-            Arc::new(una_posts::PostsModule),
-            Arc::new(una_discussions::DiscussionsModule),
-            Arc::new(una_timeline::TimelineModule),
-            Arc::new(una_invites::InvitesModule),
-            Arc::new(una_files::PhotosModule),
-            Arc::new(una_files::VideosModule),
-            Arc::new(una_files::FilesModule),
-            Arc::new(una_albums::AlbumsModule),
-            Arc::new(una_agents::AgentsModule),
-        ],
-    )
-    .await;
+    app_with(pool, Vec::new()).await
+}
+
+/// `app` with `extra` modules too.
+async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> TestApp {
+    let mut modules: Vec<Arc<dyn una_kernel::Module>> = vec![
+        Arc::new(una_admin::AdminModule),
+        Arc::new(una_layout::LayoutModule),
+        Arc::new(una_graph::GraphModule),
+        Arc::new(una_content::ContentModule),
+        Arc::new(una_social::SocialModule),
+        Arc::new(una_media::MediaModule),
+        Arc::new(una_realtime::RealtimeModule),
+        Arc::new(una_notify::NotifyModule),
+        Arc::new(una_search::SearchModule),
+        Arc::new(una_events::EventsModule),
+        Arc::new(una_groups::GroupsModule),
+        Arc::new(una_posts::PostsModule),
+        Arc::new(una_discussions::DiscussionsModule),
+        Arc::new(una_timeline::TimelineModule),
+        Arc::new(una_invites::InvitesModule),
+        Arc::new(una_files::PhotosModule),
+        Arc::new(una_files::VideosModule),
+        Arc::new(una_files::FilesModule),
+        Arc::new(una_albums::AlbumsModule),
+        Arc::new(una_agents::AgentsModule),
+    ];
+    modules.extend(extra);
+    let app = TestApp::new(pool, modules).await;
     app.state()
         .settings()
         .update(
@@ -562,11 +565,11 @@ async fn forms_describe_request_bodies(pool: PgPool) {
     );
     assert_eq!(
         form["fields"][2],
-        json!({ "field": "body_html", "widget": "rich_text", "options": null, "accept": null })
+        json!({ "field": "body_html", "widget": "rich_text", "options": null, "accept": null, "link": null })
     );
     assert_eq!(
         form["fields"][5],
-        json!({ "field": "category_id", "widget": "select", "options": "/posts/categories", "accept": null })
+        json!({ "field": "category_id", "widget": "select", "options": "/posts/categories", "accept": null, "link": null })
     );
     assert_eq!(
         app.get("/api/v1/forms/posts.new", &Auth::None).await.body["allowed"],
@@ -1089,7 +1092,7 @@ async fn every_site_has_about_terms_and_privacy(pool: PgPool) {
         .as_array()
         .unwrap()
         .iter()
-        .map(|i| i["target"]["path"].as_str().unwrap())
+        .filter_map(|i| i["target"]["path"].as_str())
         .collect();
     assert_eq!(paths, ["/about", "/terms", "/privacy"]);
 
@@ -1613,4 +1616,381 @@ async fn the_main_menu_is_unas_site_menu(pool: PgPool) {
     // Home is hidden on phones, as UNA's install hides it: the logo and the tab bar lead home there.
     assert_eq!(main["items"][0]["hidden_on"], json!(["phone"]));
     assert!(main["items"][1].get("hidden_on").is_none());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_footer_is_unas(pool: PgPool) {
+    let app = app(&pool).await;
+    let footer = app
+        .get("/api/v1/layout/menus/footer", &Auth::None)
+        .await
+        .body;
+    let kinds: Vec<&str> = footer["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["target"]["type"].as_str().unwrap())
+        .collect();
+    // The language switcher is left out: the site serves one language.
+    assert_eq!(
+        kinds,
+        ["route", "route", "route", "copyright", "powered_by"]
+    );
+    let copyright = &footer["items"][3];
+    assert_eq!(copyright["label_key"], "menu.copyright");
+    assert_eq!(copyright["owner"], "UNA", "the site's name");
+    assert!(copyright.get("locales").is_none());
+    assert_eq!(footer["items"][4]["label_key"], "menu.powered_by");
+    assert!(footer["items"][4].get("owner").is_none());
+    // The site's name is the owner.
+    let boss = admin(&app).await;
+    let saved = app
+        .put(
+            "/api/v1/admin/settings/site",
+            &boss.auth,
+            json!({ "name": "Ana & Co", "default_locale": "en" }),
+        )
+        .await;
+    assert!(saved.status.is_success(), "{}", saved.body);
+    app.sync().await;
+    let footer = app
+        .get("/api/v1/layout/menus/footer", &Auth::None)
+        .await
+        .body;
+    assert_eq!(footer["items"][3]["owner"], "Ana & Co");
+
+    // Admins add the new kinds as any other; the switcher is still left out with one language.
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/footer",
+            &boss.auth,
+            json!({ "items": [
+                { "label": "Made with care", "target": { "type": "text" } },
+                { "label": "Language", "target": { "type": "action", "action": "switch_language" } },
+                { "label": "Powered by UNA", "target": { "type": "powered_by" } },
+            ] }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let footer = app
+        .get("/api/v1/layout/menus/footer", &Auth::None)
+        .await
+        .body;
+    let labels: Vec<&str> = footer["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["Made with care", "Powered by UNA"]);
+    assert_eq!(
+        app.state().i18n().locales("en"),
+        ["en"],
+        "a second locale would bring the switcher back"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn blocks_have_unas_header(pool: PgPool) {
+    let app = app(&pool).await;
+    // The home page's sign-in form as UNA's: a title icon and a line under the title.
+    let home = resolve(&app, &Auth::None, "/").await.body;
+    let sign_in = block(&home, "layout.form");
+    assert_eq!(sign_in["icon"], "user-round-key");
+    assert_eq!(sign_in["description"], "");
+    assert_eq!(sign_in["description_key"], "block.sign_in.description");
+    assert!(sign_in["header_icon"].is_null());
+
+    let boss = admin(&app).await;
+    let page = |block: Value| {
+        json!({
+            "uri": "/headed",
+            "layout": "single",
+            "blocks": [block],
+        })
+    };
+    for (bad, field) in [
+        (json!({ "icon": "User Round" }), "blocks[0].icon"),
+        (json!({ "header_icon": "<svg>" }), "blocks[0].header_icon"),
+        (
+            json!({ "description_key": "Not a key" }),
+            "blocks[0].description_key",
+        ),
+        (
+            json!({ "description": "x".repeat(301) }),
+            "blocks[0].description",
+        ),
+    ] {
+        let mut input = json!({ "cell": "main", "kind": "layout.text", "params": { "body_html": "<p>Hi</p>" } });
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        let refused = app
+            .post("/api/v1/admin/layout/pages", &boss.auth, page(input))
+            .await;
+        assert_eq!(
+            refused.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            refused.body
+        );
+        assert!(
+            refused.body.to_string().contains(field),
+            "{field}: {}",
+            refused.body
+        );
+    }
+    let created = app
+        .post(
+            "/api/v1/admin/layout/pages",
+            &boss.auth,
+            page(json!({
+                "cell": "main", "kind": "layout.text", "title": "Welcome",
+                "description": "  A line under it.  ", "icon": "sparkles", "header_icon": "rocket",
+                "params": { "body_html": "<p>Hi</p>" },
+            })),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let saved = &created.body["blocks"][0];
+    assert_eq!(saved["description"], "A line under it.");
+    assert_eq!(saved["icon"], "sparkles");
+    assert_eq!(saved["header_icon"], "rocket");
+    let resolved = resolve(&app, &Auth::None, "/headed").await.body;
+    let text = block(&resolved, "layout.text");
+    assert_eq!(text["description"], "A line under it.");
+    assert!(text["description_key"].is_null());
+    assert_eq!(text["icon"], "sparkles");
+    assert_eq!(text["header_icon"], "rocket");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn forms_carry_their_label_style_links_and_notice(pool: PgPool) {
+    let app = app(&pool).await;
+    let login = app
+        .get("/api/v1/forms/identity.login", &Auth::None)
+        .await
+        .body;
+    assert_eq!(login["label_style"], "regular");
+    let password = login["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["field"] == "password")
+        .unwrap();
+    assert_eq!(
+        password["link"],
+        json!({ "label_key": "form.identity.login.password.link", "path": "/forgot-password" })
+    );
+    assert!(
+        login["fields"][0]["link"].is_null(),
+        "only the password has one"
+    );
+    assert_eq!(login["notice"]["key"], "form.identity.login.notice");
+    assert_eq!(
+        login["notice"]["links"],
+        json!([
+            { "name": "terms", "path": "/terms", "label_key": "form.identity.notice.terms" },
+            { "name": "privacy", "path": "/privacy", "label_key": "form.identity.notice.privacy" },
+        ])
+    );
+    // Every word they name is in the catalog, and the notice's arguments are its links.
+    let catalog = app.get("/api/v1/i18n/en", &Auth::None).await.body;
+    for form in ["identity.login", "identity.register"] {
+        let doc = app
+            .get(&format!("/api/v1/forms/{form}"), &Auth::None)
+            .await
+            .body;
+        for line in ["notice", "switch"] {
+            let message = catalog["messages"][doc[line]["key"].as_str().unwrap()]
+                .as_str()
+                .unwrap_or_else(|| panic!("{form}: the {line}'s key is in the catalog"));
+            for link in doc[line]["links"].as_array().unwrap() {
+                assert!(
+                    message.contains(&format!("{{{}}}", link["name"].as_str().unwrap())),
+                    "{message}"
+                );
+                assert!(catalog["messages"][link["label_key"].as_str().unwrap()].is_string());
+            }
+        }
+        for field in doc["fields"].as_array().unwrap() {
+            if let Some(key) = field["link"]["label_key"].as_str() {
+                assert!(catalog["messages"][key].is_string(), "{key}");
+            }
+        }
+    }
+    // A block can leave the notice out; forms without one send `null`.
+    let bare = app
+        .get("/api/v1/forms/identity.login?notice=false", &Auth::None)
+        .await
+        .body;
+    assert!(bare["notice"].is_null());
+    let forgot = app
+        .get("/api/v1/forms/identity.forgot_password", &Auth::None)
+        .await
+        .body;
+    assert!(forgot["notice"].is_null());
+    assert!(forgot["switch"].is_null());
+    assert_eq!(login["switch"]["key"], "form.identity.login.switch");
+    assert_eq!(login["switch"]["links"][0]["path"], "/register");
+
+    // The site's label style, and one form's own; only admins set them.
+    let boss = admin(&app).await;
+    let ana = app.member("ana").await;
+    let style = json!({ "label_style": "adaptive", "label_style_overrides": { "identity.register": "regular" } });
+    let denied = app
+        .put("/api/v1/admin/settings/forms", &ana.auth, style.clone())
+        .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+    let bad = app
+        .put(
+            "/api/v1/admin/settings/forms",
+            &boss.auth,
+            json!({ "label_style_overrides": { "Login Form": "adaptive" } }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.body);
+    let saved = app
+        .put("/api/v1/admin/settings/forms", &boss.auth, style)
+        .await;
+    assert!(saved.status.is_success(), "{}", saved.body);
+    app.sync().await;
+    let style_of = |form: &'static str| {
+        let app = &app;
+        async move {
+            app.get(&format!("/api/v1/forms/{form}"), &Auth::None)
+                .await
+                .body["label_style"]
+                .clone()
+        }
+    };
+    assert_eq!(style_of("identity.login").await, "adaptive");
+    assert_eq!(style_of("identity.register").await, "regular");
+}
+
+/// A site's module with a second language.
+struct German;
+
+impl una_kernel::Module for German {
+    fn manifest(&self) -> una_kernel::Manifest {
+        una_kernel::Manifest {
+            name: "german",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut una_kernel::Registrar<'_>) {
+        r.translations(
+            "de",
+            r#"{"menu.copyright": "© {year} {owner}. Alle Rechte vorbehalten."}"#,
+        );
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
+    let app = app_with(&pool, vec![Arc::new(German)]).await;
+    let footer = app
+        .get("/api/v1/layout/menus/footer", &Auth::None)
+        .await
+        .body;
+    let items = footer["items"].as_array().unwrap();
+    let kinds: Vec<&str> = items
+        .iter()
+        .map(|i| i["target"]["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "route",
+            "route",
+            "route",
+            "copyright",
+            "action",
+            "powered_by"
+        ],
+        "with two languages the switcher is in"
+    );
+    let switcher = &items[4];
+    assert_eq!(switcher["target"]["action"], "switch_language");
+    assert_eq!(switcher["locales"], json!(["en", "de"]));
+    assert!(items[3].get("locales").is_none());
+
+    // The site's own default language comes first.
+    let boss = admin(&app).await;
+    let saved = app
+        .put(
+            "/api/v1/admin/settings/site",
+            &boss.auth,
+            json!({ "name": "UNA", "default_locale": "de" }),
+        )
+        .await;
+    assert!(saved.status.is_success(), "{}", saved.body);
+    app.sync().await;
+    let footer = app
+        .get("/api/v1/layout/menus/footer", &Auth::None)
+        .await
+        .body;
+    assert_eq!(footer["items"][4]["locales"], json!(["de", "en"]));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn nothing_leads_to_sign_up_while_registration_is_closed(pool: PgPool) {
+    let app = app(&pool).await;
+    let form = app.get("/api/v1/forms/identity.login", &Auth::None).await;
+    assert_eq!(form.status, StatusCode::OK);
+    assert_eq!(form.body["switch"]["links"][0]["path"], "/register");
+    let account = app
+        .get("/api/v1/layout/menus/account", &Auth::None)
+        .await
+        .body;
+    let actions = |menu: &Value| -> Vec<String> {
+        menu["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["target"]["action"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert!(actions(&account).iter().any(|a| a == "sign_up"));
+    assert_eq!(
+        resolve(&app, &Auth::None, "/").await.body["splash"]["sign_up"],
+        true
+    );
+
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_identity::IdentitySettings {
+                allow_registration: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    app.sync().await;
+    let form = app.get("/api/v1/forms/identity.login", &Auth::None).await;
+    assert_eq!(form.status, StatusCode::OK);
+    assert!(form.body["switch"].is_null(), "{}", form.body["switch"]);
+    // The rest of the form is as it was.
+    assert_eq!(form.body["notice"]["key"], "form.identity.login.notice");
+    let account = app
+        .get("/api/v1/layout/menus/account", &Auth::None)
+        .await
+        .body;
+    assert!(!actions(&account).iter().any(|a| a == "sign_up"));
+    assert!(actions(&account).iter().any(|a| a == "sign_in"));
+    // Nor the splash; its sign-in form block's line is gone with the form's.
+    let home = resolve(&app, &Auth::None, "/?fresh=1").await.body;
+    assert_eq!(home["splash"]["sign_up"], false, "{}", home["splash"]);
+    assert!(block(&home, "layout.form")["data"]["switch"].is_null());
+    // Sign-up's own line back to sign-in stays.
+    let register = app
+        .get("/api/v1/forms/identity.register", &Auth::None)
+        .await;
+    assert_eq!(register.body["switch"]["links"][0]["path"], "/login");
 }

@@ -43,8 +43,8 @@ pub use idempotency::SessionCheck;
 pub use jobs::{Enqueue, Job, JobStatus};
 pub use kernel::{Kernel, KernelOptions, Roles};
 pub use layout::{
-    BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams, ListParams, NoParams,
-    Widget,
+    BlockSpec, FieldHint, FieldLink, FormMethod, FormNotice, FormSpec, ItemListParams, ItemParams,
+    ListParams, NoParams, NoticeLink, Widget,
 };
 pub use module::{Manifest, Module, Modules, Registrar, Registry, migrator};
 pub use node::IdSource;

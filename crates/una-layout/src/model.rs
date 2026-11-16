@@ -136,6 +136,24 @@ pub struct BlockDesign {
     pub more_path: Option<String>,
 }
 
+/// A block's header beyond its title, as UNA's blocks have it: a line
+/// under the title and two icons. Kept by the cache and the preview.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct BlockHeader {
+    pub(crate) description: String,
+    pub(crate) description_key: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) header_icon: Option<String>,
+}
+
+impl BlockHeader {
+    /// As stored: the description trimmed.
+    pub(crate) fn trimmed(mut self) -> Self {
+        self.description = self.description.trim().to_owned();
+        self
+    }
+}
+
 /// How a list block shows its items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -185,6 +203,10 @@ pub enum Action {
     Studio,
     /// Open the profile the viewer acts as (UNA's `{own_profile_url}`).
     Profile,
+    /// Choose the language: the item comes with the locales the site
+    /// serves, and only while it serves two or more (UNA's
+    /// `switch_language`).
+    SwitchLanguage,
 }
 
 /// Where a menu item leads.
@@ -202,6 +224,16 @@ pub enum Target {
     Action {
         action: Action,
     },
+    /// No link: the label, as plain words.
+    Text,
+    /// No link: the site's copyright line. The item comes with its
+    /// `owner`, the site's name; clients fill the year and the owner into
+    /// the label (`menu.copyright`: "© {year} {owner}. All rights
+    /// reserved.", `menu.copyright_short` on narrow screens).
+    Copyright,
+    /// The UNA logo, linking to UNA's site; the label names it for screen
+    /// readers ("Powered by UNA"). Clients draw the logo themselves.
+    PoweredBy,
 }
 
 impl Target {
@@ -225,7 +257,7 @@ impl Target {
                     Err("Use an http or https address.")
                 }
             }
-            Self::Action { .. } => Ok(()),
+            Self::Action { .. } | Self::Text | Self::Copyright | Self::PoweredBy => Ok(()),
         }
     }
 }
@@ -401,6 +433,31 @@ pub(crate) fn check_key(field: String, key: Option<&str>, errors: &mut Vec<Field
             field,
             "invalid_key",
             "Use lowercase letters, digits, dots and underscores.",
+        ));
+    }
+}
+
+/// An icon's name as the database accepts it: Lucide's, such as `user-round-key`.
+pub(crate) fn check_icon(field: String, icon: Option<&str>, errors: &mut Vec<FieldError>) {
+    if icon.is_some_and(|i| {
+        !(1..=40).contains(&i.len())
+            || !i
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    }) {
+        errors.push(FieldError::new(field, "invalid_icon", "Use an icon name."));
+    }
+}
+
+/// Longest line under a block's title.
+pub(crate) const MAX_DESCRIPTION: usize = 300;
+
+pub(crate) fn check_description(field: String, text: &str, errors: &mut Vec<FieldError>) {
+    if text.trim().chars().count() > MAX_DESCRIPTION {
+        errors.push(FieldError::new(
+            field,
+            "too_long",
+            format!("Use at most {MAX_DESCRIPTION} characters."),
         ));
     }
 }

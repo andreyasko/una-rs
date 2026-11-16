@@ -12,7 +12,7 @@ use una_acl::Acl;
 use una_core::{Error, Id};
 use una_identity::MaybeViewer;
 use una_kernel::http::{ApiResult, ApiRouter, Json, Path, Problem, Query};
-use una_kernel::{AppState, FieldHint, FormMethod, FormSpec};
+use una_kernel::{AppState, FieldHint, FormMethod, FormNotice, FormSpec, SettingsGroup};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -51,6 +51,90 @@ pub struct Form {
     /// The edited item's current values, for edit forms asked for with `id`.
     #[schema(value_type = Option<Object>)]
     pub values: Option<Map<String, Value>>,
+    /// How its fields are labelled: the site's style (Studio's Designer),
+    /// or the form's own.
+    pub label_style: LabelStyle,
+    /// Words drawn under the form, in its block's footer; `null` when it
+    /// has none, or the block turned them off.
+    pub notice: Option<FormNotice>,
+    /// The line to the other form, drawn under this one: sign-in's "Don't
+    /// have an account? Sign up"; `null` when it has none, or the other form
+    /// is closed (sign-up, while the site doesn't let people register).
+    pub switch: Option<FormNotice>,
+}
+
+/// How a form labels its fields, as UNA's forms do: above them, or inside
+/// them like a placeholder, moving to the top once there is a value
+/// (`adaptive`). Clients keep the label above fields that can't hold one
+/// inside.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LabelStyle {
+    #[default]
+    Regular,
+    Adaptive,
+}
+
+/// Forms' look across the site (UNA's Designer > Settings, and each form
+/// display's own label style).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct FormsSettings {
+    /// How fields are labelled.
+    pub label_style: LabelStyle,
+    /// Forms labelled another way, by name (`identity.login`).
+    pub label_style_overrides: std::collections::BTreeMap<String, LabelStyle>,
+}
+
+/// Forms a site may give a label style of their own.
+const MAX_OVERRIDES: usize = 100;
+
+impl SettingsGroup for FormsSettings {
+    const KEY: &'static str = "forms";
+
+    fn validate(&self) -> std::result::Result<(), Vec<una_core::FieldError>> {
+        let mut errors = Vec::new();
+        if self.label_style_overrides.len() > MAX_OVERRIDES {
+            errors.push(una_core::FieldError::new(
+                "label_style_overrides",
+                "too_many",
+                format!("At most {MAX_OVERRIDES} forms."),
+            ));
+        }
+        // Names as forms are registered: `<module>.<name>`.
+        let named = |name: &str| {
+            name.len() <= 100
+                && name.split_once('.').is_some_and(|(module, rest)| {
+                    !module.is_empty()
+                        && !rest.is_empty()
+                        && name.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.'
+                        })
+                })
+        };
+        if let Some(name) = self.label_style_overrides.keys().find(|n| !named(n)) {
+            errors.push(una_core::FieldError::new(
+                format!("label_style_overrides.{name}"),
+                "invalid_name",
+                "Name a form, such as `identity.login`.",
+            ));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+impl FormsSettings {
+    /// The style `form` is labelled with.
+    pub fn label_style_of(&self, form: &str) -> LabelStyle {
+        self.label_style_overrides
+            .get(form)
+            .copied()
+            .unwrap_or(self.label_style)
+    }
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -59,6 +143,8 @@ pub struct FormQuery {
     /// The edited item, for forms whose action has `{id}`: fills in the
     /// action and the current values.
     pub id: Option<Id>,
+    /// `false` leaves out the form's notice (a block that doesn't draw it).
+    pub notice: Option<bool>,
 }
 
 /// Parameters of a form block. On a page like `/posts/{id}/edit`, `id`
@@ -68,6 +154,9 @@ pub struct FormQuery {
 pub struct FormBlock {
     pub name: String,
     pub id: Option<Id>,
+    /// Off: the block leaves out the words under the form (the terms
+    /// signing in agrees to). Absent: shown.
+    pub notice: Option<bool>,
 }
 
 fn enabled(state: &AppState) -> impl Iterator<Item = &FormSpec> {
@@ -161,6 +250,12 @@ pub(crate) async fn get_form(
         fields: spec.fields,
         allowed,
         values,
+        label_style: state
+            .settings()
+            .get::<FormsSettings>()
+            .label_style_of(spec.name),
+        notice: spec.notice.filter(|_| query.notice != Some(false)),
+        switch: spec.switch_for(&state),
     }))
 }
 

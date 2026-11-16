@@ -291,7 +291,8 @@ type ElementProps = { data: TypedBlock; uri?: string; blockWrapperProps?: Record
 
 /**
  * The sign-in or sign-up form on the guest splash and on the sign-in and sign-up pages: the button
- * across it and no links under it, which NEO's splash and layouts draw around it, as for UNA's forms.
+ * across it. Its block draws the line to the other form and the terms under it (`lib/una-rs/page.ts`),
+ * as UNA's sign-in and join blocks do.
  */
 function SplashFormBlock({ block }: { block: TypedBlock<'layout.form'> }) {
     return <FormBlock block={block} signUp={false} compact />;

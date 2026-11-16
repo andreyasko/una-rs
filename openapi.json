@@ -11828,6 +11828,15 @@
             }
           },
           {
+            "name": "notice",
+            "in": "query",
+            "description": "`false` leaves out the form's notice (a block that doesn't draw it).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
@@ -20910,7 +20919,8 @@
           "switch_profile",
           "compose",
           "studio",
-          "profile"
+          "profile",
+          "switch_language"
         ]
       },
       "ActiveProfileRequest": {
@@ -21826,6 +21836,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title, as plain text; `description_key` names the\ncatalog's words for it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\"): a\nLucide name such as `user-round-key`."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "visible_to": {
             "type": [
@@ -23606,7 +23640,8 @@
           "field",
           "widget",
           "options",
-          "accept"
+          "accept",
+          "link"
         ],
         "properties": {
           "field": {
@@ -23628,6 +23663,35 @@
               "null"
             ],
             "description": "For `media` fields, what may be uploaded: `image`, `video`, `image,video`\nor `any`. Absent: images (and videos when the field takes several)."
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldLink",
+                "description": "A link drawn on the field's label line."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "FieldLink": {
+        "type": "object",
+        "description": "A link drawn with a field, at the end of its label's line (UNA's\n\"Forgot password?\" by the sign-in form's Password).",
+        "required": [
+          "label_key",
+          "path"
+        ],
+        "properties": {
+          "label_key": {
+            "type": "string",
+            "description": "The catalog key of its words."
+          },
+          "path": {
+            "type": "string",
+            "description": "A page of this site it leads to, such as `/forgot-password`."
           }
         }
       },
@@ -23860,7 +23924,10 @@
           "schema",
           "fields",
           "allowed",
-          "values"
+          "label_style",
+          "values",
+          "notice",
+          "switch"
         ],
         "properties": {
           "name": {
@@ -23897,6 +23964,32 @@
               "null"
             ],
             "description": "The edited item's current values, for edit forms asked for with `id`."
+          },
+          "label_style": {
+            "$ref": "#/components/schemas/LabelStyle",
+            "description": "How its fields are labelled: the site's style (Studio's Designer),\nor the form's own."
+          },
+          "notice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FormNotice",
+                "description": "Words drawn under the form, in its block's footer; `null` when it\nhas none, or the block turned them off."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "switch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FormNotice",
+                "description": "The line to the other form, drawn under this one: sign-in's \"Don't\nhave an account? Sign up\"; `null` when it has none, or the other form\nis closed (sign-up, while the site doesn't let people register)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -23907,6 +24000,27 @@
           "PUT",
           "PATCH"
         ]
+      },
+      "FormNotice": {
+        "type": "object",
+        "description": "A line of words with links drawn with a form: the notice under it, in\nits block's footer (the terms a visitor agrees to by signing in), or the\nline to the other form (\"Don't have an account? Sign up\"). A catalog key\nand the links its `{name}` arguments stand for; no markup.",
+        "required": [
+          "key",
+          "links"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The catalog key of the message, such as \"By logging in, you agree\nto the {terms} and {privacy}.\""
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoticeLink"
+            },
+            "description": "The links its arguments stand for, by argument name."
+          }
+        }
       },
       "FormSummary": {
         "type": "object",
@@ -24621,6 +24735,14 @@
           }
         }
       },
+      "LabelStyle": {
+        "type": "string",
+        "description": "How a form labels its fields, as UNA's forms do: above them, or inside\nthem like a placeholder, moving to the top once there is a value\n(`adaptive`). Clients keep the label above fields that can't hold one\ninside.",
+        "enum": [
+          "regular",
+          "adaptive"
+        ]
+      },
       "LastReply": {
         "type": "object",
         "required": [
@@ -25195,6 +25317,17 @@
               "$ref": "#/components/schemas/Screen"
             },
             "description": "Screens the item is hidden on (UNA's \"Hidden on\"); clients leave it out there."
+          },
+          "owner": {
+            "type": "string",
+            "description": "A `copyright` item's owner: the site's name."
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The `switch_language` action's choices: the locales the site serves,\nthe site's default language (`site.default_locale`) first."
           }
         }
       },
@@ -26355,6 +26488,29 @@
           "comments_enabled": {
             "type": "boolean",
             "default": true
+          }
+        }
+      },
+      "NoticeLink": {
+        "type": "object",
+        "description": "A link in a form's notice, drawn where the message has `{name}`.",
+        "required": [
+          "name",
+          "path",
+          "label_key"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The argument it fills."
+          },
+          "path": {
+            "type": "string",
+            "description": "A page of this site."
+          },
+          "label_key": {
+            "type": "string",
+            "description": "The catalog key of the link's words."
           }
         }
       },
@@ -29677,6 +29833,15 @@
           },
           {
             "$ref": "#/components/schemas/TargetAction"
+          },
+          {
+            "$ref": "#/components/schemas/TargetText"
+          },
+          {
+            "$ref": "#/components/schemas/TargetCopyright"
+          },
+          {
+            "$ref": "#/components/schemas/TargetPoweredBy"
           }
         ],
         "discriminator": {
@@ -29684,7 +29849,10 @@
           "mapping": {
             "route": "#/components/schemas/TargetRoute",
             "url": "#/components/schemas/TargetUrl",
-            "action": "#/components/schemas/TargetAction"
+            "action": "#/components/schemas/TargetAction",
+            "text": "#/components/schemas/TargetText",
+            "copyright": "#/components/schemas/TargetCopyright",
+            "powered_by": "#/components/schemas/TargetPoweredBy"
           }
         },
         "description": "Where a menu item leads."
@@ -30140,9 +30308,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30165,6 +30337,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30210,9 +30406,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30235,6 +30435,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30280,9 +30504,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30305,6 +30533,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30350,9 +30602,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30375,6 +30631,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30420,9 +30700,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30445,6 +30729,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30489,9 +30797,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30514,6 +30826,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30559,9 +30895,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30584,6 +30924,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30628,9 +30992,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30653,6 +31021,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30698,9 +31090,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30723,6 +31119,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30768,9 +31188,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30793,6 +31217,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30838,9 +31286,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30863,6 +31315,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30908,9 +31384,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -30933,6 +31413,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -30978,9 +31482,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31003,6 +31511,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31048,9 +31580,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31073,6 +31609,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31118,9 +31678,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31143,6 +31707,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31188,9 +31776,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31213,6 +31805,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31257,9 +31873,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31282,6 +31902,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31327,9 +31971,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31352,6 +32000,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31397,9 +32069,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31422,6 +32098,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31466,9 +32166,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31491,6 +32195,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31536,9 +32264,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31561,6 +32293,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31606,9 +32362,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31631,6 +32391,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31675,9 +32459,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31700,6 +32488,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31745,9 +32557,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31770,6 +32586,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31815,9 +32655,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31840,6 +32684,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31885,9 +32753,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31910,6 +32782,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -31955,9 +32851,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -31980,6 +32880,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32025,9 +32949,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32050,6 +32978,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32095,9 +33047,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32120,6 +33076,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32165,9 +33145,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32190,6 +33174,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32234,9 +33242,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32259,6 +33271,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32304,9 +33340,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32329,6 +33369,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32374,9 +33438,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32399,6 +33467,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32444,9 +33536,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32469,6 +33565,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32514,9 +33634,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32539,6 +33663,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32584,9 +33732,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32609,6 +33761,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32654,9 +33830,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32679,6 +33859,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32724,9 +33928,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32749,6 +33957,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -32794,9 +34026,13 @@
           "id",
           "kind",
           "title",
+          "description",
           "paged",
           "design",
           "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
           "endpoint",
           "data",
           "error"
@@ -32819,6 +34055,30 @@
               "string",
               "null"
             ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
           },
           "endpoint": {
             "type": [
@@ -34024,6 +35284,51 @@
             "type": "string",
             "enum": [
               "action"
+            ]
+          }
+        }
+      },
+      "TargetText": {
+        "type": "object",
+        "description": "No link: the label, as plain words.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "text"
+            ]
+          }
+        }
+      },
+      "TargetCopyright": {
+        "type": "object",
+        "description": "No link: the site's copyright line. The item comes with its\n`owner`, the site's name; clients fill the year and the owner into\nthe label (`menu.copyright`: \"© {year} {owner}. All rights\nreserved.\", `menu.copyright_short` on narrow screens).",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "copyright"
+            ]
+          }
+        }
+      },
+      "TargetPoweredBy": {
+        "type": "object",
+        "description": "The UNA logo, linking to UNA's site; the label names it for screen\nreaders (\"Powered by UNA\"). Clients draw the logo themselves.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "powered_by"
             ]
           }
         }

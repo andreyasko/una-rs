@@ -3718,7 +3718,7 @@ export interface components {
          * @description Something a client does when a menu item is chosen.
          * @enum {string}
          */
-        Action: "sign_in" | "sign_up" | "sign_out" | "switch_profile" | "compose" | "studio" | "profile";
+        Action: "sign_in" | "sign_up" | "sign_out" | "switch_profile" | "compose" | "studio" | "profile" | "switch_language";
         ActiveProfileRequest: {
             profile_id: components["schemas"]["Id"];
         };
@@ -3982,6 +3982,22 @@ export interface components {
             params?: Record<string, unknown>;
             title?: string;
             title_key?: string | null;
+            /**
+             * @description A line under the title, as plain text; `description_key` names the
+             *     catalog's words for it, shown when this is empty.
+             */
+            description?: string;
+            description_key?: string | null;
+            /**
+             * @description A small icon before the title, on its line (UNA's "Title icon"): a
+             *     Lucide name such as `user-round-key`.
+             */
+            icon?: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon?: string | null;
             /** @description Roles that see it; absent for everyone. */
             visible_to?: string[] | null;
             /** @description Absent for every platform. */
@@ -4509,6 +4525,17 @@ export interface components {
              *     or `any`. Absent: images (and videos when the field takes several).
              */
             accept: string | null;
+            link: components["schemas"]["FieldLink"] | null;
+        };
+        /**
+         * @description A link drawn with a field, at the end of its label's line (UNA's
+         *     "Forgot password?" by the sign-in form's Password).
+         */
+        FieldLink: {
+            /** @description The catalog key of its words. */
+            label_key: string;
+            /** @description A page of this site it leads to, such as `/forgot-password`. */
+            path: string;
         };
         /** @description A photo, a video or a file. */
         FileItem: {
@@ -4588,9 +4615,31 @@ export interface components {
             allowed: boolean;
             /** @description The edited item's current values, for edit forms asked for with `id`. */
             values: Record<string, unknown> | null;
+            /**
+             * @description How its fields are labelled: the site's style (Studio's Designer),
+             *     or the form's own.
+             */
+            label_style: components["schemas"]["LabelStyle"];
+            notice: components["schemas"]["FormNotice"] | null;
+            switch: components["schemas"]["FormNotice"] | null;
         };
         /** @enum {string} */
         FormMethod: "POST" | "PUT" | "PATCH";
+        /**
+         * @description A line of words with links drawn with a form: the notice under it, in
+         *     its block's footer (the terms a visitor agrees to by signing in), or the
+         *     line to the other form ("Don't have an account? Sign up"). A catalog key
+         *     and the links its `{name}` arguments stand for; no markup.
+         */
+        FormNotice: {
+            /**
+             * @description The catalog key of the message, such as "By logging in, you agree
+             *     to the {terms} and {privacy}."
+             */
+            key: string;
+            /** @description The links its arguments stand for, by argument name. */
+            links: components["schemas"]["NoticeLink"][];
+        };
         FormSummary: {
             name: string;
             module: string;
@@ -4786,6 +4835,14 @@ export interface components {
             /** Format: int64 */
             count: number;
         };
+        /**
+         * @description How a form labels its fields, as UNA's forms do: above them, or inside
+         *     them like a placeholder, moving to the top once there is a value
+         *     (`adaptive`). Clients keep the label above fields that can't hold one
+         *     inside.
+         * @enum {string}
+         */
+        LabelStyle: "regular" | "adaptive";
         LastReply: {
             id: components["schemas"]["Id"];
             author: components["schemas"]["Profile"] | null;
@@ -4936,6 +4993,13 @@ export interface components {
             target: components["schemas"]["Target"];
             /** @description Screens the item is hidden on (UNA's "Hidden on"); clients leave it out there. */
             hidden_on?: components["schemas"]["Screen"][];
+            /** @description A `copyright` item's owner: the site's name. */
+            owner?: string;
+            /**
+             * @description The `switch_language` action's choices: the locales the site serves,
+             *     the site's default language (`site.default_locale`) first.
+             */
+            locales?: string[];
         };
         Message: {
             id: components["schemas"]["Id"];
@@ -5337,6 +5401,15 @@ export interface components {
             context_id?: components["schemas"]["Id"] | null;
             /** @default true */
             comments_enabled?: boolean;
+        };
+        /** @description A link in a form's notice, drawn where the message has `{name}`. */
+        NoticeLink: {
+            /** @description The argument it fills. */
+            name: string;
+            /** @description A page of this site. */
+            path: string;
+            /** @description The catalog key of the link's words. */
+            label_key: string;
         };
         Notices: {
             /**
@@ -6265,7 +6338,7 @@ export interface components {
             kind: string;
         };
         /** @description Where a menu item leads. */
-        Target: components["schemas"]["TargetRoute"] | components["schemas"]["TargetUrl"] | components["schemas"]["TargetAction"];
+        Target: components["schemas"]["TargetRoute"] | components["schemas"]["TargetUrl"] | components["schemas"]["TargetAction"] | components["schemas"]["TargetText"] | components["schemas"]["TargetCopyright"] | components["schemas"]["TargetPoweredBy"];
         ThreadInfo: {
             id: components["schemas"]["Id"];
             title: string;
@@ -6431,6 +6504,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6451,6 +6537,19 @@ export interface components {
             kind: "albums.items";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6473,6 +6572,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6493,6 +6605,19 @@ export interface components {
             kind: "albums.view";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6515,6 +6640,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6535,6 +6673,19 @@ export interface components {
             kind: "discussions.list";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6557,6 +6708,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6577,6 +6741,19 @@ export interface components {
             kind: "discussions.view";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6599,6 +6776,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6619,6 +6809,19 @@ export interface components {
             kind: "events.list";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6641,6 +6844,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6661,6 +6877,19 @@ export interface components {
             kind: "files.list";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6683,6 +6912,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6703,6 +6945,19 @@ export interface components {
             kind: "groups.list";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6725,6 +6980,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6745,6 +7013,19 @@ export interface components {
             kind: "identity.dashboard";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6767,6 +7048,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6787,6 +7081,19 @@ export interface components {
             kind: "identity.profile";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6809,6 +7116,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6829,6 +7149,19 @@ export interface components {
             kind: "invites.mine";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6851,6 +7184,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6871,6 +7217,19 @@ export interface components {
             kind: "layout.menu";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6893,6 +7252,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6913,6 +7285,19 @@ export interface components {
             kind: "notify.list";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6935,6 +7320,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6955,6 +7353,19 @@ export interface components {
             kind: "photos.view";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -6977,6 +7388,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -6997,6 +7421,19 @@ export interface components {
             kind: "posts.view";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -7019,6 +7456,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -7039,6 +7489,19 @@ export interface components {
             kind: "search.profiles";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -7061,6 +7524,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -7081,6 +7557,19 @@ export interface components {
             kind: "timeline.feed_post";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -7103,6 +7592,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -7123,6 +7625,19 @@ export interface components {
             kind: "timeline.home";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -7145,6 +7660,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -7165,6 +7693,19 @@ export interface components {
             kind: "timeline.profile";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -7187,6 +7728,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -7208,6 +7762,19 @@ export interface components {
             title: string;
             title_key: string | null;
             /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
              */
@@ -7228,6 +7795,19 @@ export interface components {
             kind: "videos.view";
             title: string;
             title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
             /**
              * @description The path the data came from, starting with `/api/v1` and with its
              *     query; for paged blocks, fetch more by adding `cursor`.
@@ -7651,6 +8231,38 @@ export interface components {
              * @enum {string}
              */
             type: "action";
+        };
+        /** @description No link: the label, as plain words. */
+        TargetText: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
+        };
+        /**
+         * @description No link: the site's copyright line. The item comes with its
+         *     `owner`, the site's name; clients fill the year and the owner into
+         *     the label (`menu.copyright`: "© {year} {owner}. All rights
+         *     reserved.", `menu.copyright_short` on narrow screens).
+         */
+        TargetCopyright: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "copyright";
+        };
+        /**
+         * @description The UNA logo, linking to UNA's site; the label names it for screen
+         *     readers ("Powered by UNA"). Clients draw the logo themselves.
+         */
+        TargetPoweredBy: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "powered_by";
         };
     };
     responses: {
@@ -14399,6 +15011,8 @@ export interface operations {
                  *     action and the current values.
                  */
                 id?: components["schemas"]["Id"];
+                /** @description `false` leaves out the form's notice (a block that doesn't draw it). */
+                notice?: boolean;
             };
             header?: {
                 /** @description The `ETag` of the copy the client has; `304` when it's current. */

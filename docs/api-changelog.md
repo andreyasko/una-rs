@@ -36,6 +36,43 @@ before, and by reading the commits between them.
   override for a language (`en`) answers for its regions (`en-gb`) unless
   a region has a message of its own. Emails are written with the same
   wording.
+- New: blocks carry UNA's header. `ResolvedBlock` (and every typed block)
+  has `description` (plain text, `""` when none) with `description_key`
+  (the catalog's words, shown when `description` is empty), `icon` (a small
+  icon before the title, UNA's "Title icon") and `header_icon` (a larger
+  icon in a tile before the title and the description, UNA's "Header
+  icon"), Lucide names or `null`. `BlockInput` takes the same four fields,
+  all optional; a save answers `422 invalid_input` for a description over
+  300 characters (`too_long`), a malformed key (`invalid_key`) or icon
+  (`invalid_icon`). The starting site's sign-in blocks get `user-round-key`
+  and `block.sign_in.description`, its sign-up blocks `user-plus` and
+  `block.sign_up.description`, where the site set none.
+- New: `Form` has `label_style`, `regular` or `adaptive` (labels inside the
+  fields that can hold one), from the new `forms` settings group
+  (`label_style`, and `label_style_overrides` by form name), and `notice`:
+  the words drawn under the form, `{ key, links }`, a catalog key whose
+  `{name}` arguments stand for the `links` (`name`, `path`, `label_key`),
+  or `null`. `identity.login` and `identity.register` carry the terms and
+  privacy notice. `GET /forms/{name}?notice=false` and a `layout.form`
+  block's `notice: false` leave it out. `switch`, of the same shape or
+  `null`, is the line to the other form under it: sign-in's "Don't have an
+  account? {sign_up}" (to `/register`, and `null` while the `identity`
+  settings' `allow_registration` is off) and sign-up's "Already have an
+  account? {sign_in}" (to `/login`).
+- New: `FieldHint` has `link`, `{ label_key, path }` or `null`: a link drawn
+  on the field's label line. `identity.login`'s `password` links to
+  `/forgot-password` ("Forgot password?").
+- New: menu targets `{"type": "text"}` (the label as words),
+  `{"type": "copyright"}` (the site's copyright line; the item carries
+  `owner`, the site's name, for `menu.copyright`'s `{owner}` and `{year}`)
+  and `{"type": "powered_by"}` (the UNA logo, drawn by the client), and the
+  action `switch_language`, whose item carries `locales`, the locales the
+  site serves with the site's default language (`site.default_locale`)
+  first, and is left out of the menu while it serves fewer than two.
+  The starting site's footer gets all three after Privacy.
+- Changed: a menu item whose action is `sign_up` is left out while the
+  `identity` settings' `allow_registration` is off, as sign-up then answers
+  `403 registration_closed`.
 
 ## 0.6.0 (16 November 2026)
 

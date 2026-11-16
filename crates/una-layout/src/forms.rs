@@ -12,7 +12,10 @@ use una_acl::Acl;
 use una_core::{Error, Id};
 use una_identity::MaybeViewer;
 use una_kernel::http::{ApiResult, ApiRouter, Json, Path, Problem, Query};
-use una_kernel::{AppState, FieldHint, FormMethod, FormNotice, FormSpec, SettingsGroup};
+use una_kernel::{
+    AppState, FieldHint, FormAdditions, FormMethod, FormNotice, FormRequest, FormSpec,
+    SettingsGroup,
+};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -39,16 +42,20 @@ pub struct Form {
     /// `/api/v1`; replace `{id}` with the edited item.
     pub action: String,
     /// JSON Schema of the request body; referenced types are in `$defs`.
+    /// Fields the site defines (profile fields) are properties of their own,
+    /// named as their hint's `field`, which say what their `entry` holds.
     #[schema(value_type = Object)]
     pub schema: Value,
     /// Fields in display order with their widgets. Fields left out render
     /// from their schema.
-    pub fields: &'static [FieldHint],
+    pub fields: Vec<FieldHint>,
     /// The viewer holds the permission the endpoint checks first, and for
     /// an edit form may edit the item. The endpoint may still refuse, for
     /// example in a group they can't post to.
     pub allowed: bool,
     /// The edited item's current values, for edit forms asked for with `id`.
+    /// The audience chosen for a field with an `audience` hint is under
+    /// `<field>.audience`.
     #[schema(value_type = Option<Object>)]
     pub values: Option<Map<String, Value>>,
     /// How its fields are labelled: the site's style (Studio's Designer),
@@ -199,6 +206,7 @@ pub(crate) async fn get_form(
         .is_none_or(|permission| state.ext::<Acl>().allows(&viewer.roles(), permission));
     let mut action = format!("/api/v1{}", spec.action);
     let mut values = None;
+    let mut edited = None;
     let id = query
         .id
         .filter(|_| action.contains("{id}"))
@@ -239,15 +247,39 @@ pub(crate) async fn get_form(
         }
         if status == StatusCode::OK {
             values = Some(prefill(spec, &item));
+            edited = Some(item);
         }
+    }
+    let mut schema = spec.schema();
+    let mut fields = spec.fields.to_vec();
+    // Fields other modules add (a site's profile fields), with the edited
+    // item's values of them when the viewer may edit it.
+    let roles: Vec<String> = viewer.roles().iter().map(str::to_owned).collect();
+    let item = match (query.id.filter(|_| id.is_some()), &edited) {
+        (Some(id), Some(item)) if allowed => Some((id, item)),
+        _ => None,
+    };
+    for (module, extension) in spec.extensions() {
+        if !state.modules().is_enabled(module) {
+            continue;
+        }
+        let request = FormRequest {
+            form: spec.name,
+            roles: &roles,
+            account: viewer.account_id(),
+            acting: viewer.0.as_ref().and_then(|v| v.profile_id),
+            item,
+        };
+        let added = extension.extend(&state, request).await?;
+        add(&mut schema, &mut fields, values.as_mut(), added);
     }
     Ok(Json(Form {
         name: spec.name,
         description: spec.description,
         method: spec.method,
         action,
-        schema: spec.schema(),
-        fields: spec.fields,
+        schema,
+        fields,
         allowed,
         values,
         label_style: state
@@ -257,6 +289,39 @@ pub(crate) async fn get_form(
         notice: spec.notice.filter(|_| query.notice != Some(false)),
         switch: spec.switch_for(&state),
     }))
+}
+
+/// Puts what a module adds into the form: its properties and required
+/// ones into the schema, its hints after the form's own, its values with
+/// the item's.
+fn add(
+    schema: &mut Value,
+    fields: &mut Vec<FieldHint>,
+    values: Option<&mut Map<String, Value>>,
+    added: FormAdditions,
+) {
+    if let Value::Object(root) = schema {
+        let properties = root
+            .entry("properties")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(properties) = properties {
+            for (name, property) in added.properties {
+                properties.insert(name, property);
+            }
+        }
+        if !added.required.is_empty() {
+            let required = root
+                .entry("required")
+                .or_insert_with(|| Value::Array(Vec::new()));
+            if let Value::Array(required) = required {
+                required.extend(added.required.into_iter().map(Value::String));
+            }
+        }
+    }
+    fields.extend(added.hints);
+    if let Some(values) = values {
+        values.extend(added.values);
+    }
 }
 
 /// The form's fields as the item has them: by name, or by the hint's
@@ -272,7 +337,7 @@ fn prefill(spec: &FormSpec, item: &Value) -> Map<String, Value> {
             let from = spec
                 .fields
                 .iter()
-                .find(|hint| hint.field == field)
+                .find(|hint| hint.field == field.as_str())
                 .and_then(|hint| hint.from);
             let value = match from {
                 Some(key) => item.get(key).cloned(),

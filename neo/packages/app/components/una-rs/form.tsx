@@ -6,7 +6,7 @@
  */
 import { createElement, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Platform, Share } from 'react-native';
-import { FormProvider, useForm } from 'react-hook-form';
+import { FormProvider, useController, useForm, useFormContext, useWatch } from 'react-hook-form';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { components } from 'app/components/registry';
@@ -29,12 +29,17 @@ import { lineParts } from 'app/lib/una-rs/page';
 import { resolveLabelStyle, type FormRequiredMark } from 'app/lib/form/label-style';
 import AuthBlockPart from 'app/ui/molecules/auth/auth-block-part';
 import BlockNotice from 'app/ui/molecules/page/block-notice';
+import DropdownMenu, { type DropdownMenuItemData } from 'app/ui/atoms/dropdown-menu';
+import { audienceStateKey, entryInput, problemTarget, rangeBounds, stateKey } from 'app/lib/una-rs/fields';
+import { AUDIENCE_ICONS, AUDIENCE_WORDS } from './profile-info';
 import { EMPTY_POLL, RsPollField, pollBody } from './attachments';
 import { ProfileImages, RsMediaField, type Accept } from './media';
 
 type FormDoc = Schema<'Form'>;
 type Widget = Schema<'Widget'>;
 type Problem = Schema<'Problem'>;
+type Hint = Schema<'FieldHint'>;
+type Audience = Schema<'FieldAudience'>;
 
 type Prop = {
     type?: string | string[];
@@ -44,11 +49,19 @@ type Prop = {
     oneOf?: Prop[];
     anyOf?: Prop[];
     maxLength?: number;
+    minimum?: number;
+    maximum?: number;
+    properties?: Record<string, Prop>;
     default?: unknown;
 };
 
 type FieldDesc = {
+    /** The schema property: `display_name`, or `fields.birthday` for a field the site defines. */
     name: string;
+    /** What the form state keeps it under (`stateKey`): react-hook-form would read the dots as a path. */
+    key: string;
+    /** Its hint, for a field that comes with one. */
+    hint?: Hint;
     widget: Widget | 'unsupported';
     prop: Prop;
     nullable: boolean;
@@ -111,10 +124,12 @@ function describe(form: FormDoc): FieldDesc[] {
             const { prop, nullable } = resolveProp(schema, properties[name]!);
             return {
                 name,
+                key: stateKey(name),
+                hint,
                 widget: hint?.widget ?? inferWidget(prop),
                 prop,
                 nullable,
-                required: required.has(name),
+                required: required.has(name) || !!hint?.required,
                 options: hint?.options,
                 accept: hint?.accept as Accept | undefined,
                 link: hint?.link ?? null,
@@ -124,7 +139,8 @@ function describe(form: FormDoc): FieldDesc[] {
 
 /** Fields drawn here. */
 const SHOWN: ReadonlySet<FieldDesc['widget']> = new Set([
-    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'select', 'context', 'media', 'poll',
+    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'date', 'select', 'radio',
+    'multi_select', 'checkboxes', 'range', 'context', 'media', 'poll',
 ]);
 
 /** The viewer's time zone as the tz database names it (`Europe/Berlin`), or nothing. */
@@ -155,6 +171,12 @@ function toPickerTime(iso: unknown): string {
 function toFieldValue(field: FieldDesc, value: unknown): unknown {
     if (field.widget === 'poll') return EMPTY_POLL;
     if (field.widget === 'toggle') return value ? 1 : 0;
+    if (field.widget === 'multi_select' || field.widget === 'checkboxes') return Array.isArray(value) ? value.map(String) : [];
+    if (field.widget === 'range') {
+        // NEO's double range keeps "min-max"; an unset one holds '' until a span is set.
+        const range = value as { min?: unknown; max?: unknown } | null | undefined;
+        return typeof range?.min === 'number' && typeof range?.max === 'number' ? `${range.min}-${range.max}` : '';
+    }
     if (field.widget === 'media' && field.prop.type === 'array') return Array.isArray(value) ? value.map(String) : [];
     if (field.widget === 'date_time') return toPickerTime(value);
     if (value === null || value === undefined) return '';
@@ -176,6 +198,91 @@ function toBodyValue(field: FieldDesc, value: unknown): unknown {
     return value;
 }
 
+/** Where a field's audience is kept in the form state, beside its value. */
+function audienceKey(field: FieldDesc): string {
+    return audienceStateKey(field.name);
+}
+
+/**
+ * A range field with an explicit unset state, as the double range always holds a span: unset
+ * until "Set a range" puts one at the field's bounds, and cleared again with "Clear" where the
+ * field may be empty. A range whose rules set no bounds has no span to draw, which it says.
+ */
+function RsRangeField({ field, base, Field }: { field: FieldDesc; base: Record<string, any>; Field?: ComponentType<any> }) {
+    const { t } = useTranslation();
+    const { control, setValue } = useFormContext();
+    const value = useWatch({ control, name: field.key });
+    const bounds = rangeBounds(field.prop);
+    const set = typeof value === 'string' && value !== '';
+    const error = base.error ? <Text accessibilityRole="alert" className="text-sm text-destructive-text">{String(base.error)}</Text> : null;
+    if (!bounds || !Field || !set) {
+        return (
+            <View className="gap-1">
+                <Text className="text-sm font-medium text-foreground">{base.caption}</Text>
+                {bounds && Field ? (
+                    <Row>
+                        <NeoButton
+                            style="bordered"
+                            controlSize="small"
+                            label={t('Set a range')}
+                            onPress={() => setValue(field.key, `${bounds[0]}-${bounds[1]}`, { shouldDirty: true })}
+                        />
+                    </Row>
+                ) : (
+                    <Text className="text-sm text-muted-foreground">{t("This range can't be set: the site gave it no bounds.")}</Text>
+                )}
+                {error}
+            </View>
+        );
+    }
+    return (
+        <View className="gap-1">
+            <Field {...base} value={value} type="doublerange" attrs={{ min: bounds[0], max: bounds[1] }} />
+            {field.required ? null : (
+                <Row>
+                    <NeoButton style="borderless" controlSize="small" label={t('Clear')} onPress={() => setValue(field.key, '', { shouldDirty: true })} />
+                </Row>
+            )}
+        </View>
+    );
+}
+
+/**
+ * Who sees a field's value, chosen on its label's line, as UNA draws a privacy
+ * chooser by a field: the current audience's icon and words, and a menu of the others.
+ */
+function AudienceChooser({ name, choices }: { name: string; choices: string[] }) {
+    const { t } = useTranslation();
+    const messages = useCatalog();
+    const { control } = useFormContext();
+    const { field } = useController({ name, control });
+    const word = (audience: string) => messages[`form.audience.${audience}`] ?? t(AUDIENCE_WORDS[audience as Audience] ?? audience);
+    const current = String(field.value ?? choices[0] ?? 'public');
+    const items: DropdownMenuItemData[] = choices.map((audience) => ({
+        id: audience,
+        name: audience,
+        title: word(audience),
+        icon: AUDIENCE_ICONS[audience as Audience] ?? 'Eye',
+        selected: audience === current,
+    }));
+    return (
+        <DropdownMenu
+            mode="popup"
+            items={items}
+            onSelect={(item) => field.onChange(String(item.name ?? item.id))}
+            size="small"
+            buttonProps={{
+                style: 'borderless',
+                controlSize: 'mini',
+                borderShape: 'capsule',
+                image: AUDIENCE_ICONS[current as Audience] ?? 'Eye',
+                label: word(current),
+                accessibilityLabel: `${messages['form.audience'] ?? t('Visibility')}: ${word(current)}`,
+            }}
+        />
+    );
+}
+
 /**
  * A form's words from una-rs's catalog, as UNA's forms word their fields:
  * `form.<form>.<rest>` (`form.groups.new.display_name`), then
@@ -195,7 +302,7 @@ function formWord(messages: Record<string, string>, formName: string, rest: stri
  */
 function useChoices(fields: FieldDesc[], values: Record<string, unknown>, messages: Record<string, string>, formName: string) {
     const { t } = useTranslation();
-    const listed = fields.filter((f) => (f.widget === 'select' || f.widget === 'context') && f.options);
+    const listed = fields.filter((f) => (f.widget === 'select' || f.widget === 'context') && f.options && !f.hint?.choices?.length);
     const results = useQueries({
         queries: listed.map((field) => ({
             queryKey: choicesKey(field.options!),
@@ -205,14 +312,21 @@ function useChoices(fields: FieldDesc[], values: Record<string, unknown>, messag
     });
     return (field: FieldDesc): Record<string, string> => {
         const optional = field.nullable || (!field.required && field.prop.default === undefined);
-        const none: Record<string, string> = optional ? { '': t(field.widget === 'context' ? 'Not in a group' : 'None') } : {};
+        // One choice may be none, as an optional radio set's "None" button.
+        const single = field.widget === 'select' || field.widget === 'context' || field.widget === 'radio';
+        const none: Record<string, string> = optional && single ? { '': t(field.widget === 'context' ? 'Not in a group' : 'None') } : {};
+        // A site-defined field's choices come with it, worded by its list.
+        const listedChoices = field.hint?.choices ?? [];
+        if (listedChoices.length) {
+            return { ...none, ...Object.fromEntries(listedChoices.map((c) => [c.value, messages[c.label_key] ?? t(humanize(c.value))])) };
+        }
         if (field.prop.enum) {
             return { ...none, ...Object.fromEntries(field.prop.enum.map((v) => [v, formWord(messages, formName, `${field.name}.${v}`) ?? t(humanize(v))])) };
         }
         const body = results[listed.indexOf(field)]?.data;
         let items: any[] = Array.isArray(body) ? body : (body?.items ?? []);
         if (field.widget === 'context') {
-            items = items.filter((item) => item.viewer?.can_post || String(item.id) === String(values[field.name] ?? ''));
+            items = items.filter((item) => item.viewer?.can_post || String(item.id) === String(values[field.key] ?? ''));
         }
         const choices: Record<string, string> = {};
         for (const item of items) choices[String(item.id)] = String(item.name ?? item.title ?? item.display_name ?? item.id);
@@ -234,6 +348,19 @@ function fieldElement(field: FieldDesc, base: Record<string, unknown>, choices: 
             return { Field: fields.switcher, props: { ...base, type: 'switcher' } };
         case 'select':
             return { Field: fields.select, props: { ...base, type: 'select', values: choices } };
+        case 'radio':
+            // UNA's radio set: one button per choice.
+            return { Field: fields.select, props: { ...base, type: 'radio_set', mode: 'buttons', values: choices } };
+        case 'multi_select':
+            return { Field: fields.select_multiple, props: { ...base, type: 'select_multiple', values: choices } };
+        case 'checkboxes':
+            return { Field: fields.checkbox_set, props: { ...base, type: 'checkbox_set', values: choices, view: 'column' } };
+        case 'range':
+            // Drawn by RsRangeField, which has the unset state.
+            return { Field: fields.doublerange, props: base };
+        case 'date':
+            // A day only: NEO's date picker keeps "YYYY-MM-DD" for UNA's `Date` fields.
+            return { Field: fields.datetime, props: { ...base, type: 'datepicker', db: { pass: 'Date' } } };
         case 'context':
             return { Field: fields.select, props: { ...base, type: 'select', values: choices } };
         case 'date_time':
@@ -286,7 +413,10 @@ const MESSAGES: Record<string, string> = {
 const ACCOUNT_FORMS = ['identity.login', 'identity.two_factor', 'identity.register'];
 
 /** Fields whose label carries the form's mark; toggles, media and polls draw their own label. */
-const MARKED: ReadonlySet<FieldDesc['widget']> = new Set(['text', 'textarea', 'rich_text', 'email', 'password', 'number', 'date_time', 'select', 'context']);
+const MARKED: ReadonlySet<FieldDesc['widget']> = new Set([
+    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'date_time', 'date', 'select', 'radio', 'multi_select',
+    'checkboxes', 'range', 'context',
+]);
 
 /**
  * Which fields carry a mark after their label, as UNA's forms mark the fewer (BxBaseFormView::getRequiredMark):
@@ -323,11 +453,17 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     const initial = useMemo(
         () =>
             Object.fromEntries(
-                shown.map((f) => {
+                shown.flatMap((f) => {
                     const given = form.values ? form.values[f.name] : (preset[f.name] ?? f.prop.default);
                     // A new event starts in the viewer's own time zone.
-                    const value = f.name === 'timezone' && !given && !form.values ? localZone() : given;
-                    return [f.name, toFieldValue(f, value)];
+                    let value = f.name === 'timezone' && !given && !form.values ? localZone() : given;
+                    // A required choice with nothing chosen starts on its first, as its list shows it
+                    // (a new profile's kind), so the fields shown for it are there from the start.
+                    if (value == null && f.widget === 'select' && f.required && !f.nullable) value = f.prop.enum?.[0] ?? f.hint?.choices?.[0]?.value;
+                    const entries: [string, unknown][] = [[f.key, toFieldValue(f, value)]];
+                    // Who sees it: as chosen before, or the field's default.
+                    if (f.hint?.audience) entries.push([audienceKey(f), form.values?.[`${f.name}.audience`] ?? f.hint.audience.default]);
+                    return entries;
                 }),
             ),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- the form's values, once
@@ -345,6 +481,14 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     // The site's label style (Studio's Designer, or this form's own), and UNA's marks after labels.
     const labelStyle = resolveLabelStyle(form.label_style);
     const mark = requiredMark(shown);
+    // Fields shown only while another has a value (a new profile's, by its kind).
+    const watched = useWatch({ control: methods.control }) as Record<string, unknown>;
+    const applies = (field: FieldDesc) => {
+        const when = field.hint?.when;
+        if (!when) return true;
+        const other = fields.find((f) => f.name === when.field);
+        return String(watched[other?.key ?? when.field] ?? '') === when.equals;
+    };
 
     const submit = methods.handleSubmit(async (data: Record<string, unknown>) => {
         setFormError('');
@@ -356,11 +500,33 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
                 continue;
             }
             if (!SHOWN.has(field.widget)) continue;
-            const value = toBodyValue(field, data[field.name]);
+            const entry = field.hint?.entry;
+            if (entry) {
+                // A site-defined field: an entry of the body's list (`fields`), sent when its value or
+                // its audience changed, and only while it applies.
+                if (!applies(field)) continue;
+                // A new item's empty field is left out; its required ones una-rs names.
+                const input = entryInput({
+                    name: entry.name,
+                    widget: field.widget,
+                    valueType: entry.value_type,
+                    value: data[field.key],
+                    before: initial[field.key],
+                    audience: field.hint?.audience ? data[audienceKey(field)] : undefined,
+                    audienceBefore: initial[audienceKey(field)],
+                    editing,
+                    required: field.required,
+                });
+                if (!input) continue;
+                const list = (body[entry.list] ??= []) as Record<string, unknown>[];
+                list.push(input);
+                continue;
+            }
+            const value = toBodyValue(field, data[field.key]);
             if (value === undefined) continue;
             // An edit sends what changed, and a new item what was set: una-rs
             // keeps or defaults the rest.
-            const before = editing ? initial[field.name] : toFieldValue(field, field.prop.default);
+            const before = editing ? initial[field.key] : toFieldValue(field, field.prop.default);
             const untouched = JSON.stringify(value) === JSON.stringify(toBodyValue(field, before));
             if (untouched && (editing || !field.required)) continue;
             body[field.name] = value;
@@ -398,10 +564,24 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
         playCue('error');
         const problem = result.body as Problem | null;
         let placed = false;
+        // Problems no shown field has (an entry of a kind not chosen), shown as the form's.
+        const unplaced: string[] = [];
+        const targets = shown.map((f) => ({ key: f.key, name: f.name, entry: f.hint?.entry, applies: applies(f) }));
         for (const error of problem?.errors ?? []) {
-            const name = error.field.split(/[.[]/)[0] ?? '';
-            if (!shown.some((f) => f.name === name)) continue;
-            methods.setError(name, { type: error.code, message: MESSAGES[error.code] ? say(error.code, error.message) : t(error.message) });
+            const message = MESSAGES[error.code] ? say(error.code, error.message) : t(error.message);
+            const key = problemTarget(error.field, targets);
+            if (!key) {
+                // Named by its label where the form has the field.
+                const named = shown.find((f) => f.hint?.entry && error.field.startsWith(`${f.hint.entry.list}.${f.hint.entry.name}`));
+                const label = named?.hint?.label_key ? messages[named.hint.label_key] : undefined;
+                unplaced.push(label ? `${label}: ${message}` : message);
+                continue;
+            }
+            methods.setError(key, { type: error.code, message });
+            placed = true;
+        }
+        if (unplaced.length) {
+            setFormError(unplaced.join(' '));
             placed = true;
         }
         // Conflicts that belong to one field.
@@ -424,31 +604,42 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
             <SubmitOnEnter onSubmit={() => void submit()}>
                 <View className="gap-4">
                     {shown.map((field) => {
+                        if (!applies(field)) return null;
+                        // A site-defined field is worded by its own keys (`form.fields.<name>`).
+                        const labelKey = field.hint?.label_key;
+                        const audience = field.hint?.audience;
                         const base = {
-                            name: field.name,
+                            name: field.key,
                             format: 'default',
                             label_style: labelStyle,
                             required_mark: mark,
-                            caption: formWord(messages, form.name, field.name) ?? (field.widget === 'context' ? t('Group') : t(humanize(field.name))),
+                            caption: labelKey
+                                ? (messages[labelKey] ?? t(humanize(field.hint?.entry?.name ?? field.name)))
+                                : (formWord(messages, form.name, field.name) ?? (field.widget === 'context' ? t('Group') : t(humanize(field.name)))),
                             // On the label's line, or under the field when the label floats (`_field.js`).
                             field_link: field.link ? { href: field.link.path, label: messages[field.link.label_key] ?? t('Forgot password?') } : undefined,
-                            info: formWord(messages, form.name, `${field.name}.help`),
+                            // Who sees the value, chosen on the label's line.
+                            captionAccessory: audience ? <AudienceChooser name={audienceKey(field)} choices={audience.choices} /> : undefined,
+                            info: labelKey ? messages[`${labelKey}.help`] : formWord(messages, form.name, `${field.name}.help`),
                             required: field.required,
-                            value: initial[field.name],
-                            error: errors[field.name]?.message,
+                            value: initial[field.key],
+                            error: errors[field.key]?.message,
                             handleSubmit: () => void submit(),
                         };
                         if (field.widget === 'media') {
-                            return <RsMediaField key={field.name} name={field.name} caption={base.caption} multiple={field.prop.type === 'array'} accept={field.accept} />;
+                            return <RsMediaField key={field.key} name={field.key} caption={base.caption} multiple={field.prop.type === 'array'} accept={field.accept} />;
                         }
                         if (field.widget === 'poll') {
-                            return <RsPollField key={field.name} name={field.name} error={errors[field.name]?.message as string | undefined} />;
+                            return <RsPollField key={field.key} name={field.key} error={errors[field.key]?.message as string | undefined} />;
+                        }
+                        if (field.widget === 'range') {
+                            return <RsRangeField key={field.key} field={field} base={base} Field={fieldElement(field, base, {}, form.name).Field} />;
                         }
                         const fieldChoices = choices(field);
                         // No group to post in: nothing to choose.
                         if (field.widget === 'context' && Object.keys(fieldChoices).every((k) => !k)) return null;
                         const { Field, props } = fieldElement(field, base, fieldChoices, form.name);
-                        return Field ? <Field key={field.name} {...props} /> : null;
+                        return Field ? <Field key={field.key} {...props} /> : null;
                     })}
                     {formError ? (
                         <Text accessibilityRole="alert" className="text-sm text-destructive-text">{formError}</Text>

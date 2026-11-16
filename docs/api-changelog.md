@@ -46,7 +46,10 @@ before, and by reading the commits between them.
   (`403 permission_denied` otherwise), which every signed-in role holds by
   default; without one, a new value gets the field's default and a
   changed one keeps its own. A field whose owner may not choose always
-  has its default. One-line `text` holds no line breaks (`\r`, `\n`,
+  has its default, as the field says now, also for values written before
+  the site took the choice away or changed the default. An `audience`
+  without a `value`, for a field with no value to keep, is refused
+  (`no_value` under `fields.<name>.audience`) rather than dropped. One-line `text` holds no line breaks (`\r`, `\n`,
   U+2028, U+2029 are `invalid_characters`); `textarea` may. Problems answer `422 invalid_input`, each
   under `fields.<name>` (`required`, `not_in_form`, `audience_fixed`,
   `wrong_type`, `too_long`, `too_short`, `invalid_characters`,
@@ -60,6 +63,50 @@ before, and by reading the commits between them.
   values at once may answer `503 contended`, to be retried. Deleting an
   account (`POST /me/delete`) removes its profiles' values and frees the
   unique ones.
+- New: `GET /profiles/{id}/info` (`getProfileInfo`, as UNA's API v2),
+  open to guests: a person's or organization's `ProfileInfo`, the values
+  of its fields shown in profiles' information (`displays` has `info`)
+  that the viewer may see, in the fields' order. Each `InfoField` has the
+  field's `name`, `label_key` (`form.fields.<name>`), its `value` tagged
+  with the field's type as `FieldInput` takes it, `choice_keys` for a
+  choice field (`list.<list>.<value>` of each chosen value, left out
+  otherwise) and `audience`, sent to the profile's owner and staff and
+  `null` to others. A value reaches the viewer its audience names: a guest
+  sees `public` values, anyone signed in `members` ones too, followers
+  `followers` ones, friends `friends` ones, and only the owner and staff
+  with the new `fields.view_hidden` permission (admins only, as UNA lets
+  only them past field privacy; moderators see what their relation
+  reaches) see `private` ones. A field limited to some roles (`visible_to`) is left
+  out for others, except the owner and staff. A viewer either profile
+  blocks gets no fields. A profile the viewer may not see answers `404`.
+  Page layouts gain the `fields.profile_info` block, at the top of the
+  starting site's profile page's side column, titled `block.profile_info`.
+- New: the profile forms carry the site's profile fields. `GET
+  /forms/identity.register`, `/forms/identity.new_profile` and
+  `/forms/identity.profile?id=` add each field the form shows (sign-up
+  for the first two, edit for the third) as a schema property named
+  `fields.<name>`, or `fields.organization.<name>` for an organization's,
+  so a new profile's form has one for each kind even where both have a
+  field of that name (the value as its widget holds it, `null` to clear it;
+  bounds from its rules; required ones in the schema's `required`) and a
+  hint after the form's own. `FieldHint` gains `label_key` (the catalog
+  key of a site-defined field's label), `required` (left out when
+  `false`), `choices` (each `FormChoice` with `value` and `label_key`;
+  left out when empty), `audience` (an `AudienceHint`: the `default` and
+  the `choices` a viewer with `fields.set_privacy` may pick, worded by
+  `form.audience.<value>`), `entry` (a `FieldEntry`: the field goes in the
+  body's `list` array, `fields`, as `{ "field": name, "value": { "type":
+  value_type, ... } }`) and `when` (a `FieldCondition`: shown and sent only
+  while the form's `field` equals `equals`, as a new profile's fields are
+  by its `kind`); all `null` on the forms' own fields. `Widget` gains
+  `date`, `radio`, `multi_select`, `checkboxes` and `range`. The edit form's
+  `values` carry the profile's values under their properties and the
+  audience chosen for each field with a chooser under
+  `<property>.audience`: all of them for the owner, and for staff who may
+  edit the profile only those its information would show them. A write's
+  problems with a field stay under `fields.<name>`, the entry's name,
+  whatever its property. A field defined or changed is in the forms on
+  the next request.
 - New: a site's own wording. `PUT /admin/i18n/{locale}/{key}` with
   `{ "message": ... }` replaces one built-in message in one locale, and
   `DELETE` on the same path restores the built-in one (deleting one that

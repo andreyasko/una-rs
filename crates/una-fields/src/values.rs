@@ -141,9 +141,9 @@ fn check(
             None => {
                 if let Some(audience) = input.audience {
                     save.changes.push(Change::Audience {
-                        field_id: def.id,
+                        def: Arc::clone(def),
                         audience,
-                        searchable: searchable(def, audience),
+                        searchable: def.searchable_with(audience),
                     });
                 }
                 continue;
@@ -197,12 +197,6 @@ fn check(
         save,
         chooses_audience,
     }
-}
-
-/// Values of public and members-only fields may be searched for; others
-/// never, so a search can't reveal what its owner hid.
-fn searchable(def: &FieldDef, audience: FieldAudience) -> bool {
-    def.searchable && matches!(audience, FieldAudience::Public | FieldAudience::Members)
 }
 
 struct Problem {
@@ -469,8 +463,10 @@ enum Change {
     Clear {
         field_id: Id,
     },
+    /// Who sees a value already there, which stays as it is. A field with
+    /// no value has no audience to keep, so the write is refused for it.
     Audience {
-        field_id: Id,
+        def: Arc<FieldDef>,
         audience: FieldAudience,
         searchable: bool,
     },
@@ -602,7 +598,7 @@ impl Save {
                         def.audience_default
                     };
                     for (ord, cell) in stored.cells.iter().enumerate() {
-                        rows.push(def.id, ord, cell, audience, searchable(def, audience));
+                        rows.push(def.id, ord, cell, audience, def.searchable_with(audience));
                     }
                     if let Some(digest) = &stored.unique {
                         claims.push((def.id.get(), digest.clone(), def.name.as_str()));
@@ -610,11 +606,11 @@ impl Save {
                 }
                 Change::Clear { field_id } => replaced.push(field_id.get()),
                 Change::Audience {
-                    field_id,
+                    def,
                     audience,
                     searchable,
                 } => {
-                    audience_field.push(field_id.get());
+                    audience_field.push(def.id.get());
                     audience_value.push(audience.as_str().to_owned());
                     audience_searchable.push(*searchable);
                 }
@@ -687,18 +683,40 @@ impl Save {
             .map_err(database)?;
         }
         if !audience_field.is_empty() {
-            sqlx::query!(
+            let updated = sqlx::query_scalar!(
                 "UPDATE profile_field_values v SET audience = u.a::audience, searchable = u.s
                  FROM UNNEST($2::bigint[], $3::text[], $4::bool[]) AS u(f, a, s)
-                 WHERE v.profile_id = $1 AND v.field_id = u.f",
+                 WHERE v.profile_id = $1 AND v.field_id = u.f
+                 RETURNING v.field_id",
                 profile,
                 &audience_field,
                 &audience_value,
                 &audience_searchable,
             )
-            .execute(&mut *conn)
+            .fetch_all(&mut *conn)
             .await
             .map_err(database)?;
+            // An audience alone, for a field with no value (a new profile's,
+            // or one cleared or never given): there is nothing for it to
+            // apply to, and keeping it without a value would leave a choice
+            // no one can see. Refused rather than dropped.
+            let unset: Vec<FieldError> = self
+                .changes
+                .iter()
+                .filter_map(|c| match c {
+                    Change::Audience { def, .. } if !updated.contains(&def.id.get()) => {
+                        Some(FieldError::new(
+                            format!("fields.{}.audience", def.name),
+                            "no_value",
+                            "Give the field a value to choose who sees it.",
+                        ))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !unset.is_empty() {
+                return Err(Error::Invalid(unset).into());
+            }
         }
         if !claims.is_empty() {
             // A value another profile holds is skipped rather than raising

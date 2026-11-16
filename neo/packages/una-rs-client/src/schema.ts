@@ -3423,6 +3423,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profiles/{id}/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A profile's information: its fields' values the viewer may see, as
+         *     UNA's `getProfileInfo`, with typed values and catalog keys for labels
+         *     instead of translated text. Each value has its own audience (public,
+         *     members, followers, friends or only its owner); a field may also be
+         *     limited to some roles. A viewer either profile blocks sees none.
+         */
+        get: operations["getProfileInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profiles/{id}/mute": {
         parameters: {
             query?: never;
@@ -3924,6 +3947,17 @@ export interface components {
         };
         /** @enum {string} */
         Audience: "public" | "members" | "followers" | "friends" | "context" | "private";
+        /**
+         * @description Who may see a field's value, chosen with the field: the value's
+         *     `audience` (UNA's per-field privacy). An edit form's current choice is
+         *     in `values` under `<field>.audience`.
+         */
+        AudienceHint: {
+            /** @description What a value has unless its owner chooses otherwise. */
+            default: string;
+            /** @description What may be chosen, each worded by the catalog's `form.audience.<value>`. */
+            choices: string[];
+        };
         AuditEntry: {
             id: components["schemas"]["Id"];
             account_id: components["schemas"]["Id"] | null;
@@ -4541,10 +4575,36 @@ export interface components {
             label_key: string;
         };
         /**
+         * @description Shows a field only while another field of the form has a value, and
+         *     sends it only then: a new profile's fields depend on its kind.
+         */
+        FieldCondition: {
+            field: string;
+            equals: string;
+        };
+        /**
          * @description Where a field appears.
          * @enum {string}
          */
         FieldDisplay: "signup" | "edit" | "info" | "card";
+        /**
+         * @description A field sent as one entry of an array of the body, rather than as a
+         *     property of its own: `{ "field": name, "value": { "type": value_type, … },
+         *     "audience": … }` in `list` (a profile's `fields`). The value object is
+         *     the field's value as its widget holds it, under `value`, or `values` for
+         *     a multi-choice field, `min` and `max` for a range and `value_html` for
+         *     rich text; `null` clears it. A write's problems with it are under
+         *     `<list>.<name>` (and `<list>.<name>.audience`), whatever the property's
+         *     name: a client puts them on the shown field whose entry that is.
+         */
+        FieldEntry: {
+            /** @description The body's array the entry goes in. */
+            list: string;
+            /** @description What the entry names the field by. */
+            name: string;
+            /** @description The `type` its value is tagged with. */
+            value_type: string;
+        };
         /** @description One invalid input field. */
         FieldError: {
             /** @description Path of the field, for example `title` or `options[2].text`. */
@@ -4568,6 +4628,25 @@ export interface components {
              */
             accept: string | null;
             link: components["schemas"]["FieldLink"] | null;
+            /**
+             * @description The catalog key of the field's label, for a field the site defined
+             *     (`form.fields.<name>`); its help line is under `<label_key>.help`.
+             *     `null`: the form's own words (`form.<form>.<field>`).
+             */
+            label_key: string | null;
+            /**
+             * @description A value must be given while the field is shown. Fields without a
+             *     condition are also in the schema's `required`.
+             */
+            required?: boolean;
+            /**
+             * @description The choices, in order, with their words, for a field whose choices
+             *     come with the form.
+             */
+            choices?: components["schemas"]["FormChoice"][];
+            audience: components["schemas"]["AudienceHint"] | null;
+            entry: components["schemas"]["FieldEntry"] | null;
+            when: components["schemas"]["FieldCondition"] | null;
         };
         /** @description One field of a profile to set, clear or change the audience of. */
         FieldInput: {
@@ -4724,7 +4803,11 @@ export interface components {
              *     `/api/v1`; replace `{id}` with the edited item.
              */
             action: string;
-            /** @description JSON Schema of the request body; referenced types are in `$defs`. */
+            /**
+             * @description JSON Schema of the request body; referenced types are in `$defs`.
+             *     Fields the site defines (profile fields) are properties of their own,
+             *     named as their hint's `field`, which say what their `entry` holds.
+             */
             schema: Record<string, unknown>;
             /**
              * @description Fields in display order with their widgets. Fields left out render
@@ -4737,7 +4820,11 @@ export interface components {
              *     example in a group they can't post to.
              */
             allowed: boolean;
-            /** @description The edited item's current values, for edit forms asked for with `id`. */
+            /**
+             * @description The edited item's current values, for edit forms asked for with `id`.
+             *     The audience chosen for a field with an `audience` hint is under
+             *     `<field>.audience`.
+             */
             values: Record<string, unknown> | null;
             /**
              * @description How its fields are labelled: the site's style (Studio's Designer),
@@ -4746,6 +4833,15 @@ export interface components {
             label_style: components["schemas"]["LabelStyle"];
             notice: components["schemas"]["FormNotice"] | null;
             switch: components["schemas"]["FormNotice"] | null;
+        };
+        /**
+         * @description One choice of a field whose hint lists its choices, as the field's
+         *     list words it.
+         */
+        FormChoice: {
+            value: string;
+            /** @description The catalog key of its words. */
+            label_key: string;
         };
         /** @enum {string} */
         FormMethod: "POST" | "PUT" | "PATCH";
@@ -4843,6 +4939,24 @@ export interface components {
          * @example /api/v1/images/1203897410298712064
          */
         ImagePath: string;
+        /** @description One field's value in a profile's information. */
+        InfoField: {
+            /** @description The field's name, as `GET /profiles/fields` lists it. */
+            name: string;
+            /** @description The catalog key of its label, `form.fields.<name>`. */
+            label_key: string;
+            /**
+             * @description The value, tagged with the field's type. Rich text is sanitized HTML
+             *     in `value_html`; dates are `YYYY-MM-DD`.
+             */
+            value: components["schemas"]["FieldValue"];
+            /**
+             * @description For choice fields, the catalog keys of the chosen values' words
+             *     (`list.<list>.<value>`), in the value's order.
+             */
+            choice_keys?: string[];
+            audience: components["schemas"]["FieldAudience"] | null;
+        };
         InvitationRequest: {
             id: components["schemas"]["Id"];
             name: string;
@@ -6049,6 +6163,16 @@ export interface components {
             /** @description An image the account uploaded and hasn't attached to anything else. */
             media_id: components["schemas"]["Id"];
         };
+        /** @description What a profile's fields say, to one viewer. */
+        ProfileInfo: {
+            profile_id: components["schemas"]["Id"];
+            /**
+             * @description The values the viewer may see of the fields shown in profiles'
+             *     information, in the fields' order; fields without a value are left
+             *     out. None for a viewer either profile blocks.
+             */
+            fields: components["schemas"]["InfoField"][];
+        };
         /** @enum {string} */
         ProfileKind: "person" | "organization" | "group";
         /** @enum {string} */
@@ -6197,7 +6321,7 @@ export interface components {
         ResolveRequest: {
             action: components["schemas"]["ReportResolution"];
         };
-        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
+        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
         ResolvedPage: {
             id: components["schemas"]["Id"];
             /** @description The pattern that matched, such as `/posts/{id}`. */
@@ -6664,7 +6788,7 @@ export interface components {
          * @description How a client should render one field.
          * @enum {string}
          */
-        Widget: "text" | "textarea" | "rich_text" | "email" | "password" | "number" | "toggle" | "date_time" | "select" | "media" | "context" | "poll" | "hidden";
+        Widget: "text" | "textarea" | "rich_text" | "email" | "password" | "number" | "toggle" | "date_time" | "date" | "select" | "radio" | "multi_select" | "checkboxes" | "range" | "media" | "context" | "poll" | "hidden";
         /** @description A text block's own text, and its translations by locale. */
         TextBlockData: {
             body_html: string;
@@ -7042,6 +7166,40 @@ export interface components {
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
             data: components["schemas"]["Event"] | null;
+            error: components["schemas"]["BlockError"] | null;
+            /** @description How it's drawn per screen (Studio's Pages builder). */
+            design: components["schemas"]["BlockDesign"];
+        };
+        FieldsProfileInfoBlock: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fields.profile_info";
+            title: string;
+            title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
+             * @description The path the data came from, starting with `/api/v1` and with its
+             *     query; for paged blocks, fetch more by adding `cursor`.
+             */
+            endpoint: string | null;
+            paged: boolean;
+            /** @description The endpoint's response body: the block's first page. */
+            data: components["schemas"]["ProfileInfo"] | null;
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
@@ -19787,6 +19945,51 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProfileInfo: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileInfo"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];

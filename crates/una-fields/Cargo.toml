@@ -30,6 +30,9 @@ utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
+una-admin = { workspace = true }
+una-graph = { workspace = true }
+una-layout = { workspace = true }
 una-testkit = { workspace = true }
 
 tokio = { workspace = true }

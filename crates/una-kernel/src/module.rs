@@ -23,7 +23,7 @@ use crate::cron::CronSpec;
 use crate::events::{AnyEvent, AnySubscriber, DomainEvent, Envelope, Subscriber, subscriber_entry};
 use crate::extension::{ChangeHook, ExtensionInit};
 use crate::jobs::{Job, JobEntry};
-use crate::layout::{BlockSpec, FormSpec};
+use crate::layout::{BlockSpec, FormExtension, FormSpec};
 use crate::listener;
 use crate::payload::PayloadSpec;
 use crate::permission::PermissionSpec;
@@ -647,6 +647,20 @@ impl Registrar<'_> {
         }
         spec.module = self.module;
         self.registry.forms.push(spec);
+    }
+
+    /// Adds fields to another module's form whenever it is served, such as
+    /// a site's profile fields to the profile forms (see
+    /// [`FormExtension`]). The form's module comes first in the registry.
+    /// The fields are left out while this module is disabled.
+    pub fn extend_form(&mut self, name: &str, extension: impl FormExtension) {
+        let module = self.module;
+        match self.registry.forms.iter_mut().find(|f| f.name == name) {
+            Some(form) => form.extensions.push((module, Arc::new(extension))),
+            None => self.registry.errors.push(format!(
+                "module `{module}` extends form `{name}`, which no earlier module registers"
+            )),
+        }
     }
 
     /// Runs `task` in every `una` process until shutdown is requested. It

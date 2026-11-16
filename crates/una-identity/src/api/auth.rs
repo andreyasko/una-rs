@@ -151,13 +151,7 @@ impl Signup {
             .and_then(|h| v.check(service::validate_handle(h)));
         // The roles the new account will have, which decide what its
         // fields may set (choosing who sees a value).
-        let roles = una_acl::Standing {
-            signed_in: true,
-            require_verified_email: settings.require_verified_email,
-            profile_pending: !settings.auto_approve_profiles,
-            ..Default::default()
-        }
-        .roles();
+        let roles = crate::new_account_roles(settings);
         let fields = state.ext::<ProfileFields>().check(
             state,
             &FieldsWrite {

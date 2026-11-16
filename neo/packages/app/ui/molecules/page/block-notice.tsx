@@ -44,7 +44,10 @@ export default function BlockNotice({ html, parts }: Readonly<{ html?: string; p
             void openExternalLink(href)
             return
         }
-        router.push(nativeTabPageHref(href.replace(/^https?:\/\/[^/]+/, '') || href, tabPath))
+        const path = href.replace(/^https?:\/\/[^/]+/, '') || href
+        // Web routes by path; native opens it in the current tab's stack.
+        if (isWeb) router.push(path)
+        else router.push(nativeTabPageHref(path, tabPath) as any)
     }
 
     return (

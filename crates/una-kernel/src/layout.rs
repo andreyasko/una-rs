@@ -10,10 +10,17 @@
 //! A form type describes a mutation endpoint's request body as JSON Schema
 //! plus widget hints, so clients render forms without per-form code.
 
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Map, Value};
+use una_core::Id;
 use utoipa::ToSchema;
+
+use crate::AppState;
 
 /// Parameters a block type takes. `{name}` segments of its endpoint are
 /// filled from fields of the same name; the other fields become the query.
@@ -130,9 +137,19 @@ pub enum Widget {
     Number,
     Toggle,
     DateTime,
+    /// A day, without a time: `YYYY-MM-DD`.
+    Date,
     /// One choice; `options` names the endpoint listing them when they
     /// aren't an enum in the schema.
     Select,
+    /// One choice, drawn as buttons or radio buttons rather than a list.
+    Radio,
+    /// Some of the choices, from a list: an array of them.
+    MultiSelect,
+    /// Some of the choices, each a checkbox: an array of them.
+    Checkboxes,
+    /// Two numbers, `{ "min": …, "max": … }`, each within the schema's bounds.
+    Range,
     /// Upload ids, from `POST /uploads`.
     Media,
     /// A group the viewer may post into; `options` names the endpoint
@@ -177,9 +194,56 @@ pub struct NoticeLink {
     pub label_key: &'static str,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+/// One choice of a field whose hint lists its choices, as the field's
+/// list words it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FormChoice {
+    pub value: String,
+    /// The catalog key of its words.
+    pub label_key: String,
+}
+
+/// Who may see a field's value, chosen with the field: the value's
+/// `audience` (UNA's per-field privacy). An edit form's current choice is
+/// in `values` under `<field>.audience`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct AudienceHint {
+    /// What a value has unless its owner chooses otherwise.
+    pub default: String,
+    /// What may be chosen, each worded by the catalog's `form.audience.<value>`.
+    pub choices: Vec<String>,
+}
+
+/// A field sent as one entry of an array of the body, rather than as a
+/// property of its own: `{ "field": name, "value": { "type": value_type, … },
+/// "audience": … }` in `list` (a profile's `fields`). The value object is
+/// the field's value as its widget holds it, under `value`, or `values` for
+/// a multi-choice field, `min` and `max` for a range and `value_html` for
+/// rich text; `null` clears it. A write's problems with it are under
+/// `<list>.<name>` (and `<list>.<name>.audience`), whatever the property's
+/// name: a client puts them on the shown field whose entry that is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FieldEntry {
+    /// The body's array the entry goes in.
+    pub list: String,
+    /// What the entry names the field by.
+    pub name: String,
+    /// The `type` its value is tagged with.
+    pub value_type: String,
+}
+
+/// Shows a field only while another field of the form has a value, and
+/// sends it only then: a new profile's fields depend on its kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FieldCondition {
+    pub field: String,
+    pub equals: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct FieldHint {
-    pub field: &'static str,
+    #[schema(value_type = String)]
+    pub field: Cow<'static, str>,
     pub widget: Widget,
     /// A GET path of the API, relative to its server (`/api/v1`), listing
     /// the choices.
@@ -193,29 +257,54 @@ pub struct FieldHint {
     pub accept: Option<&'static str>,
     /// A link drawn on the field's label line.
     pub link: Option<FieldLink>,
+    /// The catalog key of the field's label, for a field the site defined
+    /// (`form.fields.<name>`); its help line is under `<label_key>.help`.
+    /// `null`: the form's own words (`form.<form>.<field>`).
+    pub label_key: Option<String>,
+    /// A value must be given while the field is shown. Fields without a
+    /// condition are also in the schema's `required`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
+    /// The choices, in order, with their words, for a field whose choices
+    /// come with the form.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<FormChoice>,
+    /// The field's value has an audience the viewer may choose.
+    pub audience: Option<AudienceHint>,
+    /// Sent as an entry of one of the body's arrays (see [`FieldEntry`]).
+    pub entry: Option<FieldEntry>,
+    /// Shown only while another field has a value.
+    pub when: Option<FieldCondition>,
 }
 
 impl FieldHint {
     pub const fn new(field: &'static str, widget: Widget) -> Self {
         Self {
-            field,
+            field: Cow::Borrowed(field),
             widget,
             options: None,
             from: None,
             accept: None,
             link: None,
+            label_key: None,
+            required: false,
+            choices: Vec::new(),
+            audience: None,
+            entry: None,
+            when: None,
+        }
+    }
+
+    /// A field a module adds to a form when it is served, named at runtime.
+    pub fn named(field: String, widget: Widget) -> Self {
+        Self {
+            field: Cow::Owned(field),
+            ..Self::new("", widget)
         }
     }
 
     pub const fn select(field: &'static str, options: &'static str) -> Self {
-        Self {
-            field,
-            widget: Widget::Select,
-            options: Some(options),
-            from: None,
-            accept: None,
-            link: None,
-        }
+        Self::new(field, Widget::Select).options(options)
     }
 
     /// The endpoint listing the field's choices.
@@ -244,6 +333,49 @@ impl FieldHint {
     }
 }
 
+/// Who asks for a form, and what it edits, for the modules that add
+/// fields to it ([`FormExtension`]).
+#[derive(Debug, Clone, Copy)]
+pub struct FormRequest<'a> {
+    /// The form's name.
+    pub form: &'a str,
+    /// The roles the viewer acts with.
+    pub roles: &'a [String],
+    /// The viewer's account; `None` for a guest.
+    pub account: Option<Id>,
+    /// The profile the viewer acts as, when they have one.
+    pub acting: Option<Id>,
+    /// The edited item, when the form was asked for with one the viewer
+    /// may edit, as its `source` answered it.
+    pub item: Option<(Id, &'a Value)>,
+}
+
+/// What a module adds to another module's form when it is served.
+#[derive(Debug, Default)]
+pub struct FormAdditions {
+    /// Properties of the schema, by name, in display order.
+    pub properties: Vec<(String, Value)>,
+    /// Of those, the ones the schema requires.
+    pub required: Vec<String>,
+    /// Their hints, in display order, after the form's own.
+    pub hints: Vec<FieldHint>,
+    /// The edited item's values of them, by property name; an audience
+    /// chosen with a field is under `<field>.audience`.
+    pub values: Map<String, Value>,
+}
+
+/// Adds fields to a form at the moment it is served, for fields that are
+/// data rather than code (a site's profile fields). Registered with
+/// `Registrar::extend_form`; the module that owns the form's endpoint
+/// takes what they send.
+pub trait FormExtension: Send + Sync + 'static {
+    fn extend<'a>(
+        &'a self,
+        state: &'a AppState,
+        request: FormRequest<'a>,
+    ) -> BoxFuture<'a, una_core::Result<FormAdditions>>;
+}
+
 #[derive(Clone)]
 pub struct FormSpec {
     /// Unique, prefixed with the module name: `posts.new`.
@@ -269,6 +401,8 @@ pub struct FormSpec {
     pub switch: Option<FormNotice>,
     switch_when: Option<fn(&crate::AppState) -> bool>,
     pub(crate) module: &'static str,
+    /// Modules adding fields when it is served, each with its name.
+    pub(crate) extensions: Vec<(&'static str, Arc<dyn FormExtension>)>,
     schema: fn() -> Value,
 }
 
@@ -293,6 +427,7 @@ impl FormSpec {
             switch: None,
             switch_when: None,
             module: "",
+            extensions: Vec::new(),
             schema: schema_of::<B>,
         }
     }
@@ -332,6 +467,12 @@ impl FormSpec {
 
     pub fn module(&self) -> &'static str {
         self.module
+    }
+
+    /// The modules that add fields to it when it is served, by module name
+    /// (see [`FormExtension`]).
+    pub fn extensions(&self) -> impl Iterator<Item = (&'static str, &Arc<dyn FormExtension>)> {
+        self.extensions.iter().map(|(module, ext)| (*module, ext))
     }
 
     /// JSON Schema of the request body, with the types it refers to in `$defs`.

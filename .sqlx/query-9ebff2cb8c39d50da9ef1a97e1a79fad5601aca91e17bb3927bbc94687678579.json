@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profile_field_values v SET audience = u.a::audience, searchable = u.s\n                 FROM UNNEST($2::bigint[], $3::text[], $4::bool[]) AS u(f, a, s)\n                 WHERE v.profile_id = $1 AND v.field_id = u.f\n                 RETURNING v.field_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "field_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profile_field_values",
+            "name": "field_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "TextArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9ebff2cb8c39d50da9ef1a97e1a79fad5601aca91e17bb3927bbc94687678579"
+}

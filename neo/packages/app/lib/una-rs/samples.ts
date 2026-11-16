@@ -270,6 +270,13 @@ const SAMPLES: Partial<{ [K in BlockKind]: () => BlockData[K] }> = {
     'groups.list': () => page([0, 1, 2].map(group)),
     'groups.view': () => group(0),
     'identity.profile': () => person(0),
+    'fields.profile_info': () => ({
+        profile_id: person(0).id,
+        fields: [
+            { name: 'gender', label_key: 'form.fields.gender', value: { type: 'select', value: '2' }, choice_keys: ['list.Sex.2'], audience: null },
+            { name: 'birthday', label_key: 'form.fields.birthday', value: { type: 'date', value: '1990-04-05' }, audience: null },
+        ],
+    }),
     'photos.list': () => page([0, 1, 2, 3].map((i) => fileItem(i, 'photo'))),
     'photos.view': () => fileItem(0, 'photo'),
     'videos.list': () => page([0, 1, 2].map((i) => fileItem(i, 'video'))),
@@ -291,6 +298,10 @@ function isEmpty(data: unknown): boolean {
     if (Array.isArray(data)) return data.length === 0;
     if (typeof data === 'object' && Array.isArray((data as { items?: unknown[] }).items)) {
         return (data as { items: unknown[] }).items.length === 0;
+    }
+    // A profile's information with no fields to show.
+    if (typeof data === 'object' && Array.isArray((data as { fields?: unknown[] }).fields)) {
+        return (data as { fields: unknown[] }).fields.length === 0;
     }
     return false;
 }

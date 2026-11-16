@@ -35,6 +35,7 @@ una-albums = { workspace = true }
 una-files = { workspace = true }
 una-discussions = { workspace = true }
 una-events = { workspace = true }
+una-fields = { workspace = true }
 una-graph = { workspace = true }
 una-groups = { workspace = true }
 una-media = { workspace = true }

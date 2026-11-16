@@ -1,4 +1,5 @@
 {
+  "block.profile_info": "Info",
   "form.fields.gender": "Gender",
   "form.fields.birthday": "Birthday",
   "form.fields.last_name": "Last Name",

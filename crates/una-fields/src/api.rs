@@ -12,7 +12,9 @@ use utoipa_axum::routes;
 use crate::defs::{Definitions, FieldDisplay, FieldForm, FieldRules, FieldType};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(list_profile_fields))
+    OpenApiRouter::new()
+        .routes(routes!(list_profile_fields))
+        .routes(routes!(crate::read::get_profile_info))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

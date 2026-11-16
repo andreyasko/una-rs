@@ -27,6 +27,7 @@ import { AgentChat } from './agent-chat';
 import { ActivityCard, AttendeeItem, CommentItem, DiscussionCard, EventCard, GroupCard, HitCard, InviteItem, NotificationItem, PostCard, ProfileCard } from './cards';
 import { SessionsView } from './sessions';
 import { FormBlock } from './form';
+import { ProfileInfoView } from './profile-info';
 import { RsListBlock, RsShowcaseRow } from './list-block';
 import { BlockTitle } from 'app/ui/molecules/page/page-block';
 import { AlbumCard, AlbumView, FileItemCard, FileItemView } from './media-items';
@@ -285,6 +286,12 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'albums.view': view<'albums.view'>(AlbumView),
     'agents.chat': view<'agents.chat'>(AgentChat),
     'identity.sessions': view<'identity.sessions'>(SessionsView),
+    'fields.profile_info': view<'fields.profile_info'>(ProfileInfoView),
+};
+
+/** Views with nothing to show are left out, frame and title too: a profile none of whose fields the viewer may see. */
+const EMPTY: { [K in BlockKind]?: (data: NonNullable<BlockData[K]>) => boolean } = {
+    'fields.profile_info': (data) => !data.fields.length,
 };
 
 type ElementProps = { data: TypedBlock; uri?: string; blockWrapperProps?: Record<string, any>; extraProps?: { splash?: boolean } };
@@ -307,6 +314,8 @@ export default function UnaRsBlock({ data: block, uri, blockWrapperProps, extraP
         ? SplashFormBlock
         : LISTS[block.kind] ?? VIEWS[block.kind]) as ComponentType<{ block: TypedBlock }> | undefined;
     let inner: React.ReactNode = null;
+    const empty = EMPTY[block.kind] as ((data: unknown) => boolean) | undefined;
+    if (!preview && empty && block.data != null && empty(block.data)) return null;
     if (block.error || !Item) {
         // In Studio's preview a block that can't show says so; on the site it's left out.
         if (!preview) return null;

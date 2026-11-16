@@ -20,6 +20,7 @@ export interface BlockData {
     "events.attendees": GetResponse<"/events/{id}/attendees">;
     "events.list": GetResponse<"/events">;
     "events.view": GetResponse<"/events/{id}">;
+    "fields.profile_info": GetResponse<"/profiles/{id}/info">;
     "files.list": GetResponse<"/files">;
     "files.view": GetResponse<"/files/{id}">;
     "groups.list": GetResponse<"/groups">;
@@ -67,6 +68,7 @@ export const BLOCK_ENDPOINTS = {
     "events.attendees": "/api/v1/events/{id}/attendees",
     "events.list": "/api/v1/events",
     "events.view": "/api/v1/events/{id}",
+    "fields.profile_info": "/api/v1/profiles/{id}/info",
     "files.list": "/api/v1/files",
     "files.view": "/api/v1/files/{id}",
     "groups.list": "/api/v1/groups",

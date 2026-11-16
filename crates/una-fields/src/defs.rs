@@ -297,6 +297,35 @@ impl FieldDef {
     pub fn shown_in(&self, display: FieldDisplay) -> bool {
         self.displays.contains(&display)
     }
+
+    /// The audience a value with `stored` has now. Where its owner may
+    /// choose, the one stored with the value; otherwise the field's default
+    /// as it is now, whatever was stored when the value was written: a site
+    /// that makes a field's audience fixed, or changes a fixed one, decides
+    /// for every value it already has.
+    pub fn audience_of(&self, stored: FieldAudience) -> FieldAudience {
+        if self.audience_choosable {
+            stored
+        } else {
+            self.audience_default
+        }
+    }
+
+    /// Whether a value with `stored` may be searched for now: the field is
+    /// searchable and the value's audience (by [`Self::audience_of`]) lets
+    /// anyone signed in see it, so a search can't reveal what its owner or
+    /// the site hid. `profile_field_values.searchable` is this as it was
+    /// when the value was written, and goes stale either way when the
+    /// definition changes. The definition's current state wins: search by
+    /// field (slice F6) must ask this, and either rewrite the column when a
+    /// definition changes or not rely on it alone.
+    pub fn searchable_with(&self, stored: FieldAudience) -> bool {
+        self.searchable
+            && matches!(
+                self.audience_of(stored),
+                FieldAudience::Public | FieldAudience::Members
+            )
+    }
 }
 
 /// A list's values, in order and for lookups.
@@ -437,6 +466,47 @@ impl Definitions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a value's stored audience counts for, and whether it may be
+    /// searched for, follow the definition as it is now.
+    #[test]
+    fn the_definition_decides_a_values_audience_unless_its_owner_may_choose() {
+        use FieldAudience as A;
+        let def = |choosable: bool, default: A, searchable: bool| FieldDef {
+            id: Id::from_raw(1),
+            form: FieldForm::Person,
+            name: "city".into(),
+            field_type: FieldType::Text,
+            list: None,
+            rules: FieldRules::default(),
+            pattern: None,
+            required: false,
+            unique: false,
+            displays: Vec::new(),
+            visible_to: Vec::new(),
+            audience_default: default,
+            audience_choosable: choosable,
+            searchable,
+            position: 0,
+            module: "custom".into(),
+        };
+        let chosen = def(true, A::Public, true);
+        assert_eq!(chosen.audience_of(A::Friends), A::Friends);
+        assert!(!chosen.searchable_with(A::Friends));
+        assert!(chosen.searchable_with(A::Members));
+        let fixed = def(false, A::Private, true);
+        assert_eq!(fixed.audience_of(A::Public), A::Private);
+        assert!(
+            !fixed.searchable_with(A::Public),
+            "stored public, private now"
+        );
+        let opened = def(false, A::Public, true);
+        assert!(
+            opened.searchable_with(A::Private),
+            "stored private, public now"
+        );
+        assert!(!def(false, A::Public, false).searchable_with(A::Public));
+    }
 
     fn rules(json: serde_json::Value) -> Result<FieldRules, String> {
         serde_json::from_value(json).map_err(|e| e.to_string())

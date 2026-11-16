@@ -103,6 +103,7 @@ The `cache` label is one of:
 | `identity.sessions` | Signed-in sessions: who is asking and what they may do (`cache.sessions_seconds`) |
 | `content.viewers` | A signed-in requester's standing by acting profile (`cache.sessions_seconds`) |
 | `identity.profiles` | Profiles (`cache.items_seconds`, as the rest) |
+| `fields.profile_values` | Each profile's field values |
 | `content.cards` | Feed cards of the kinds every viewer sees the same way |
 | `media.items` | Items' media |
 | `social.links` | Items' link previews |

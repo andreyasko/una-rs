@@ -217,6 +217,19 @@ impl IdentitySettings {
     }
 }
 
+/// The roles an account has the moment it signs up, before its email is
+/// confirmed or its profile approved: what its sign-up may set, and what
+/// the sign-up form offers.
+pub fn new_account_roles(settings: &IdentitySettings) -> una_acl::RoleSet {
+    una_acl::Standing {
+        signed_in: true,
+        require_verified_email: settings.require_verified_email,
+        profile_pending: !settings.auto_approve_profiles,
+        ..Default::default()
+    }
+    .roles()
+}
+
 /// Secrets the identity module needs at runtime.
 pub(crate) struct Identity {
     pub(crate) keys: crypto::Keys,

@@ -11,7 +11,14 @@ use sqlx::PgPool;
 use una_testkit::{Auth, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
-    TestApp::new(pool, vec![Arc::new(una_fields::FieldsModule)]).await
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_fields::FieldsModule),
+        ],
+    )
+    .await
 }
 
 async fn fields(app: &TestApp, kind: &str) -> Vec<Value> {

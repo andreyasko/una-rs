@@ -14,7 +14,14 @@ use una_acl::{Acl, Grant};
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
-    let app = TestApp::new(pool, vec![Arc::new(una_fields::FieldsModule)]).await;
+    let app = TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_fields::FieldsModule),
+        ],
+    )
+    .await;
     // Ages are counted on the server's today, which tests set.
     app.clock
         .set(Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap());
@@ -1419,4 +1426,110 @@ async fn profiles_swapping_unique_values_at_once_wait_for_each_other(pool: PgPoo
             Some(y.as_str())
         );
     }
+}
+
+/// Choosing who sees a field that has no value is refused by name rather
+/// than dropped: there is no value for the audience to go with, and
+/// nothing else in the write is kept.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_audience_alone_needs_a_value_to_go_with(pool: PgPool) {
+    let app = app(&pool).await;
+    define(
+        &app,
+        &pool,
+        &[
+            Def {
+                choosable: true,
+                ..Def::new("city", "text")
+            },
+            Def {
+                choosable: true,
+                ..Def::new("motto", "text")
+            },
+        ],
+    )
+    .await;
+    let ana = app.member("ana").await;
+    let text = |v: &str| json!({ "type": "text", "value": v });
+    let reply = edit(
+        &app,
+        &ana,
+        ana.profile_id,
+        json!([
+            { "field": "motto", "value": text("hi") },
+            { "field": "city", "audience": "friends" },
+        ]),
+    )
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(
+        problems(&reply),
+        pairs(&[("fields.city.audience", "no_value")])
+    );
+    assert!(rows(&pool, ana.profile_id).await.is_empty());
+
+    // With a value there, the audience alone changes it.
+    let reply = edit(
+        &app,
+        &ana,
+        ana.profile_id,
+        json!([{ "field": "city", "value": text("Lyon") }]),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = edit(
+        &app,
+        &ana,
+        ana.profile_id,
+        json!([{ "field": "city", "audience": "friends" }]),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(rows(&pool, ana.profile_id).await[0].audience, "friends");
+    // Refused whatever else the write does: city's value is cleared in
+    // it, but motto still has none, so neither change is kept.
+    let reply = edit(
+        &app,
+        &ana,
+        ana.profile_id,
+        json!([{ "field": "city", "value": null }, { "field": "motto", "audience": "members" }]),
+    )
+    .await;
+    assert_eq!(
+        problems(&reply),
+        pairs(&[("fields.motto.audience", "no_value")])
+    );
+    assert_eq!(
+        rows(&pool, ana.profile_id).await.len(),
+        1,
+        "nothing changed"
+    );
+
+    // A new profile has no values, so an audience alone is refused there too.
+    let reply = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            json!({
+                "email": "cleo@example.com",
+                "password": "a long passphrase",
+                "display_name": "Cleo",
+                "client": "native",
+                "fields": [
+                    { "field": "gender", "value": { "type": "select", "value": "1" } },
+                    { "field": "birthday", "value": { "type": "date", "value": "1990-01-02" } },
+                    { "field": "city", "audience": "friends" },
+                ],
+            }),
+        )
+        .await;
+    assert_eq!(
+        problems(&reply),
+        pairs(&[("fields.city.audience", "no_value")])
+    );
 }

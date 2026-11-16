@@ -19,6 +19,8 @@ async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> Tes
         Arc::new(una_layout::LayoutModule),
         Arc::new(una_graph::GraphModule),
         Arc::new(una_content::ContentModule),
+        // The starting site's profile page shows a profile's fields.
+        Arc::new(una_fields::FieldsModule),
         Arc::new(una_social::SocialModule),
         Arc::new(una_media::MediaModule),
         Arc::new(una_realtime::RealtimeModule),
@@ -565,11 +567,17 @@ async fn forms_describe_request_bodies(pool: PgPool) {
     );
     assert_eq!(
         form["fields"][2],
-        json!({ "field": "body_html", "widget": "rich_text", "options": null, "accept": null, "link": null })
+        json!({
+            "field": "body_html", "widget": "rich_text", "options": null, "accept": null, "link": null,
+            "label_key": null, "audience": null, "entry": null, "when": null,
+        })
     );
     assert_eq!(
         form["fields"][5],
-        json!({ "field": "category_id", "widget": "select", "options": "/posts/categories", "accept": null, "link": null })
+        json!({
+            "field": "category_id", "widget": "select", "options": "/posts/categories", "accept": null,
+            "link": null, "label_key": null, "audience": null, "entry": null, "when": null,
+        })
     );
     assert_eq!(
         app.get("/api/v1/forms/posts.new", &Auth::None).await.body["allowed"],

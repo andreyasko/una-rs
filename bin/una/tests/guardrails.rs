@@ -1010,6 +1010,96 @@ async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool)
     check_budgets(&app, &pool, false).await;
 }
 
+/// A route answering one item's details, with its query budget per viewer
+/// as [`Budget`]'s: what it costs with the caches on and off.
+struct ItemBudget {
+    operation: &'static str,
+    viewer: As,
+    path: fn(&World) -> String,
+    warm: i64,
+    cold: i64,
+}
+
+const ITEM_BUDGETS: &[ItemBudget] = &[
+    // A guest's needs no relation; the profile and its values are kept.
+    ItemBudget {
+        operation: "getProfileInfo",
+        viewer: As::Guest,
+        path: |w| format!("/api/v1/profiles/{}/info", w.ana_profile),
+        warm: 0,
+        cold: 2,
+    },
+    // A member's relation to the owner is one query; cold, their session too.
+    ItemBudget {
+        operation: "getProfileInfo",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/profiles/{}/info", w.ana_profile),
+        warm: 1,
+        cold: 4,
+    },
+];
+
+/// Fields ana's information shows, for [`ITEM_BUDGETS`].
+async fn seed_profile_fields(app: &TestApp, world: &World) {
+    ok(
+        app,
+        app.patch(
+            &format!("/api/v1/profiles/{}", world.ana_profile),
+            &world.ana.auth,
+            json!({ "fields": [
+                { "field": "gender", "value": { "type": "select", "value": "2" } },
+                { "field": "birthday", "value": { "type": "date", "value": "1990-04-05" } },
+            ] }),
+        )
+        .await,
+        "profile fields",
+    )
+    .await;
+}
+
+async fn check_item_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
+    let world = seed(app, pool).await;
+    seed_profile_fields(app, &world).await;
+    let mut failures = Vec::new();
+    for budget in ITEM_BUDGETS {
+        let path = (budget.path)(&world);
+        let auth = world.auth(budget.viewer);
+        let first = app.get(&path, &auth).await;
+        assert_eq!(first.status, StatusCode::OK, "{path}: {}", first.body);
+        assert!(
+            !first.body["fields"].as_array().unwrap().is_empty(),
+            "{}: seed values it shows",
+            budget.operation
+        );
+        let (_, statements) = app.statements(|| app.get(&path, &auth)).await;
+        let queries: i64 = statements.iter().map(|(_, calls)| calls).sum();
+        let allowed = if warm { budget.warm } else { budget.cold };
+        if queries > allowed {
+            failures.push(format!(
+                "{} as {:?}: {queries} queries, budget {allowed}: {statements:#?}",
+                budget.operation, budget.viewer
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn item_routes_cost_their_budget_with_caches(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    check_item_budgets(&app, &pool, true).await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn item_routes_cost_their_budget_without_caches(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |config| {
+        config.cache.sessions_seconds = 0;
+        config.cache.items_seconds = 0;
+    })
+    .await;
+    check_item_budgets(&app, &pool, false).await;
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn kept_cards_have_the_triggers_that_keep_them_current(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;

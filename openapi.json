@@ -19718,6 +19718,78 @@
         ]
       }
     },
+    "/profiles/{id}/info": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "A profile's information: its fields' values the viewer may see, as\nUNA's `getProfileInfo`, with typed values and catalog keys for labels\ninstead of translated text. Each value has its own audience (public,\nmembers, followers, friends or only its owner); a field may also be\nlimited to some roles. A viewer either profile blocks sees none.",
+        "operationId": "getProfileInfo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileInfo"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/profiles/{id}/mute": {
       "post": {
         "tags": [
@@ -21702,6 +21774,27 @@
           "context",
           "private"
         ]
+      },
+      "AudienceHint": {
+        "type": "object",
+        "description": "Who may see a field's value, chosen with the field: the value's\n`audience` (UNA's per-field privacy). An edit form's current choice is\nin `values` under `<field>.audience`.",
+        "required": [
+          "default",
+          "choices"
+        ],
+        "properties": {
+          "default": {
+            "type": "string",
+            "description": "What a value has unless its owner chooses otherwise."
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What may be chosen, each worded by the catalog's `form.audience.<value>`."
+          }
+        }
       },
       "AuditEntry": {
         "type": "object",
@@ -23746,6 +23839,22 @@
           }
         }
       },
+      "FieldCondition": {
+        "type": "object",
+        "description": "Shows a field only while another field of the form has a value, and\nsends it only then: a new profile's fields depend on its kind.",
+        "required": [
+          "field",
+          "equals"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "equals": {
+            "type": "string"
+          }
+        }
+      },
       "FieldDisplay": {
         "type": "string",
         "description": "Where a field appears.",
@@ -23755,6 +23864,29 @@
           "info",
           "card"
         ]
+      },
+      "FieldEntry": {
+        "type": "object",
+        "description": "A field sent as one entry of an array of the body, rather than as a\nproperty of its own: `{ \"field\": name, \"value\": { \"type\": value_type, … },\n\"audience\": … }` in `list` (a profile's `fields`). The value object is\nthe field's value as its widget holds it, under `value`, or `values` for\na multi-choice field, `min` and `max` for a range and `value_html` for\nrich text; `null` clears it. A write's problems with it are under\n`<list>.<name>` (and `<list>.<name>.audience`), whatever the property's\nname: a client puts them on the shown field whose entry that is.",
+        "required": [
+          "list",
+          "name",
+          "value_type"
+        ],
+        "properties": {
+          "list": {
+            "type": "string",
+            "description": "The body's array the entry goes in."
+          },
+          "name": {
+            "type": "string",
+            "description": "What the entry names the field by."
+          },
+          "value_type": {
+            "type": "string",
+            "description": "The `type` its value is tagged with."
+          }
+        }
       },
       "FieldError": {
         "type": "object",
@@ -23786,7 +23918,11 @@
           "widget",
           "options",
           "accept",
-          "link"
+          "link",
+          "label_key",
+          "audience",
+          "entry",
+          "when"
         ],
         "properties": {
           "field": {
@@ -23814,6 +23950,57 @@
               {
                 "$ref": "#/components/schemas/FieldLink",
                 "description": "A link drawn on the field's label line."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The catalog key of the field's label, for a field the site defined\n(`form.fields.<name>`); its help line is under `<label_key>.help`.\n`null`: the form's own words (`form.<form>.<field>`)."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "A value must be given while the field is shown. Fields without a\ncondition are also in the schema's `required`."
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormChoice"
+            },
+            "description": "The choices, in order, with their words, for a field whose choices\ncome with the form."
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AudienceHint",
+                "description": "The field's value has an audience the viewer may choose."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entry": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldEntry",
+                "description": "Sent as an entry of one of the body's arrays (see [`FieldEntry`])."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "when": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldCondition",
+                "description": "Shown only while another field has a value."
               },
               {
                 "type": "null"
@@ -24310,7 +24497,7 @@
           },
           "schema": {
             "type": "object",
-            "description": "JSON Schema of the request body; referenced types are in `$defs`."
+            "description": "JSON Schema of the request body; referenced types are in `$defs`.\nFields the site defines (profile fields) are properties of their own,\nnamed as their hint's `field`, which say what their `entry` holds."
           },
           "fields": {
             "type": "array",
@@ -24328,7 +24515,7 @@
               "object",
               "null"
             ],
-            "description": "The edited item's current values, for edit forms asked for with `id`."
+            "description": "The edited item's current values, for edit forms asked for with `id`.\nThe audience chosen for a field with an `audience` hint is under\n`<field>.audience`."
           },
           "label_style": {
             "$ref": "#/components/schemas/LabelStyle",
@@ -24355,6 +24542,23 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "FormChoice": {
+        "type": "object",
+        "description": "One choice of a field whose hint lists its choices, as the field's\nlist words it.",
+        "required": [
+          "value",
+          "label_key"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label_key": {
+            "type": "string",
+            "description": "The catalog key of its words."
           }
         }
       },
@@ -24680,6 +24884,48 @@
         "type": "string",
         "description": "An image served at a stable path, `/api/v1/images/{id}`, relative to the\nAPI's origin. Add `?size=thumb`, `medium` or `large` for a smaller copy.",
         "example": "/api/v1/images/1203897410298712064"
+      },
+      "InfoField": {
+        "type": "object",
+        "description": "One field's value in a profile's information.",
+        "required": [
+          "name",
+          "label_key",
+          "value",
+          "audience"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The field's name, as `GET /profiles/fields` lists it."
+          },
+          "label_key": {
+            "type": "string",
+            "description": "The catalog key of its label, `form.fields.<name>`."
+          },
+          "value": {
+            "$ref": "#/components/schemas/FieldValue",
+            "description": "The value, tagged with the field's type. Rich text is sanitized HTML\nin `value_html`; dates are `YYYY-MM-DD`."
+          },
+          "choice_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For choice fields, the catalog keys of the chosen values' words\n(`list.<list>.<value>`), in the value's order."
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldAudience",
+                "description": "Who may see the value: for its owner and staff; `null` for others."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "InvitationRequest": {
         "type": "object",
@@ -28820,6 +29066,26 @@
           }
         }
       },
+      "ProfileInfo": {
+        "type": "object",
+        "description": "What a profile's fields say, to one viewer.",
+        "required": [
+          "profile_id",
+          "fields"
+        ],
+        "properties": {
+          "profile_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InfoField"
+            },
+            "description": "The values the viewer may see of the fields shown in profiles'\ninformation, in the fields' order; fields without a value are left\nout. None for a viewer either profile blocks."
+          }
+        }
+      },
       "ProfileKind": {
         "type": "string",
         "enum": [
@@ -29285,6 +29551,9 @@
             "$ref": "#/components/schemas/EventsViewBlock"
           },
           {
+            "$ref": "#/components/schemas/FieldsProfileInfoBlock"
+          },
+          {
             "$ref": "#/components/schemas/FilesListBlock"
           },
           {
@@ -29383,6 +29652,7 @@
             "events.attendees": "#/components/schemas/EventsAttendeesBlock",
             "events.list": "#/components/schemas/EventsListBlock",
             "events.view": "#/components/schemas/EventsViewBlock",
+            "fields.profile_info": "#/components/schemas/FieldsProfileInfoBlock",
             "files.list": "#/components/schemas/FilesListBlock",
             "files.view": "#/components/schemas/FilesViewBlock",
             "groups.list": "#/components/schemas/GroupsListBlock",
@@ -30740,7 +31010,12 @@
           "number",
           "toggle",
           "date_time",
+          "date",
           "select",
+          "radio",
+          "multi_select",
+          "checkboxes",
+          "range",
           "media",
           "context",
           "poll",
@@ -31818,6 +32093,104 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Event"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockError",
+                "description": "Set instead of `data` when the endpoint failed; the rest of the page\nis unaffected."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "design": {
+            "$ref": "#/components/schemas/BlockDesign",
+            "description": "How it's drawn per screen (Studio's Pages builder)."
+          }
+        }
+      },
+      "FieldsProfileInfoBlock": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "paged",
+          "design",
+          "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
+          "endpoint",
+          "data",
+          "error"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fields.profile_info"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path the data came from, starting with `/api/v1` and with its\nquery; for paged blocks, fetch more by adding `cursor`."
+          },
+          "paged": {
+            "type": "boolean"
+          },
+          "data": {
+            "description": "The endpoint's response body: the block's first page.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProfileInfo"
               },
               {
                 "type": "null"
@@ -36274,6 +36647,10 @@
     },
     "identity.profile": {
       "endpoint": "/profiles/{id}",
+      "paged": false
+    },
+    "fields.profile_info": {
+      "endpoint": "/profiles/{id}/info",
       "paged": false
     },
     "social.comments": {

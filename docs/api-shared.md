@@ -78,6 +78,30 @@ media, `version` and `viewer`, and:
 
 To do: nothing from the agreement.
 
+## Profile information
+
+`GET /profiles/{id}/info` has v2's path and operationId
+(`getProfileInfo`), but not its shape. v2 answers `{fields: [{name, label,
+value, datetime}]}` with the label and the value as display text in the
+viewer's language, as UNA's view form draws them. una-rs answers
+`ProfileInfo`, `{profile_id, fields: [InfoField]}`, with what a client
+needs to word and format them itself:
+
+- `label_key` (`form.fields.<name>`) instead of `label`: the server sends
+  no translated prose, so clients word labels from the catalog
+  (`GET /i18n/{locale}`), which carries a site's own labels too.
+- `value` typed and tagged with the field's type, as writes send it
+  (`FieldValue`: `{ "type": "date", "value": "1990-04-01" }`, a choice's
+  value with its words' keys in `choice_keys`, rich text as `value_html`),
+  instead of display text. A date in `value` stands for v2's `datetime`.
+- `audience`: who may see each value, for the owner and staff only.
+
+What a viewer sees is decided the same way on both: the field's role
+limit (UNA's `visible_for_levels`) and the value's own privacy (UNA's
+per-field privacy, here the audiences `public`, `members`, `followers`,
+`friends` and `private`). A client written for one shape needs an adapter
+for the other.
+
 ## Badges on profiles
 
 The embedded and full `Profile` have an optional `badges` array of

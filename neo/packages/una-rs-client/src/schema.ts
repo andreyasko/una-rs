@@ -6214,6 +6214,10 @@ export interface components {
             };
             illustration: boolean;
             sign_in: boolean;
+            /**
+             * @description The link to create an account: off too while the `identity`
+             *     settings don't let people register.
+             */
             sign_up: boolean;
         };
         /** @description The splash's words in one language. */

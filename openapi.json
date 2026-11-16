@@ -29498,7 +29498,8 @@
             "type": "boolean"
           },
           "sign_up": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The link to create an account: off too while the `identity`\nsettings don't let people register."
           }
         }
       },

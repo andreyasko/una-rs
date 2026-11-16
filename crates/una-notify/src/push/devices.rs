@@ -18,6 +18,7 @@ use una_kernel::{AppState, PushService};
 use utoipa::ToSchema;
 
 use super::Pusher;
+use super::webpush::{Refused, Subscription};
 
 /// The longest token taken: FCM's are a few hundred characters, and this
 /// leaves room for a web push subscription while the unique index on
@@ -30,7 +31,11 @@ pub struct RegisterPushDevice {
     /// One of the services discovery lists (`push.providers`).
     pub provider: PushService,
     /// The provider's token for this device: APNs's device token in hex,
-    /// FCM's registration token.
+    /// FCM's registration token, OneSignal's subscription id, or for
+    /// `webpush` the browser's subscription as JSON (`JSON.stringify` of its
+    /// `PushSubscription`: `{"endpoint", "keys": {"p256dh", "auth"}}`), whose
+    /// endpoint must be a push service the site allows. At most 2048
+    /// characters.
     pub token: String,
     /// The app registering it: a bundle id or package name.
     #[serde(default)]
@@ -41,27 +46,87 @@ pub struct RegisterPushDevice {
     pub locale: Option<String>,
 }
 
-fn check_token(provider: PushService, token: &str) -> Result<(), FieldError> {
+fn invalid_token() -> FieldError {
+    FieldError::new(
+        "token",
+        "invalid_token",
+        "That isn't a token of this provider.",
+    )
+}
+
+/// Why a token isn't taken.
+enum Refusal {
+    /// Something about the token, answered with the form's other problems.
+    Field(FieldError),
+    /// A web push service whose name didn't resolve: maybe in a moment.
+    Unreachable,
+}
+
+impl From<FieldError> for Refusal {
+    fn from(e: FieldError) -> Self {
+        Self::Field(e)
+    }
+}
+
+/// The token as it's kept, if it's one of `provider`'s. A web push
+/// subscription must be a point on the curve, and point to a push service
+/// the site allows, at a public address.
+async fn check_token(
+    pusher: &Pusher,
+    provider: PushService,
+    token: &str,
+) -> Result<String, Refusal> {
+    if token.len() > MAX_TOKEN {
+        return Err(invalid_token().into());
+    }
     let ok = match provider {
         // Hex, 32 bytes today; Apple says it may grow.
         PushService::Apns => {
             (16..=200).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_hexdigit())
         }
         PushService::Fcm => {
-            (1..=MAX_TOKEN).contains(&token.len())
+            !token.is_empty()
                 && token
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':' | b'.'))
         }
+        PushService::Onesignal => super::onesignal::is_uuid(token),
+        PushService::Webpush => {
+            let subscription = Subscription::parse(token).ok_or_else(invalid_token)?;
+            let refused = |message: &str| FieldError::new("token", "endpoint_not_allowed", message);
+            let policy = pusher.webpush_policy();
+            let url = policy
+                .check(&subscription.endpoint)
+                .map_err(|why| match why {
+                    Refused::HostNotAllowed => {
+                        refused("This site doesn't send to that push service.")
+                    }
+                    Refused::NotPublic => {
+                        refused("That push service isn't on the public internet.")
+                    }
+                    _ => refused("A subscription's endpoint is an https URL on the usual port."),
+                })?;
+            match policy.resolve(&url).await {
+                Ok(_) => {}
+                Err(Refused::Unresolved) => return Err(Refusal::Unreachable),
+                Err(_) => {
+                    return Err(refused("That push service isn't on the public internet.").into());
+                }
+            }
+            let kept = subscription.token();
+            if kept.len() > MAX_TOKEN {
+                return Err(invalid_token().into());
+            }
+            return Ok(kept);
+        }
     };
     if ok {
-        Ok(())
+        Ok(match provider {
+            PushService::Onesignal => token.to_ascii_lowercase(),
+            _ => token.to_owned(),
+        })
     } else {
-        Err(FieldError::new(
-            "token",
-            "invalid_token",
-            "That isn't a token of this provider.",
-        ))
+        Err(invalid_token().into())
     }
 }
 
@@ -83,7 +148,9 @@ fn check_app(app: &str) -> Result<(), FieldError> {
 
 /// Registers the device this session runs on for push notifications, or
 /// registers it again (a token already registered, by this session or
-/// another, moves to this one and this account). A session keeps one
+/// another, moves to this one and this account). A web push service whose
+/// name doesn't resolve right now is `503 push_service_unreachable`, worth
+/// trying again. A session keeps one
 /// device per provider: the one it registered before is replaced. An
 /// account keeps `push.max_devices` (10 by default): registering one more
 /// removes those registered or sent to longest ago. The device is removed
@@ -109,10 +176,27 @@ pub(crate) async fn register(
             "This site doesn't send push notifications through this provider.",
         ));
     }
-    let token = request.token.trim();
-    if let Err(e) = check_token(request.provider, token) {
-        errors.push(e);
-    }
+    let token = match check_token(
+        &state.ext::<Pusher>(),
+        request.provider,
+        request.token.trim(),
+    )
+    .await
+    {
+        Ok(token) => token,
+        Err(Refusal::Field(e)) => {
+            errors.push(e);
+            String::new()
+        }
+        // Not the token's fault: the client tries again.
+        Err(Refusal::Unreachable) => {
+            return Err(Error::Unavailable {
+                reason: "push_service_unreachable",
+            }
+            .into());
+        }
+    };
+    let token = token.as_str();
     let app = request
         .app
         .as_deref()

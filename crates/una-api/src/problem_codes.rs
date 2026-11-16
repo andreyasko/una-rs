@@ -71,6 +71,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "profile_limit",
     "profile_required",
     "provider_in_use",
+    "push_service_unreachable",
     "quota_used_up",
     "rate_limited",
     "registration_closed",

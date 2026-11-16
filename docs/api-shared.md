@@ -206,7 +206,9 @@ As UNA's notifications cron with its `delivery_timeout`:
 ## Push notifications
 
 UNA pushed through OneSignal or WonderPush, matched to people by a tag the
-client set, in English. una-rs talks to APNs and FCM itself:
+client set, in English. una-rs talks to APNs, FCM, OneSignal (by
+subscription id, for apps built with its SDK) and browsers' push services
+(Web Push) itself:
 
 - A signed-in session registers the device it runs on (`POST
   /me/push-devices`) with a service discovery lists (`push.providers`)
@@ -238,3 +240,30 @@ client set, in English. una-rs talks to APNs and FCM itself:
   transaction; that job queues one per device.
 - The services' credentials are configuration (`[push]` in `una.toml` and
   the environment), never settings.
+- An app registers again each time its token or subscription changes
+  (a new APNs or FCM token, a OneSignal subscription id that changed, a
+  browser that subscribed again): the old one is replaced, and the server
+  learns of a dead one only when a push to it is refused.
+- A browser registers its `PushSubscription` as JSON with provider
+  `webpush`, after subscribing with the VAPID public key discovery states
+  (`push.vapid_public_key`). Its key must be a point on P-256. Its endpoint
+  must be `https` on a push service the site allows (`push.webpush_hosts`:
+  Google's, Mozilla's, Apple's and Microsoft's by default) and on a public
+  address, checked when it's registered and on every connection the
+  server makes to it. A name that doesn't resolve at registration is `503
+  push_service_unreachable`, worth trying again. The endpoint is kept as
+  its URL writes itself (host in small letters, no `:443`), so a
+  subscription is one device however it was written.
+- The push is encrypted for the browser (RFC 8291) and its JSON has
+  `title`, `body`, `badge`, `tag` (the notification's id) and `data`,
+  within the 3993 bytes every push service takes: a long body is
+  shortened, then the title, with an ellipsis. Its `Topic` replaces an
+  earlier one about the same notification that hasn't arrived yet.
+- A subscription that can't be used any more is removed: `404` or `410`,
+  or an endpoint the site no longer allows. A refusal of the push (`400`,
+  `401`, `403`, `413`, as when the browser subscribed with another VAPID
+  key) counts against it, three in a row removing it.
+- OneSignal is sent the text in the device's language and English, the
+  data, the badge (`ios_badgeCount`) and the notification's id as
+  `collapse_id`. A subscription id OneSignal calls invalid is removed; one
+  it says isn't subscribed counts against the device.

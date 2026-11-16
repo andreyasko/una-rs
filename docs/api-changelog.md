@@ -274,7 +274,7 @@ before, and by reading the commits between them.
   blocked by.
 - New: push devices. `POST /me/push-devices` (`registerPushDevice`)
   registers the device the session runs on: `provider` (`PushService`,
-  `apns` or `fcm`, one of those discovery lists), the provider's `token`,
+  `apns`, `fcm`, `onesignal` or `webpush`, one of those discovery lists), the provider's `token`,
   and optionally `app` (bundle id or package name) and `locale` (the
   language its pushes are worded in; the account's otherwise). It answers
   the `PushDevice` (`id`, `provider`, `app`, `locale`, `created_at`,
@@ -319,6 +319,28 @@ before, and by reading the commits between them.
   from, and `una_kernel::PushInfo` what discovery states;
   `una_notify::push::Pusher` sends, and with `transport = "capture"` keeps
   what it sent (`captured`), as the test kit configures it.
+- New: push through OneSignal and to browsers. `PushService` has
+  `onesignal` (the token is the OneSignal subscription id, a UUID) and
+  `webpush` (the token is the browser's `PushSubscription` as JSON,
+  `{"endpoint", "keys": {"p256dh", "auth"}}`). A web push endpoint must be
+  `https` on a push service the site allows and on a public address,
+  otherwise `422 invalid_input` with `endpoint_not_allowed` under `token`;
+  a key that isn't a P-256 point is `invalid_token`; a push service whose
+  name doesn't resolve right now is `503 push_service_unreachable` (new
+  code), worth trying again. The endpoint is kept in its canonical form,
+  so one subscription written two ways is one device.
+  `DiscoveryPush` has `vapid_public_key`, the key a browser subscribes with
+  (base64url), or `null`. A browser's push is encrypted for it (RFC 8291)
+  and its JSON has `title`, `body`, `badge`, `tag` and `data`, the body
+  and then the title shortened to fit 3993 bytes. Apps register again
+  whenever their token or subscription changes.
+- Module API (sites built outside this repository): `[push]` has
+  `onesignal_app_id`, `onesignal_api_key`, `onesignal_api_key_path` and
+  `onesignal_url`, and `vapid_private_key`, `vapid_private_key_path`,
+  `vapid_subject`, `webpush_hosts` and
+  `webpush_allow_private_networks`. `una_kernel::PushInfo` has
+  `vapid_public_key`. `una_kernel::outbound::resolve` tells a failed lookup
+  from a private answer.
 
 ## 0.6.0 (16 November 2026)
 

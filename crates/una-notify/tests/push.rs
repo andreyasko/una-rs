@@ -571,7 +571,10 @@ async fn registering_is_for_signed_in_accounts_and_enabled_providers(pool: PgPoo
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     // Discovery says what registration takes.
     let discovery = app.get("/api/v1/system/discovery", &Auth::None).await.body;
-    assert_eq!(discovery["push"], json!({ "providers": ["apns"] }));
+    assert_eq!(
+        discovery["push"],
+        json!({ "providers": ["apns"], "vapid_public_key": null })
+    );
 
     let guest = app
         .post(
@@ -619,4 +622,178 @@ async fn registering_is_for_signed_in_accounts_and_enabled_providers(pool: PgPoo
         app.delete(&uri, &ana.auth).await.status,
         StatusCode::NOT_FOUND
     );
+}
+
+/// A browser's subscription to `endpoint`, with a key on the curve.
+fn subscription(endpoint: &str) -> String {
+    use aws_lc_rs::agreement::{ECDH_P256, PrivateKey};
+    let key = PrivateKey::generate(&ECDH_P256).unwrap();
+    subscription_with(endpoint, key.compute_public_key().unwrap().as_ref())
+}
+
+fn subscription_with(endpoint: &str, p256dh: &[u8]) -> String {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    json!({ "endpoint": endpoint, "keys": { "p256dh": b64.encode(p256dh), "auth": b64.encode([9_u8; 16]) } })
+        .to_string()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_follow_is_pushed_to_onesignal_and_web_push_devices(pool: PgPool) {
+    let app = app_with(&pool, |config| {
+        config.sections.insert(
+            "push".into(),
+            json!({
+                "transport": "capture",
+                "providers": ["onesignal", "webpush"],
+                // A push service on this machine, for the test.
+                "webpush_hosts": ["localhost"],
+                "webpush_allow_private_networks": true,
+            }),
+        );
+    })
+    .await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let endpoint = "https://localhost/push/abc";
+    register(
+        &app,
+        &ana,
+        json!({ "provider": "webpush", "token": subscription(endpoint) }),
+    )
+    .await;
+    register(
+        &app,
+        &ana,
+        json!({ "provider": "onesignal", "token": "8f3e1d2c-4b5a-4c6d-8e7f-901a2b3c4d5e" }),
+    )
+    .await;
+    follow(&app, &bob, &ana).await;
+    let sent = pushes(&app);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    let mut providers: Vec<&str> = sent.iter().map(|p| p.provider.as_str()).collect();
+    providers.sort_unstable();
+    assert_eq!(providers, ["onesignal", "webpush"]);
+    for push in &sent {
+        assert_eq!(push.message.body, "bob started following you");
+    }
+    // The same subscription written another way is the same device.
+    let again = subscription("https://LOCALHOST:443/push/abc");
+    let token: Value = serde_json::from_str(&again).unwrap();
+    let mut token = token;
+    token["keys"] = serde_json::from_str::<Value>(
+        &sent
+            .iter()
+            .find(|p| p.provider.as_str() == "webpush")
+            .unwrap()
+            .token,
+    )
+    .unwrap()["keys"]
+        .clone();
+    let first: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM push_devices WHERE provider = 'webpush'")
+            .fetch_all(app.state().db().rw())
+            .await
+            .unwrap();
+    let id = register(
+        &app,
+        &ana,
+        json!({ "provider": "webpush", "token": token.to_string() }),
+    )
+    .await;
+    assert_eq!(first, [id["id"].as_str().unwrap().parse::<i64>().unwrap()]);
+    // The subscription is kept the one way, whatever order it came in.
+    let webpush = sent
+        .iter()
+        .find(|p| p.provider.as_str() == "webpush")
+        .unwrap();
+    let kept: Value = serde_json::from_str(&webpush.token).unwrap();
+    assert_eq!(kept["endpoint"], endpoint);
+    assert!(kept.get("expirationTime").is_none());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_subscription_must_point_to_an_allowed_public_push_service(pool: PgPool) {
+    let app = app_with(&pool, |config| {
+        let mut hosts: Vec<Value> = [
+            "fcm.googleapis.com",
+            "updates.push.services.mozilla.com",
+            "*.push.apple.com",
+            "*.notify.windows.com",
+        ]
+        .into_iter()
+        .map(Value::from)
+        .collect();
+        // Allowed by name, but on this machine: still refused, since
+        // private networks are not allowed (the default).
+        hosts.push("localhost".into());
+        // Allowed, but no such name: maybe in a moment.
+        hosts.push("no-such-push-service.invalid".into());
+        config.sections.insert(
+            "push".into(),
+            json!({ "transport": "capture", "providers": ["webpush", "onesignal"], "webpush_hosts": hosts }),
+        );
+    })
+    .await;
+    let ana = app.member("ana").await;
+    for (token, code) in [
+        (subscription("https://push.example.net/abc"), "endpoint_not_allowed"),
+        (subscription("https://localhost/abc"), "endpoint_not_allowed"),
+        (subscription("http://fcm.googleapis.com/fcm/send/abc"), "endpoint_not_allowed"),
+        (subscription("https://fcm.googleapis.com:8443/fcm/send/abc"), "endpoint_not_allowed"),
+        (
+            subscription(&format!("https://fcm.googleapis.com/{}", "a".repeat(2048))),
+            "invalid_token",
+        ),
+        (
+            json!({ "endpoint": "https://fcm.googleapis.com/x", "keys": { "p256dh": "AAAA", "auth": "AAAA" } }).to_string(),
+            "invalid_token",
+        ),
+        ("not json".to_owned(), "invalid_token"),
+        // 65 bytes that start as a point does, but aren't one on the curve.
+        (
+            subscription_with("https://fcm.googleapis.com/fcm/send/abc", &{
+                let mut point = vec![4_u8];
+                point.extend([7_u8; 64]);
+                point
+            }),
+            "invalid_token",
+        ),
+        // A host written with its final dot: one way to write each host.
+        (
+            subscription("https://fcm.googleapis.com./fcm/send/abc"),
+            "endpoint_not_allowed",
+        ),
+    ] {
+        let reply = app
+            .post(DEVICES, &ana.auth, json!({ "provider": "webpush", "token": token }))
+            .await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{token}");
+        assert_eq!(reply.body["errors"][0]["field"], "token");
+        assert_eq!(reply.body["errors"][0]["code"], code, "{token}");
+    }
+    // A name that doesn't resolve now isn't the token's fault: try again.
+    let reply = app
+        .post(
+            DEVICES,
+            &ana.auth,
+            json!({ "provider": "webpush", "token": subscription("https://no-such-push-service.invalid/abc") }),
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.code(), Some("push_service_unreachable"));
+    // A OneSignal subscription id is a UUID.
+    let reply = app
+        .post(
+            DEVICES,
+            &ana.auth,
+            json!({ "provider": "onesignal", "token": "not-a-uuid" }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(device_count(&app).await, 0);
 }

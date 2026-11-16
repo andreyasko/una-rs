@@ -10,6 +10,11 @@ use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair,
+    RSA_PKCS1_2048_8192_SHA256, RsaKeyPair, UnparsedPublicKey,
+};
 use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -18,11 +23,6 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::{Request, Response, Version};
 use hyper_util::rt::{TokioExecutor, TokioIo};
-use ring::rand::SystemRandom;
-use ring::signature::{
-    ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair,
-    RSA_PKCS1_2048_8192_SHA256, RsaKeyPair, UnparsedPublicKey,
-};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Id;
@@ -166,8 +166,7 @@ fn pem(label: &str, der: &[u8]) -> String {
 fn apns_key() -> (String, Vec<u8>) {
     let rng = SystemRandom::new();
     let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
-    let pair =
-        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
+    let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref()).unwrap();
     (
         pem("PRIVATE KEY", pkcs8.as_ref()),
         pair.public_key().as_ref().to_vec(),
@@ -540,7 +539,7 @@ async fn fcm_is_sent_with_an_access_token_kept_until_it_expires(pool: PgPool) {
     )
     .unwrap();
     let (header, claims) = verified(&form["assertion"], |signed, signature| {
-        UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, pair.public().as_ref())
+        UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, pair.public_key().as_ref())
             .verify(signed, signature)
             .expect("signed with the service account's key");
     });
@@ -649,6 +648,390 @@ async fn fcm_counts_refusals_of_the_token_only(pool: PgPool) {
     }
 }
 
+const ONESIGNAL_APP: &str = "1dd608f2-c6a1-11e3-851d-000c2940e62c";
+const SUBSCRIPTION: &str = "8F3E1D2C-4B5A-4C6D-8E7F-901A2B3C4D5E";
+
+async fn onesignal_app(pool: &PgPool, service: &Arc<Service>) -> TestApp {
+    let base = serve(service.clone()).await;
+    app(
+        pool,
+        json!({
+            "transport": "send",
+            "per_minute": 1000,
+            "providers": ["onesignal"],
+            "onesignal_url": base,
+            "onesignal_app_id": ONESIGNAL_APP,
+            "onesignal_api_key": "os_v2_app_testkey",
+        }),
+    )
+    .await
+}
+
+async fn register_with(app: &TestApp, member: &Member, body: Value) -> Id {
+    let reply = app
+        .post("/api/v1/me/push-devices", &member.auth, body)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    serde_json::from_value(reply.body["id"].clone()).unwrap()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn onesignal_is_sent_to_the_subscription_and_learns_when_it_is_gone(pool: PgPool) {
+    let service = Arc::new(Service::default());
+    let app = onesignal_app(&pool, &service).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let device = register_with(
+        &app,
+        &ana,
+        json!({ "provider": "onesignal", "token": SUBSCRIPTION, "locale": "pt-BR" }),
+    )
+    .await;
+    follow(&app, &bob, &ana).await;
+
+    let seen = service.seen();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    let request = &seen[0];
+    assert_eq!(request.path, "/notifications");
+    assert_eq!(request.header("authorization"), "Key os_v2_app_testkey");
+    let id = notification_id(&app, ana.profile_id).await;
+    let subscription = SUBSCRIPTION.to_ascii_lowercase();
+    assert_eq!(
+        request.json(),
+        json!({
+            "app_id": ONESIGNAL_APP,
+            "target_channel": "push",
+            "include_subscription_ids": [subscription],
+            "headings": { "en": "New follower", "pt": "New follower" },
+            "contents": { "en": "bob started following you", "pt": "bob started following you" },
+            "data": {
+                "kind": "graph.followed",
+                "notification_id": id,
+                "path": format!("/profiles/{}", bob.profile_id),
+                "profile_id": ana.profile_id.to_string(),
+            },
+            "collapse_id": id,
+            "ios_badgeType": "SetTo",
+            "ios_badgeCount": 1,
+        })
+    );
+
+    // Our app id or key, OneSignal failing: tried again, the device kept.
+    let ours: [(u16, Value); 2] = [
+        (
+            400,
+            json!({ "errors": ["app_id not found. You may be missing a Content-Type: application/json header."] }),
+        ),
+        (500, json!("<html>Internal Server Error</html>")),
+    ];
+    for (n, (status, body)) in ours.into_iter().enumerate() {
+        service.answer_next(status, body, Vec::new());
+        let fan = app.member(&format!("fan{n}")).await;
+        follow(&app, &fan, &ana).await;
+        assert_eq!(failures(&app, device).await, Some(0), "after {status}");
+        let errors = errored(&app).await;
+        assert_eq!(errors.len(), 1, "after {status}: {errors:?}");
+        assert!(errors[0].contains("OneSignal refused"), "{}", errors[0]);
+        assert!(!errors[0].contains("os_v2_app_testkey"), "{}", errors[0]);
+        forget_retries(&app).await;
+    }
+    // Busy: tried later.
+    service.answer_next(
+        429,
+        json!({ "errors": ["Rate limit exceeded"] }),
+        vec![("retry-after", "90")],
+    );
+    let cyd = app.member("cyd").await;
+    follow(&app, &cyd, &ana).await;
+    let attempt: i64 = sqlx::query_scalar(
+        "SELECT (payload->>'attempt')::bigint FROM jobs WHERE kind = 'notify.push'",
+    )
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap();
+    assert_eq!(attempt, 1);
+    forget_retries(&app).await;
+
+    // The subscription is gone: removed.
+    service.answer_next(
+        200,
+        json!({ "id": "", "errors": { "invalid_player_ids": [subscription] } }),
+        Vec::new(),
+    );
+    let dan = app.member("dan").await;
+    follow(&app, &dan, &ana).await;
+    assert_eq!(failures(&app, device).await, None);
+
+    // One OneSignal says isn't subscribed (notifications off for now, or
+    // the wrong app id) counts against the device, which stays.
+    let device = register_with(
+        &app,
+        &ana,
+        json!({ "provider": "onesignal", "token": SUBSCRIPTION }),
+    )
+    .await;
+    service.answer_next(
+        200,
+        json!({ "id": "", "errors": ["All included players are not subscribed"] }),
+        Vec::new(),
+    );
+    let eve = app.member("eve").await;
+    follow(&app, &eve, &ana).await;
+    assert_eq!(failures(&app, device).await, Some(1));
+    assert_eq!(service.seen().len(), 6);
+}
+
+/// A browser's subscription keys: its ECDH key and its auth secret.
+struct Browser {
+    key: aws_lc_rs::agreement::PrivateKey,
+    public: Vec<u8>,
+    auth: [u8; 16],
+}
+
+impl Browser {
+    fn new() -> Self {
+        let key =
+            aws_lc_rs::agreement::PrivateKey::generate(&aws_lc_rs::agreement::ECDH_P256).unwrap();
+        let public = key.compute_public_key().unwrap().as_ref().to_vec();
+        let mut auth = [0_u8; 16];
+        aws_lc_rs::rand::fill(&mut auth).unwrap();
+        Self { key, public, auth }
+    }
+
+    fn subscription(&self, endpoint: &str) -> String {
+        json!({
+            "endpoint": endpoint,
+            "expirationTime": null,
+            "keys": {
+                "p256dh": URL_SAFE_NO_PAD.encode(&self.public),
+                "auth": URL_SAFE_NO_PAD.encode(self.auth),
+            },
+        })
+        .to_string()
+    }
+
+    /// What the service worker reads: the body decrypted as RFC 8291 says
+    /// a browser does.
+    fn decrypt(&self, body: &[u8]) -> Value {
+        use aws_lc_rs::{aead, agreement, hkdf};
+        struct Len(usize);
+        impl hkdf::KeyType for Len {
+            fn len(&self) -> usize {
+                self.0
+            }
+        }
+        let expand = |prk: &hkdf::Prk, info: &[&[u8]], len: usize| -> Vec<u8> {
+            let mut out = vec![0; len];
+            prk.expand(info, Len(len)).unwrap().fill(&mut out).unwrap();
+            out
+        };
+        let salt = &body[..16];
+        assert_eq!(u32::from_be_bytes(body[16..20].try_into().unwrap()), 4096);
+        let id_len = body[20] as usize;
+        let as_public = &body[21..21 + id_len];
+        let mut record = body[21 + id_len..].to_vec();
+        let secret = agreement::agree(
+            &self.key,
+            agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, as_public),
+            (),
+            |s| Ok(s.to_vec()),
+        )
+        .unwrap();
+        let prk_key = hkdf::Salt::new(hkdf::HKDF_SHA256, &self.auth).extract(&secret);
+        let ikm = expand(&prk_key, &[b"WebPush: info\0", &self.public, as_public], 32);
+        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, salt).extract(&ikm);
+        let cek = expand(&prk, &[b"Content-Encoding: aes128gcm\0"], 16);
+        let nonce = expand(&prk, &[b"Content-Encoding: nonce\0"], 12);
+        let key = aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_128_GCM, &cek).unwrap());
+        let plain = key
+            .open_in_place(
+                aead::Nonce::try_assume_unique_for_key(&nonce).unwrap(),
+                aead::Aad::empty(),
+                &mut record,
+            )
+            .unwrap();
+        // The last record ends with 2, after any padding of zeros.
+        let end = plain.iter().rposition(|b| *b != 0).unwrap();
+        assert_eq!(plain[end], 2);
+        serde_json::from_slice(&plain[..end]).unwrap()
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn web_push_is_encrypted_for_the_browser_and_signed_with_vapid(pool: PgPool) {
+    let service = Arc::new(Service::default());
+    let base = serve(service.clone()).await;
+    // A VAPID key as web push tools print it: the private scalar.
+    let mut scalar = [0_u8; 32];
+    aws_lc_rs::rand::fill(&mut scalar).unwrap();
+    let app = app(
+        &pool,
+        json!({
+            "transport": "send",
+            "per_minute": 1000,
+            "providers": ["webpush"],
+            "vapid_private_key": URL_SAFE_NO_PAD.encode(scalar),
+            "vapid_subject": "mailto:push@example.com",
+            // The stand-in, on this machine, over plain HTTP.
+            "webpush_hosts": ["127.0.0.1"],
+            "webpush_allow_private_networks": true,
+        }),
+    )
+    .await;
+    let discovery = app
+        .get("/api/v1/system/discovery", &una_testkit::Auth::None)
+        .await
+        .body;
+    assert_eq!(discovery["push"]["providers"], json!(["webpush"]));
+    let vapid = discovery["push"]["vapid_public_key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(URL_SAFE_NO_PAD.decode(&vapid).unwrap().len(), 65);
+
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let browser = Browser::new();
+    let device = register_with(
+        &app,
+        &ana,
+        json!({ "provider": "webpush", "token": browser.subscription(&format!("{base}/push/sub-1")) }),
+    )
+    .await;
+    follow(&app, &bob, &ana).await;
+
+    let seen = service.seen();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    let request = &seen[0];
+    assert_eq!(request.path, "/push/sub-1");
+    let id = notification_id(&app, ana.profile_id).await;
+    assert_eq!(request.header("ttl"), "86400");
+    assert_eq!(request.header("urgency"), "normal");
+    assert_eq!(request.header("content-encoding"), "aes128gcm");
+    assert_eq!(
+        request.header("topic"),
+        URL_SAFE_NO_PAD.encode(id.parse::<i64>().unwrap().to_be_bytes())
+    );
+    // `vapid t=<JWT>, k=<public key>`, the key the one discovery states.
+    let authorization = request.header("authorization");
+    let (t, k) = authorization
+        .strip_prefix("vapid t=")
+        .and_then(|rest| rest.split_once(", k="))
+        .unwrap();
+    assert_eq!(k, vapid);
+    let public = URL_SAFE_NO_PAD.decode(k).unwrap();
+    let (header, claims) = verified(t, |signed, signature| {
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &public)
+            .verify(signed, signature)
+            .expect("signed with the VAPID key");
+    });
+    assert_eq!(header["alg"], "ES256");
+    assert_eq!(claims["aud"], base);
+    assert_eq!(claims["sub"], "mailto:push@example.com");
+    let left = claims["exp"].as_i64().unwrap() - chrono::Utc::now().timestamp();
+    assert!(left > 0 && left <= 24 * 3600, "{left}");
+
+    assert_eq!(
+        browser.decrypt(&request.body),
+        json!({
+            "title": "New follower",
+            "body": "bob started following you",
+            "badge": 1,
+            "tag": id,
+            "data": {
+                "kind": "graph.followed",
+                "notification_id": id,
+                "path": format!("/profiles/{}", bob.profile_id),
+                "profile_id": ana.profile_id.to_string(),
+            },
+        })
+    );
+
+    // Refused three times in a row (another VAPID key, say): removed.
+    for n in 0..3 {
+        service.answer_next(403, json!(""), Vec::new());
+        let fan = app.member(&format!("fan{n}")).await;
+        follow(&app, &fan, &ana).await;
+        let expected = (n < 2).then_some(n + 1);
+        assert_eq!(failures(&app, device).await, expected, "after {n}");
+        assert!(errored(&app).await.is_empty());
+    }
+    assert_eq!(service.seen().len(), 4);
+
+    // The subscription expired: removed.
+    let device = register_with(
+        &app,
+        &ana,
+        json!({ "provider": "webpush", "token": browser.subscription(&format!("{base}/push/sub-1")) }),
+    )
+    .await;
+    service.answer_next(410, json!(""), Vec::new());
+    let dan = app.member("dan").await;
+    follow(&app, &dan, &ana).await;
+    assert_eq!(failures(&app, device).await, None);
+    assert_eq!(service.seen().len(), 5);
+
+    // An endpoint the site doesn't allow (any more) removes its device
+    // when it's sent to, and nothing is asked of it.
+    let other = Browser::new();
+    let off_list = other.subscription(&base.replace("127.0.0.1", "localhost"));
+    sqlx::query(
+        "INSERT INTO push_devices (id, account_id, session_id, provider, token)
+         SELECT 1, account_id, id, 'webpush', $1 FROM sessions WHERE account_id = $2 LIMIT 1",
+    )
+    .bind(&off_list)
+    .bind(ana.account_id.get())
+    .execute(app.state().db().rw())
+    .await
+    .unwrap();
+    let eve = app.member("eve").await;
+    follow(&app, &eve, &ana).await;
+    assert_eq!(service.seen().len(), 5);
+    assert!(errored(&app).await.is_empty());
+    assert_eq!(failures(&app, Id::from_raw(1)).await, None);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn web_push_never_connects_to_a_private_address(pool: PgPool) {
+    let mut scalar = [0_u8; 32];
+    aws_lc_rs::rand::fill(&mut scalar).unwrap();
+    // `localhost` is allowed by name, and private networks are not (the
+    // default): the client's resolver refuses what it resolves to.
+    let app = app(
+        &pool,
+        json!({
+            "transport": "send",
+            "per_minute": 1000,
+            "providers": ["webpush"],
+            "vapid_private_key": URL_SAFE_NO_PAD.encode(scalar),
+            "vapid_subject": "mailto:push@example.com",
+            "webpush_hosts": ["localhost"],
+        }),
+    )
+    .await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    // As if its name had pointed elsewhere when it was registered.
+    let browser = Browser::new();
+    sqlx::query(
+        "INSERT INTO push_devices (id, account_id, session_id, provider, token)
+         SELECT 1, account_id, id, 'webpush', $1 FROM sessions WHERE account_id = $2 LIMIT 1",
+    )
+    .bind(browser.subscription("https://localhost/push/sub-1"))
+    .bind(ana.account_id.get())
+    .execute(app.state().db().rw())
+    .await
+    .unwrap();
+    follow(&app, &bob, &ana).await;
+    let errors = errored(&app).await;
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].contains("address was refused: NotPublic"),
+        "{}",
+        errors[0]
+    );
+    assert!(!errors[0].contains("/push/sub-1"), "{}", errors[0]);
+    // Not the device's fault: it stays.
+    assert_eq!(failures(&app, Id::from_raw(1)).await, Some(0));
+}
+
 fn form_urlencoded(body: &[u8]) -> HashMap<String, String> {
     let body = std::str::from_utf8(body).unwrap();
     body.split('&')
@@ -724,13 +1107,95 @@ fn a_server_without_its_credentials_refuses_to_start() {
     let text = format!("{bad:#} {bad:?}");
     assert!(!text.contains("secret-secret"), "{text}");
 
+    // OneSignal: an app id and a key; Web Push: a VAPID key and subject.
+    for (push, needs) in [
+        (
+            json!({ "transport": "send", "providers": ["onesignal"], "onesignal_app_id": ONESIGNAL_APP }),
+            "push.onesignal_api_key",
+        ),
+        (
+            json!({ "transport": "send", "providers": ["onesignal"], "onesignal_app_id": "app", "onesignal_api_key": "k" }),
+            "push.onesignal_app_id",
+        ),
+        (
+            json!({ "transport": "send", "providers": ["webpush"], "vapid_subject": "mailto:a@example.com" }),
+            "push.vapid_private_key",
+        ),
+        (
+            json!({ "transport": "send", "providers": ["webpush"], "vapid_private_key": URL_SAFE_NO_PAD.encode([5_u8; 32]), "vapid_subject": "a@example.com" }),
+            "push.vapid_subject",
+        ),
+    ] {
+        let refused = Pusher::new(&config(push), Environment::Test).err().unwrap();
+        assert!(format!("{refused:#}").contains(needs), "{refused:#}");
+    }
+    // A VAPID key that isn't one stops even a server that only logs, since
+    // discovery would state it; and it isn't quoted.
+    let bad = Pusher::new(
+        &config(json!({ "providers": ["webpush"], "vapid_private_key": "c2VjcmV0LXZhcGlk" })),
+        Environment::Test,
+    )
+    .err()
+    .unwrap();
+    let text = format!("{bad:#} {bad:?}");
+    assert!(text.contains("push.vapid_private_key"), "{text}");
+    assert!(!text.contains("c2VjcmV0LXZhcGlk"), "{text}");
+
+    // Without web push, a VAPID key is neither read nor stated.
+    let off = config(json!({ "providers": ["apns"], "vapid_private_key": "c2VjcmV0LXZhcGlk" }));
+    assert!(Pusher::new(&off, Environment::Test).is_ok());
+    assert_eq!(
+        una_notify::push::webpush::vapid_public_key(&off).unwrap(),
+        None
+    );
+
+    // Keys may be files: the VAPID key, as OpenSSL writes an EC key (its
+    // parameters first), and OneSignal's.
+    let dir = std::env::temp_dir().join(format!("una-push-keys-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ec = aws_lc_rs::agreement::PrivateKey::generate(&aws_lc_rs::agreement::ECDH_P256).unwrap();
+    let sec1: aws_lc_rs::encoding::EcPrivateKeyRfc5915Der<'static> =
+        aws_lc_rs::encoding::AsDer::as_der(&ec).unwrap();
+    let vapid = dir.join("vapid.pem");
+    std::fs::write(
+        &vapid,
+        format!(
+            "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n{}",
+            pem("EC PRIVATE KEY", sec1.as_ref())
+        ),
+    )
+    .unwrap();
+    let onesignal = dir.join("onesignal.key");
+    std::fs::write(&onesignal, "os_v2_app_fromfile\n").unwrap();
+    let from_files = config(json!({
+        "transport": "send",
+        "providers": ["webpush", "onesignal"],
+        "vapid_private_key_path": vapid,
+        "vapid_subject": "https://example.com/contact",
+        "onesignal_app_id": ONESIGNAL_APP,
+        "onesignal_api_key_path": onesignal,
+    }));
+    let pusher = Pusher::new(&from_files, Environment::Test).unwrap();
+    assert_eq!(
+        pusher.vapid_public_key().unwrap(),
+        URL_SAFE_NO_PAD.encode(ec.compute_public_key().unwrap().as_ref())
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
     // And the configuration never prints its keys.
     let shown = format!(
         "{:?}",
-        config(json!({ "apns_key": "the-key", "fcm_service_account": "the-account" }))
+        config(
+            json!({ "apns_key": "the-key", "fcm_service_account": "the-account",
+                       "onesignal_api_key": "the-onesignal-key", "vapid_private_key": "the-vapid-key" })
+        )
     );
-    assert!(
-        !shown.contains("the-key") && !shown.contains("the-account"),
-        "{shown}"
-    );
+    for secret in [
+        "the-key",
+        "the-account",
+        "the-onesignal-key",
+        "the-vapid-key",
+    ] {
+        assert!(!shown.contains(secret), "{shown}");
+    }
 }

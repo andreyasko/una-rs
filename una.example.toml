@@ -121,10 +121,12 @@ from = "UNA <no-reply@localhost>"
 # capture (tests).
 transport = "log"
 # The services devices may register with and pushes go out through: "apns"
-# (Apple) and "fcm" (Firebase). Discovery lists them. With transport = "send"
-# each needs its credentials below, or the server refuses to start. Keys come
-# from files or from the environment (UNA_PUSH__APNS_KEY,
-# UNA_PUSH__FCM_SERVICE_ACCOUNT); they are never logged and never settings.
+# (Apple), "fcm" (Firebase), "onesignal" and "webpush" (browsers). Discovery
+# lists them. With transport = "send" each needs its credentials below, or
+# the server refuses to start. Keys come from files or from the environment
+# (UNA_PUSH__APNS_KEY, UNA_PUSH__FCM_SERVICE_ACCOUNT,
+# UNA_PUSH__ONESIGNAL_API_KEY, UNA_PUSH__VAPID_PRIVATE_KEY); they are never
+# logged and never settings.
 providers = []
 per_minute = 10                # the most pushes one device is sent in a minute; more are dropped
 max_devices = 10               # the most devices one account keeps; one more removes those used longest ago
@@ -143,6 +145,25 @@ apns_sandbox = false
 # fcm_service_account = "{...}"       # or the key itself, from UNA_PUSH__FCM_SERVICE_ACCOUNT
 # fcm_url = "http://127.0.0.1:8444"   # another address than Google's, for tests
 # fcm_token_url = "http://127.0.0.1:8444/token"  # another token endpoint than the service account's, for tests
+# The OneSignal app. It must be the app's own: with another, OneSignal calls
+# every subscription id invalid, and each device is removed.
+# onesignal_app_id = "1dd608f2-c6a1-11e3-851d-000c2940e62c"
+# onesignal_api_key = "os_v2_app_..."  # its REST API key, from UNA_PUSH__ONESIGNAL_API_KEY
+# onesignal_api_key_path = "/etc/una/onesignal.key"  # or a file holding it
+# onesignal_url = "http://127.0.0.1:8445"  # another address than OneSignal's, for tests
+# The VAPID key browsers' pushes are signed with: PEM, or the private key in
+# base64url as `npx web-push generate-vapid-keys` prints it. From
+# UNA_PUSH__VAPID_PRIVATE_KEY. Discovery states its public key.
+# vapid_private_key = "..."
+# vapid_private_key_path = "/etc/una/vapid.pem"  # or a file holding it (OpenSSL's EC key PEM is fine)
+# vapid_subject = "mailto:admin@example.com"  # who push services may contact: mailto: or https:
+# The hosts a browser's subscription may point to: a name, or "*." and a
+# domain for any name under it. Endpoints are https on port 443, and on public
+# addresses, checked when they're registered and again when they're sent to.
+# A host taken off the list removes the devices subscribed with it, as each
+# is next sent to.
+webpush_hosts = ["fcm.googleapis.com", "updates.push.services.mozilla.com", "*.push.apple.com", "*.notify.windows.com"]
+webpush_allow_private_networks = false  # only for tests and closed installations: endpoints on private addresses, any port, plain http
 
 [media]
 backend = "local"              # local | s3 (any S3-compatible service)

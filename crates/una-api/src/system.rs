@@ -142,6 +142,10 @@ pub struct DiscoveryPush {
     /// a device registers with (`POST /me/push-devices`); empty when it
     /// sends none.
     pub providers: Vec<PushService>,
+    /// The server's VAPID public key (base64url, the uncompressed P-256
+    /// point), which a browser passes as `applicationServerKey` when it
+    /// subscribes for `webpush`; `null` without one.
+    pub vapid_public_key: Option<String>,
 }
 
 /// What a client reads first: the API prefixes this server speaks, its
@@ -178,11 +182,15 @@ async fn discovery(State(state): State<AppState>) -> Json<Discovery> {
             })
             .collect(),
         realtime,
-        push: DiscoveryPush {
-            providers: state
-                .try_ext::<PushInfo>()
-                .map(|p| p.services.clone())
-                .unwrap_or_default(),
+        push: {
+            let info = state.try_ext::<PushInfo>();
+            DiscoveryPush {
+                providers: info
+                    .as_ref()
+                    .map(|p| p.services.clone())
+                    .unwrap_or_default(),
+                vapid_public_key: info.and_then(|p| p.vapid_public_key.clone()),
+            }
         },
         min_client: state.settings().get::<ClientSettings>().min.clone(),
     })

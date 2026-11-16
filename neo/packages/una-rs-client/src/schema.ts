@@ -2815,7 +2815,9 @@ export interface paths {
         /**
          * Registers the device this session runs on for push notifications, or
          *     registers it again (a token already registered, by this session or
-         *     another, moves to this one and this account). A session keeps one
+         *     another, moves to this one and this account). A web push service whose
+         *     name doesn't resolve right now is `503 push_service_unreachable`, worth
+         *     trying again. A session keeps one
          *     device per provider: the one it registered before is replaced. An
          *     account keeps `push.max_devices` (10 by default): registering one more
          *     removes those registered or sent to longest ago. The device is removed
@@ -4554,6 +4556,12 @@ export interface components {
              *     sends none.
              */
             providers: components["schemas"]["PushService"][];
+            /**
+             * @description The server's VAPID public key (base64url, the uncompressed P-256
+             *     point), which a browser passes as `applicationServerKey` when it
+             *     subscribes for `webpush`; `null` without one.
+             */
+            vapid_public_key: string | null;
         };
         DiscoveryRealtime: {
             /** @description The socket's full path, for example `/api/v1/realtime`. */
@@ -6361,7 +6369,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_value_taken" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unsupported_media_type" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_value_taken" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unsupported_media_type" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -6471,7 +6479,7 @@ export interface components {
          * @description A service that delivers push notifications to devices.
          * @enum {string}
          */
-        PushService: "apns" | "fcm";
+        PushService: "apns" | "fcm" | "onesignal" | "webpush";
         QueueState: {
             /** Format: int64 */
             jobs_waiting: number;
@@ -6561,7 +6569,11 @@ export interface components {
             provider: components["schemas"]["PushService"];
             /**
              * @description The provider's token for this device: APNs's device token in hex,
-             *     FCM's registration token.
+             *     FCM's registration token, OneSignal's subscription id, or for
+             *     `webpush` the browser's subscription as JSON (`JSON.stringify` of its
+             *     `PushSubscription`: `{"endpoint", "keys": {"p256dh", "auth"}}`), whose
+             *     endpoint must be a push service the site allows. At most 2048
+             *     characters.
              */
             token: string;
             /** @description The app registering it: a bundle id or package name. */

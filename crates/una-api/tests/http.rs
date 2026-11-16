@@ -341,7 +341,10 @@ async fn discovery_names_the_prefix_and_version(pool: PgPool) {
     assert_eq!(body["server"], una_api::VERSION);
     assert!(body["realtime"].is_null());
     // Nothing sends push without the notify module.
-    assert_eq!(body["push"], json!({ "providers": [] }));
+    assert_eq!(
+        body["push"],
+        json!({ "providers": [], "vapid_public_key": null })
+    );
     assert_eq!(body["min_client"], json!({}));
     assert_eq!(
         body["modules"],

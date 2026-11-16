@@ -64,12 +64,21 @@ impl Module for NotifyModule {
         r.extension(|state: AppState| async move {
             let config: push::PushConfig = state.config().section("push")?;
             let mut services = Vec::new();
-            for service in config.providers {
-                if !services.contains(&service) {
-                    services.push(service);
+            for service in &config.providers {
+                if !services.contains(service) {
+                    services.push(*service);
                 }
             }
-            Ok(una_kernel::PushInfo { services })
+            // A browser subscribes with the VAPID public key.
+            let vapid_public_key = if services.contains(&una_kernel::PushService::Webpush) {
+                push::webpush::vapid_public_key(&config)?
+            } else {
+                None
+            };
+            Ok(una_kernel::PushInfo {
+                services,
+                vapid_public_key,
+            })
         });
         r.job::<email::SendEmails>();
         r.job::<push::send::FanOut>();

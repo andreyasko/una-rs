@@ -19,10 +19,14 @@ mod apns;
 pub(crate) mod devices;
 mod fcm;
 mod jwt;
+mod onesignal;
 pub(crate) mod send;
+pub mod webpush;
 
 pub use apns::Apns;
 pub use fcm::Fcm;
+pub use onesignal::OneSignal;
+pub use webpush::{Subscription, WebPush, WebPushPolicy};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -47,9 +51,12 @@ pub enum PushTransport {
     Capture,
 }
 
-/// The `[push]` configuration section. The keys and files are secrets:
-/// give them through the environment (`UNA_PUSH__APNS_KEY`,
-/// `UNA_PUSH__FCM_SERVICE_ACCOUNT`) or as paths to files.
+/// The `[push]` configuration section. The keys are secrets: give each
+/// through the environment (`UNA_PUSH__APNS_KEY`,
+/// `UNA_PUSH__FCM_SERVICE_ACCOUNT`, `UNA_PUSH__ONESIGNAL_API_KEY`,
+/// `UNA_PUSH__VAPID_PRIVATE_KEY`) or as the path of a file holding it
+/// (`apns_key_path`, `fcm_service_account_path`, `onesignal_api_key_path`,
+/// `vapid_private_key_path`).
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PushConfig {
@@ -86,6 +93,28 @@ pub struct PushConfig {
     /// Another address to get access tokens from than the service
     /// account's. For tests.
     pub fcm_token_url: Option<String>,
+    /// The OneSignal app the subscriptions belong to.
+    pub onesignal_app_id: Option<String>,
+    /// The app's REST API key.
+    pub onesignal_api_key: Option<String>,
+    /// A file holding it, in place of the key.
+    pub onesignal_api_key_path: Option<String>,
+    /// Another address for OneSignal than its own. For tests.
+    pub onesignal_url: Option<String>,
+    /// The server's VAPID key: PEM (PKCS#8 or SEC1), or the 32-byte private
+    /// scalar in base64url as web push tools print it.
+    pub vapid_private_key: Option<String>,
+    /// A file holding it, in place of the key.
+    pub vapid_private_key_path: Option<String>,
+    /// Who push services may contact about this server's pushes: a
+    /// `mailto:` or `https:` URL.
+    pub vapid_subject: Option<String>,
+    /// The hosts a browser's subscription endpoint may be on, exact or
+    /// `*.` and a domain for any name under it.
+    pub webpush_hosts: Vec<String>,
+    /// Lets endpoints be on private addresses, on any port and over plain
+    /// HTTP. Only for tests and closed installations.
+    pub webpush_allow_private_networks: bool,
 }
 
 impl Default for PushConfig {
@@ -107,6 +136,18 @@ impl Default for PushConfig {
             fcm_service_account: None,
             fcm_url: None,
             fcm_token_url: None,
+            onesignal_app_id: None,
+            onesignal_api_key: None,
+            onesignal_api_key_path: None,
+            onesignal_url: None,
+            vapid_private_key: None,
+            vapid_private_key_path: None,
+            vapid_subject: None,
+            webpush_hosts: webpush::DEFAULT_HOSTS
+                .iter()
+                .map(|h| (*h).to_owned())
+                .collect(),
+            webpush_allow_private_networks: false,
         }
     }
 }
@@ -132,18 +173,40 @@ impl fmt::Debug for PushConfig {
             .field("fcm_service_account", &set(&self.fcm_service_account))
             .field("fcm_url", &self.fcm_url)
             .field("fcm_token_url", &self.fcm_token_url)
+            .field("onesignal_app_id", &self.onesignal_app_id)
+            .field("onesignal_api_key", &set(&self.onesignal_api_key))
+            .field("onesignal_api_key_path", &self.onesignal_api_key_path)
+            .field("onesignal_url", &self.onesignal_url)
+            .field("vapid_private_key", &set(&self.vapid_private_key))
+            .field("vapid_private_key_path", &self.vapid_private_key_path)
+            .field("vapid_subject", &self.vapid_subject)
+            .field("webpush_hosts", &self.webpush_hosts)
+            .field(
+                "webpush_allow_private_networks",
+                &self.webpush_allow_private_networks,
+            )
             .finish()
     }
 }
 
 /// A secret given inline or as a file, inline first.
 fn secret(inline: &Option<String>, path: &Option<String>, what: &str) -> anyhow::Result<String> {
+    optional_secret(inline, path, what)?
+        .with_context(|| format!("push.{what} or push.{what}_path is required to send through it"))
+}
+
+/// [`secret`], or `None` when neither is given.
+fn optional_secret(
+    inline: &Option<String>,
+    path: &Option<String>,
+    what: &str,
+) -> anyhow::Result<Option<String>> {
     match (inline, path) {
-        (Some(value), _) if !value.trim().is_empty() => Ok(value.clone()),
-        (_, Some(path)) => {
-            std::fs::read_to_string(path).with_context(|| format!("reading push.{what}_path"))
-        }
-        _ => anyhow::bail!("push.{what} or push.{what}_path is required to send through it"),
+        (Some(value), _) if !value.trim().is_empty() => Ok(Some(value.clone())),
+        (_, Some(path)) if !path.trim().is_empty() => std::fs::read_to_string(path)
+            .map(Some)
+            .with_context(|| format!("reading push.{what}_path")),
+        _ => Ok(None),
     }
 }
 
@@ -155,6 +218,8 @@ pub struct Device {
     pub token: String,
     /// The app that registered it.
     pub app: Option<String>,
+    /// The language its pushes are worded in.
+    pub locale: String,
 }
 
 impl fmt::Debug for Device {
@@ -162,6 +227,7 @@ impl fmt::Debug for Device {
         f.debug_struct("Device")
             .field("provider", &self.provider)
             .field("app", &self.app)
+            .field("locale", &self.locale)
             .finish_non_exhaustive()
     }
 }
@@ -196,6 +262,9 @@ pub enum Outcome {
     /// enough of them in a row. A refusal about anything else (our
     /// credentials or configuration, the provider failing) is an error.
     Failed,
+    /// Not sent, for nothing the device or the provider did: a push that
+    /// can't be made to fit. Logged, and not tried again.
+    Dropped,
 }
 
 /// Sends pushes through one service.
@@ -266,6 +335,8 @@ enum Transport {
     Send {
         apns: Option<Box<Apns>>,
         fcm: Option<Box<Fcm>>,
+        onesignal: Option<Box<OneSignal>>,
+        webpush: Option<Box<WebPush>>,
     },
 }
 
@@ -274,6 +345,8 @@ pub struct Pusher {
     services: Vec<PushService>,
     per_minute: u32,
     max_devices: u32,
+    webpush: WebPushPolicy,
+    vapid_public_key: Option<String>,
     transport: Transport,
 }
 
@@ -310,14 +383,36 @@ impl Pusher {
                     .then(|| Fcm::new(config).map(Box::new))
                     .transpose()
                     .context("push through FCM")?,
+                onesignal: services
+                    .contains(&PushService::Onesignal)
+                    .then(|| OneSignal::new(config).map(Box::new))
+                    .transpose()
+                    .context("push through OneSignal")?,
+                webpush: services
+                    .contains(&PushService::Webpush)
+                    .then(|| WebPush::new(config).map(Box::new))
+                    .transpose()
+                    .context("push through Web Push")?,
             },
         };
         Ok(Self {
             services,
             per_minute: config.per_minute,
             max_devices: config.max_devices.max(1),
+            webpush: WebPushPolicy::new(config),
+            vapid_public_key: webpush::vapid_public_key(config)?,
             transport,
         })
+    }
+
+    /// Where a browser's subscription may point.
+    pub fn webpush_policy(&self) -> &WebPushPolicy {
+        &self.webpush
+    }
+
+    /// The server's VAPID public key, base64url, when it has one.
+    pub fn vapid_public_key(&self) -> Option<&str> {
+        self.vapid_public_key.as_deref()
     }
 
     /// The services devices may register with.
@@ -351,7 +446,12 @@ impl Pusher {
         match &self.transport {
             Transport::Log(log) => log.send(device, msg).await,
             Transport::Capture(capture) => capture.send(device, msg).await,
-            Transport::Send { apns, fcm } => match device.provider {
+            Transport::Send {
+                apns,
+                fcm,
+                onesignal,
+                webpush,
+            } => match device.provider {
                 PushService::Apns => match apns {
                     Some(apns) => apns.send(device, msg).await,
                     None => anyhow::bail!("push through APNs isn't configured"),
@@ -359,6 +459,14 @@ impl Pusher {
                 PushService::Fcm => match fcm {
                     Some(fcm) => fcm.send(device, msg).await,
                     None => anyhow::bail!("push through FCM isn't configured"),
+                },
+                PushService::Onesignal => match onesignal {
+                    Some(onesignal) => onesignal.send(device, msg).await,
+                    None => anyhow::bail!("push through OneSignal isn't configured"),
+                },
+                PushService::Webpush => match webpush {
+                    Some(webpush) => webpush.send(device, msg).await,
+                    None => anyhow::bail!("push through Web Push isn't configured"),
                 },
             },
         }

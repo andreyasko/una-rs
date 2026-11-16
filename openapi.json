@@ -15962,7 +15962,7 @@
         "tags": [
           "notifications"
         ],
-        "summary": "Registers the device this session runs on for push notifications, or\nregisters it again (a token already registered, by this session or\nanother, moves to this one and this account). A session keeps one\ndevice per provider: the one it registered before is replaced. An\naccount keeps `push.max_devices` (10 by default): registering one more\nremoves those registered or sent to longest ago. The device is removed\nwhen the session is signed out or revoked.",
+        "summary": "Registers the device this session runs on for push notifications, or\nregisters it again (a token already registered, by this session or\nanother, moves to this one and this account). A web push service whose\nname doesn't resolve right now is `503 push_service_unreachable`, worth\ntrying again. A session keeps one\ndevice per provider: the one it registered before is replaced. An\naccount keeps `push.max_devices` (10 by default): registering one more\nremoves those registered or sent to longest ago. The device is removed\nwhen the session is signed out or revoked.",
         "operationId": "registerPushDevice",
         "requestBody": {
           "content": {
@@ -23659,7 +23659,8 @@
       "DiscoveryPush": {
         "type": "object",
         "required": [
-          "providers"
+          "providers",
+          "vapid_public_key"
         ],
         "properties": {
           "providers": {
@@ -23668,6 +23669,13 @@
               "$ref": "#/components/schemas/PushService"
             },
             "description": "The services this server delivers push notifications through, which\na device registers with (`POST /me/push-devices`); empty when it\nsends none."
+          },
+          "vapid_public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's VAPID public key (base64url, the uncompressed P-256\npoint), which a browser passes as `applicationServerKey` when it\nsubscribes for `webpush`; `null` without one."
           }
         }
       },
@@ -29703,6 +29711,7 @@
           "profile_limit",
           "profile_required",
           "provider_in_use",
+          "push_service_unreachable",
           "quota_used_up",
           "rate_limited",
           "registration_closed",
@@ -30033,7 +30042,9 @@
         "description": "A service that delivers push notifications to devices.",
         "enum": [
           "apns",
-          "fcm"
+          "fcm",
+          "onesignal",
+          "webpush"
         ]
       },
       "QueueState": {
@@ -30226,7 +30237,7 @@
           },
           "token": {
             "type": "string",
-            "description": "The provider's token for this device: APNs's device token in hex,\nFCM's registration token."
+            "description": "The provider's token for this device: APNs's device token in hex,\nFCM's registration token, OneSignal's subscription id, or for\n`webpush` the browser's subscription as JSON (`JSON.stringify` of its\n`PushSubscription`: `{\"endpoint\", \"keys\": {\"p256dh\", \"auth\"}}`), whose\nendpoint must be a push service the site allows. At most 2048\ncharacters."
           },
           "app": {
             "type": [

@@ -132,6 +132,7 @@ fn label(outcome: Outcome) -> &'static str {
         Outcome::InvalidToken => "invalid_token",
         Outcome::Retry(_) => "retry",
         Outcome::Failed => "failed",
+        Outcome::Dropped => "dropped",
     }
 }
 
@@ -248,6 +249,7 @@ impl SendPush {
             provider,
             token: target.token,
             app: target.app,
+            locale: target.locale.clone(),
         };
         let outcome = match pusher.send(&device, &message).await {
             Ok(outcome) => outcome,
@@ -288,6 +290,7 @@ impl SendPush {
                         .await?;
                 }
             }
+            Outcome::Dropped => {}
             Outcome::Failed => {
                 // The last refusal of enough in a row removes it; one before
                 // that counts.

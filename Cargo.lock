@@ -4612,6 +4612,7 @@ version = "0.6.0"
 dependencies = [
  "anyhow",
  "arc-swap",
+ "aws-lc-rs",
  "axum",
  "base64 0.23.1",
  "bytes",
@@ -4622,7 +4623,6 @@ dependencies = [
  "hyper-util",
  "metrics",
  "reqwest",
- "ring",
  "serde",
  "serde_json",
  "sha2 0.11.1",

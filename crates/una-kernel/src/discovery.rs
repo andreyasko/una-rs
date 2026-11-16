@@ -43,15 +43,22 @@ pub enum PushService {
     Apns,
     /// Firebase Cloud Messaging: Android apps, and others built on Firebase.
     Fcm,
+    /// OneSignal, by the subscription id its SDK gives the app.
+    Onesignal,
+    /// Web Push (RFC 8030) to a browser's subscription, signed with the
+    /// server's VAPID key.
+    Webpush,
 }
 
 impl PushService {
-    pub const ALL: [Self; 2] = [Self::Apns, Self::Fcm];
+    pub const ALL: [Self; 4] = [Self::Apns, Self::Fcm, Self::Onesignal, Self::Webpush];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Apns => "apns",
             Self::Fcm => "fcm",
+            Self::Onesignal => "onesignal",
+            Self::Webpush => "webpush",
         }
     }
 
@@ -66,4 +73,7 @@ impl PushService {
 #[derive(Debug, Clone, Default)]
 pub struct PushInfo {
     pub services: Vec<PushService>,
+    /// The server's VAPID public key, base64url of the uncompressed point,
+    /// which a browser subscribes with (`applicationServerKey`).
+    pub vapid_public_key: Option<String>,
 }

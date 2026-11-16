@@ -12,14 +12,37 @@ use anyhow::bail;
 /// with or without brackets). Unless `allow_private`, all of them must be
 /// public.
 pub async fn addrs(host: &str, port: u16, allow_private: bool) -> anyhow::Result<Vec<SocketAddr>> {
+    match resolve(host, port, allow_private).await {
+        Ok(addrs) => Ok(addrs),
+        Err(Refusal::Lookup) => bail!("no addresses"),
+        Err(Refusal::NotPublic) => bail!("not a public address"),
+    }
+}
+
+/// Why [`resolve`] gave no addresses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The name didn't resolve, now: worth asking again later.
+    Lookup,
+    /// It resolved to an address that isn't on the public internet.
+    NotPublic,
+}
+
+/// [`addrs`], telling a failed lookup from a private answer.
+pub async fn resolve(
+    host: &str,
+    port: u16,
+    allow_private: bool,
+) -> Result<Vec<SocketAddr>, Refusal> {
     let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.trim_matches(['[', ']']), port))
-        .await?
+        .await
+        .map_err(|_| Refusal::Lookup)?
         .collect();
     if addrs.is_empty() {
-        bail!("no addresses");
+        return Err(Refusal::Lookup);
     }
     if !allow_private && !addrs.iter().all(|a| is_public(a.ip())) {
-        bail!("not a public address");
+        return Err(Refusal::NotPublic);
     }
     Ok(addrs)
 }
@@ -96,5 +119,13 @@ mod tests {
         assert!(addrs("localhost", 80, false).await.is_err());
         assert!(addrs("[::1]", 80, false).await.is_err());
         assert!(addrs("127.0.0.1", 80, true).await.is_ok());
+        assert_eq!(
+            resolve("localhost", 80, false).await.err(),
+            Some(Refusal::NotPublic)
+        );
+        assert_eq!(
+            resolve("no-such-host.invalid", 80, false).await.err(),
+            Some(Refusal::Lookup)
+        );
     }
 }

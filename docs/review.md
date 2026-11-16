@@ -40,7 +40,7 @@ Now at **0.6**, tagged `v0.6.0`, with Phase 4 under way; the scores below are in
 | Aspect | Score | One line |
 |---|---|---|
 | Parity: stock UNA install | 7/10 | The fourteen stock modules are mostly there |
-| Parity: what NEO client sites run | 5.5/10 | About 60%: custom profile fields (definitions, values with an audience each, the info block, forms) and notification preferences, emails and push (APNs, FCM) are in; OneSignal, payments, the field builder in Studio and import of fields are missing |
+| Parity: what NEO client sites run | 5.5/10 | About 60%: custom profile fields (definitions, values with an audience each, the info block, forms) and notification preferences, emails and push (APNs, FCM, OneSignal, Web Push) are in; payments, the field builder in Studio and import of fields are missing |
 | Parity: full 95-module catalogue | 2/10 | About 20%; much of the rest is legacy or not planned |
 | Structure | 8/10 | Clean crate graph, one kernel, files split by concern, the long handlers over service functions; services not yet shared with jobs |
 | No duplicated systems | 8/10 | Kinds share their rules, listing, page loader, attachments, published event and helpers |
@@ -131,8 +131,9 @@ What blocks a real site from cutting over, in order:
    are no standard or custom fields and no forms builder, and the importer
    drops all field data and profile pictures.
 2. **Notifications outside the app.** Preferences, email and push through
-   APNs and FCM are in (Phase 4, N1 to N5); OneSignal, Web Push, message
-   notifications and the import of UNA's settings are not.
+   APNs, FCM, OneSignal and Web Push are in (Phase 4, N1 to N6); message
+   notifications, client registration and the import of UNA's settings are
+   not.
 3. **Payments and paid levels.** Roles, quotas and expiry exist; purchase does
    not. There is no payment code at all.
 4. **Importer holes.** Feed-post comments, reactions and media, post covers,
@@ -669,9 +670,10 @@ fields (definitions, values, `GET /profiles/{id}/info`, forms at runtime and
 NEO's widgets); N1 to N3 notification channels, preferences, HTML email
 with one-click unsubscribe, and notification emails held and batched. The
 splash and sign-in block were brought to UNA's latest design on the way.
-N4 and N5 (17 November): push devices registered per session and removed
-with it, APNs and FCM providers, delivery re-checked at send time and worded
-in the device's locale. Next: N6 (OneSignal and Web Push), F5 (field builder
+N4 to N6 (17 November): push devices registered per session and removed
+with it; APNs, FCM, OneSignal and Web Push (VAPID, RFC 8291, endpoints held
+to an allowlist and pinned to checked addresses); delivery re-checked at
+send time and worded in the device's locale. Next: F5 (field builder
 in Studio), F6 (search by field), F7 (import of fields), N7 and N8
 (messages, import of settings).
 

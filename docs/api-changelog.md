@@ -15,6 +15,43 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: profile privacy. A person or an organization has `visible_to` and
+  `contactable_by`, each `public` (the default), `members`, `followers`,
+  `friends` or `private`: `PATCH /profiles/{id}` and `POST /profiles`
+  take both, optional, and the forms `identity.profile` and
+  `identity.new_profile` offer them as selects (`form.identity.visible_to`,
+  `form.identity.contactable_by` and their choices in the catalog).
+  `Profile` gains `visible_to` and `restricted`: `restricted` copies
+  come without `about` and `cover`. Every embedded profile that isn't
+  public is `restricted`, for every viewer. `GET /profiles/{id}` and `GET
+  /profiles/by-handle/{handle}` still answer `200`: in full to a viewer
+  `visible_to` reaches (the owner and staff who may edit any profile
+  always), `restricted` to anyone else. `GET
+  /profiles/{id}/connections` gains `can_contact`. `GET
+  /profiles/{id}/editable` answers `EditableProfile`: `Profile` and
+  `contactable_by`, which no other read tells. See "Profile privacy" in
+  [api-shared.md](api-shared.md).
+- Changed: a profile that isn't public is closed to viewers its
+  `visible_to` doesn't reach. `GET /profiles/{id}/info`, `GET
+  /profiles/{id}/timeline`, `GET /profiles/{id}/followers`, `GET
+  /profiles/{id}/following` and `GET /profiles/{id}/friends` answer them
+  the new `403 profile_restricted` (guests too, never `401`); `GET
+  /profiles/{id}/connections` answers its counts as 0; `GET /people` and
+  `GET /search/profiles` leave out, for guests, every profile that isn't
+  public, and for anyone signed in the private ones that aren't theirs,
+  and a `where` condition matches only profiles open to the public, or to
+  members once signed in; `GET /layout/resolve` leaves out a block that
+  answers `profile_restricted` instead of carrying its error, and
+  answers such a profile's own page (the profile its path names) with
+  its `identity.profile` block alone; pages kept for guests are dropped
+  when a profile's `visible_to` changes. Profiles are `public`
+  until their owner says otherwise (or `una import` brings UNA's
+  `allow_view_to`), so nothing changes for a site until then.
+- Changed: `POST /conversations` and `POST /conversations/{id}/members`
+  answer the new `403 contact_restricted` when a profile named doesn't
+  take a conversation from the viewer (`contactable_by`). A direct
+  conversation that already exists is answered as before, and sending is
+  untouched.
 - New: email and push notifications of new private messages, the
   `messages.message` kind. It goes out by email and push only, on by
   default: `GET /me/notification-settings` offers it with its `email` and

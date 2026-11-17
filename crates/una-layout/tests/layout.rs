@@ -2002,3 +2002,509 @@ async fn nothing_leads_to_sign_up_while_registration_is_closed(pool: PgPool) {
         .await;
     assert_eq!(register.body["switch"]["links"][0]["path"], "/login");
 }
+
+/// A profile's page is all there for those its `visible_to` reaches, and
+/// for everyone else it is the profile's card alone, as UNA's private
+/// profile page: no blocks answered with refusals, and none of the blocks
+/// that list what the profile made. The change shows in the next page.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_private_profiles_page_is_its_card_alone(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let member = app.member("member").await;
+    let friend = app.member("friend").await;
+    for (who, whom) in [(&friend, &ana), (&ana, &friend)] {
+        let reply = app
+            .post(
+                &format!("/api/v1/profiles/{}/friend", whom.profile_id),
+                &who.auth,
+                json!({}),
+            )
+            .await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    }
+    let blocked = app.member("blocked").await;
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", blocked.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    let staff = app.member("staff").await;
+    app.grant(&staff, "moderator").await;
+    let said = app
+        .post(
+            "/api/v1/feed-posts",
+            &ana.auth,
+            json!({ "body_html": "<p>Hello</p>" }),
+        )
+        .await;
+    assert_eq!(said.status, StatusCode::CREATED, "{}", said.body);
+    let path = format!("/profiles/{}", ana.profile_id);
+    let set = |audience: &'static str| {
+        let (app, ana) = (&app, &ana);
+        async move {
+            let reply = app
+                .patch(
+                    &format!("/api/v1/profiles/{}", ana.profile_id),
+                    &ana.auth,
+                    json!({ "about": "Sails.", "visible_to": audience }),
+                )
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        }
+    };
+    let everything = [
+        "main/identity.profile",
+        "main/timeline.profile",
+        "side/fields.profile_info",
+        "side/photos.list",
+        "side/videos.list",
+    ];
+    let viewers: [(&str, &Auth, bool); 6] = [
+        ("guest", &Auth::None, false),
+        ("member", &member.auth, false),
+        ("blocked", &blocked.auth, false),
+        ("friend", &friend.auth, true),
+        ("owner", &ana.auth, true),
+        ("staff", &staff.auth, true),
+    ];
+
+    // Open to everyone: the whole page, for everyone.
+    set("public").await;
+    for (who, auth, _) in viewers {
+        let page = resolve(&app, auth, &path).await;
+        assert_eq!(page.status, StatusCode::OK, "{who}: {}", page.body);
+        assert_eq!(blocks(&page.body), everything, "{who}");
+        let card = block(&page.body, "identity.profile");
+        assert_eq!(card["data"]["restricted"], false, "{who}");
+        assert_eq!(card["data"]["about"], "Sails.", "{who}");
+    }
+
+    // For friends: at once, without a word to the caches.
+    set("friends").await;
+    for (who, auth, reached) in viewers {
+        let page = resolve(&app, auth, &path).await;
+        assert_eq!(page.status, StatusCode::OK, "{who}: {}", page.body);
+        let card = block(&page.body, "identity.profile");
+        assert!(card["error"].is_null(), "{who}: {card}");
+        assert_eq!(card["data"]["handle"], "ana", "{who}");
+        assert_eq!(card["data"]["restricted"], !reached, "{who}");
+        if reached {
+            assert_eq!(blocks(&page.body), everything, "{who}");
+            assert_eq!(card["data"]["about"], "Sails.", "{who}");
+            assert!(
+                block(&page.body, "timeline.profile")["error"].is_null(),
+                "{who}"
+            );
+        } else {
+            assert_eq!(blocks(&page.body), ["main/identity.profile"], "{who}");
+            assert_eq!(card["data"]["about"], "", "{who}");
+        }
+    }
+
+    // Open again, and the page is whole again.
+    set("public").await;
+    let page = resolve(&app, &Auth::None, &path).await;
+    assert_eq!(blocks(&page.body), everything);
+
+    // A page without the card is closed by what its other blocks answer:
+    // the photos and videos, which answer anyone, go with them.
+    set("private").await;
+    sqlx::query("DELETE FROM page_blocks WHERE page_id = 9 AND kind = 'identity.profile'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = resolve(&app, &member.auth, &path).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(blocks(&page.body), Vec::<String>::new(), "{}", page.body);
+    let page = resolve(&app, &ana.auth, &path).await;
+    assert_eq!(blocks(&page.body), everything[1..], "{}", page.body);
+}
+
+/// The profile forms offer who may see the profile and who may contact
+/// it, after the description, worded by the catalog with UNA's labels, and
+/// the edit form starts from what the profile has.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn profile_forms_choose_their_audiences(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let set = app
+        .patch(
+            &format!("/api/v1/profiles/{}", ana.profile_id),
+            &ana.auth,
+            json!({ "visible_to": "friends", "contactable_by": "followers" }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    let catalog = app.get("/api/v1/i18n/en", &Auth::None).await.body;
+    let audiences = ["public", "members", "followers", "friends", "private"];
+
+    let edit = app
+        .get(
+            &format!("/api/v1/forms/identity.profile?id={}", ana.profile_id),
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(edit.status, StatusCode::OK, "{}", edit.body);
+    let new = app
+        .get("/api/v1/forms/identity.new_profile", &ana.auth)
+        .await;
+    assert_eq!(new.status, StatusCode::OK, "{}", new.body);
+    for (form, after) in [(&edit.body, "about"), (&new.body, "handle")] {
+        let fields: Vec<&str> = form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["field"].as_str().unwrap())
+            .collect();
+        let at = fields.iter().position(|f| *f == after).unwrap();
+        assert_eq!(
+            fields[at + 1..at + 3],
+            ["visible_to", "contactable_by"],
+            "{fields:?}"
+        );
+        for field in ["visible_to", "contactable_by"] {
+            let hint = form["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["field"] == field)
+                .unwrap();
+            assert_eq!(hint["widget"], "select", "{hint}");
+            // The choices are the five audiences, never content's `context`.
+            let property = &form["schema"]["properties"][field];
+            assert_eq!(
+                property["oneOf"][0]["$ref"], "#/$defs/FieldAudience",
+                "{property}"
+            );
+            assert_eq!(
+                form["schema"]["$defs"]["FieldAudience"]["enum"],
+                json!(audiences)
+            );
+            for audience in audiences {
+                let key = format!("form.identity.{field}.{audience}");
+                assert!(catalog["messages"][&key].is_string(), "{key}");
+            }
+            for key in [
+                format!("form.identity.{field}"),
+                format!("form.identity.{field}.help"),
+            ] {
+                assert!(catalog["messages"][&key].is_string(), "{key}");
+            }
+        }
+    }
+    assert_eq!(
+        catalog["messages"]["form.identity.visible_to"],
+        "Visible to"
+    );
+    assert_eq!(
+        catalog["messages"]["form.identity.contactable_by"],
+        "Who can contact me"
+    );
+    assert_eq!(edit.body["values"]["visible_to"], "friends");
+    assert_eq!(edit.body["values"]["contactable_by"], "followers");
+    assert!(catalog["messages"]["problem.profile_restricted"].is_string());
+}
+
+/// Inserts a block on a page, as Studio would, and waits for the caches.
+async fn add_block(app: &TestApp, pool: &PgPool, id: i64, page: i64, kind: &str, params: Value) {
+    sqlx::query(
+        "INSERT INTO page_blocks (id, page_id, cell, position, kind, params)
+         VALUES ($1, $2, 'main', $1, $3, $4)",
+    )
+    .bind(id)
+    .bind(page)
+    .bind(kind)
+    .bind(params)
+    .execute(pool)
+    .await
+    .unwrap();
+    app.sync().await;
+}
+
+async fn set_visible_to(app: &TestApp, who: &Member, audience: &str) {
+    let reply = app
+        .patch(
+            &format!("/api/v1/profiles/{}", who.profile_id),
+            &who.auth,
+            json!({ "about": "Sails.", "visible_to": audience }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+}
+
+async fn befriend(app: &TestApp, a: &Member, b: &Member) {
+    for (who, whom) in [(a, b), (b, a)] {
+        let reply = app
+            .post(
+                &format!("/api/v1/profiles/{}/friend", whom.profile_id),
+                &who.auth,
+                json!({}),
+            )
+            .await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    }
+}
+
+/// A member closing their profile can't take apart a page an admin
+/// composed: where the profile is shown on a page that isn't its own, its
+/// card stays as a private profile, a block about it that refuses the
+/// viewer is left out, and every other block is as it was.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_closed_profile_on_another_page_takes_nothing_else_away(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let member = app.member("member").await;
+    let friend = app.member("friend").await;
+    befriend(&app, &ana, &friend).await;
+    set_visible_to(&app, &ana, "public").await;
+    let viewers: [(&str, &Auth, bool); 4] = [
+        ("guest", &Auth::None, false),
+        ("member", &member.auth, false),
+        ("friend", &friend.auth, true),
+        ("owner", &ana.auth, true),
+    ];
+    // What the page holds for each, before ana is on it.
+    let mut explore = Vec::new();
+    for (who, auth, _) in viewers {
+        let page = resolve(&app, auth, "/explore").await;
+        assert_eq!(page.status, StatusCode::OK, "{who}: {}", page.body);
+        let there = blocks(&page.body);
+        assert!(there.len() >= 2, "{who}: {there:?}");
+        explore.push(there);
+    }
+    let with = |before: &[String], added: &[&str]| -> Vec<String> {
+        let mut all = before.to_vec();
+        all.extend(added.iter().map(|kind| format!("main/{kind}")));
+        all.sort();
+        all
+    };
+    let sorted = |page: &Value| {
+        let mut there = blocks(page);
+        there.sort();
+        there
+    };
+
+    // Ana's card, featured on Explore by an admin.
+    let pinned = json!({ "id": ana.profile_id.to_string() });
+    add_block(&app, &pool, 9001, 2, "identity.profile", pinned.clone()).await;
+    for audience in ["friends", "followers", "private"] {
+        set_visible_to(&app, &ana, audience).await;
+        for ((who, auth, friendly), before) in viewers.iter().zip(&explore) {
+            // A friend follows too, so both audiences reach them.
+            let reached = *who == "owner" || (*friendly && audience != "private");
+            let page = resolve(&app, auth, "/explore").await;
+            let at = format!("{audience}, {who}");
+            assert_eq!(
+                sorted(&page.body),
+                with(before, &["identity.profile"]),
+                "{at}"
+            );
+            let card = block(&page.body, "identity.profile");
+            assert!(card["error"].is_null(), "{at}: {card}");
+            assert_eq!(card["data"]["handle"], "ana", "{at}");
+            assert_eq!(card["data"]["restricted"], !reached, "{at}");
+        }
+    }
+
+    // And her timeline beside it: left out for those it refuses, with
+    // nothing else, and there for those it takes.
+    add_block(&app, &pool, 9002, 2, "timeline.profile", pinned.clone()).await;
+    for audience in ["followers", "friends"] {
+        set_visible_to(&app, &ana, audience).await;
+        for ((who, auth, friendly), before) in viewers.iter().zip(&explore) {
+            // A friend follows too, so both audiences reach them.
+            let reached = *who == "owner" || (*friendly && audience != "private");
+            let page = resolve(&app, auth, "/explore").await;
+            let at = format!("{audience}, {who}");
+            let expected: &[&str] = if reached {
+                &["identity.profile", "timeline.profile"]
+            } else {
+                &["identity.profile"]
+            };
+            assert_eq!(sorted(&page.body), with(before, expected), "{at}");
+        }
+    }
+
+    // The timeline alone, without the card: the page loses that block and
+    // no other.
+    sqlx::query("DELETE FROM page_blocks WHERE id = 9001")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    set_visible_to(&app, &ana, "followers").await;
+    for ((who, auth, _), before) in viewers.iter().zip(&explore) {
+        let page = resolve(&app, auth, "/explore").await;
+        let expected: &[&str] = if matches!(*who, "owner" | "friend") {
+            &["timeline.profile"]
+        } else {
+            &[]
+        };
+        assert_eq!(sorted(&page.body), with(before, expected), "{who}");
+        // Left out, not shown as a refusal.
+        let refusals = page.body["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|c| c["blocks"].as_array().unwrap())
+            .filter(|b| b["error"]["code"] == "profile_restricted")
+            .count();
+        assert_eq!(refusals, 0, "{who}: {}", page.body);
+    }
+}
+
+/// On a profile's own page the card decides alone: a page with the card
+/// and only blocks that answer anyone (the profile's photos and videos)
+/// is still the card alone for a viewer the profile doesn't reach, and
+/// whole for one it does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_closed_profiles_own_page_needs_no_refusal_to_close(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let member = app.member("member").await;
+    let friend = app.member("friend").await;
+    befriend(&app, &ana, &friend).await;
+    sqlx::query(
+        "DELETE FROM page_blocks WHERE page_id = 9 AND kind IN ('timeline.profile', 'fields.profile_info')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    set_visible_to(&app, &ana, "friends").await;
+    let path = format!("/profiles/{}", ana.profile_id);
+    let whole = [
+        "main/identity.profile",
+        "side/photos.list",
+        "side/videos.list",
+    ];
+    for (who, auth, reached) in [
+        ("guest", &Auth::None, false),
+        ("member", &member.auth, false),
+        ("friend", &friend.auth, true),
+        ("owner", &ana.auth, true),
+    ] {
+        let page = resolve(&app, auth, &path).await;
+        assert_eq!(page.status, StatusCode::OK, "{who}: {}", page.body);
+        if reached {
+            assert_eq!(blocks(&page.body), whole, "{who}");
+        } else {
+            assert_eq!(blocks(&page.body), ["main/identity.profile"], "{who}");
+        }
+        assert_eq!(
+            block(&page.body, "identity.profile")["data"]["restricted"],
+            !reached,
+            "{who}"
+        );
+    }
+
+    // Another closed profile's card on ana's page is a card like any
+    // other: it doesn't close the page of a profile that is open.
+    let bea = app.member("bea").await;
+    set_visible_to(&app, &bea, "private").await;
+    set_visible_to(&app, &ana, "public").await;
+    add_block(
+        &app,
+        &pool,
+        9003,
+        9,
+        "identity.profile",
+        json!({ "id": bea.profile_id.to_string() }),
+    )
+    .await;
+    let page = resolve(&app, &Auth::None, &path).await;
+    assert_eq!(
+        blocks(&page.body),
+        [
+            "main/identity.profile",
+            "main/identity.profile",
+            "side/photos.list",
+            "side/videos.list"
+        ],
+        "{}",
+        page.body
+    );
+}
+
+/// Guests' pages are kept in memory for a while, but not past a change of
+/// who may see a profile: the database says so, and every page kept for
+/// guests is dropped. Other changes of a profile wait for the page to age,
+/// as any content does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_kept_page_doesnt_outlive_a_profile_going_private(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_layout::LayoutSettings {
+                guest_cache_seconds: 300,
+            },
+        )
+        .await
+        .unwrap();
+    set_visible_to(&app, &ana, "public").await;
+    let said = app
+        .post(
+            "/api/v1/feed-posts",
+            &ana.auth,
+            json!({ "body_html": "<p>Hello</p>" }),
+        )
+        .await;
+    assert_eq!(said.status, StatusCode::CREATED, "{}", said.body);
+    let path = format!("/profiles/{}", ana.profile_id);
+    let about = |page: &Value| block(page, "identity.profile")["data"]["about"].clone();
+
+    let first = resolve(&app, &Auth::None, &path).await;
+    assert_eq!(about(&first.body), "Sails.");
+    assert!(blocks(&first.body).len() > 1);
+    // Kept: a new description isn't seen yet.
+    let renamed = app
+        .patch(
+            &format!("/api/v1/profiles/{}", ana.profile_id),
+            &ana.auth,
+            json!({ "about": "Sails less." }),
+        )
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+    let kept = resolve(&app, &Auth::None, &path).await;
+    assert_eq!(about(&kept.body), "Sails.", "from memory");
+
+    // Ana goes private: the very next page a guest gets is the private one.
+    let closed = app
+        .patch(
+            &format!("/api/v1/profiles/{}", ana.profile_id),
+            &ana.auth,
+            json!({ "visible_to": "private" }),
+        )
+        .await;
+    assert_eq!(closed.status, StatusCode::OK, "{}", closed.body);
+    let after = resolve(&app, &Auth::None, &path).await;
+    assert_eq!(
+        blocks(&after.body),
+        ["main/identity.profile"],
+        "{}",
+        after.body
+    );
+    let card = block(&after.body, "identity.profile");
+    assert_eq!(card["data"]["restricted"], true);
+    assert_eq!(card["data"]["about"], "");
+    // And that one is kept in turn, until she opens it again.
+    let reopened = app
+        .patch(
+            &format!("/api/v1/profiles/{}", ana.profile_id),
+            &ana.auth,
+            json!({ "visible_to": "public" }),
+        )
+        .await;
+    assert_eq!(reopened.status, StatusCode::OK, "{}", reopened.body);
+    let again = resolve(&app, &Auth::None, &path).await;
+    assert_eq!(about(&again.body), "Sails less.");
+    assert!(blocks(&again.body).len() > 1);
+}

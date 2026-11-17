@@ -4,8 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use una_content::html::sanitize;
 use una_core::Id;
+use una_identity::FieldAudience;
 
-use crate::map::{self, Entity};
+use crate::fields::{Raw, raw};
+use crate::map::{self, Entity, Held};
 use crate::source::{clip, int, text, time};
 use crate::{BATCH, Import};
 
@@ -222,6 +224,13 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A profile's audiences as they are in una-rs.
+#[derive(Debug, Clone, Copy)]
+struct Audiences {
+    visible_to: FieldAudience,
+    contactable_by: FieldAudience,
+}
+
 /// An account's email switches: notification emails and the site's news.
 #[derive(Debug, Clone, Copy)]
 struct Switches {
@@ -238,23 +247,32 @@ struct Remembered {
     email_news: Option<bool>,
 }
 
-/// What a switch becomes, and what the importer then remembers having
-/// written. `source` is UNA's, `current` the account's (none for a new
-/// account), `written` what was last written and `default` the column's.
+/// What a switch (or a profile's audience) becomes, and what the importer
+/// then remembers having written. `source` is UNA's, `current` the row's
+/// (none for a new one), `written` what was last written and `default` the
+/// column's.
 /// It follows UNA while it still is what the importer wrote; one never
 /// written, of an account imported before the switches were, while it
 /// still is what the column made it. Otherwise someone changed it here,
 /// and it stays.
-fn switch(
-    source: bool,
-    current: Option<bool>,
-    written: Option<bool>,
-    default: bool,
-) -> (bool, Option<bool>) {
+fn switch<T: Copy + PartialEq>(
+    source: T,
+    current: Option<T>,
+    written: Option<T>,
+    default: T,
+) -> (T, Option<T>) {
     match current {
         Some(current) if current != written.unwrap_or(default) => (current, written),
         _ => (source, Some(source)),
     }
+}
+
+/// What the importer last wrote of a person's or organization's privacy
+/// (`import_ids.written`); nothing for a profile imported before it was.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct RememberedPrivacy {
+    visible_to: Option<FieldAudience>,
+    contactable_by: Option<FieldAudience>,
 }
 
 async fn grant(
@@ -313,28 +331,37 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
         );
     }
 
-    for (module, kind, sql) in [
+    // The data table's row comes whole (`d.*`), so a column a UNA doesn't
+    // have (who may see or contact a profile, on an old one) is told from
+    // one that is empty; what `sys_profiles` adds is named apart from it.
+    for (module, kind, name_column, about_column, sql) in [
         (
             "bx_persons",
             "person",
-            "SELECT p.id, p.account_id, p.status, p.content_id, d.fullname AS name, d.description AS about,
-                    d.added, d.changed, '' AS allow_view_to, 0 AS join_confirmation
+            "fullname",
+            "description",
+            "SELECT p.id AS una_profile_id, p.account_id AS una_account_id, p.status AS una_status,
+                    p.content_id AS una_content_id, d.*
              FROM sys_profiles p JOIN bx_persons_data d ON d.id = p.content_id
              WHERE p.type = 'bx_persons' AND p.id > ? ORDER BY p.id LIMIT ?",
         ),
         (
             "bx_organizations",
             "organization",
-            "SELECT p.id, p.account_id, p.status, p.content_id, d.org_name AS name, d.org_desc AS about,
-                    d.added, d.changed, '' AS allow_view_to, 0 AS join_confirmation
+            "org_name",
+            "org_desc",
+            "SELECT p.id AS una_profile_id, p.account_id AS una_account_id, p.status AS una_status,
+                    p.content_id AS una_content_id, d.*
              FROM sys_profiles p JOIN bx_organizations_data d ON d.id = p.content_id
              WHERE p.type = 'bx_organizations' AND p.id > ? ORDER BY p.id LIMIT ?",
         ),
         (
             "bx_groups",
             "group",
-            "SELECT p.id, p.account_id, p.status, p.content_id, d.group_name AS name, d.group_desc AS about,
-                    d.added, d.changed, d.allow_view_to, d.join_confirmation
+            "group_name",
+            "group_desc",
+            "SELECT p.id AS una_profile_id, p.account_id AS una_account_id, p.status AS una_status,
+                    p.content_id AS una_content_id, d.*
              FROM sys_profiles p JOIN bx_groups_data d ON d.id = p.content_id
              WHERE p.type = 'bx_groups' AND p.id > ? ORDER BY p.id LIMIT ?",
         ),
@@ -346,44 +373,153 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
                 .bind(BATCH)
                 .fetch_all(&import.source)
                 .await?;
-            let Some(last) = rows.last().map(|r| int(r, "id")) else {
+            let Some(last) = rows.last().map(|r| int(r, "una_profile_id")) else {
                 break;
             };
             after = last;
             let mut tx = import.state.db().rw().begin().await?;
+            // The profiles' audiences as they are, and what the importer
+            // last wrote of each.
+            let ids: Vec<i64> = rows
+                .iter()
+                .map(|r| {
+                    Entity::Profile
+                        .id(int(r, "una_profile_id"), int(r, "added"))
+                        .get()
+                })
+                .collect();
+            let held: HashMap<i64, (Audiences, RememberedPrivacy)> = sqlx::query!(
+                r#"SELECT p.id, p.visible_to AS "visible_to: FieldAudience",
+                          p.contactable_by AS "contactable_by: FieldAudience", i.written
+                   FROM profiles p LEFT JOIN import_ids i ON i.entity = $2 AND i.id = p.id
+                   WHERE p.id = ANY($1)"#,
+                &ids,
+                name,
+            )
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .map(|r| {
+                let remembered = r
+                    .written
+                    .and_then(|w| serde_json::from_value(w).ok())
+                    .unwrap_or_default();
+                let audiences = Audiences {
+                    visible_to: r.visible_to,
+                    contactable_by: r.contactable_by,
+                };
+                (r.id, (audiences, remembered))
+            })
+            .collect();
+            let mut remember: Vec<(i64, i64, RememberedPrivacy)> = Vec::new();
             for row in &rows {
                 import.report.counts(name).read += 1;
-                let legacy = int(row, "id");
-                let Some(account) = import.id(Entity::Account, int(row, "account_id")) else {
+                let legacy = int(row, "una_profile_id");
+                let Some(account) = import.id(Entity::Account, int(row, "una_account_id")) else {
                     import.report.skip(name, "no_account");
                     continue;
                 };
                 let added = int(row, "added");
                 let id = Entity::Profile.id(legacy, added);
-                let display = clip(text(row, "name").trim(), 100);
+                // Who may see a person or an organization, and who may
+                // contact it: UNA's `allow_view_to` and `allow_contact_to`,
+                // never wider. Each is read whatever type its column has (a
+                // number as its decimal text); one that is NULL, empty or
+                // unreadable is private, as UNA refuses a setting it can't
+                // make out, and only a table without the column leaves the
+                // profile open. Like an account's switches, each follows UNA
+                // only while it is as the importer left it, so a member who
+                // changes it in una-rs keeps their choice; a profile
+                // imported before audiences were has the column's `public`
+                // for what was written. A group's privacy is its
+                // `groups.visibility`, below. `allow_post_to` isn't read:
+                // una-rs has no posting on someone else's timeline.
+                let (visible_to, contactable_by) = if kind == "group" {
+                    (FieldAudience::Public, FieldAudience::Public)
+                } else {
+                    let organization = kind == "organization";
+                    let (was, remembered) = match held.get(&id.get()) {
+                        Some((was, remembered)) => (Some(*was), *remembered),
+                        None => (None, RememberedPrivacy::default()),
+                    };
+                    let mut source = |column: &str| {
+                        let number;
+                        let held = match raw(row, column) {
+                            Raw::Missing => Held::NoColumn,
+                            Raw::Text(text) => {
+                                number = text;
+                                Held::Value(&number)
+                            }
+                            Raw::Int(n) => {
+                                number = n.to_string();
+                                Held::Value(&number)
+                            }
+                            _ => Held::Unreadable,
+                        };
+                        let (audience, note) = map::profile_audience(held, organization);
+                        if let Some(note) = note {
+                            import.report.note(name, note);
+                        }
+                        audience
+                    };
+                    let (visible_to, wrote_visible) = switch(
+                        source("allow_view_to"),
+                        was.map(|w| w.visible_to),
+                        remembered.visible_to,
+                        FieldAudience::Public,
+                    );
+                    let (contactable_by, wrote_contactable) = switch(
+                        source("allow_contact_to"),
+                        was.map(|w| w.contactable_by),
+                        remembered.contactable_by,
+                        FieldAudience::Public,
+                    );
+                    let now = RememberedPrivacy {
+                        visible_to: wrote_visible,
+                        contactable_by: wrote_contactable,
+                    };
+                    if now != remembered {
+                        remember.push((legacy, id.get(), now));
+                    }
+                    (visible_to, contactable_by)
+                };
+                let display = clip(text(row, name_column).trim(), 100);
                 let display = if display.is_empty() {
                     format!("Member {legacy}")
                 } else {
                     display
                 };
-                let about = clip(sanitize(&text(row, "about")).text.trim(), 5_000);
+                let about = clip(sanitize(&text(row, about_column)).text.trim(), 5_000);
                 let handle = links
-                    .get(&(module.to_owned(), int(row, "content_id")))
+                    .get(&(module.to_owned(), int(row, "una_content_id")))
                     .and_then(|uri| map::handle(uri));
-                let status = match text(row, "status").as_str() {
+                let status = match text(row, "una_status").as_str() {
                     "pending" => "pending",
                     "suspended" => "suspended",
                     _ => "active",
                 };
+                // A run that finds the profile as it is writes nothing.
                 sqlx::query!(
-                    "INSERT INTO profiles (id, account_id, kind, handle, display_name, about, status, created_at, updated_at)
+                    "INSERT INTO profiles (id, account_id, kind, handle, display_name, about, status, created_at, updated_at,
+                                           visible_to, contactable_by)
                      VALUES ($1, $2, $3::text::profile_kind,
                              CASE WHEN EXISTS (SELECT 1 FROM profiles WHERE handle = $4::text::citext AND id <> $1)
                                   THEN NULL ELSE $4::text::citext END,
-                             $5, $6, $7::text::profile_status, COALESCE($8, now()), COALESCE($9, now()))
+                             $5, $6, $7::text::profile_status, COALESCE($8, now()), COALESCE($9, now()), $10, $11)
                      ON CONFLICT (id) DO UPDATE SET
                          display_name = EXCLUDED.display_name, about = EXCLUDED.about, status = EXCLUDED.status,
-                         handle = COALESCE(profiles.handle, EXCLUDED.handle), updated_at = EXCLUDED.updated_at",
+                         handle = COALESCE(profiles.handle, EXCLUDED.handle), updated_at = EXCLUDED.updated_at,
+                         visible_to = EXCLUDED.visible_to, contactable_by = EXCLUDED.contactable_by
+                     WHERE (profiles.display_name, profiles.about, profiles.status,
+                            profiles.visible_to, profiles.contactable_by)
+                           IS DISTINCT FROM
+                           (EXCLUDED.display_name, EXCLUDED.about, EXCLUDED.status,
+                            EXCLUDED.visible_to, EXCLUDED.contactable_by)
+                        OR (profiles.handle IS NULL AND EXCLUDED.handle IS NOT NULL)
+                        -- A source row without a time of change (`changed` 0)
+                        -- got the time it was imported, which says nothing
+                        -- on a later run.
+                        OR ($9::timestamptz IS NOT NULL AND profiles.updated_at IS DISTINCT FROM $9)",
                     id.get(),
                     account.get(),
                     kind,
@@ -393,6 +529,8 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
                     status,
                     time(added),
                     time(int(row, "changed")),
+                    visible_to as FieldAudience,
+                    contactable_by as FieldAudience,
                 )
                 .execute(&mut *tx)
                 .await?;
@@ -417,6 +555,26 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
                 }
                 import.remember(Entity::Profile, legacy, id);
                 import.report.counts(name).imported += 1;
+            }
+            if !remember.is_empty() {
+                let legacy: Vec<i64> = remember.iter().map(|r| r.0).collect();
+                let ids: Vec<i64> = remember.iter().map(|r| r.1).collect();
+                let written: Vec<String> = remember
+                    .iter()
+                    .map(|r| serde_json::to_string(&r.2))
+                    .collect::<Result<_, _>>()?;
+                sqlx::query!(
+                    "INSERT INTO import_ids (entity, legacy_id, id, written)
+                     SELECT $1, u.legacy, u.id, u.written::jsonb
+                     FROM UNNEST($2::bigint[], $3::bigint[], $4::text[]) AS u (legacy, id, written)
+                     ON CONFLICT (entity, legacy_id) DO UPDATE SET written = EXCLUDED.written",
+                    name,
+                    &legacy,
+                    &ids,
+                    &written,
+                )
+                .execute(&mut *tx)
+                .await?;
             }
             tx.commit().await?;
             import.flush().await?;

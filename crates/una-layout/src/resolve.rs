@@ -162,6 +162,66 @@ fn segments(path: &str) -> Option<Vec<&str>> {
     parts.iter().all(fine).then_some(parts)
 }
 
+/// The block that shows a profile itself, which is what stays of a profile's
+/// page for a viewer the profile's `visible_to` doesn't reach.
+const PROFILE_CARD: &str = "identity.profile";
+
+/// A block as it was filled, and whether a segment of the page's path was
+/// among its parameters: the block is then about what the page is about.
+struct Shown {
+    block: ResolvedBlock,
+    from_path: bool,
+}
+
+/// Whether the block's endpoint refused the viewer for the profile's
+/// `visible_to`.
+fn refused(block: &ResolvedBlock) -> bool {
+    block
+        .error
+        .as_ref()
+        .is_some_and(|e| e.code.as_deref() == Some("profile_restricted"))
+}
+
+/// Whether the block is a profile's card answered as a private profile:
+/// `GET /profiles/{id}` says `restricted` only to a viewer the profile's
+/// `visible_to` doesn't reach.
+fn restricted_card(block: &ResolvedBlock) -> bool {
+    block.kind == PROFILE_CARD
+        && block
+            .data
+            .as_ref()
+            .is_some_and(|profile| profile["restricted"] == true)
+}
+
+/// Puts the blocks, filled in `rows`' order, into their cells.
+///
+/// A block about a profile the viewer may not see is left out, wherever it
+/// is, rather than shown as a refusal; the profile's card stays, as the
+/// private profile it answers. Nothing else on the page changes for it: a
+/// member's choice can't take apart a page an admin composed.
+///
+/// Unless the page is that profile's own, the profile being the one its
+/// path names: then it is the card alone, as UNA's private profile page,
+/// without the blocks that answer whoever asks (the profile's photos and
+/// videos, by their own audiences).
+fn place(cells: &mut [Cell], rows: &[BlockRow], filled: Vec<Result<Option<Shown>>>) -> Result<()> {
+    let filled: Vec<Option<Shown>> = filled.into_iter().collect::<Result<_>>()?;
+    let subject_private = filled
+        .iter()
+        .flatten()
+        .any(|s| s.from_path && (refused(&s.block) || restricted_card(&s.block)));
+    for (row, shown) in rows.iter().zip(filled) {
+        if let Some(Shown { block, .. }) = shown
+            && !refused(&block)
+            && (!subject_private || block.kind == PROFILE_CARD)
+            && let Some(cell) = cells.iter_mut().find(|c| c.name == row.cell)
+        {
+            cell.blocks.push(block);
+        }
+    }
+    Ok(())
+}
+
 /// A block with the sign-in form, which the guest splash shows.
 fn is_sign_in_form(block: &BlockRow) -> bool {
     block.kind == "layout.form"
@@ -171,6 +231,11 @@ fn is_sign_in_form(block: &BlockRow) -> bool {
 /// The page for a path, with every block the viewer may see on this
 /// platform. Blocks from disabled modules are left out; a block whose data
 /// fails carries the error instead.
+///
+/// A block about a profile whose `visible_to` doesn't reach the viewer
+/// (`profile_restricted`) is left out instead, on any page. On that
+/// profile's own page, the profile being the one the path names, only its
+/// `identity.profile` block is answered, as a private profile.
 #[utoipa::path(
     get, path = "/layout/resolve", tag = "layout", operation_id = "resolvePage", security((), ("session" = []), ("bearer" = [])), params(ResolveQuery),
     responses((status = 200, body = ResolvedPage), (status = 404, body = Problem, content_type = "application/problem+json")),
@@ -197,6 +262,7 @@ async fn resolve(
     {
         return Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response());
     }
+    let guest_pages_as_of = cache.guest_pages_as_of();
     let roles = viewer.roles();
     let pages = cache.pages();
     let (page, params) = pages
@@ -249,7 +315,7 @@ async fn resolve(
         .iter()
         .map(|b| fill(&state, &api, &viewer, b, &params, &asked, query.platform))
         .collect();
-    let filled: Vec<Result<Option<ResolvedBlock>>> = futures::stream::iter(pending)
+    let filled: Vec<Result<Option<Shown>>> = futures::stream::iter(pending)
         .buffered(CONCURRENT_BLOCKS)
         .collect()
         .await;
@@ -263,13 +329,7 @@ async fn resolve(
             blocks: Vec::new(),
         })
         .collect();
-    for (row, block) in shown.iter().zip(filled) {
-        if let Some(block) = block?
-            && let Some(cell) = cells.iter_mut().find(|c| c.name == row.cell)
-        {
-            cell.blocks.push(block);
-        }
-    }
+    place(&mut cells, &shown, filled)?;
     let resolved = ResolvedPage {
         id: page.id,
         uri: page.uri,
@@ -284,7 +344,7 @@ async fn resolve(
     };
     let body = Bytes::from(serde_json::to_vec(&resolved).map_err(|e| Error::Internal(e.into()))?);
     if let Some(key) = guest_key {
-        cache.keep_guest_page(key, body.clone());
+        cache.keep_guest_page(key, body.clone(), guest_pages_as_of);
     }
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
 }
@@ -301,7 +361,8 @@ async fn fill(
     captured: &BTreeMap<String, String>,
     asked: &BTreeMap<String, String>,
     platform: Platform,
-) -> Result<Option<ResolvedBlock>> {
+) -> Result<Option<Shown>> {
+    let mut from_path = false;
     let mut block = ResolvedBlock {
         id: row.id,
         kind: row.kind.clone(),
@@ -347,7 +408,9 @@ async fn fill(
                 Value::Object(map) => map.clone(),
                 _ => serde_json::Map::new(),
             };
-            let mut params = with_captures(spec, params, captured).params;
+            let with_path = with_captures(spec, params, captured);
+            from_path = !with_path.implicit.is_empty() || !with_path.placeholders.is_empty();
+            let mut params = with_path.params;
             // Each value of the query string the block takes, if it fits.
             for (name, value) in asked {
                 let one = BTreeMap::from([(name.clone(), value.clone())]);
@@ -382,7 +445,7 @@ async fn fill(
             }
         }
     }
-    Ok(Some(block))
+    Ok(Some(Shown { block, from_path }))
 }
 
 /// A block's parameters with values from the page's path.
@@ -734,7 +797,7 @@ async fn preview(
         .iter()
         .map(|b| fill(&state, &api, &viewer, b, &params, &asked, request.platform))
         .collect();
-    let filled: Vec<Result<Option<ResolvedBlock>>> = futures::stream::iter(pending)
+    let filled: Vec<Result<Option<Shown>>> = futures::stream::iter(pending)
         .buffered(CONCURRENT_BLOCKS)
         .collect()
         .await;
@@ -747,13 +810,7 @@ async fn preview(
             blocks: Vec::new(),
         })
         .collect();
-    for (row, block) in rows.iter().zip(filled) {
-        if let Some(block) = block?
-            && let Some(cell) = cells.iter_mut().find(|c| c.name == row.cell)
-        {
-            cell.blocks.push(block);
-        }
-    }
+    place(&mut cells, &rows, filled)?;
     Ok(Json(ResolvedPage {
         id: Id::from_raw(0),
         uri: page.uri.clone(),

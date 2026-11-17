@@ -40,7 +40,7 @@ Now at **0.6**, tagged `v0.6.0`, with Phase 4 under way; the scores below are in
 | Aspect | Score | One line |
 |---|---|---|
 | Parity: stock UNA install | 7/10 | The fourteen stock modules are mostly there |
-| Parity: what NEO client sites run | 5.5/10 | About 60%: custom profile fields (definitions, values with an audience each, the info block, forms) and notification preferences, emails and push (APNs, FCM, OneSignal, Web Push) are in; payments are missing, and profiles have no privacy of their own |
+| Parity: what NEO client sites run | 5.5/10 | About 60%: custom profile fields (definitions, values with an audience each, the info block, forms) and notification preferences, emails and push (APNs, FCM, OneSignal, Web Push) are in, and a profile has its own privacy (who sees it, who may contact it); payments are missing |
 | Parity: full 95-module catalogue | 2/10 | About 20%; much of the rest is legacy or not planned |
 | Structure | 8/10 | Clean crate graph, one kernel, files split by concern, the long handlers over service functions; services not yet shared with jobs |
 | No duplicated systems | 8/10 | Kinds share their rules, listing, page loader, attachments, published event and helpers |
@@ -139,8 +139,10 @@ What blocks a real site from cutting over, in order:
 4. **Importer holes.** Feed-post comments, reactions and media, post covers,
    avatars, blocks, votes, favorites, events, messages, settings, pages, menus
    and language strings are not imported. Custom privacy becomes private.
-5. **Privacy.** Six audiences; no custom lists, relations or per-profile
-   privacy, and no posting on another person's timeline.
+5. **Privacy.** Six audiences, and a person's or organization's profile has
+   its own (`visible_to`, `contactable_by`; P1). No per-item lists of
+   selected friends, no relations or level lists, and no posting on another
+   person's timeline, so nothing for UNA's `allow_post_to` to gate.
 6. **Languages.** English only. No overrides in the database, no Polyglot, no
    other locales, though the plan promised overrides.
 7. **Sign-in.** None of UNA's twelve connect modules, no OIDC.
@@ -304,6 +306,15 @@ files, albums, events and the timeline, and the sync sources:
    them means moving dates to `time` or `jiff`, replacing `cron`, and
    replacing `object_store` in the media crate; do it when `object_store`
    drops them, or sooner if either advisory becomes a vulnerability.
+5. **Low.** A profile that isn't public withholds its cover, but
+   `GET /images/{id}` still serves the picture, publicly cacheable, to
+   whoever kept its address from before. Gating it means sending the
+   session with every image request, which native image views don't do yet.
+6. **Low.** Profile privacy hides the profile, not its items: a private
+   profile's public posts keep their own audience in feeds, search and
+   `?author=` lists, as in UNA, and its name and picture show wherever it
+   wrote. `visible_to` itself is on every copy, so anyone can tell a profile
+   is closed and to whom.
 
 The timeline and conversation sync sources re-check what a viewer holds on
 every round and tombstone the rest. All mutating handlers take a viewer
@@ -658,10 +669,9 @@ The whole plan:
 
 In blocker order: custom fields with a forms builder and their import; email
 and push notifications with preferences; language overrides, Polyglot and
-more locales; the importer's holes; privacy lists and profile privacy (UNA's
-`allow_view_to` on a person or organization, which una-rs doesn't have:
-private UNA profiles import as visible; F7 keeps only their field values
-back); social and OIDC sign-in;
+more locales; the importer's holes; privacy lists (UNA's per-item picks of
+selected friends, relations and levels; profile privacy itself is P1,
+below); social and OIDC sign-in;
 messenger completion; the rich editor; sitemap, page meta and redirects from
 UNA URLs; payments and paid levels; outbound webhooks. Then a pilot cutover of
 one real client site with a full runbook.
@@ -728,7 +738,31 @@ importer last wrote), and rows the source lost go on the next run. Unmapped
 handlers, reworded email templates and choices of profiles not imported
 are counted in the report; a source without the module is skipped. The
 notification track is done but for client registration, which waits on the
-NEO or native decision.
+NEO or native decision. P1 (18 November): profile privacy. A person's or
+organization's profile says who may see it and who may start a conversation
+with it (public, members, followers, friends or private; UNA's
+`allow_view_to` and `allow_contact_to`), set in the profile forms. One
+query reads a viewer's ties to a profile (block, friendship, follow) for
+field reads, profile reads, the connection lists, the timeline and
+conversations; a public profile, a guest, the owner and staff cost none. A
+viewer the audience doesn't reach gets the profile as a stub (name, handle
+and picture, `restricted`), `profile_restricted` on its information,
+timeline and connection lists, zero counts, and a profile page with the
+card alone; wherever a profile is embedded, one that isn't public comes
+without `about` and cover for everyone, so the shared copy stays the same
+for all viewers. Guests are listed and find only public profiles (their
+own index), members all but private ones, and a search by field never
+matches a profile a stranger of the viewer's kind couldn't open. Starting a
+conversation or adding members answers `contact_restricted` unless each
+profile's setting admits the viewer; follows and friend requests stay
+open, as a friend request is how a friends-only profile is reached. The
+importer brings both settings, never wider than UNA: selected friends,
+relations, levels and unreadable values become private, a closed
+organization friends-only, both counted; a re-run writes nothing and what
+changed in una-rs since stays. Not done: NEO's private-profile screen and
+Russian wording, a cover image's URL (still served to whoever kept it), and
+a members' people list on a site where most profiles are private, which
+still walks them.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

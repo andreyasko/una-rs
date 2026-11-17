@@ -1183,3 +1183,357 @@ async fn accounts_can_be_deleted_but_not_the_last_admin(pool: PgPool) {
     // The address is free again.
     app.register("ana@example.com", "ana_again").await;
 }
+
+/// The profile `handle`'s id.
+async fn profile_id(app: &App, handle: &str) -> String {
+    let (status, body) = app
+        .get(&format!("/api/v1/profiles/by-handle/{handle}"), &Auth::None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["id"].as_str().unwrap().to_owned()
+}
+
+async fn make_moderator(app: &App, email: &str) {
+    let account = una_identity::find_account_by_email(app.state().db(), email)
+        .await
+        .unwrap()
+        .unwrap();
+    una_acl::assign_role(app.state().db(), account.id, "moderator", None, None)
+        .await
+        .unwrap();
+}
+
+/// Who may see a profile and who may contact it are its owner's to set,
+/// and staff's who may edit any profile; nobody else's. Only the edit
+/// form's read tells who may contact it. A group has neither: its privacy
+/// is the group's own.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profiles_audiences_are_its_owners_to_set(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.register("ana@example.com", "ana").await;
+    app.verify_latest_email().await;
+    let bob = app.register("bob@example.com", "bob").await;
+    app.verify_latest_email().await;
+    let mod_ = app.register("mod@example.com", "mod").await;
+    app.verify_latest_email().await;
+    make_moderator(&app, "mod@example.com").await;
+    let id = profile_id(&app, "ana").await;
+    let uri = format!("/api/v1/profiles/{id}");
+    let stored = |pool: PgPool, id: String| async move {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT visible_to::text, contactable_by::text FROM profiles WHERE id = $1::bigint",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    // A new profile is open to everyone.
+    let (_, fresh) = app.get(&format!("{uri}/editable"), &ana).await;
+    assert_eq!(
+        (
+            &fresh["visible_to"],
+            &fresh["contactable_by"],
+            &fresh["restricted"]
+        ),
+        (&json!("public"), &json!("public"), &json!(false))
+    );
+
+    let (status, body) = app
+        .call(
+            Method::PATCH,
+            &uri,
+            &ana,
+            Some(json!({ "about": "Sails.", "visible_to": "friends", "contactable_by": "followers" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The owner's answer is in full.
+    assert_eq!(
+        (&body["visible_to"], &body["restricted"], &body["about"]),
+        (&json!("friends"), &json!(false), &json!("Sails."))
+    );
+    assert!(body.get("contactable_by").is_none(), "{body}");
+    assert_eq!(
+        stored(pool.clone(), id.clone()).await,
+        ("friends".to_owned(), "followers".to_owned())
+    );
+
+    // The edit form's read is the owner's, in full, with who may contact.
+    let (status, editable) = app.get(&format!("{uri}/editable"), &ana).await;
+    assert_eq!(status, StatusCode::OK, "{editable}");
+    assert_eq!(
+        (
+            &editable["visible_to"],
+            &editable["contactable_by"],
+            &editable["restricted"],
+            &editable["about"]
+        ),
+        (
+            &json!("friends"),
+            &json!("followers"),
+            &json!(false),
+            &json!("Sails.")
+        )
+    );
+    let (_, me) = app.get("/api/v1/me", &ana).await;
+    assert_eq!(
+        (
+            &me["profiles"][0]["about"],
+            &me["profiles"][0]["restricted"]
+        ),
+        (&json!("Sails."), &json!(false))
+    );
+    // Not for anyone else, and a stranger reads the private copy.
+    let (status, body) = app.get(&format!("{uri}/editable"), &bob).await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("permission_denied"))
+    );
+    let (_, seen) = app.get(&uri, &bob).await;
+    assert_eq!(
+        (&seen["restricted"], &seen["about"], &seen["display_name"]),
+        (&json!(true), &json!(""), &json!("Ana"))
+    );
+    assert!(seen.get("contactable_by").is_none(), "{seen}");
+
+    // Leaving them out changes neither.
+    let (status, _) = app
+        .call(
+            Method::PATCH,
+            &uri,
+            &ana,
+            Some(json!({ "about": "Sails more." })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        stored(pool.clone(), id.clone()).await,
+        ("friends".to_owned(), "followers".to_owned())
+    );
+
+    // Someone else may not change them, and nothing changes.
+    let (status, body) = app
+        .call(
+            Method::PATCH,
+            &uri,
+            &bob,
+            Some(json!({ "visible_to": "public", "contactable_by": "public" })),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("permission_denied"))
+    );
+    let (status, _) = app
+        .call(
+            Method::PATCH,
+            &uri,
+            &Auth::None,
+            Some(json!({ "visible_to": "public" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        stored(pool.clone(), id.clone()).await,
+        ("friends".to_owned(), "followers".to_owned())
+    );
+
+    // Staff who may edit any profile may, and read it in full.
+    let (_, seen) = app.get(&uri, &mod_).await;
+    assert_eq!(
+        (&seen["restricted"], &seen["about"]),
+        (&json!(false), &json!("Sails more."))
+    );
+    let (status, body) = app
+        .call(
+            Method::PATCH,
+            &uri,
+            &mod_,
+            Some(json!({ "contactable_by": "private" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        stored(pool.clone(), id.clone()).await,
+        ("friends".to_owned(), "private".to_owned())
+    );
+
+    // Content's `context` isn't a profile's audience, nor is anything else.
+    for bad in ["context", "everyone", ""] {
+        for field in ["visible_to", "contactable_by"] {
+            let (status, body) = app
+                .call(Method::PATCH, &uri, &ana, Some(json!({ field: bad })))
+                .await;
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{field}={bad}: {body}"
+            );
+        }
+    }
+    for update in [
+        "UPDATE profiles SET visible_to = 'context'",
+        "UPDATE profiles SET contactable_by = 'context'",
+    ] {
+        let refused = sqlx::query(update).execute(&pool).await;
+        assert!(refused.is_err(), "{update}");
+    }
+
+    // A new profile takes them too.
+    let (status, org) = app
+        .post(
+            "/api/v1/profiles",
+            &ana,
+            json!({ "kind": "organization", "display_name": "Studio", "visible_to": "members", "contactable_by": "friends" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{org}");
+    assert_eq!(
+        (&org["visible_to"], &org["restricted"]),
+        (&json!("members"), &json!(false))
+    );
+    assert_eq!(
+        stored(pool.clone(), org["id"].as_str().unwrap().to_owned()).await,
+        ("members".to_owned(), "friends".to_owned())
+    );
+
+    // A group isn't made or edited here, with or without audiences.
+    let (status, _) = app
+        .post(
+            "/api/v1/profiles",
+            &ana,
+            json!({ "kind": "group", "display_name": "Crew", "visible_to": "friends" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let group: i64 = sqlx::query_scalar(
+        "INSERT INTO profiles (id, account_id, kind, display_name, status)
+         SELECT 4242, account_id, 'group', 'Crew', 'active' FROM profiles WHERE id = $1::bigint
+         RETURNING id",
+    )
+    .bind(&id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    for auth in [&ana, &mod_] {
+        let (status, body) = app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/profiles/{group}"),
+                auth,
+                Some(json!({ "visible_to": "private", "contactable_by": "private" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+    assert_eq!(
+        stored(pool.clone(), group.to_string()).await,
+        ("public".to_owned(), "public".to_owned())
+    );
+}
+
+/// The list of people shows a guest only public profiles; anyone signed
+/// in, all but the private ones, and their own; staff who may edit any
+/// profile, all of them. A profile that isn't public is listed by name and
+/// picture alone, also to itself.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn people_are_listed_by_who_asks(pool: PgPool) {
+    let app = app(&pool).await;
+    let mut members = Vec::new();
+    for (handle, audience) in [
+        ("open", "public"),
+        ("signed", "members"),
+        ("followed", "followers"),
+        ("close", "friends"),
+        ("hidden", "private"),
+    ] {
+        let auth = app.register(&format!("{handle}@example.com"), handle).await;
+        app.verify_latest_email().await;
+        let id = profile_id(&app, handle).await;
+        let (status, body) = app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/profiles/{id}"),
+                &auth,
+                Some(json!({ "about": format!("About {handle}."), "visible_to": audience })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        members.push((handle, auth));
+    }
+    let staff = app.register("mod@example.com", "mod").await;
+    app.verify_latest_email().await;
+    make_moderator(&app, "mod@example.com").await;
+    sqlx::query("UPDATE profiles SET featured_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let listed = |body: &Value| -> Vec<String> {
+        let mut handles: Vec<String> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["handle"].as_str().unwrap().to_owned())
+            .filter(|h| h != "mod")
+            .collect();
+        handles.sort();
+        handles
+    };
+    let auth_of = |handle: &str| &members.iter().find(|(h, _)| *h == handle).unwrap().1;
+    for uri in ["/api/v1/people", "/api/v1/people?featured=true"] {
+        let (status, guest) = app.get(uri, &Auth::None).await;
+        assert_eq!(status, StatusCode::OK, "{guest}");
+        assert_eq!(listed(&guest), ["open"], "{uri}");
+
+        let (_, member) = app.get(uri, auth_of("open")).await;
+        assert_eq!(
+            listed(&member),
+            ["close", "followed", "open", "signed"],
+            "{uri}"
+        );
+        // One's own private profile is listed to oneself, and no one else's.
+        let (_, own) = app.get(uri, auth_of("hidden")).await;
+        assert_eq!(
+            listed(&own),
+            ["close", "followed", "hidden", "open", "signed"],
+            "{uri}"
+        );
+        let (_, all) = app.get(uri, &staff).await;
+        assert_eq!(
+            listed(&all),
+            ["close", "followed", "hidden", "open", "signed"],
+            "{uri}"
+        );
+
+        // By name and picture alone, whoever asks.
+        for body in [&member, &own, &all] {
+            for profile in body["items"].as_array().unwrap() {
+                let public = profile["visible_to"] == "public";
+                assert_eq!(profile["restricted"], !public, "{profile}");
+                let about = match profile["handle"].as_str().unwrap() {
+                    "open" => "About open.",
+                    _ => "",
+                };
+                assert_eq!(profile["about"], about, "{profile}");
+                assert!(profile.get("contactable_by").is_none());
+            }
+        }
+    }
+
+    // Pages are of what the viewer may see: a guest's second page of one
+    // is the oldest member, past the four in between, and the last.
+    let (_, first) = app.get("/api/v1/people?limit=1", &Auth::None).await;
+    assert_eq!(first["items"][0]["handle"], "mod", "{first}");
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let (_, second) = app
+        .get(
+            &format!("/api/v1/people?limit=1&cursor={cursor}"),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(listed(&second), ["open"], "{second}");
+    assert!(second["next_cursor"].is_null(), "{second}");
+}

@@ -12,7 +12,8 @@ use sqlx::QueryBuilder;
 use una_content::{Card, Cards, ViewerCtx, push_visible};
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{
-    FilterRequest, ImagePath, MaybeViewer, Profile, ProfileFields, ProfileKind, ProfileStatus,
+    FieldAudience, FilterRequest, ImagePath, ListClass, MaybeViewer, Profile, ProfileFields,
+    ProfileKind, ProfileStatus,
 };
 use una_kernel::http::{ApiResult, Json, Problem, Query};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar};
@@ -220,6 +221,11 @@ pub struct ProfileQuery {
 /// either way. The words lead the search: `where` narrows what they find
 /// and doesn't bound it, so a word that many names hold reads many
 /// profiles, filtered or not. The `search.profiles` block takes no `where`.
+///
+/// Which profiles a viewer finds follows their `visible_to`, as in `GET
+/// /people`: a guest only public ones, anyone signed in all but the
+/// private ones (and their own), and with `where` only those open to the
+/// public, or to members once signed in.
 #[utoipa::path(
     get,
     path = "/search/profiles",
@@ -273,10 +279,16 @@ async fn search_profiles(
         r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
                   p.handle::text AS handle, p.display_name, p.about, p.status AS "status: ProfileStatus",
                   p.avatar_media_id AS "avatar: ImagePath", p.cover_media_id AS "cover: ImagePath", p.created_at,
-                  p.featured_at IS NOT NULL AS "featured!"
+                  p.featured_at IS NOT NULL AS "featured!",
+                  p.visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                  p.contactable_by AS "contactable_by: FieldAudience"
            FROM profiles p
            WHERE p.status = 'active' AND p.kind <> 'group'
              AND ($5::text IS NULL OR p.kind::text = $5)
+             AND (p.visible_to = 'public' OR ($18::int2 >= 1 AND p.visible_to <> 'private')
+                  OR $18 = 2 OR p.account_id = $19::int8)
+             AND ($20::int4 = 0 OR p.visible_to = 'public'
+                  OR ($18 >= 1 AND p.visible_to = 'members') OR $18 = 2)
              AND (p.display_name ILIKE '%' || $1 || '%' OR p.handle::text ILIKE $1 || '%' OR p.display_name % $2)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
                                                     OR (b.blocker_id = $3 AND b.blocked_id = p.id))
@@ -316,9 +328,13 @@ async fn search_profiles(
         &f.cond_reach,
         &f.cond_first,
         &f.cond_last,
+        ListClass::of(&state, &viewer) as i16,
+        viewer.account_id().map(Id::get),
+        f.conditions,
     )
     .fetch_all(state.db().ro())
     .await
     .map_err(Error::from)?;
-    Ok(Json(profiles))
+    // By name and picture, as every list shows a profile that isn't public.
+    Ok(Json(profiles.into_iter().map(Profile::withheld).collect()))
 }

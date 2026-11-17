@@ -58,6 +58,13 @@ impl Module for LayoutModule {
         r.on_change("layout", |state: AppState| async move {
             state.ext::<cache::LayoutCache>().reload(state.db()).await
         });
+        // A profile's `visible_to` changed (a trigger on `profiles` says so):
+        // a page kept for guests may show what the profile no longer lets
+        // them see.
+        r.on_change(cache::GUEST_PAGES_STALE, |state: AppState| async move {
+            state.ext::<cache::LayoutCache>().clear_guests();
+            Ok(())
+        });
         r.block(BlockSpec::new::<FormBlock>(
             "layout.form",
             "A form, filled with the item's values on edit pages.",

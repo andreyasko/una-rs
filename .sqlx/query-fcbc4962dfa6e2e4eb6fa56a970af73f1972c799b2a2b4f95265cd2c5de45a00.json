@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account_id: Id\",\n                  p.contactable_by AS \"contactable_by: FieldAudience\"\n           FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE p.id = ANY($1) AND p.status = 'active' AND p.kind <> 'group' AND a.status = 'active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "contactable_by: FieldAudience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "contactable_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fcbc4962dfa6e2e4eb6fa56a970af73f1972c799b2a2b4f95265cd2c5de45a00"
+}

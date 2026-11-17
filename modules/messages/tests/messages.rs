@@ -1214,3 +1214,320 @@ async fn bodies_refuse_fields_they_do_not_know(pool: PgPool) {
     // Without the field, the same request is taken.
     sync(&app, &ana, json!({})).await;
 }
+
+async fn contactable_by(app: &TestApp, who: &Member, audience: &str) {
+    let reply = app
+        .patch(
+            &format!("/api/v1/profiles/{}", who.profile_id),
+            &who.auth,
+            json!({ "contactable_by": audience }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+}
+
+async fn connect(app: &TestApp, who: &Member, whom: &Member, how: &str) {
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/{how}", whom.profile_id),
+            &who.auth,
+            json!({}),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+}
+
+/// A profile chooses who may start a conversation with it: anyone signed
+/// in, its followers, its friends or no one. Staff who may edit any
+/// profile always may, and seeing the profile isn't needed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profile_chooses_who_may_contact_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let member = app.member("member").await;
+    let follower = app.member("follower").await;
+    connect(&app, &follower, &ana, "follow").await;
+    let friend = app.member("friend").await;
+    connect(&app, &friend, &ana, "friend").await;
+    connect(&app, &ana, &friend, "friend").await;
+    let staff = app.member("staff").await;
+    app.grant(&staff, "moderator").await;
+    let (one, two) = (app.member("one").await, app.member("two").await);
+    // Whether ana can be seen doesn't matter.
+    let hidden = app
+        .patch(
+            &format!("/api/v1/profiles/{}", ana.profile_id),
+            &ana.auth,
+            json!({ "visible_to": "private" }),
+        )
+        .await;
+    assert_eq!(hidden.status, StatusCode::OK, "{}", hidden.body);
+
+    for (audience, takes) in [
+        ("public", &["member", "follower", "friend", "staff"][..]),
+        ("members", &["member", "follower", "friend", "staff"]),
+        ("followers", &["follower", "friend", "staff"]),
+        ("friends", &["friend", "staff"]),
+        ("private", &["staff"]),
+    ] {
+        contactable_by(&app, &ana, audience).await;
+        for (who, starter) in [
+            ("member", &member),
+            ("follower", &follower),
+            ("friend", &friend),
+            ("staff", &staff),
+        ] {
+            // A group each time: a direct conversation that exists would
+            // be answered whatever ana is set to.
+            let reply = start(&app, starter, &[&ana, &one, &two], json!({})).await;
+            let at = format!("contactable by {audience}, {who}");
+            if takes.contains(&who) {
+                assert_eq!(reply.status, StatusCode::CREATED, "{at}: {}", reply.body);
+            } else {
+                assert_eq!(reply.status, StatusCode::FORBIDDEN, "{at}: {}", reply.body);
+                assert_eq!(reply.code(), Some("contact_restricted"), "{at}");
+            }
+        }
+    }
+
+    // One closed profile among several refuses the lot, and nothing is made.
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM conversations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let reply = start(&app, &member, &[&follower, &ana], json!({ "text": "hi" })).await;
+    assert_eq!(reply.code(), Some("contact_restricted"), "{}", reply.body);
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM conversations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+    // A direct one is refused the same way.
+    let reply = start(&app, &member, &[&ana], json!({})).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::FORBIDDEN, Some("contact_restricted")),
+        "{}",
+        reply.body
+    );
+    // Ana herself starts conversations with whom she likes.
+    let reply = start(&app, &ana, &[&member], json!({})).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    // Clients word the refusal from the catalog.
+    let catalog = app.get("/api/v1/i18n/en", &Auth::None).await.body;
+    assert!(catalog["messages"]["problem.contact_restricted"].is_string());
+}
+
+/// Closing a profile to contact leaves the conversations it is in alone:
+/// the direct one is found and written to as before. A block is still its
+/// own refusal.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn conversations_that_exist_go_on(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cy) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let direct = conversation(&app, &bob, &[&ana]).await;
+    contactable_by(&app, &ana, "private").await;
+
+    let again = start(&app, &bob, &[&ana], json!({ "text": "still here" })).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body["id"], direct.as_str());
+    let more = send(&app, &bob, &direct, json!({ "text": "and again" })).await;
+    assert_eq!(more.status, StatusCode::CREATED, "{}", more.body);
+    // Someone new is refused.
+    let reply = start(&app, &cy, &[&ana], json!({})).await;
+    assert_eq!(reply.code(), Some("contact_restricted"), "{}", reply.body);
+
+    // A block is answered as a block, also where contact is closed.
+    block(&app, &ana, &cy).await;
+    let reply = start(&app, &cy, &[&ana], json!({})).await;
+    assert_eq!(reply.code(), Some("blocked"), "{}", reply.body);
+}
+
+/// Being added to a group is being contacted: each profile added must take
+/// messages from the owner, staff aside, and one batch asks for the ties
+/// of only those that aren't open to everyone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn members_are_added_only_if_they_take_messages_from_the_owner(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cy, dee, eve) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dee").await,
+        app.member("eve").await,
+    );
+    let staff = app.member("staff").await;
+    app.grant(&staff, "moderator").await;
+    connect(&app, &ana, &cy, "friend").await;
+    connect(&app, &cy, &ana, "friend").await;
+    contactable_by(&app, &cy, "friends").await;
+    contactable_by(&app, &dee, "friends").await;
+    contactable_by(&app, &eve, "followers").await;
+    let group = conversation(&app, &ana, &[&bob, &staff]).await;
+    let add = |who: &Member, ids: Vec<Id>| {
+        let (uri, auth) = (
+            format!("/api/v1/conversations/{group}/members"),
+            who.auth.clone(),
+        );
+        let app = &app;
+        async move { app.post(&uri, &auth, json!({ "profile_ids": ids })).await }
+    };
+
+    // A friend takes it.
+    let reply = add(&ana, vec![cy.profile_id]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    // Someone who takes messages from friends only doesn't, and comes with
+    // no one else.
+    let reply = add(&ana, vec![eve.profile_id, dee.profile_id]).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::FORBIDDEN, Some("contact_restricted")),
+        "{}",
+        reply.body
+    );
+    let members: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM conversation_members WHERE conversation_id = $1::bigint AND left_at IS NULL",
+    )
+    .bind(&group)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(members, 4, "ana, bob, staff and cy");
+    // Following eve opens her; dee stays closed.
+    connect(&app, &ana, &eve, "follow").await;
+    let reply = add(&ana, vec![eve.profile_id]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = add(&ana, vec![dee.profile_id]).await;
+    assert_eq!(reply.code(), Some("contact_restricted"), "{}", reply.body);
+
+    // Staff who may edit any profile add whom they like to their own group.
+    let theirs = conversation(&app, &staff, &[&ana, &bob]).await;
+    let reply = app
+        .post(
+            &format!("/api/v1/conversations/{theirs}/members"),
+            &staff.auth,
+            json!({ "profile_ids": [dee.profile_id, eve.profile_id] }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // The ties of everyone asked about are one query, and none at all when
+    // everyone named is open to the public.
+    let ties = |statements: &[(String, i64)]| -> i64 {
+        statements
+            .iter()
+            .filter(|(sql, _)| sql.contains("FROM friendships"))
+            .map(|(_, calls)| calls)
+            .sum()
+    };
+    let (closed_to_some, open_to_all) = ([&bob, &cy, &eve], [&bob, &staff]);
+    let (reply, closed) = app
+        .statements(|| start(&app, &ana, &closed_to_some, json!({})))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(ties(&closed), 1, "{closed:#?}");
+    let (reply, open) = app
+        .statements(|| start(&app, &ana, &open_to_all, json!({})))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(ties(&open), 0, "{open:#?}");
+}
+
+/// Everyone asked about must take the viewer's messages: one who does
+/// doesn't carry one who doesn't, whichever is named first, in a new
+/// group and in an addition to one.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn one_who_refuses_among_those_who_take_it_refuses_all(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, hal, fay, gus) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("hal").await,
+        app.member("fay").await,
+        app.member("gus").await,
+    );
+    // Both take messages from friends only; ana is fay's friend, not gus's.
+    connect(&app, &ana, &fay, "friend").await;
+    connect(&app, &fay, &ana, "friend").await;
+    contactable_by(&app, &fay, "friends").await;
+    contactable_by(&app, &gus, "friends").await;
+
+    for others in [[&fay, &gus], [&gus, &fay]] {
+        let reply = start(&app, &ana, &others, json!({})).await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::FORBIDDEN, Some("contact_restricted")),
+            "{}",
+            reply.body
+        );
+    }
+    let group = conversation(&app, &ana, &[&bob, &hal]).await;
+    let members = format!("/api/v1/conversations/{group}/members");
+    for ids in [
+        [fay.profile_id, gus.profile_id],
+        [gus.profile_id, fay.profile_id],
+    ] {
+        let reply = app
+            .post(&members, &ana.auth, json!({ "profile_ids": ids }))
+            .await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::FORBIDDEN, Some("contact_restricted")),
+            "{}",
+            reply.body
+        );
+    }
+    // The one who takes it is added alone, and is in a new group.
+    let reply = app
+        .post(
+            &members,
+            &ana.auth,
+            json!({ "profile_ids": [fay.profile_id] }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = start(&app, &ana, &[&fay, &bob], json!({})).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+}
+
+/// An account's other profile is its own: it may be written to by the
+/// account whatever it is set to, and by no one else while it takes no
+/// messages.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_accounts_own_profile_takes_its_messages(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let made = app
+        .post(
+            "/api/v1/profiles",
+            &ana.auth,
+            json!({
+                "kind": "organization", "display_name": "Ana's Boats",
+                "visible_to": "private", "contactable_by": "private",
+            }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let boats = Member {
+        auth: ana.auth.clone(),
+        account_id: ana.account_id,
+        profile_id: serde_json::from_value(made.body["id"].clone()).unwrap(),
+    };
+
+    let reply = start(&app, &ana, &[&boats], json!({ "text": "note to self" })).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let reply = start(&app, &ana, &[&boats, &bob], json!({})).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+
+    let reply = start(&app, &bob, &[&boats], json!({})).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::FORBIDDEN, Some("contact_restricted")),
+        "{}",
+        reply.body
+    );
+}

@@ -204,3 +204,60 @@ async fn finds_profiles_by_name_and_handle(pool: PgPool) {
         .is_empty()
     );
 }
+
+/// Profile search finds what the viewer may be shown, by name and picture:
+/// a guest only public profiles; anyone signed in all but the private
+/// ones, and their own; staff who may edit any profile, all of them. A
+/// friend finds no more than anyone signed in: the page is where a
+/// profile opens.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn profiles_are_found_by_who_asks(pool: PgPool) {
+    let app = app(&pool).await;
+    let mut owners = Vec::new();
+    for audience in ["public", "members", "followers", "friends", "private"] {
+        let who = app.member(&format!("sam_{audience}")).await;
+        let reply = app
+            .patch(
+                &format!("/api/v1/profiles/{}", who.profile_id),
+                &who.auth,
+                json!({ "about": "Sails.", "visible_to": audience }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        owners.push(who);
+    }
+    let staff = app.member("staff").await;
+    app.grant(&staff, "moderator").await;
+    let found = |body: serde_json::Value| -> Vec<String> {
+        let mut handles: Vec<String> = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let public = p["visible_to"] == "public";
+                assert_eq!(p["restricted"], !public, "{p}");
+                assert_eq!(p["about"], if public { "Sails." } else { "" }, "{p}");
+                p["handle"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        handles.sort();
+        handles
+    };
+    let uri = "/api/v1/search/profiles?q=sam_";
+    assert_eq!(found(app.get(uri, &Auth::None).await.body), ["sam_public"]);
+    let signed_in = ["sam_followers", "sam_friends", "sam_members", "sam_public"];
+    assert_eq!(found(app.get(uri, &owners[0].auth).await.body), signed_in);
+    let everyone = [
+        "sam_followers",
+        "sam_friends",
+        "sam_members",
+        "sam_private",
+        "sam_public",
+    ];
+    assert_eq!(
+        found(app.get(uri, &owners[4].auth).await.body),
+        everyone,
+        "one's own"
+    );
+    assert_eq!(found(app.get(uri, &staff.auth).await.body), everyone);
+}

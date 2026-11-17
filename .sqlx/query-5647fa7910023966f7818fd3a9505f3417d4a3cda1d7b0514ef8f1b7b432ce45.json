@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\"\n           FROM profiles WHERE account_id = $1 ORDER BY id",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\",\n                  visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                  contactable_by AS \"contactable_by: FieldAudience\"\n           FROM profiles WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -136,6 +136,62 @@
         "name": "featured!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "visible_to: FieldAudience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "visible_to"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "restricted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "contactable_by: FieldAudience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "contactable_by"
+          }
+        }
       }
     ],
     "parameters": {
@@ -154,8 +210,11 @@
       true,
       true,
       false,
-      null
+      null,
+      false,
+      null,
+      false
     ]
   },
-  "hash": "4dd572147d04f2e9aa83e28d08df74ce105d44f4d6fa0381bc42ae85ad26167f"
+  "hash": "5647fa7910023966f7818fd3a9505f3417d4a3cda1d7b0514ef8f1b7b432ce45"
 }

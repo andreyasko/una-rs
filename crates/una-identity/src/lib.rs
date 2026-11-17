@@ -20,6 +20,7 @@ pub mod devices;
 pub mod events;
 mod fields;
 mod model;
+mod privacy;
 mod service;
 mod service_accounts;
 mod session_cache;
@@ -36,7 +37,7 @@ use una_kernel::{
 };
 
 pub use api::{
-    CONFIRM_WINDOW_SECS, OAuthClient, OAuthSettings, ProfileImage, profile_to_edit,
+    CONFIRM_WINDOW_SECS, ListClass, OAuthClient, OAuthSettings, ProfileImage, profile_to_edit,
     recently_confirmed, set_profile_image,
 };
 pub use crypto::hash_password;
@@ -48,6 +49,10 @@ pub use fields::{
     Wanted, filter_problem,
 };
 pub use model::{AccountStatus, ProfileKind, ProfileStatus};
+pub use privacy::{
+    Contact, Looker, Relation, Ties, may_contact, may_view, relation, require_contact,
+    require_view, ties,
+};
 pub use service::{
     ImagePath, Profile, find_account_by_email, load_profile, load_profiles, load_profiles_by_ids,
     mark_email_verified, owned_profile_ids, validate_email, validate_locale,

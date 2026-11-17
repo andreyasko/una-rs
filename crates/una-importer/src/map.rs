@@ -3,6 +3,7 @@
 use una_content::{Audience, ContentState, Moderation};
 use una_core::Id;
 use una_core::id::IMPORT_NODES;
+use una_identity::FieldAudience;
 
 /// What a legacy id belongs to. Each entity gets its own node id, so ids
 /// derived from creation time never collide across entities.
@@ -149,6 +150,48 @@ pub fn privacy(raw: &str) -> Privacy {
             Ok(n) if n < 0 => Privacy::InGroup(-n),
             _ => Privacy::Unsupported,
         },
+    }
+}
+
+/// What a source row holds in a column, as far as privacy needs to know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held<'a> {
+    /// The table has no such column: this UNA doesn't have the setting.
+    NoColumn,
+    /// NULL, or a type that is neither text nor a whole number.
+    Unreadable,
+    /// Text, or a whole number as its decimal text.
+    Value(&'a str),
+}
+
+/// A person's or organization's `allow_view_to` or `allow_contact_to` as
+/// the profile's audience, and what to note when it isn't UNA's exactly.
+/// Never wider than UNA had it: selected friends, relations, membership
+/// levels, custom lists, an organization's secret and anything else it
+/// doesn't know leave the profile to its owner; an organization closed to
+/// all but its fans is for its friends.
+///
+/// A value that is missing, empty or unreadable is private too, as UNA
+/// itself refuses a viewer when the setting isn't a group it knows
+/// (`BxDolPrivacy::check`): only `3` is public. A table without the column
+/// has no such setting, and what it would guard is open.
+pub fn profile_audience(
+    held: Held<'_>,
+    organization: bool,
+) -> (FieldAudience, Option<&'static str>) {
+    const NARROWED: Option<&str> = Some("privacy_made_private");
+    let raw = match held {
+        Held::NoColumn => return (FieldAudience::Public, None),
+        Held::Unreadable => return (FieldAudience::Private, NARROWED),
+        Held::Value(raw) => raw.trim(),
+    };
+    match raw {
+        "3" => (FieldAudience::Public, None),
+        "4" => (FieldAudience::Members, None),
+        "5" => (FieldAudience::Friends, None),
+        "1" | "2" => (FieldAudience::Private, None),
+        "c" if organization => (FieldAudience::Friends, Some("closed_made_friends")),
+        _ => (FieldAudience::Private, NARROWED),
     }
 }
 
@@ -319,6 +362,43 @@ mod tests {
                 .all(|e| e.node() <= una_core::id::MAX_NODE),
             "only {} import nodes exist",
             una_core::id::MAX_NODE - IMPORT_NODES + 1
+        );
+    }
+
+    /// A profile's audience is UNA's or narrower, never wider, and nothing
+    /// but `3` is public: an empty value, a NULL and one that can't be
+    /// read are private, as UNA refuses them. Only a table without the
+    /// column, which has no such setting, leaves the profile open.
+    #[test]
+    fn profile_privacy_maps_or_narrows() {
+        use FieldAudience as A;
+        const NARROWED: Option<&str> = Some("privacy_made_private");
+        for org in [false, true] {
+            let of = |raw| profile_audience(Held::Value(raw), org);
+            assert_eq!(of("3"), (A::Public, None));
+            assert_eq!(of(" 4 "), (A::Members, None));
+            assert_eq!(of("5"), (A::Friends, None));
+            assert_eq!(of("1"), (A::Private, None));
+            assert_eq!(of("2"), (A::Private, None));
+            for unknown in [
+                "", "  ", "6", "7", "8", "9", "99", "ml3", "-12", "s", "0", "x", "33", "3.0",
+            ] {
+                assert_eq!(of(unknown), (A::Private, NARROWED), "{unknown:?}");
+            }
+            assert_eq!(
+                profile_audience(Held::Unreadable, org),
+                (A::Private, NARROWED)
+            );
+            assert_eq!(profile_audience(Held::NoColumn, org), (A::Public, None));
+        }
+        assert_eq!(
+            profile_audience(Held::Value("c"), true),
+            (A::Friends, Some("closed_made_friends"))
+        );
+        // Only organizations have fans to be closed to.
+        assert_eq!(
+            profile_audience(Held::Value("c"), false),
+            (A::Private, NARROWED)
         );
     }
 

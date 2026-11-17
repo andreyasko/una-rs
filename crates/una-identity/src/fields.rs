@@ -109,10 +109,12 @@ impl FieldValue {
     }
 }
 
-/// Who may see one field's value. A profile isn't posted into a group, so
-/// the content audience `context` doesn't apply.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+/// Who may see one field's value, or a profile, and who may contact it.
+/// A profile isn't posted into a group, so the content audience `context`
+/// doesn't apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "audience", rename_all = "lowercase")]
 pub enum FieldAudience {
     Public,
     /// Anyone signed in.

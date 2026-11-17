@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id AS \"id!: Id\",\n                  EXISTS (SELECT 1 FROM blocks\n                          WHERE (blocker_id = $1 AND blocked_id = p.id) OR (blocker_id = p.id AND blocked_id = $1))\n                  AS \"blocked!\",\n                  EXISTS (SELECT 1 FROM friendships WHERE a_id = LEAST($1, p.id) AND b_id = GREATEST($1, p.id))\n                  AS \"friends!\",\n                  EXISTS (SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = p.id)\n                  AS \"follows!\"\n           FROM UNNEST($2::int8[]) AS p(id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "blocked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "friends!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "follows!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5adb057b34ab5e5154b16412bfe8c00f239bc8b98850777c5ba96d6e399bded7"
+}

@@ -44,11 +44,23 @@ pub(crate) struct BlockRow {
 /// Guest pages kept at most; past it the oldest half goes.
 const MAX_GUEST_PAGES: usize = 2_000;
 
+/// The change that says guests' pages may show what they no longer may
+/// see: a trigger on `profiles` sends it when a `visible_to` changes.
+pub(crate) const GUEST_PAGES_STALE: &str = "layout.guests";
+
 #[derive(Default)]
 pub(crate) struct LayoutCache {
     pages: ArcSwap<Vec<PageRow>>,
     blocks: ArcSwap<HashMap<Id, Vec<BlockRow>>>,
-    guests: Mutex<HashMap<String, (Instant, Bytes)>>,
+    guests: Mutex<Guests>,
+}
+
+/// Guests' pages by key, and how many times they were all dropped: a page
+/// resolved before a drop isn't kept after it.
+#[derive(Default)]
+struct Guests {
+    pages: HashMap<String, (Instant, Bytes)>,
+    dropped: u64,
 }
 
 impl LayoutCache {
@@ -114,26 +126,69 @@ impl LayoutCache {
     pub(crate) fn guest_page(&self, key: &str, ttl: Duration) -> Option<Bytes> {
         let guests = self.guests.lock().unwrap_or_else(|e| e.into_inner());
         guests
+            .pages
             .get(key)
             .filter(|(at, _)| at.elapsed() < ttl)
             .map(|(_, body)| body.clone())
     }
 
-    pub(crate) fn keep_guest_page(&self, key: String, body: Bytes) {
-        let mut guests = self.guests.lock().unwrap_or_else(|e| e.into_inner());
-        if guests.len() >= MAX_GUEST_PAGES {
-            let mut ages: Vec<Instant> = guests.values().map(|(at, _)| *at).collect();
-            ages.sort_unstable();
-            let cutoff = ages[ages.len() / 2];
-            guests.retain(|_, (at, _)| *at > cutoff);
-        }
-        guests.insert(key, (Instant::now(), body));
-    }
-
-    pub(crate) fn clear_guests(&self) {
+    /// What to hand [`LayoutCache::keep_guest_page`] with a page resolved
+    /// from here on.
+    pub(crate) fn guest_pages_as_of(&self) -> u64 {
         self.guests
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clear();
+            .dropped
+    }
+
+    /// Keeps a guest's page, unless the pages were dropped since `as_of`,
+    /// when it was started: it may hold what the drop was about.
+    pub(crate) fn keep_guest_page(&self, key: String, body: Bytes, as_of: u64) {
+        let mut guests = self.guests.lock().unwrap_or_else(|e| e.into_inner());
+        if guests.dropped != as_of {
+            return;
+        }
+        if guests.pages.len() >= MAX_GUEST_PAGES {
+            let mut ages: Vec<Instant> = guests.pages.values().map(|(at, _)| *at).collect();
+            ages.sort_unstable();
+            let cutoff = ages[ages.len() / 2];
+            guests.pages.retain(|_, (at, _)| *at > cutoff);
+        }
+        guests.pages.insert(key, (Instant::now(), body));
+    }
+
+    pub(crate) fn clear_guests(&self) {
+        let mut guests = self.guests.lock().unwrap_or_else(|e| e.into_inner());
+        guests.pages.clear();
+        guests.dropped += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A page that was being resolved when the guests' pages were dropped
+    /// isn't kept: it may show what the drop was for.
+    #[test]
+    fn a_page_resolved_before_a_drop_is_not_kept() {
+        let cache = LayoutCache::default();
+        let ttl = Duration::from_secs(60);
+        let started = cache.guest_pages_as_of();
+        cache.keep_guest_page("a".into(), Bytes::from_static(b"1"), started);
+        assert!(cache.guest_page("a", ttl).is_some());
+
+        let racing = cache.guest_pages_as_of();
+        cache.clear_guests();
+        assert!(cache.guest_page("a", ttl).is_none());
+        cache.keep_guest_page("a".into(), Bytes::from_static(b"old"), racing);
+        assert!(cache.guest_page("a", ttl).is_none());
+
+        cache.keep_guest_page(
+            "a".into(),
+            Bytes::from_static(b"new"),
+            cache.guest_pages_as_of(),
+        );
+        assert_eq!(cache.guest_page("a", ttl).as_deref(), Some(&b"new"[..]));
     }
 }

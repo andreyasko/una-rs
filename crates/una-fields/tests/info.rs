@@ -530,3 +530,253 @@ async fn every_type_reads_back_typed(pool: PgPool) {
     let (_, queries) = app.count_queries(|| app.get(&path, &bob.auth)).await;
     assert_eq!(queries, 1, "a member's warm read: their relation to ana");
 }
+
+/// The profile's own audience comes before its values': a viewer its
+/// `visible_to` doesn't reach is refused, whatever the values are for, and
+/// one it reaches sees each value by its own audience as ever. A viewer
+/// either blocks is refused once the profile isn't public, and still
+/// answered nothing while it is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profiles_audience_comes_before_its_values(pool: PgPool) {
+    let app = app(&pool).await;
+    define_audiences(&app, &pool).await;
+    let ana = app.member("ana").await;
+    edit(
+        &app,
+        &ana,
+        json!([
+            text("for_public", "everyone"),
+            text("for_members", "members"),
+            text("for_followers", "followers"),
+            text("for_friends", "friends"),
+            text("for_private", "only me"),
+        ]),
+    )
+    .await;
+    let member = app.member("member").await;
+    let follower = app.member("follower").await;
+    post(
+        &app,
+        &follower,
+        format!("/api/v1/profiles/{}/follow", ana.profile_id),
+    )
+    .await;
+    let friend = app.member("friend").await;
+    post(
+        &app,
+        &friend,
+        format!("/api/v1/profiles/{}/friend", ana.profile_id),
+    )
+    .await;
+    post(
+        &app,
+        &ana,
+        format!("/api/v1/profiles/{}/friend", friend.profile_id),
+    )
+    .await;
+    // An admin passes both the profile's audience and its values'; a
+    // moderator, who may edit any profile, passes the profile's only.
+    let admin = app.member("staff").await;
+    app.grant(&admin, "admin").await;
+    let moderator = app.member("modo").await;
+    app.grant(&moderator, "moderator").await;
+    let blocked = app.member("blocked").await;
+    post(
+        &app,
+        &ana,
+        format!("/api/v1/profiles/{}/block", blocked.profile_id),
+    )
+    .await;
+    let blocker = app.member("blocker").await;
+    post(
+        &app,
+        &blocker,
+        format!("/api/v1/profiles/{}/block", ana.profile_id),
+    )
+    .await;
+
+    let all = [
+        "for_public",
+        "for_members",
+        "for_followers",
+        "for_friends",
+        "for_private",
+    ];
+    // Each viewer, the least open audience of the profile that still
+    // reaches them (as an index into the audiences, public first), and the
+    // values they see when it does.
+    let cases: [(&str, &Auth, usize, &[&str]); 9] = [
+        ("guest", &Auth::None, 0, &all[..1]),
+        ("member", &member.auth, 1, &all[..2]),
+        ("follower", &follower.auth, 2, &all[..3]),
+        ("friend", &friend.auth, 3, &all[..4]),
+        ("blocked", &blocked.auth, 0, &[]),
+        ("blocker", &blocker.auth, 0, &[]),
+        ("owner", &ana.auth, 4, &all),
+        ("moderator", &moderator.auth, 4, &all[..2]),
+        ("admin", &admin.auth, 4, &all),
+    ];
+    let uri = format!("/api/v1/profiles/{}/info", ana.profile_id);
+    for (i, audience) in ["public", "members", "followers", "friends", "private"]
+        .into_iter()
+        .enumerate()
+    {
+        let set = app
+            .patch(
+                &format!("/api/v1/profiles/{}", ana.profile_id),
+                &ana.auth,
+                json!({ "visible_to": audience }),
+            )
+            .await;
+        assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+        for (who, auth, reach, expected) in cases {
+            let reply = app.get(&uri, auth).await;
+            let at = format!("{audience} profile, {who}");
+            if i <= reach {
+                assert_eq!(reply.status, StatusCode::OK, "{at}: {}", reply.body);
+                assert_eq!(names(&reply.body), expected, "{at}: {}", reply.body);
+            } else {
+                assert_eq!(reply.status, StatusCode::FORBIDDEN, "{at}: {}", reply.body);
+                assert_eq!(reply.code(), Some("profile_restricted"), "{at}");
+                assert!(reply.body.get("fields").is_none(), "{at}");
+            }
+        }
+    }
+
+    // The ties are read once for both questions, and not at all for a
+    // guest, the owner or an admin.
+    for (who, auth, ties) in [
+        ("guest", &Auth::None, 0),
+        ("friend", &friend.auth, 1),
+        ("member", &member.auth, 1),
+        ("moderator", &moderator.auth, 1),
+        ("owner", &ana.auth, 0),
+        ("admin", &admin.auth, 0),
+    ] {
+        app.get(&uri, auth).await;
+        let (_, statements) = app.statements(|| app.get(&uri, auth)).await;
+        let read: i64 = statements
+            .iter()
+            .filter(|(sql, _)| sql.contains("FROM friendships"))
+            .map(|(_, calls)| calls)
+            .sum();
+        assert_eq!(read, ties, "{who}: {statements:#?}");
+    }
+}
+
+/// Who passes a profile's audience and who passes its values' are two
+/// kinds of staff. Seeing hidden values (`fields.view_hidden`) opens no
+/// closed profile: without the right to edit any profile, its holder is
+/// refused like anyone the audience doesn't reach, and sees every value
+/// only where the profile takes them. Editing any profile opens the
+/// profile and none of its values beyond what the viewer's relation
+/// reaches.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn seeing_hidden_values_opens_no_closed_profile(pool: PgPool) {
+    let app = app(&pool).await;
+    define_audiences(&app, &pool).await;
+    let ana = app.member("ana").await;
+    edit(
+        &app,
+        &ana,
+        json!([
+            text("for_public", "everyone"),
+            text("for_members", "members"),
+            text("for_followers", "followers"),
+            text("for_friends", "friends"),
+            text("for_private", "only me"),
+        ]),
+    )
+    .await;
+    // A role that sees hidden values and may not edit profiles.
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "premium",
+            "fields.view_hidden",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+    let seer = app.member("seer").await;
+    app.grant(&seer, "premium").await;
+    let friendly_seer = app.member("seerpal").await;
+    app.grant(&friendly_seer, "premium").await;
+    post(
+        &app,
+        &friendly_seer,
+        format!("/api/v1/profiles/{}/friend", ana.profile_id),
+    )
+    .await;
+    post(
+        &app,
+        &ana,
+        format!("/api/v1/profiles/{}/friend", friendly_seer.profile_id),
+    )
+    .await;
+    // And one that may edit any profile and sees no hidden values.
+    let moderator = app.member("modo").await;
+    app.grant(&moderator, "moderator").await;
+    let me = app.get("/api/v1/me", &seer.auth).await.body;
+    let held = me["permissions"].as_array().unwrap();
+    assert!(held.contains(&json!("fields.view_hidden")), "{me}");
+    assert!(!held.contains(&json!("identity.profiles.edit_any")), "{me}");
+
+    let all = [
+        "for_public",
+        "for_members",
+        "for_followers",
+        "for_friends",
+        "for_private",
+    ];
+    let uri = format!("/api/v1/profiles/{}/info", ana.profile_id);
+    let close = |audience: &'static str| {
+        let (app, ana) = (&app, &ana);
+        async move {
+            let set = app
+                .patch(
+                    &format!("/api/v1/profiles/{}", ana.profile_id),
+                    &ana.auth,
+                    json!({ "visible_to": audience }),
+                )
+                .await;
+            assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+        }
+    };
+
+    // Open: whoever sees hidden values sees them all.
+    close("public").await;
+    assert_eq!(names(&info(&app, &ana, &seer.auth).await), all);
+
+    for audience in ["followers", "friends", "private"] {
+        close(audience).await;
+        let refused = app.get(&uri, &seer.auth).await;
+        assert_eq!(
+            (refused.status, refused.code()),
+            (StatusCode::FORBIDDEN, Some("profile_restricted")),
+            "{audience}: {}",
+            refused.body
+        );
+        // Editing any profile passes the profile, and then sees what a
+        // member with no tie to the owner sees.
+        let passed = info(&app, &ana, &moderator.auth).await;
+        assert_eq!(names(&passed), &all[..2], "{audience}: {passed}");
+        assert_eq!(passed["fields"][0]["audience"], Value::Null);
+    }
+    // A friend who sees hidden values is let in by the friendship, where
+    // the profile takes friends, and then sees every value.
+    close("friends").await;
+    assert_eq!(names(&info(&app, &ana, &friendly_seer.auth).await), all);
+    close("private").await;
+    let refused = app.get(&uri, &friendly_seer.auth).await;
+    assert_eq!(
+        refused.code(),
+        Some("profile_restricted"),
+        "{}",
+        refused.body
+    );
+}

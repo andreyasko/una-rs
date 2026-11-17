@@ -58,6 +58,8 @@ const people: Profile[] = PEOPLE.map(([display_name, handle, about], i) => ({
     cover: null,
     created_at: at(400 - i * 30),
     featured: i === 0,
+    visible_to: 'public',
+    restricted: false,
 }));
 const person = (i: number): Profile => people[i % people.length]!;
 

@@ -345,6 +345,36 @@ const BUDGETS: &[Budget] = &[
         warm: 1,
         cold: 3,
     },
+    // The same four for someone signed in, whose session is read when it
+    // isn't kept: what [`CLOSED_BUDGETS`] is measured against.
+    Budget {
+        operation: "listFollowers",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/profiles/{}/followers", w.ana_profile),
+        warm: 2,
+        cold: 4,
+    },
+    Budget {
+        operation: "listFollowing",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/profiles/{}/following", w.ana_profile),
+        warm: 2,
+        cold: 4,
+    },
+    Budget {
+        operation: "listFriends",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/profiles/{}/friends", w.ana_profile),
+        warm: 2,
+        cold: 4,
+    },
+    Budget {
+        operation: "profileTimeline",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/profiles/{}/timeline", w.ana_profile),
+        warm: 2,
+        cold: 7,
+    },
     Budget {
         operation: "searchContent",
         viewer: As::Guest,
@@ -394,6 +424,41 @@ impl World {
         }
     }
 }
+
+/// What a profile's lists cost a signed-in viewer once the profile isn't
+/// open to the public (ana's, for her friends, of whom bob is one): each
+/// exactly one query more than its row for bob in [`BUDGETS`], for his
+/// ties to her. A guest, the owner and staff are never asked for theirs.
+const CLOSED_BUDGETS: &[Budget] = &[
+    Budget {
+        operation: "listFollowers",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/profiles/{}/followers", w.ana_profile),
+        warm: 3,
+        cold: 5,
+    },
+    Budget {
+        operation: "listFollowing",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/profiles/{}/following", w.ana_profile),
+        warm: 3,
+        cold: 5,
+    },
+    Budget {
+        operation: "listFriends",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/profiles/{}/friends", w.ana_profile),
+        warm: 3,
+        cold: 5,
+    },
+    Budget {
+        operation: "profileTimeline",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/profiles/{}/timeline", w.ana_profile),
+        warm: 3,
+        cold: 8,
+    },
+];
 
 /// A list route fails here until it has an entry in [`BUDGETS`], with data
 /// in `seed` so its page has at least 3 items.
@@ -1035,11 +1100,52 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
 /// picks which budget applies.
 async fn check_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
     let world = seed(app, pool).await;
-    let budgets: Vec<guardrails::Budget> = BUDGETS
+    budgets_hold(app, &world, BUDGETS, warm).await;
+}
+
+/// Closes ana's profile to all but her friends.
+async fn close_ana(app: &TestApp, world: &World) {
+    ok(
+        app,
+        app.patch(
+            &format!("/api/v1/profiles/{}", world.ana_profile),
+            &world.ana.auth,
+            json!({ "visible_to": "friends" }),
+        )
+        .await,
+        "closed profile",
+    )
+    .await;
+}
+
+/// Checks [`CLOSED_BUDGETS`] and [`CLOSED_ITEM_BUDGETS`], and that every
+/// one of them is its open row's and one query more.
+async fn check_closed_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
+    for closed in CLOSED_BUDGETS {
+        let open = BUDGETS
+            .iter()
+            .find(|b| b.operation == closed.operation && matches!(b.viewer, As::Bob))
+            .unwrap_or_else(|| panic!("{} has no row for bob in BUDGETS", closed.operation));
+        assert_eq!(
+            (closed.warm, closed.cold),
+            (open.warm + 1, open.cold + 1),
+            "{}: a closed profile costs the viewer's ties and nothing else",
+            closed.operation
+        );
+    }
+    let world = seed(app, pool).await;
+    seed_profile_fields(app, &world).await;
+    close_ana(app, &world).await;
+    budgets_hold(app, &world, CLOSED_BUDGETS, warm).await;
+    item_budgets_hold(app, &world, CLOSED_ITEM_BUDGETS, warm).await;
+}
+
+async fn budgets_hold(app: &TestApp, world: &World, budgets: &[Budget], warm: bool) {
+    let budgets: Vec<guardrails::Budget> = budgets
         .iter()
         .map(|budget| guardrails::Budget {
             operation: budget.operation,
-            path: (budget.path)(&world),
+            path: (budget.path)(world),
             auth: world.auth(budget.viewer),
             warm: budget.warm,
             cold: budget.cold,
@@ -1080,6 +1186,22 @@ async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool)
     check_budgets(&app, &pool, false).await;
 }
 
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_closed_profile_costs_its_viewer_one_query_more_with_caches(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    check_closed_budgets(&app, &pool, true).await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_closed_profile_costs_its_viewer_one_query_more_without_caches(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |config| {
+        config.cache.sessions_seconds = 0;
+        config.cache.items_seconds = 0;
+    })
+    .await;
+    check_closed_budgets(&app, &pool, false).await;
+}
+
 /// A route answering one item's details, with its query budget per viewer
 /// as [`Budget`]'s: what it costs with the caches on and off.
 struct ItemBudget {
@@ -1109,6 +1231,17 @@ const ITEM_BUDGETS: &[ItemBudget] = &[
     },
 ];
 
+/// A closed profile's information costs its friend what an open one's
+/// does: his ties to the owner were read for the values already, and
+/// answer for the profile too.
+const CLOSED_ITEM_BUDGETS: &[ItemBudget] = &[ItemBudget {
+    operation: "getProfileInfo",
+    viewer: As::Bob,
+    path: |w| format!("/api/v1/profiles/{}/info", w.ana_profile),
+    warm: 1,
+    cold: 4,
+}];
+
 /// Fields ana's information shows, for [`ITEM_BUDGETS`].
 async fn seed_profile_fields(app: &TestApp, world: &World) {
     ok(
@@ -1130,9 +1263,13 @@ async fn seed_profile_fields(app: &TestApp, world: &World) {
 async fn check_item_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
     let world = seed(app, pool).await;
     seed_profile_fields(app, &world).await;
+    item_budgets_hold(app, &world, ITEM_BUDGETS, warm).await;
+}
+
+async fn item_budgets_hold(app: &TestApp, world: &World, budgets: &[ItemBudget], warm: bool) {
     let mut failures = Vec::new();
-    for budget in ITEM_BUDGETS {
-        let path = (budget.path)(&world);
+    for budget in budgets {
+        let path = (budget.path)(world);
         let auth = world.auth(budget.viewer);
         let first = app.get(&path, &auth).await;
         assert_eq!(first.status, StatusCode::OK, "{path}: {}", first.body);

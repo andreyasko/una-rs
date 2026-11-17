@@ -1,7 +1,7 @@
 mod account;
 
 pub use account::{CONFIRM_WINDOW_SECS, recently_confirmed};
-pub use profiles::{ProfileImage, profile_to_edit, set_profile_image};
+pub use profiles::{ListClass, ProfileImage, profile_to_edit, set_profile_image};
 mod auth;
 mod oauth;
 mod profiles;
@@ -205,6 +205,8 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
                 FieldHint::new("kind", Widget::Select),
                 FieldHint::new("display_name", Widget::Text),
                 FieldHint::new("handle", Widget::Text),
+                FieldHint::new("visible_to", Widget::Select),
+                FieldHint::new("contactable_by", Widget::Select),
             ]
         },
     ));
@@ -220,6 +222,8 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
                     FieldHint::new("display_name", Widget::Text),
                     FieldHint::new("handle", Widget::Text),
                     FieldHint::new("about", Widget::Textarea),
+                    FieldHint::new("visible_to", Widget::Select),
+                    FieldHint::new("contactable_by", Widget::Select),
                 ]
             },
         )

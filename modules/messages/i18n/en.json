@@ -10,6 +10,7 @@
   "messages.notification.message.push.title": "{title}",
   "messages.notification.message.someone": "Someone",
   "messages.notification.message.untitled": "a conversation",
+  "problem.contact_restricted": "This profile doesn't take messages from you.",
   "problem.not_a_group": "Only group conversations have names and members to change.",
   "problem.not_author": "Only its author can change this message.",
   "problem.not_conversation_owner": "Only the conversation's owner can do that."

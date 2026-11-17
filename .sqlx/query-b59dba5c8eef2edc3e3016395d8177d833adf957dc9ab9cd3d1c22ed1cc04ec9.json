@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO profiles (id, account_id, kind, handle, display_name, about, status, created_at, updated_at,\n                                           visible_to, contactable_by)\n                     VALUES ($1, $2, $3::text::profile_kind,\n                             CASE WHEN EXISTS (SELECT 1 FROM profiles WHERE handle = $4::text::citext AND id <> $1)\n                                  THEN NULL ELSE $4::text::citext END,\n                             $5, $6, $7::text::profile_status, COALESCE($8, now()), COALESCE($9, now()), $10, $11)\n                     ON CONFLICT (id) DO UPDATE SET\n                         display_name = EXCLUDED.display_name, about = EXCLUDED.about, status = EXCLUDED.status,\n                         handle = COALESCE(profiles.handle, EXCLUDED.handle), updated_at = EXCLUDED.updated_at,\n                         visible_to = EXCLUDED.visible_to, contactable_by = EXCLUDED.contactable_by\n                     WHERE (profiles.display_name, profiles.about, profiles.status,\n                            profiles.visible_to, profiles.contactable_by)\n                           IS DISTINCT FROM\n                           (EXCLUDED.display_name, EXCLUDED.about, EXCLUDED.status,\n                            EXCLUDED.visible_to, EXCLUDED.contactable_by)\n                        OR (profiles.handle IS NULL AND EXCLUDED.handle IS NOT NULL)\n                        -- A source row without a time of change (`changed` 0)\n                        -- got the time it was imported, which says nothing\n                        -- on a later run.\n                        OR ($9::timestamptz IS NOT NULL AND profiles.updated_at IS DISTINCT FROM $9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b59dba5c8eef2edc3e3016395d8177d833adf957dc9ab9cd3d1c22ed1cc04ec9"
+}

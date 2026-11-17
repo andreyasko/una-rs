@@ -17,3 +17,24 @@ CI loads it the same way and runs the whole workspace's tests with these variabl
 Tests that change the source, or need one without the notifications module, import from a copy of the fixture in a database of their own (`una_scratch_<pid>_<test>`), dropped when the test ends, also when it fails. The `una` user may not create a database, so they make it, and the importer reads it, as the MariaDB's root, with the password the compose file and CI give it (`root`); no grant is left behind.
 
 `UNA_IMPORT_FIXTURE=1` also checks that every entity imported something, except those the fixture leaves empty on purpose (listed in the test).
+
+## Profile privacy
+
+`bx_persons_data` and `bx_organizations_data` carry `allow_view_to` and `allow_contact_to`, which the importer turns into a profile's `visible_to` and `contactable_by`, never wider than UNA had them. The rows cover every case:
+
+| Profile | `allow_view_to` | `allow_contact_to` | Imported as |
+|---|---|---|---|
+| 1 Ada, 7 Quill & Co | `3` (default) | `3` (default) | public, public |
+| 2 Brook | `5` friends | `5` friends | friends, friends |
+| 3 Cyrus | `3` | `2` me only | public, private |
+| 4 Dana | `6` selected friends | `9` selected levels | private, private (both counted as `privacy_made_private`) |
+| 5 Eli | `2` me only | `3` | private, public |
+| 10 Flo | `4` members | `3` | members, public |
+| 11 Night Bakery | `c` closed | `3` | friends (`closed_made_friends`), public |
+| 12 Tide Table Society | `s` secret | `c` | private (`privacy_made_private`), friends (`closed_made_friends`) |
+
+Only `3` is public. A value that is NULL, empty or of a type the importer can't read is private and counted, as UNA refuses a setting it can't make out; a number column is read as its decimal text; a table without the column (an older UNA) leaves the profile public. The fixture's columns are all `varchar` and set, so `tests/import.rs` changes a copy of it for those cases (`profile_privacy_reads_whatever_the_column_holds`).
+
+Organization 12's row has `changed = 0`, as rows UNA never edited have, so that a second run is shown not to rewrite it for the time it was imported at.
+
+Organizations 11 and 12 are Brook's and exist for this alone; their privacy also keeps their one field value (asking to approve members) out of the fields import. `allow_post_to` ("Who can post to my profile") is in the schema and isn't read: una-rs has no posting on someone else's timeline. Groups' `allow_view_to` is their `visibility`, as before.

@@ -18,7 +18,9 @@ use utoipa::ToSchema;
 use super::{ClientKind, SessionInfo, client_info, session_parts, with_cookies};
 use crate::crypto::{self, PasswordCheck};
 use crate::events::{AccountRegistered, ProfileCreated};
-use crate::fields::{FieldInput, FieldsForm, FieldsSave, FieldsWrite, ProfileFields};
+use crate::fields::{
+    FieldAudience, FieldInput, FieldsForm, FieldsSave, FieldsWrite, ProfileFields,
+};
 use crate::model::{AccountStatus, ProfileKind, ProfileStatus, SessionKind, TokenPurpose};
 use crate::service::{self, ImagePath, Profile, Validator};
 use crate::signup::{SignupAttempt, SignupChecks};
@@ -228,12 +230,16 @@ async fn create_account(
     };
     let profile = insert_profile(
         &mut *conn,
-        profile_id,
-        account_id,
-        ProfileKind::Person,
-        signup.handle.as_deref(),
-        &signup.display_name,
-        status,
+        NewProfile {
+            id: profile_id,
+            account_id,
+            kind: ProfileKind::Person,
+            handle: signup.handle.as_deref(),
+            display_name: &signup.display_name,
+            status,
+            visible_to: FieldAudience::Public,
+            contactable_by: FieldAudience::Public,
+        },
     )
     .await?;
     signup.fields.save(&mut *conn, profile_id).await?;
@@ -268,28 +274,39 @@ async fn create_account(
     Ok((account_id, profile))
 }
 
+/// A profile to add to an account.
+pub(crate) struct NewProfile<'a> {
+    pub(crate) id: Id,
+    pub(crate) account_id: Id,
+    pub(crate) kind: ProfileKind,
+    pub(crate) handle: Option<&'a str>,
+    pub(crate) display_name: &'a str,
+    pub(crate) status: ProfileStatus,
+    pub(crate) visible_to: FieldAudience,
+    pub(crate) contactable_by: FieldAudience,
+}
+
 pub(crate) async fn insert_profile(
     conn: &mut sqlx::PgConnection,
-    id: Id,
-    account_id: Id,
-    kind: ProfileKind,
-    handle: Option<&str>,
-    display_name: &str,
-    status: ProfileStatus,
+    new: NewProfile<'_>,
 ) -> ApiResult<Profile> {
     let inserted = sqlx::query_as!(
         Profile,
-        r#"INSERT INTO profiles (id, account_id, kind, handle, display_name, status)
-           VALUES ($1, $2, $3, $4::text, $5, $6)
+        r#"INSERT INTO profiles (id, account_id, kind, handle, display_name, status, visible_to, contactable_by)
+           VALUES ($1, $2, $3, $4::text, $5, $6, $7, $8)
            RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!""#,
-        id.get(),
-        account_id.get(),
-        kind as ProfileKind,
-        handle,
-        display_name,
-        status as ProfileStatus,
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
+                  visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                  contactable_by AS "contactable_by: FieldAudience""#,
+        new.id.get(),
+        new.account_id.get(),
+        new.kind as ProfileKind,
+        new.handle,
+        new.display_name,
+        new.status as ProfileStatus,
+        new.visible_to as FieldAudience,
+        new.contactable_by as FieldAudience,
     )
     .fetch_one(&mut *conn)
     .await;

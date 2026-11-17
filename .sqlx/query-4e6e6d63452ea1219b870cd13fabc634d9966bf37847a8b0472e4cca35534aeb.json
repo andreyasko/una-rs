@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO profiles (id, account_id, kind, handle, display_name, status)\n           VALUES ($1, $2, $3, $4::text, $5, $6)\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                     handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\"",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                      handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                      avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\",\n                      visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                      contactable_by AS \"contactable_by: FieldAudience\"\n               FROM profiles\n               WHERE kind = 'person' AND status = 'active' AND id < $1\n                 AND (visible_to = 'public' OR ($4::int2 >= 1 AND visible_to <> 'private')\n                      OR $4 = 2 OR account_id = $5::int8)\n                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $3)\n                                                        OR (b.blocker_id = $3 AND b.blocked_id = profiles.id))\n               ORDER BY id DESC LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -136,39 +136,71 @@
         "name": "featured!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "visible_to: FieldAudience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "visible_to"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "restricted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "contactable_by: FieldAudience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "contactable_by"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
         "Int8",
         "Int8",
-        {
-          "Custom": {
-            "name": "profile_kind",
-            "kind": {
-              "Enum": [
-                "person",
-                "organization",
-                "group"
-              ]
-            }
-          }
-        },
-        "Text",
-        "Text",
-        {
-          "Custom": {
-            "name": "profile_status",
-            "kind": {
-              "Enum": [
-                "active",
-                "pending",
-                "suspended",
-                "deleted"
-              ]
-            }
-          }
-        }
+        "Int8",
+        "Int2",
+        "Int8"
       ]
     },
     "nullable": [
@@ -182,8 +214,11 @@
       true,
       true,
       false,
-      null
+      null,
+      false,
+      null,
+      false
     ]
   },
-  "hash": "29092d77bca2181869d83f2b3d2ad83979779eeaf59cfcece816a94ee33153e3"
+  "hash": "4e6e6d63452ea1219b870cd13fabc634d9966bf37847a8b0472e4cca35534aeb"
 }

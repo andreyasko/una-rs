@@ -9277,6 +9277,7 @@
           "messages"
         ],
         "summary": "Starts a conversation, or returns the direct one the viewer already has\nwith that profile (200), shown again if they'd hidden it. A group makes\nthe viewer its owner. `text` or `media_ids` become the first message.",
+        "description": "Each profile named chooses who may start a conversation with it\n(`contactable_by`: anyone, followers, friends or no one); the viewer's\nown profiles and staff who may edit any profile always may, and seeing\nthe profile isn't needed. A conversation that exists goes on whatever\nit is set to.",
         "operationId": "startConversation",
         "requestBody": {
           "content": {
@@ -9323,7 +9324,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`blocked`, or `permission_denied`.",
+            "description": "`blocked`, `permission_denied`, or `contact_restricted`: someone named doesn't take a new conversation from the viewer (their `contactable_by`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9699,7 +9700,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`not_conversation_owner`, or `blocked`.",
+            "description": "`not_conversation_owner`, `blocked`, or `contact_restricted`: someone named doesn't take messages from the viewer (their `contactable_by`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15711,6 +15712,7 @@
           "layout"
         ],
         "summary": "The page for a path, with every block the viewer may see on this\nplatform. Blocks from disabled modules are left out; a block whose data\nfails carries the error instead.",
+        "description": "A block about a profile whose `visible_to` doesn't reach the viewer\n(`profile_restricted`) is left out instead, on any page. On that\nprofile's own page, the profile being the one the path names, only its\n`identity.profile` block is answered, as a private profile.",
         "operationId": "resolvePage",
         "parameters": [
           {
@@ -18759,7 +18761,7 @@
           "profiles"
         ],
         "summary": "Active people (person profiles): everyone, newest first, or only the\nfeatured ones, most recently featured first, either of them only those\nwhose fields meet `where`. People the viewer blocked, or who blocked\nthem, are left out.",
-        "description": "A filtered page reads a bounded number of profiles, so when matches are\nscattered it may hold fewer items than `limit`, or none, while\n`next_cursor` is still set: keep paging until it is `null`.",
+        "description": "A guest is shown only profiles that are `public` (`visible_to`); anyone\nsigned in, all but the `private` ones, by name and picture\n(`restricted`), and their own; staff who may edit any profile, all of\nthem. With `where`, only profiles open to the public, or to members\nonce signed in, are matched, whatever their values' own audiences.\n\nA filtered page reads a bounded number of profiles, so when matches are\nscattered it may hold fewer items than `limit`, or none, while\n`next_cursor` is still set: keep paging until it is `null`.",
         "operationId": "listPeople",
         "parameters": [
           {
@@ -20184,6 +20186,7 @@
           "profiles"
         ],
         "summary": "Looks a profile up by its handle.",
+        "description": "Answered as `GET /profiles/{id}` answers it.",
         "operationId": "getProfileByHandle",
         "parameters": [
           {
@@ -20327,6 +20330,7 @@
           "profiles"
         ],
         "summary": "A person or organization profile. Pending and suspended profiles are\nvisible only to their owner and staff.",
+        "description": "A profile that isn't `public` (`visible_to`) is answered in full to\nthose its audience reaches: signed-in members, followers, friends or\nonly its owner, and always its owner and staff who may edit any\nprofile. Anyone else, a viewer either profile blocks included, gets it\nwith `restricted: true` and without `about` and `cover`: enough to show\na private profile by name and picture, with a way to follow it or ask\nto be its friend. Its information, timeline and connections then answer\n`403 profile_restricted`.",
         "operationId": "getProfile",
         "parameters": [
           {
@@ -20798,6 +20802,7 @@
           "graph"
         ],
         "summary": "Counts for a profile, and the viewer's relation to it.",
+        "description": "Following and asking to be a friend stay open whatever the profile's\n`visible_to` is: that is how a viewer comes to be in its audience.",
         "operationId": "getConnections",
         "parameters": [
           {
@@ -21069,7 +21074,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Profile"
+                  "$ref": "#/components/schemas/EditableProfile"
                 }
               }
             },
@@ -21401,6 +21406,7 @@
           "graph"
         ],
         "summary": "Profiles following this one, newest first.",
+        "description": "Only for viewers the profile's `visible_to` reaches.",
         "operationId": "listFollowers",
         "parameters": [
           {
@@ -21452,6 +21458,16 @@
             },
             "description": "OK."
           },
+          "403": {
+            "description": "`profile_restricted`: the profile isn't visible to the viewer.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Unavailable"
           },
@@ -21484,6 +21500,7 @@
           "graph"
         ],
         "summary": "Profiles this one follows, newest first.",
+        "description": "Only for viewers the profile's `visible_to` reaches.",
         "operationId": "listFollowing",
         "parameters": [
           {
@@ -21534,6 +21551,16 @@
               }
             },
             "description": "OK."
+          },
+          "403": {
+            "description": "`profile_restricted`: the profile isn't visible to the viewer.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -21685,6 +21712,7 @@
           "graph"
         ],
         "summary": "This profile's friends, newest friendship first.",
+        "description": "Only for viewers the profile's `visible_to` reaches.",
         "operationId": "listFriends",
         "parameters": [
           {
@@ -21736,6 +21764,16 @@
             },
             "description": "OK."
           },
+          "403": {
+            "description": "`profile_restricted`: the profile isn't visible to the viewer.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Unavailable"
           },
@@ -21768,6 +21806,7 @@
           "profiles"
         ],
         "summary": "A profile's information: its fields' values the viewer may see, as\nUNA's `getProfileInfo`, with typed values and catalog keys for labels\ninstead of translated text. Each value has its own audience (public,\nmembers, followers, friends or only its owner); a field may also be\nlimited to some roles. A viewer either profile blocks sees none.",
+        "description": "The profile's own audience comes first: a viewer its `visible_to`\ndoesn't reach, a blocked one included, is answered `403\nprofile_restricted` whatever the values' audiences are.",
         "operationId": "getProfileInfo",
         "parameters": [
           {
@@ -21797,6 +21836,16 @@
               }
             },
             "description": "OK."
+          },
+          "403": {
+            "description": "`profile_restricted`: the profile isn't visible to the viewer.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -21935,6 +21984,7 @@
           "timeline"
         ],
         "summary": "A profile's or group's timeline: pinned activities first, then what it\nowns and what the profile posted or reposted elsewhere, newest first.\nAnonymous items never appear on their author's timeline.",
+        "description": "A person's or organization's timeline is only for viewers its\n`visible_to` reaches. Its items keep their own audiences wherever else\nthey are listed.",
         "operationId": "profileTimeline",
         "parameters": [
           {
@@ -21982,6 +22032,16 @@
               }
             },
             "description": "OK."
+          },
+          "403": {
+            "description": "`profile_restricted`: the profile isn't visible to the viewer.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -22194,6 +22254,7 @@
           "search"
         ],
         "summary": "Up to 20 active people and organizations whose name or handle best\nmatch, and whose fields meet `where`, leaving out profiles blocked\neither way. The words lead the search: `where` narrows what they find\nand doesn't bound it, so a word that many names hold reads many\nprofiles, filtered or not. The `search.profiles` block takes no `where`.",
+        "description": "Which profiles a viewer finds follows their `visible_to`, as in `GET\n/people`: a guest only public ones, anyone signed in all but the\nprivate ones (and their own), and with `where` only those open to the\npublic, or to members once signed in.",
         "operationId": "searchProfiles",
         "parameters": [
           {
@@ -24991,10 +25052,12 @@
       },
       "Connections": {
         "type": "object",
+        "description": "A profile's counts and the viewer's ties to it. The three counts are 0\nfor a viewer the profile's `visible_to` doesn't reach, who may not list\nthem either.",
         "required": [
           "followers",
           "following",
           "friends",
+          "can_contact",
           "viewer"
         ],
         "properties": {
@@ -25020,6 +25083,10 @@
                 "type": "null"
               }
             ]
+          },
+          "can_contact": {
+            "type": "boolean",
+            "description": "Whether this profile's setting (`contactable_by`) and blocks let\nthe acting profile start a new conversation with it: false for\nguests, for the profile itself and across a block. It is that and\nno more: a conversation the two already have stays usable where\nthis is false, and where it is true `POST /conversations` may still\nrefuse for what isn't asked here (the viewer's permission to start\nconversations and its quota, an account that is suspended)."
           }
         }
       },
@@ -25294,6 +25361,28 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "visible_to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldAudience",
+                "description": "Who may see the profile; `public` when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contactable_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldAudience",
+                "description": "Who may start a conversation with it; `public` when left out."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "fields": {
@@ -25882,6 +25971,26 @@
           }
         }
       },
+      "EditableProfile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Profile"
+          },
+          {
+            "type": "object",
+            "required": [
+              "contactable_by"
+            ],
+            "properties": {
+              "contactable_by": {
+                "$ref": "#/components/schemas/FieldAudience",
+                "description": "Who may start a conversation with the profile: anyone signed in\n(`public` or `members`), its followers, its friends, or no one\n(`private`). Conversations it is already in go on."
+              }
+            }
+          }
+        ],
+        "description": "A profile as its edit form starts from it: in full, with who may contact\nit, which no other read tells."
+      },
       "Event": {
         "type": "object",
         "required": [
@@ -26321,7 +26430,7 @@
       },
       "FieldAudience": {
         "type": "string",
-        "description": "Who may see one field's value. A profile isn't posted into a group, so\nthe content audience `context` doesn't apply.",
+        "description": "Who may see one field's value, or a profile, and who may contact it.\nA profile isn't posted into a group, so the content audience `context`\ndoesn't apply.",
         "enum": [
           "public",
           "members",
@@ -31787,6 +31896,7 @@
           "category_not_empty",
           "comments_closed",
           "confirmation_required",
+          "contact_restricted",
           "contended",
           "core_module",
           "csrf_failed",
@@ -31851,6 +31961,7 @@
           "polls_not_allowed",
           "profile_limit",
           "profile_required",
+          "profile_restricted",
           "provider_in_use",
           "push_service_unreachable",
           "quota_used_up",
@@ -31896,6 +32007,8 @@
           "status",
           "created_at",
           "featured",
+          "visible_to",
+          "restricted",
           "handle",
           "avatar",
           "cover"
@@ -31951,6 +32064,14 @@
           "featured": {
             "type": "boolean",
             "description": "Featured by staff, for showcases such as Explore."
+          },
+          "visible_to": {
+            "$ref": "#/components/schemas/FieldAudience",
+            "description": "Who may see the profile beyond its name and picture: its page, its\ninformation, its timeline and its connections. Groups are always\n`public` here; a group's own `visibility` is its privacy."
+          },
+          "restricted": {
+            "type": "boolean",
+            "description": "`about` and `cover` are withheld in this copy. Always so for a\nprofile that isn't `public` where it is embedded (an author, a\nmember, a row of a list), which is the same for every viewer; and in\n`GET /profiles/{id}` for a viewer `visible_to` doesn't reach, who\nshows a private profile with its name and picture."
           }
         }
       },
@@ -32063,7 +32184,7 @@
             "items": {
               "$ref": "#/components/schemas/InfoField"
             },
-            "description": "The values the viewer may see of the fields shown in profiles'\ninformation, in the fields' order; fields without a value are left\nout. None for a viewer either profile blocks."
+            "description": "The values the viewer may see of the fields shown in profiles'\ninformation, in the fields' order; fields without a value are left\nout. None for a viewer either profile blocks, when the profile is\nopen to the public."
           }
         }
       },
@@ -33858,6 +33979,28 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "visible_to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldAudience",
+                "description": "Who may see the profile beyond its name and picture: everyone\n(`public`), anyone signed in (`members`), its `followers`, its\n`friends`, or only its owner (`private`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contactable_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldAudience",
+                "description": "Who may start a conversation with it; `private`: no one."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "fields": {

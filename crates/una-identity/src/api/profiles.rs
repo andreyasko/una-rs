@@ -11,10 +11,11 @@ use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 
-use super::auth::insert_profile;
+use super::auth::{NewProfile, insert_profile};
 use crate::events::{ProfileCreated, ProfileUpdated};
 use crate::fields::{
-    FEW_CANDIDATES, FieldInput, FieldsForm, FieldsWrite, FilterRequest, ProfileFields, SCAN_LIMIT,
+    FEW_CANDIDATES, FieldAudience, FieldInput, FieldsForm, FieldsWrite, FilterRequest,
+    ProfileFields, SCAN_LIMIT,
 };
 use crate::model::{ProfileKind, ProfileStatus};
 use crate::service::{self, ImagePath, Profile, Validator};
@@ -33,6 +34,10 @@ pub struct CreateProfileRequest {
     pub kind: NewProfileKind,
     pub display_name: String,
     pub handle: Option<String>,
+    /// Who may see the profile; `public` when left out.
+    pub visible_to: Option<FieldAudience>,
+    /// Who may start a conversation with it; `public` when left out.
+    pub contactable_by: Option<FieldAudience>,
     /// Values of the kind's fields shown at sign-up (`GET /profiles/fields`);
     /// the required ones must be given.
     #[serde(default)]
@@ -120,12 +125,16 @@ pub(crate) async fn create_profile(
     let id = state.new_id()?;
     let profile = insert_profile(
         &mut tx,
-        id,
-        viewer.account_id,
-        kind,
-        handle.as_deref(),
-        &display_name,
-        status,
+        NewProfile {
+            id,
+            account_id: viewer.account_id,
+            kind,
+            handle: handle.as_deref(),
+            display_name: &display_name,
+            status,
+            visible_to: request.visible_to.unwrap_or(FieldAudience::Public),
+            contactable_by: request.contactable_by.unwrap_or(FieldAudience::Public),
+        },
     )
     .await?;
     fields.save(&mut tx, id).await?;
@@ -145,6 +154,15 @@ pub(crate) async fn create_profile(
 
 /// A person or organization profile. Pending and suspended profiles are
 /// visible only to their owner and staff.
+///
+/// A profile that isn't `public` (`visible_to`) is answered in full to
+/// those its audience reaches: signed-in members, followers, friends or
+/// only its owner, and always its owner and staff who may edit any
+/// profile. Anyone else, a viewer either profile blocks included, gets it
+/// with `restricted: true` and without `about` and `cover`: enough to show
+/// a private profile by name and picture, with a way to follow it or ask
+/// to be its friend. Its information, timeline and connections then answer
+/// `403 profile_restricted`.
 #[utoipa::path(
     get,
     path = "/profiles/{id}",
@@ -159,7 +177,20 @@ pub(crate) async fn get_profile(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Profile>> {
     let profile = service::load_profile(state.db(), id).await?;
-    visible(&state, &viewer, profile).map(Json)
+    let profile = visible(&state, &viewer, profile)?;
+    Ok(Json(shown(&state, &viewer, profile).await?))
+}
+
+/// A profile as its edit form starts from it: in full, with who may contact
+/// it, which no other read tells.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EditableProfile {
+    #[serde(flatten)]
+    pub profile: Profile,
+    /// Who may start a conversation with the profile: anyone signed in
+    /// (`public` or `members`), its followers, its friends, or no one
+    /// (`private`). Conversations it is already in go on.
+    pub contactable_by: FieldAudience,
 }
 
 /// A profile the caller may edit (their own, or any with `edit_any`), for
@@ -171,7 +202,7 @@ pub(crate) async fn get_profile(
     operation_id = "getEditableProfile",
     params(("id" = Id, Path)),
     responses(
-        (status = 200, body = Profile),
+        (status = 200, body = EditableProfile),
         (status = 403, body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
     ),
@@ -180,11 +211,17 @@ pub(crate) async fn get_editable_profile(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
-) -> ApiResult<Json<Profile>> {
-    Ok(Json(profile_to_edit(&state, &viewer, id).await?))
+) -> ApiResult<Json<EditableProfile>> {
+    let profile = profile_to_edit(&state, &viewer, id).await?;
+    Ok(Json(EditableProfile {
+        contactable_by: profile.contactable_by,
+        profile,
+    }))
 }
 
 /// Looks a profile up by its handle.
+///
+/// Answered as `GET /profiles/{id}` answers it.
 #[utoipa::path(
     get,
     path = "/profiles/by-handle/{handle}",
@@ -203,7 +240,22 @@ pub(crate) async fn get_profile_by_handle(
     } else {
         None
     };
-    visible(&state, &viewer, profile).map(Json)
+    let profile = visible(&state, &viewer, profile)?;
+    Ok(Json(shown(&state, &viewer, profile).await?))
+}
+
+/// The profile as this viewer gets it: in full when its `visible_to`
+/// reaches them, and otherwise the copy anyone may be shown.
+async fn shown(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    profile: Profile,
+) -> una_core::Result<Profile> {
+    if crate::may_view(state, viewer, &profile).await? {
+        Ok(profile)
+    } else {
+        Ok(profile.withheld())
+    }
 }
 
 fn visible(state: &AppState, viewer: &MaybeViewer, profile: Option<Profile>) -> ApiResult<Profile> {
@@ -230,6 +282,12 @@ pub struct UpdateProfileRequest {
     #[schema(value_type = Option<String>)]
     pub handle: Option<Option<String>>,
     pub about: Option<String>,
+    /// Who may see the profile beyond its name and picture: everyone
+    /// (`public`), anyone signed in (`members`), its `followers`, its
+    /// `friends`, or only its owner (`private`).
+    pub visible_to: Option<FieldAudience>,
+    /// Who may start a conversation with it; `private`: no one.
+    pub contactable_by: Option<FieldAudience>,
     /// The profile's fields to change, of those its edit form shows
     /// (`GET /profiles/fields`); the others stay as they are.
     #[serde(default)]
@@ -297,16 +355,22 @@ pub(crate) async fn update_profile(
                display_name = COALESCE($2, display_name),
                handle = CASE WHEN $3 THEN ($4::text)::citext ELSE handle END,
                about = COALESCE($5, about),
+               visible_to = COALESCE($6, visible_to),
+               contactable_by = COALESCE($7, contactable_by),
                updated_at = now()
            WHERE id = $1
            RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!""#,
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
+                  visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                  contactable_by AS "contactable_by: FieldAudience""#,
         id.get(),
         display_name,
         handle.is_some(),
         handle.clone().flatten(),
         about,
+        request.visible_to as Option<FieldAudience>,
+        request.contactable_by as Option<FieldAudience>,
     )
     .fetch_one(&mut *tx)
     .await;
@@ -423,6 +487,12 @@ struct PeopleCursor(Option<DateTime<Utc>>, Id);
 /// whose fields meet `where`. People the viewer blocked, or who blocked
 /// them, are left out.
 ///
+/// A guest is shown only profiles that are `public` (`visible_to`); anyone
+/// signed in, all but the `private` ones, by name and picture
+/// (`restricted`), and their own; staff who may edit any profile, all of
+/// them. With `where`, only profiles open to the public, or to members
+/// once signed in, are matched, whatever their values' own audiences.
+///
 /// A filtered page reads a bounded number of profiles, so when matches are
 /// scattered it may hold fewer items than `limit`, or none, while
 /// `next_cursor` is still set: keep paging until it is `null`.
@@ -470,6 +540,13 @@ pub(crate) async fn list_people(
     let before_id = after.as_ref().map_or(i64::MAX, |c| c.1.get());
     // People the acting profile blocked, or who blocked it, are left out, as in search.
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id).map(Id::get);
+    // Who a profile's `visible_to` lets list it (`ListClass`), and the
+    // viewer's account, whose own profiles are always listed. With `where`,
+    // only profiles a stranger of the viewer's class may see are tested, so
+    // a condition can't tell what a friends-only or private profile holds:
+    // public ones, and those for members once signed in.
+    let class = ListClass::of(&state, &viewer) as i16;
+    let account = viewer.account_id().map(Id::get);
     let f = &filter;
     // Profiles a page may walk: fewer the more conditions each is tested on.
     let scan = SCAN_LIMIT / i64::from(f.conditions.max(1));
@@ -488,12 +565,17 @@ pub(crate) async fn list_people(
             r#"SELECT x.id AS "id!: Id", x.account_id AS "account_id!: Id", x.kind AS "kind!: ProfileKind",
                       x.handle, x.display_name AS "display_name!", x.about AS "about!", x.status AS "status!: ProfileStatus",
                       x.avatar AS "avatar: ImagePath", x.cover AS "cover: ImagePath", x.created_at AS "created_at!",
-                      x.featured_at, x.ok AS "ok!", x.edge AS "edge!"
+                      x.featured_at, x.visible_to AS "visible_to!: FieldAudience",
+                      x.contactable_by AS "contactable_by!: FieldAudience", x.ok AS "ok!", x.edge AS "edge!"
                FROM (
                    SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
                            p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
-                           p.featured_at,
+                           p.featured_at, p.visible_to, p.contactable_by,
                           (p.status = 'active'
+                           AND (p.visible_to = 'public' OR ($18::int2 >= 1 AND p.visible_to <> 'private')
+                                OR $18 = 2 OR p.account_id = $19::int8)
+                           AND ($20::int4 = 0 OR p.visible_to = 'public'
+                                OR ($18 >= 1 AND p.visible_to = 'members') OR $18 = 2)
                            AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
                                 OR (b.blocker_id = $3 AND b.blocked_id = p.id))
                            AND NOT EXISTS (
@@ -538,6 +620,9 @@ pub(crate) async fn list_people(
             &f.cond_last,
             scan,
             request.fetch_limit(),
+            class,
+            account,
+            f.conditions,
         )
         .fetch_all(state.db().ro())
         .await
@@ -559,7 +644,42 @@ pub(crate) async fn list_people(
                 cover: r.cover,
                 created_at: r.created_at,
                 featured: r.featured_at.is_some(),
-            },
+                visible_to: r.visible_to,
+                restricted: false,
+                contactable_by: r.contactable_by,
+            }
+            .withheld(),
+        })
+        .collect()
+    } else if f.conditions == 0 && viewer.0.is_none() {
+        // A guest's list is the public profiles alone, read from the index
+        // of exactly those (`profiles_public_people`): a page reads as
+        // many as it shows, however many profiles in between aren't
+        // public. The conditions are written out rather than bound, so the
+        // planner matches them to the index whatever plan it keeps; and a
+        // guest acts as no profile, so there are no blocks to leave out.
+        sqlx::query_as!(
+            Profile,
+            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                      avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
+                      visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                      contactable_by AS "contactable_by: FieldAudience"
+               FROM profiles
+               WHERE kind = 'person' AND status = 'active' AND visible_to = 'public' AND id < $1
+               ORDER BY id DESC LIMIT $2"#,
+            before_id,
+            request.fetch_limit(),
+        )
+        .fetch_all(state.db().ro())
+        .await
+        .map_err(Error::from)?
+        .into_iter()
+        .map(|profile| Scanned {
+            profile: profile.withheld(),
+            featured_at: None,
+            ok: true,
+            edge: false,
         })
         .collect()
     } else if f.conditions == 0 {
@@ -567,22 +687,28 @@ pub(crate) async fn list_people(
             Profile,
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                       handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                      avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
+                      avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
+                      visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                      contactable_by AS "contactable_by: FieldAudience"
                FROM profiles
                WHERE kind = 'person' AND status = 'active' AND id < $1
+                 AND (visible_to = 'public' OR ($4::int2 >= 1 AND visible_to <> 'private')
+                      OR $4 = 2 OR account_id = $5::int8)
                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $3)
                                                         OR (b.blocker_id = $3 AND b.blocked_id = profiles.id))
                ORDER BY id DESC LIMIT $2"#,
             before_id,
             request.fetch_limit(),
             acting,
+            class,
+            account,
         )
         .fetch_all(state.db().ro())
         .await
         .map_err(Error::from)?
         .into_iter()
         .map(|profile| Scanned {
-            profile,
+            profile: profile.withheld(),
             featured_at: None,
             ok: true,
             edge: false,
@@ -639,11 +765,12 @@ pub(crate) async fn list_people(
                SELECT x.id AS "id!: Id", x.account_id AS "account_id!: Id", x.kind AS "kind!: ProfileKind",
                       x.handle, x.display_name AS "display_name!", x.about AS "about!", x.status AS "status!: ProfileStatus",
                       x.avatar AS "avatar: ImagePath", x.cover AS "cover: ImagePath", x.created_at AS "created_at!",
-                      x.featured_at, x.ok AS "ok!", x.edge AS "edge!"
+                      x.featured_at, x.visible_to AS "visible_to!: FieldAudience",
+                      x.contactable_by AS "contactable_by!: FieldAudience", x.ok AS "ok!", x.edge AS "edge!"
                FROM (
                    (SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
                            p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
-                           p.featured_at,
+                           p.featured_at, p.visible_to, p.contactable_by,
                            true AS ok, false AS edge
                     FROM (SELECT DISTINCT cand.profile_id FROM cand
                           WHERE cand.i = (SELECT pick.i FROM pick) AND cand.profile_id < $1
@@ -651,6 +778,8 @@ pub(crate) async fn list_people(
                     CROSS JOIN LATERAL (SELECT * FROM profiles p WHERE p.id = c.profile_id) p
                     WHERE EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16)
                       AND p.kind = 'person' AND p.status = 'active'
+                      AND (p.visible_to = 'public' OR ($22::int2 >= 1 AND p.visible_to = 'members')
+                           OR $22 = 2)
                       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
                                        OR (b.blocker_id = $3 AND b.blocked_id = p.id))
                       AND NOT EXISTS (
@@ -676,8 +805,10 @@ pub(crate) async fn list_people(
                     FROM (
                         SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
                            p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
-                           p.featured_at,
+                           p.featured_at, p.visible_to, p.contactable_by,
                                (p.kind = 'person' AND p.status = 'active'
+                                AND (p.visible_to = 'public' OR ($22 >= 1 AND p.visible_to = 'members')
+                                     OR $22 = 2)
                                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
                                      OR (b.blocker_id = $3 AND b.blocked_id = p.id))
                                 AND NOT EXISTS (
@@ -727,6 +858,7 @@ pub(crate) async fn list_people(
             &f.cond_reach,
             &f.cond_first,
             &f.cond_last,
+            class,
         )
         .fetch_all(state.db().ro())
         .await
@@ -748,11 +880,44 @@ pub(crate) async fn list_people(
                 cover: r.cover,
                 created_at: r.created_at,
                 featured: r.featured_at.is_some(),
-            },
+                visible_to: r.visible_to,
+                restricted: false,
+                contactable_by: r.contactable_by,
+            }
+            .withheld(),
         })
         .collect()
     };
     Ok(Json(scanned_page(rows, request.limit(), query.featured)))
+}
+
+/// Which profiles a list shows a viewer, by their `visible_to`, as the
+/// number the lists' queries bind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i16)]
+pub enum ListClass {
+    /// A guest: profiles open to the public.
+    Guest = 0,
+    /// Signed in: all but the private ones, and their own.
+    Member = 1,
+    /// May edit any profile: all of them.
+    Staff = 2,
+}
+
+impl ListClass {
+    pub fn of(state: &AppState, viewer: &MaybeViewer) -> Self {
+        match &viewer.0 {
+            None => Self::Guest,
+            Some(v)
+                if state
+                    .ext::<Acl>()
+                    .allows(&v.roles, permissions::PROFILES_EDIT_ANY) =>
+            {
+                Self::Staff
+            }
+            Some(_) => Self::Member,
+        }
+    }
 }
 
 /// A profile a filtered list read: whether it matched, and whether it was

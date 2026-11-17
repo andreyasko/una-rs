@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_core::{Error, Id, Page, PageRequest, Result};
-use una_identity::{MaybeViewer, Profile, ProfileKind, ProfileStatus, Viewer};
+use una_identity::{
+    FieldAudience, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus, Ties, Viewer,
+};
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
@@ -48,6 +50,15 @@ async fn connectable(state: &AppState, id: Id) -> Result<Profile> {
         .await?
         .filter(|p| p.kind != ProfileKind::Group && p.status == ProfileStatus::Active)
         .ok_or(Error::not_found("profile"))
+}
+
+/// A profile whose connections the viewer may list: one its `visible_to`
+/// reaches, or `403 profile_restricted`. The profile is read either way;
+/// only someone signed in asking about one that isn't public costs a
+/// query more, for their ties to it.
+async fn listable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<()> {
+    let profile = connectable(state, id).await?;
+    una_identity::require_view(state, viewer, &profile).await
 }
 
 async fn insert_follow(
@@ -374,6 +385,9 @@ async fn unmute(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A profile's counts and the viewer's ties to it. The three counts are 0
+/// for a viewer the profile's `visible_to` doesn't reach, who may not list
+/// them either.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Connections {
     pub followers: i32,
@@ -381,6 +395,14 @@ pub struct Connections {
     pub friends: i32,
     /// How the acting profile relates to this one; absent for guests.
     pub viewer: Option<Relation>,
+    /// Whether this profile's setting (`contactable_by`) and blocks let
+    /// the acting profile start a new conversation with it: false for
+    /// guests, for the profile itself and across a block. It is that and
+    /// no more: a conversation the two already have stays usable where
+    /// this is false, and where it is true `POST /conversations` may still
+    /// refuse for what isn't asked here (the viewer's permission to start
+    /// conversations and its quota, an account that is suspended).
+    pub can_contact: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -392,9 +414,15 @@ pub struct Relation {
     pub request_received: bool,
     pub blocking: bool,
     pub muting: bool,
+    /// The other side of `blocking`, which the viewer isn't told.
+    #[serde(skip)]
+    blocked_by: bool,
 }
 
 /// Counts for a profile, and the viewer's relation to it.
+///
+/// Following and asking to be a friend stay open whatever the profile's
+/// `visible_to` is: that is how a viewer comes to be in its audience.
 #[utoipa::path(
     get, path = "/profiles/{id}/connections", tag = "graph", operation_id = "getConnections", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path)),
@@ -406,14 +434,12 @@ async fn connections(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Connections>> {
     let profile = connectable(&state, id).await?;
-    let stats = sqlx::query!(
-        "SELECT followers, following, friends FROM profile_stats WHERE profile_id = $1",
-        profile.id.get()
-    )
-    .fetch_optional(state.db().ro())
-    .await
-    .map_err(Error::from)?;
-    let relation = match viewer.0.as_ref().and_then(|v| v.profile_id).filter(|actor| *actor != profile.id) {
+    let acting = viewer
+        .0
+        .as_ref()
+        .and_then(|v| v.profile_id)
+        .filter(|actor| *actor != profile.id);
+    let relation = match acting {
         None => None,
         Some(actor) => Some(
             sqlx::query_as!(
@@ -426,7 +452,8 @@ async fn connections(
                      EXISTS (SELECT 1 FROM friend_requests WHERE from_id = $1 AND to_id = $2) AS "request_sent!",
                      EXISTS (SELECT 1 FROM friend_requests WHERE from_id = $2 AND to_id = $1) AS "request_received!",
                      EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1 AND blocked_id = $2) AS "blocking!",
-                     EXISTS (SELECT 1 FROM mutes WHERE muter_id = $1 AND muted_id = $2) AS "muting!""#,
+                     EXISTS (SELECT 1 FROM mutes WHERE muter_id = $1 AND muted_id = $2) AS "muting!",
+                     EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = $1) AS "blocked_by!""#,
                 actor.get(),
                 profile.id.get(),
             )
@@ -435,11 +462,35 @@ async fn connections(
             .map_err(Error::from)?,
         ),
     };
+    // The flags above hold the ties the profile's audiences are judged by,
+    // so they are read once: no query of their own here.
+    let ties = relation.as_ref().map(|r| Ties {
+        blocked: r.blocking || r.blocked_by,
+        friends: r.friends,
+        follows: r.following,
+    });
+    let standing = Looker::of(&state, &viewer).relation_from(profile.account_id, ties);
+    let reaches =
+        |audience: FieldAudience| audience == FieldAudience::Public || standing.sees(audience);
+    let can_contact =
+        acting.is_some() && !ties.is_some_and(|t| t.blocked) && reaches(profile.contactable_by);
+    let stats = if reaches(profile.visible_to) {
+        sqlx::query!(
+            "SELECT followers, following, friends FROM profile_stats WHERE profile_id = $1",
+            profile.id.get()
+        )
+        .fetch_optional(state.db().ro())
+        .await
+        .map_err(Error::from)?
+    } else {
+        None
+    };
     Ok(Json(Connections {
         followers: stats.as_ref().map_or(0, |s| s.followers),
         following: stats.as_ref().map_or(0, |s| s.following),
         friends: stats.as_ref().map_or(0, |s| s.friends),
         viewer: relation,
+        can_contact,
     }))
 }
 
@@ -489,13 +540,23 @@ fn bounds(request: &PageRequest) -> Result<(Option<DateTime<Utc>>, i64)> {
 }
 
 /// Profiles following this one, newest first.
-#[utoipa::path(get, path = "/profiles/{id}/followers", tag = "graph", operation_id = "listFollowers", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<Connected>)))]
+///
+/// Only for viewers the profile's `visible_to` reaches.
+#[utoipa::path(
+    get, path = "/profiles/{id}/followers", tag = "graph", operation_id = "listFollowers", security((), ("session" = []), ("bearer" = [])),
+    params(("id" = Id, Path), PageRequest),
+    responses(
+        (status = 200, body = Page<Connected>),
+        (status = 403, description = "`profile_restricted`: the profile isn't visible to the viewer.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
 async fn followers(
     State(state): State<AppState>,
+    viewer: MaybeViewer,
     Path(id): Path<Id>,
     Query(request): Query<PageRequest>,
 ) -> ApiResult<Json<Page<Connected>>> {
-    connectable(&state, id).await?;
+    listable(&state, &viewer, id).await?;
     let (since, last) = bounds(&request)?;
     let rows = sqlx::query!(
         r#"SELECT f.follower_id AS "id: Id", f.created_at FROM follows f JOIN profiles p ON p.id = f.follower_id
@@ -521,13 +582,23 @@ async fn followers(
 }
 
 /// Profiles this one follows, newest first.
-#[utoipa::path(get, path = "/profiles/{id}/following", tag = "graph", operation_id = "listFollowing", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<Connected>)))]
+///
+/// Only for viewers the profile's `visible_to` reaches.
+#[utoipa::path(
+    get, path = "/profiles/{id}/following", tag = "graph", operation_id = "listFollowing", security((), ("session" = []), ("bearer" = [])),
+    params(("id" = Id, Path), PageRequest),
+    responses(
+        (status = 200, body = Page<Connected>),
+        (status = 403, description = "`profile_restricted`: the profile isn't visible to the viewer.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
 async fn following_list(
     State(state): State<AppState>,
+    viewer: MaybeViewer,
     Path(id): Path<Id>,
     Query(request): Query<PageRequest>,
 ) -> ApiResult<Json<Page<Connected>>> {
-    connectable(&state, id).await?;
+    listable(&state, &viewer, id).await?;
     let (since, last) = bounds(&request)?;
     let rows = sqlx::query!(
         r#"SELECT f.followee_id AS "id: Id", f.created_at FROM follows f JOIN profiles p ON p.id = f.followee_id
@@ -553,13 +624,23 @@ async fn following_list(
 }
 
 /// This profile's friends, newest friendship first.
-#[utoipa::path(get, path = "/profiles/{id}/friends", tag = "graph", operation_id = "listFriends", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path), PageRequest), responses((status = 200, body = Page<Connected>)))]
+///
+/// Only for viewers the profile's `visible_to` reaches.
+#[utoipa::path(
+    get, path = "/profiles/{id}/friends", tag = "graph", operation_id = "listFriends", security((), ("session" = []), ("bearer" = [])),
+    params(("id" = Id, Path), PageRequest),
+    responses(
+        (status = 200, body = Page<Connected>),
+        (status = 403, description = "`profile_restricted`: the profile isn't visible to the viewer.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
 async fn friends(
     State(state): State<AppState>,
+    viewer: MaybeViewer,
     Path(id): Path<Id>,
     Query(request): Query<PageRequest>,
 ) -> ApiResult<Json<Page<Connected>>> {
-    connectable(&state, id).await?;
+    listable(&state, &viewer, id).await?;
     let (since, last) = bounds(&request)?;
     let rows = sqlx::query!(
         r#"SELECT f.other AS "id!: Id", f.created_at AS "created_at!" FROM (

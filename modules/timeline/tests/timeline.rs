@@ -946,3 +946,180 @@ async fn accounts_away_get_their_feed_back_when_they_return(pool: PgPool) {
         strings(&["posted:Welcome back", "posted:While you were away"])
     );
 }
+
+/// A profile's timeline is its audience's: everyone `visible_to` doesn't
+/// reach is refused, and a group's timeline, whose privacy is the group's
+/// own, is untouched. What it posted keeps its own audience elsewhere,
+/// under an author shown by name alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profiles_timeline_is_for_its_audience(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let member = app.member("member").await;
+    let follower = app.member("follower").await;
+    follow(&app, &follower, &ana).await;
+    let friend = app.member("friend").await;
+    for (who, whom) in [(&friend, &ana), (&ana, &friend)] {
+        let reply = app
+            .post(
+                &format!("/api/v1/profiles/{}/friend", whom.profile_id),
+                &who.auth,
+                json!({}),
+            )
+            .await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    }
+    let blocked = app.member("blocked").await;
+    let blocker = app.member("blocker").await;
+    for (who, whom) in [(&ana, &blocked), (&blocker, &ana)] {
+        let reply = app
+            .post(
+                &format!("/api/v1/profiles/{}/block", whom.profile_id),
+                &who.auth,
+                json!({}),
+            )
+            .await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    }
+    let staff = app.member("staff").await;
+    app.grant(&staff, "moderator").await;
+    say(&app, &ana, text("hello")).await;
+    let set = app
+        .patch(
+            &format!("/api/v1/profiles/{}", ana.profile_id),
+            &ana.auth,
+            json!({ "about": "Sails." }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    app.kernel.run_pending().await.unwrap();
+
+    let viewers: [(&str, Auth); 8] = [
+        ("guest", Auth::None),
+        ("member", member.auth.clone()),
+        ("follower", follower.auth.clone()),
+        ("friend", friend.auth.clone()),
+        ("blocked", blocked.auth.clone()),
+        ("blocker", blocker.auth.clone()),
+        ("owner", ana.auth.clone()),
+        ("staff", staff.auth.clone()),
+    ];
+    let uri = format!("/api/v1/profiles/{}/timeline", ana.profile_id);
+    for (audience, reached) in [
+        // A block hides ana's posts from both sides already; the timeline
+        // itself stays open while the profile is public.
+        (
+            "public",
+            &[
+                "guest", "member", "follower", "friend", "blocked", "blocker", "owner", "staff",
+            ][..],
+        ),
+        (
+            "members",
+            &["member", "follower", "friend", "owner", "staff"],
+        ),
+        ("followers", &["follower", "friend", "owner", "staff"]),
+        ("friends", &["friend", "owner", "staff"]),
+        ("private", &["owner", "staff"]),
+    ] {
+        let set = app
+            .patch(
+                &format!("/api/v1/profiles/{}", ana.profile_id),
+                &ana.auth,
+                json!({ "visible_to": audience }),
+            )
+            .await;
+        assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+        for (who, auth) in &viewers {
+            let reply = app.get(&uri, auth).await;
+            let at = format!("{audience} profile, {who}");
+            if reached.contains(who) {
+                assert_eq!(reply.status, StatusCode::OK, "{at}: {}", reply.body);
+                let shown = usize::from(!matches!(*who, "blocked" | "blocker"));
+                assert_eq!(
+                    reply.body["items"].as_array().unwrap().len(),
+                    shown,
+                    "{at}: {}",
+                    reply.body
+                );
+            } else {
+                assert_eq!(reply.status, StatusCode::FORBIDDEN, "{at}: {}", reply.body);
+                assert_eq!(reply.code(), Some("profile_restricted"), "{at}");
+                assert!(reply.body.get("items").is_none(), "{at}");
+            }
+        }
+    }
+
+    // Ana is private now. Her public post is still in the public feed, by
+    // its own audience, and its author is the copy anyone may be shown:
+    // changed with the profile, without a word to the caches.
+    let public = app.get("/api/v1/feeds/public", &member.auth).await;
+    let author = &public.body["items"][0]["object"]["author"];
+    assert_eq!(author["handle"], "ana", "{}", public.body);
+    assert_eq!(
+        (
+            &author["about"],
+            &author["restricted"],
+            &author["visible_to"]
+        ),
+        (&json!(""), &json!(true), &json!("private"))
+    );
+    let set = app
+        .patch(
+            &format!("/api/v1/profiles/{}", ana.profile_id),
+            &ana.auth,
+            json!({ "visible_to": "public" }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    let public = app.get("/api/v1/feeds/public", &member.auth).await;
+    let author = &public.body["items"][0]["object"]["author"];
+    assert_eq!(
+        (&author["about"], &author["restricted"]),
+        (&json!("Sails."), &json!(false))
+    );
+
+    // An empty timeline is refused all the same, and one of a profile that
+    // doesn't exist is empty, as before.
+    let quiet = app.member("quiet").await;
+    let set = app
+        .patch(
+            &format!("/api/v1/profiles/{}", quiet.profile_id),
+            &quiet.auth,
+            json!({ "visible_to": "friends" }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    let reply = app
+        .get(
+            &format!("/api/v1/profiles/{}/timeline", quiet.profile_id),
+            &member.auth,
+        )
+        .await;
+    assert_eq!(reply.code(), Some("profile_restricted"), "{}", reply.body);
+    let reply = app
+        .get("/api/v1/profiles/12345/timeline", &Auth::None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.body["items"], json!([]));
+
+    // A group's timeline answers by the group's own privacy.
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Crew", "handle": "crew" }),
+        )
+        .await;
+    assert_eq!(group.status, StatusCode::CREATED, "{}", group.body);
+    let reply = app
+        .get(
+            &format!(
+                "/api/v1/profiles/{}/timeline",
+                group.body["id"].as_str().unwrap()
+            ),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+}

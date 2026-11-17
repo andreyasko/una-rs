@@ -1488,3 +1488,145 @@ async fn hidden_values_dont_make_a_condition_common(pool: PgPool) {
     assert_eq!(ids(&page).len(), 3);
     assert!(page["next_cursor"].is_string());
 }
+
+/// A condition matches only profiles a stranger of the viewer's class may
+/// see: public ones, and those for members once signed in. So a value its
+/// owner left public can't be found on a profile kept to followers,
+/// friends or its owner, not even by the owner or a friend. Staff who may
+/// edit any profile see them all anyway.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn conditions_never_match_a_closed_profile(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    field(&app, &boss, "person", "city", "text", json!({})).await;
+    field(&app, &boss, "person", "smoker", "boolean", json!({})).await;
+    let mut owners = Vec::new();
+    for audience in ["public", "members", "followers", "friends", "private"] {
+        let who = app.member(&format!("of_{audience}")).await;
+        // The values are public; the profile is what differs.
+        set(
+            &app,
+            &who,
+            json!([
+                value("city", json!({ "type": "text", "value": "Porto" })),
+                value("smoker", json!({ "type": "boolean", "value": true })),
+            ]),
+        )
+        .await;
+        let reply = app
+            .patch(
+                &format!("/api/v1/profiles/{}", who.profile_id),
+                &who.auth,
+                json!({ "about": "Sails.", "visible_to": audience }),
+            )
+            .await;
+        ok(&reply, StatusCode::OK);
+        owners.push(who);
+    }
+    sqlx::query("UPDATE profiles SET featured_at = now() WHERE handle::text LIKE 'of\\_%'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let [public, members, followers, friends, private] = &owners[..] else {
+        unreachable!()
+    };
+    // A friend of the friends-only one and a follower of the followers' one.
+    let pal = app.member("pal").await;
+    for (from, to, path) in [
+        (&pal, friends, "friend"),
+        (friends, &pal, "friend"),
+        (&pal, followers, "follow"),
+    ] {
+        let reply = app
+            .post(
+                &format!("/api/v1/profiles/{}/{path}", to.profile_id),
+                &from.auth,
+                json!({}),
+            )
+            .await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    }
+    let everyone: Vec<&Member> = owners.iter().collect();
+    let cases: [(&str, &Auth, Vec<Id>); 5] = [
+        ("a guest", &Auth::None, vec![public.profile_id]),
+        (
+            "a friend and follower",
+            &pal.auth,
+            newest_first(&[public, members]),
+        ),
+        (
+            "the owner of the private one",
+            &private.auth,
+            newest_first(&[public, members]),
+        ),
+        (
+            "the owner of the friends' one",
+            &friends.auth,
+            newest_first(&[public, members]),
+        ),
+        ("staff", &boss.auth, newest_first(&everyone)),
+    ];
+    for (who, auth, expected) in &cases {
+        // A rare condition (read from its values), one that walks people
+        // (a boolean has no values to read first), the featured list and
+        // search all say the same.
+        for path in ["/api/v1/people", "/api/v1/people?featured=true"] {
+            for condition in ["city:eq:Porto", "smoker:eq:true"] {
+                let reply = app.get(&query(path, &[condition]), auth).await;
+                let body = ok(&reply, StatusCode::OK);
+                assert_eq!(&ids(&body), expected, "{who}, {path}, {condition}");
+                // A match is the copy anyone may be shown: one that isn't
+                // public comes by name and picture alone, also to a
+                // member its `members` reaches and to staff.
+                for profile in body["items"].as_array().unwrap() {
+                    let public = profile["visible_to"] == "public";
+                    assert_eq!(
+                        (&profile["restricted"], &profile["about"], &profile["cover"]),
+                        (
+                            &json!(!public),
+                            &json!(if public { "Sails." } else { "" }),
+                            &Value::Null
+                        ),
+                        "{who}, {path}, {condition}: {profile}"
+                    );
+                }
+            }
+        }
+        let found = app
+            .get(
+                &query("/api/v1/search/profiles?q=of_", &["city:eq:Porto"]),
+                auth,
+            )
+            .await;
+        let mut found = ids(&ok(&found, StatusCode::OK));
+        found.sort_by_key(|id| std::cmp::Reverse(id.get()));
+        assert_eq!(&found, expected, "{who}, search");
+    }
+
+    // Without a condition the lists show a profile by name: all but the
+    // private ones to anyone signed in, and their own.
+    let named = |body: Value| {
+        let mut found = ids(&body);
+        found.retain(|id| owners.iter().any(|o| o.profile_id == *id));
+        found.sort_by_key(|id| std::cmp::Reverse(id.get()));
+        found
+    };
+    let search = "/api/v1/search/profiles?q=of_";
+    let guest = app.get(search, &Auth::None).await;
+    assert_eq!(named(ok(&guest, StatusCode::OK)), [public.profile_id]);
+    let signed_in = app.get(search, &pal.auth).await;
+    assert_eq!(
+        named(ok(&signed_in, StatusCode::OK)),
+        newest_first(&[public, members, followers, friends])
+    );
+    let own = app.get(search, &private.auth).await;
+    assert_eq!(named(ok(&own, StatusCode::OK)), newest_first(&everyone));
+    let staff = app.get(search, &boss.auth).await;
+    let staff = ok(&staff, StatusCode::OK);
+    assert_eq!(named(staff.clone()), newest_first(&everyone));
+    // Found by name and picture alone.
+    for profile in staff.as_array().unwrap() {
+        let public = profile["visible_to"] == "public";
+        assert_eq!(profile["restricted"], !public, "{profile}");
+        assert!(profile.get("contactable_by").is_none());
+    }
+}

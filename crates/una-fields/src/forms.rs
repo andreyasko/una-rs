@@ -146,16 +146,12 @@ impl ProfileForm {
                 else {
                     return Ok(added);
                 };
-                let looker = read::Looker {
-                    account: request.account,
-                    acting: request.acting,
-                    roles: &roles,
-                };
-                let relation = read::relation(state, looker, id, owner).await?;
+                let looker = read::looker(state, request.account, request.acting, &roles);
+                let relation = una_identity::relation(state.db().ro(), looker, id, owner).await?;
                 let cells = read::stored(state, id).await?;
                 for stored in read::decode(&snapshot, form, &cells) {
                     if !stored.def.shown_in(FieldDisplay::Edit)
-                        || !relation.sees_value(&roles, &stored)
+                        || !read::sees_value(relation, &roles, &stored)
                     {
                         continue;
                     }

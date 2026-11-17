@@ -13,7 +13,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use una_acl::{Acl, RoleSet};
 use una_core::{Error, Id};
-use una_identity::{FieldAudience, FieldValue, MaybeViewer, ProfileKind, ProfileStatus};
+use una_identity::{
+    FieldAudience, FieldValue, Looker, MaybeViewer, ProfileKind, ProfileStatus, Relation,
+};
 use una_kernel::http::{ApiResult, Json, Path, Problem};
 use una_kernel::{AppState, IdCache};
 use utoipa::ToSchema;
@@ -162,109 +164,35 @@ fn value_of(field_type: FieldType, cells: &[&Cell]) -> Option<FieldValue> {
     })
 }
 
-/// How the viewer stands to a profile's owner, worked out once a request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Relation {
-    Guest,
-    /// Signed in, neither following nor a friend.
-    Member,
-    Follower,
-    Friend,
-    /// Either blocks the other: sees none of the values.
-    Blocked,
-    /// The account the profile belongs to.
-    Owner,
-    /// Staff with `fields.view_hidden` (admins, as UNA lets only them past
-    /// field privacy).
-    Staff,
+/// Whether the viewer is told each value's audience, as the owner and
+/// staff are.
+pub(crate) fn sees_every_field(relation: Relation) -> bool {
+    matches!(relation, Relation::Owner | Relation::Staff)
 }
 
-impl Relation {
-    /// Whether a value with `audience` reaches the viewer. A value for
-    /// members never reaches a guest, nor one for followers or friends.
-    pub(crate) fn sees(self, audience: FieldAudience) -> bool {
-        use FieldAudience as A;
-        match self {
-            Self::Owner | Self::Staff => true,
-            Self::Blocked => false,
-            Self::Guest => audience == A::Public,
-            Self::Member => matches!(audience, A::Public | A::Members),
-            Self::Follower => matches!(audience, A::Public | A::Members | A::Followers),
-            Self::Friend => audience != A::Private,
-        }
-    }
-
-    /// Whether the viewer is told each value's audience, as the owner and
-    /// staff are.
-    pub(crate) fn sees_every_field(self) -> bool {
-        matches!(self, Self::Owner | Self::Staff)
-    }
-
-    /// Whether the viewer, holding `roles`, sees `stored`'s value: the
-    /// field's role limit and the value's audience both let them. The role
-    /// limit binds the owner too, as UNA's level masks do (a field for staff
-    /// isn't its owner's to read); staff with `fields.view_hidden` pass it.
-    pub(crate) fn sees_value(self, roles: &RoleSet, stored: &Stored<'_>) -> bool {
-        let limited = self != Self::Staff && !stored.def.open_to(roles);
-        !limited && self.sees(stored.audience)
-    }
+/// Whether the viewer, holding `roles`, sees `stored`'s value: the field's
+/// role limit and the value's audience both let them. The role limit binds
+/// the owner too, as UNA's level masks do (a field for staff isn't its
+/// owner's to read); staff with `fields.view_hidden` pass it.
+pub(crate) fn sees_value(relation: Relation, roles: &RoleSet, stored: &Stored<'_>) -> bool {
+    let limited = relation != Relation::Staff && !stored.def.open_to(roles);
+    !limited && relation.sees(stored.audience)
 }
 
-/// Who is looking, as [`relation`] needs it.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Looker<'a> {
-    /// The signed-in account; `None` for a guest.
-    pub(crate) account: Option<Id>,
-    /// The profile it acts as.
-    pub(crate) acting: Option<Id>,
-    pub(crate) roles: &'a RoleSet,
-}
-
-/// The viewer's relation to `profile`, owned by `owner`: one query when
-/// they act as a profile other than it, none otherwise.
-pub(crate) async fn relation(
+/// Who is looking, as field values see them: staff are those with
+/// `fields.view_hidden` (admins, as UNA lets only them past field privacy),
+/// which isn't who a profile's own privacy lets past.
+pub(crate) fn looker(
     state: &AppState,
-    looker: Looker<'_>,
-    profile: Id,
-    owner: Id,
-) -> una_core::Result<Relation> {
-    let Some(account) = looker.account else {
-        return Ok(Relation::Guest);
-    };
-    if account == owner {
-        return Ok(Relation::Owner);
+    account: Option<Id>,
+    acting: Option<Id>,
+    roles: &RoleSet,
+) -> Looker {
+    Looker {
+        account,
+        acting,
+        staff: state.ext::<Acl>().allows(roles, permissions::VIEW_HIDDEN),
     }
-    if state
-        .ext::<Acl>()
-        .allows(looker.roles, permissions::VIEW_HIDDEN)
-    {
-        return Ok(Relation::Staff);
-    }
-    let Some(acting) = looker.acting else {
-        return Ok(Relation::Member);
-    };
-    let ties = sqlx::query!(
-        r#"SELECT EXISTS (SELECT 1 FROM blocks
-                          WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1))
-                  AS "blocked!",
-                  EXISTS (SELECT 1 FROM friendships WHERE a_id = LEAST($1, $2) AND b_id = GREATEST($1, $2))
-                  AS "friends!",
-                  EXISTS (SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2)
-                  AS "follows!""#,
-        acting.get(),
-        profile.get(),
-    )
-    .fetch_one(state.db().ro())
-    .await?;
-    Ok(if ties.blocked {
-        Relation::Blocked
-    } else if ties.friends {
-        Relation::Friend
-    } else if ties.follows {
-        Relation::Follower
-    } else {
-        Relation::Member
-    })
 }
 
 /// What a profile's fields say, to one viewer.
@@ -273,7 +201,8 @@ pub struct ProfileInfo {
     pub profile_id: Id,
     /// The values the viewer may see of the fields shown in profiles'
     /// information, in the fields' order; fields without a value are left
-    /// out. None for a viewer either profile blocks.
+    /// out. None for a viewer either profile blocks, when the profile is
+    /// open to the public.
     pub fields: Vec<InfoField>,
 }
 
@@ -300,6 +229,10 @@ pub struct InfoField {
 /// instead of translated text. Each value has its own audience (public,
 /// members, followers, friends or only its owner); a field may also be
 /// limited to some roles. A viewer either profile blocks sees none.
+///
+/// The profile's own audience comes first: a viewer its `visible_to`
+/// doesn't reach, a blocked one included, is answered `403
+/// profile_restricted` whatever the values' audiences are.
 #[utoipa::path(
     get,
     path = "/profiles/{id}/info",
@@ -309,6 +242,7 @@ pub struct InfoField {
     params(("id" = Id, Path)),
     responses(
         (status = 200, body = ProfileInfo),
+        (status = 403, description = "`profile_restricted`: the profile isn't visible to the viewer.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -334,12 +268,32 @@ pub(crate) async fn get_profile_info(
     let Some(form) = FieldForm::of(profile.kind) else {
         return Err(Error::not_found("profile").into());
     };
-    let looker = Looker {
-        account: viewer.account_id(),
-        acting: viewer.0.as_ref().and_then(|v| v.profile_id),
-        roles: &roles,
+    // One reading of the viewer's ties answers for the profile's audience
+    // and for its values'. Staff of either kind skip it only when they pass
+    // both: who may see hidden values needn't be who may see any profile.
+    let fields = looker(
+        &state,
+        viewer.account_id(),
+        viewer.0.as_ref().and_then(|v| v.profile_id),
+        &roles,
+    );
+    let profiles = Looker::of(&state, &viewer);
+    let open = profile.visible_to == FieldAudience::Public;
+    let asked = Looker {
+        staff: fields.staff && (open || profiles.staff),
+        ..fields
     };
-    let relation = relation(&state, looker, id, profile.account_id).await?;
+    let relation = una_identity::relation(state.db().ro(), asked, id, profile.account_id).await?;
+    let admitted =
+        open || relation == Relation::Owner || profiles.staff || relation.sees(profile.visible_to);
+    if !admitted {
+        return Err(Error::forbidden("profile_restricted").into());
+    }
+    let relation = match relation {
+        Relation::Guest | Relation::Owner => relation,
+        _ if fields.staff => Relation::Staff,
+        other => other,
+    };
     if relation == Relation::Blocked {
         return Ok(Json(ProfileInfo {
             profile_id: id,
@@ -351,12 +305,12 @@ pub(crate) async fn get_profile_info(
     let fields = decode(&snapshot, form, &cells)
         .into_iter()
         .filter(|s| s.def.shown_in(FieldDisplay::Info))
-        .filter(|s| relation.sees_value(&roles, s))
+        .filter(|s| sees_value(relation, &roles, s))
         .map(|s| InfoField {
             name: s.def.name.clone(),
             label_key: format!("form.fields.{}", s.def.name),
             choice_keys: choice_keys(s.def, &s.value),
-            audience: relation.sees_every_field().then_some(s.audience),
+            audience: sees_every_field(relation).then_some(s.audience),
             value: s.value,
         })
         .collect();
@@ -381,30 +335,4 @@ fn choice_keys(def: &FieldDef, value: &FieldValue) -> Vec<String> {
         .into_iter()
         .map(|value| format!("list.{list}.{value}"))
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every audience against every relation: a guest sees only public
-    /// values, never members-only ones; a block hides everything.
-    #[test]
-    fn who_sees_which_audience() {
-        use FieldAudience as A;
-        use Relation as R;
-        let all = [A::Public, A::Members, A::Followers, A::Friends, A::Private];
-        let seen =
-            |relation: R| -> Vec<A> { all.into_iter().filter(|a| relation.sees(*a)).collect() };
-        assert_eq!(seen(R::Guest), [A::Public]);
-        assert_eq!(seen(R::Member), [A::Public, A::Members]);
-        assert_eq!(seen(R::Follower), [A::Public, A::Members, A::Followers]);
-        assert_eq!(
-            seen(R::Friend),
-            [A::Public, A::Members, A::Followers, A::Friends]
-        );
-        assert_eq!(seen(R::Blocked), []);
-        assert_eq!(seen(R::Owner), all);
-        assert_eq!(seen(R::Staff), all);
-    }
 }

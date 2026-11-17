@@ -1313,7 +1313,7 @@ async fn labels(
 
 /// A source column's value, whatever MariaDB type it has.
 #[derive(Debug, Clone, PartialEq)]
-enum Raw {
+pub(crate) enum Raw {
     /// No column of that name.
     Missing,
     Null,
@@ -1326,7 +1326,7 @@ enum Raw {
     Unknown,
 }
 
-fn raw(row: &MySqlRow, column: &str) -> Raw {
+pub(crate) fn raw(row: &MySqlRow, column: &str) -> Raw {
     match row.try_get_raw(column) {
         Ok(value) if value.is_null() => return Raw::Null,
         Ok(_) => {}

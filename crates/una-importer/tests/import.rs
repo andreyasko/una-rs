@@ -341,14 +341,17 @@ async fn profile_fields_map_as_una_had_them(pool: PgPool) {
     assert_eq!(lists.notes.get("standard"), Some(&3));
     let list_values = counts(&report, "field_list_value");
     assert_eq!((list_values.read, list_values.imported), (10, 4));
+    // Of the restricted ones, two are the closed and the secret
+    // organization's only values (asking to approve members, on by
+    // default), which their privacy keeps out.
     let values = counts(&report, "field_value");
-    assert_eq!((values.read, values.imported), (35, 29), "{values:?}");
+    assert_eq!((values.read, values.imported), (37, 29), "{values:?}");
     assert_eq!(
         skipped(values),
         [
             ("age_out_of_range", 1),
             ("not_a_choice", 1),
-            ("profile_restricted", 3),
+            ("profile_restricted", 5),
             ("taken", 1)
         ]
     );
@@ -2239,4 +2242,415 @@ async fn a_source_without_the_notifications_module_is_skipped(pool: PgPool) {
     let after = import(&app, &bare.url(), true).await;
     assert!(after.notification_settings.not_installed);
     assert_eq!(rows().await, (8, 9, 17));
+}
+
+/// `(visible_to, contactable_by)` of a profile.
+async fn privacy(pool: &PgPool, profile: i64) -> (String, String) {
+    sqlx::query_as("SELECT visible_to::text, contactable_by::text FROM profiles WHERE id = $1")
+        .bind(profile)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+const BAKERY: i64 = 11;
+const SOCIETY: i64 = 12;
+const FLO: i64 = 10;
+
+/// The una-rs profile of a fixture person or organization.
+fn of(legacy: i64) -> i64 {
+    match legacy {
+        BAKERY => profile(BAKERY, 1_750_001_100),
+        SOCIETY => profile(SOCIETY, 1_750_001_200),
+        FLO => profile(FLO, 1_750_000_700),
+        other => member(other),
+    }
+}
+
+/// The profiles' privacy and what the importer remembers of it, with each
+/// row's `xmin`: a write that changes nothing shows.
+async fn privacy_snapshot(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT concat_ws(' | ',
+            (SELECT string_agg(concat_ws(',', id, kind, visible_to, contactable_by, updated_at, xmin::text), ';'
+                               ORDER BY id) FROM profiles),
+            (SELECT string_agg(concat_ws(',', legacy_id, id, imported_at, written::text, xmin::text), ';'
+                               ORDER BY legacy_id) FROM import_ids WHERE entity = 'profile'))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Who may see a person or an organization and who may contact it come as
+/// UNA had them, or narrower where una-rs has no such audience, never
+/// wider; what was narrowed is counted. Groups keep their own privacy.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn profile_privacy_comes_as_una_had_it_or_narrower(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    let report = import(&app, &source, false).await;
+    for (who, legacy, visible_to, contactable_by) in [
+        ("Ada: UNA's defaults", ADA, "public", "public"),
+        ("Brook: friends, both", BROOK, "friends", "friends"),
+        (
+            "Cyrus: public, contacted by himself",
+            CYRUS,
+            "public",
+            "private",
+        ),
+        (
+            "Dana: selected friends and levels, which una-rs has not",
+            DANA,
+            "private",
+            "private",
+        ),
+        ("Eli: me only", ELI, "private", "public"),
+        ("Flo: members", FLO, "members", "public"),
+        ("Ada's organization", ORG, "public", "public"),
+        (
+            "the closed organization: its fans",
+            BAKERY,
+            "friends",
+            "public",
+        ),
+        (
+            "the secret organization, contacted by its fans",
+            SOCIETY,
+            "private",
+            "friends",
+        ),
+    ] {
+        assert_eq!(
+            privacy(&pool, of(legacy)).await,
+            (visible_to.to_owned(), contactable_by.to_owned()),
+            "{who}"
+        );
+    }
+    // Dana's two and the society's secret; the bakery's and the society's
+    // fans.
+    let profiles = counts(&report, "profile");
+    assert_eq!(
+        profiles.notes.get("privacy_made_private"),
+        Some(&3),
+        "{profiles:?}"
+    );
+    assert_eq!(
+        profiles.notes.get("closed_made_friends"),
+        Some(&2),
+        "{profiles:?}"
+    );
+
+    // A group's privacy is its `visibility`; it has no audiences of its
+    // own, and nothing is remembered of them.
+    let groups: Vec<(String, String, Option<serde_json::Value>)> = sqlx::query_as(
+        "SELECT p.visible_to::text, p.contactable_by::text, i.written
+         FROM profiles p JOIN import_ids i ON i.entity = 'profile' AND i.id = p.id
+         WHERE p.kind = 'group'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(groups.len(), 2);
+    for group in &groups {
+        assert_eq!(group, &("public".to_owned(), "public".to_owned(), None));
+    }
+    // What was written is remembered, for the runs to come.
+    let written: serde_json::Value = sqlx::query_scalar(
+        "SELECT written FROM import_ids WHERE entity = 'profile' AND legacy_id = $1",
+    )
+    .bind(BROOK)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({ "visible_to": "friends", "contactable_by": "friends" })
+    );
+
+    // And it holds: a guest gets Brook by name alone, and may not read
+    // his connections; Ada's profile is open.
+    let brook = app
+        .get(&format!("/api/v1/profiles/{}", of(BROOK)), &Auth::None)
+        .await;
+    assert_eq!(brook.status, StatusCode::OK, "{}", brook.body);
+    assert_eq!(
+        (
+            &brook.body["restricted"],
+            &brook.body["about"],
+            &brook.body["display_name"]
+        ),
+        (
+            &serde_json::json!(true),
+            &serde_json::json!(""),
+            &serde_json::json!("Brook Ferrier")
+        )
+    );
+    let ada = app
+        .get(&format!("/api/v1/profiles/{}", of(ADA)), &Auth::None)
+        .await;
+    assert_eq!(ada.body["restricted"], false, "{}", ada.body);
+    assert!(!ada.body["about"].as_str().unwrap().is_empty());
+}
+
+/// A second run over the same source writes no profile and nothing it
+/// remembers of one, incremental or full.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn profile_privacy_imports_again_unchanged(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    import(&app, &source, false).await;
+    let first = privacy_snapshot(&pool).await;
+    assert!(first.contains("friends"), "{first}");
+    // Among them a profile whose source row has no time of change (the
+    // society's `changed` is 0), so it has the time it was imported at:
+    // that isn't taken for a change on the runs to come.
+    let mysql = sqlx::MySqlPool::connect(&source).await.unwrap();
+    let untimed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM bx_organizations_data WHERE id = 3 AND changed = 0",
+    )
+    .fetch_one(&mysql)
+    .await
+    .unwrap();
+    assert_eq!(untimed, 1, "the fixture's row without a time of change");
+    let imported_at: bool = sqlx::query_scalar(
+        "SELECT updated_at > now() - interval '1 hour' FROM profiles WHERE id = $1",
+    )
+    .bind(of(SOCIETY))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(imported_at, "it got the time it was imported at");
+    for full in [false, true] {
+        import(&app, &source, full).await;
+        assert_eq!(privacy_snapshot(&pool).await, first, "full: {full}");
+    }
+}
+
+/// The two settings are read whatever their columns hold. A number column
+/// reads as its decimal text; a NULL, an empty value and anything else
+/// that isn't a setting UNA knows are private, as UNA refuses them, and
+/// counted; only a table without the column, which has no such setting,
+/// leaves a profile open.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn profile_privacy_reads_whatever_the_column_holds(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "privacy_types", None).await;
+    for change in [
+        // Who may see a person, as a number that may be missing: Brook's 5
+        // and Dana's 6 stay, Ada's goes.
+        "ALTER TABLE bx_persons_data MODIFY allow_view_to INT NULL",
+        "UPDATE bx_persons_data SET allow_view_to = NULL WHERE id = 1",
+        // Who may contact one, as text that may be missing or empty: Ada's
+        // is NULL, Flo's empty.
+        "ALTER TABLE bx_persons_data MODIFY allow_contact_to VARCHAR(16) NULL",
+        "UPDATE bx_persons_data SET allow_contact_to = NULL WHERE id = 1",
+        "UPDATE bx_persons_data SET allow_contact_to = '' WHERE id = 7",
+        // An older UNA: organizations have no such column at all.
+        "ALTER TABLE bx_organizations_data DROP COLUMN allow_contact_to",
+    ] {
+        sqlx::raw_sql(change)
+            .execute(&source.pool)
+            .await
+            .unwrap_or_else(|e| panic!("{change}: {e}"));
+    }
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    let both =
+        |visible_to: &str, contactable_by: &str| (visible_to.to_owned(), contactable_by.to_owned());
+    for (who, legacy, expected) in [
+        ("Ada: NULL, both", ADA, both("private", "private")),
+        ("Brook: the number 5", BROOK, both("friends", "friends")),
+        ("Cyrus: the number 3", CYRUS, both("public", "private")),
+        ("Dana: the number 6", DANA, both("private", "private")),
+        ("Eli: the number 2", ELI, both("private", "public")),
+        (
+            "Flo: the number 4, and an empty contact",
+            FLO,
+            both("members", "private"),
+        ),
+        (
+            "Ada's organization: no contact column",
+            ORG,
+            both("public", "public"),
+        ),
+        (
+            "the bakery: no contact column",
+            BAKERY,
+            both("friends", "public"),
+        ),
+        (
+            "the society: no contact column",
+            SOCIETY,
+            both("private", "public"),
+        ),
+    ] {
+        assert_eq!(privacy(&pool, of(legacy)).await, expected, "{who}");
+    }
+    // Ada's two, Dana's two, Flo's empty one and the society's secret; the
+    // bakery's fans. A missing column is no setting, and isn't counted.
+    let profiles = counts(&report, "profile");
+    assert_eq!(
+        profiles.notes.get("privacy_made_private"),
+        Some(&6),
+        "{profiles:?}"
+    );
+    assert_eq!(
+        profiles.notes.get("closed_made_friends"),
+        Some(&1),
+        "{profiles:?}"
+    );
+    // A guest finds Ada by name alone, though UNA's column had nothing.
+    let ada = app
+        .get(&format!("/api/v1/profiles/{}", of(ADA)), &Auth::None)
+        .await;
+    assert_eq!(ada.body["restricted"], true, "{}", ada.body);
+}
+
+/// Each audience follows UNA while it still is what the importer wrote.
+/// One a member changed in una-rs stays theirs, whatever UNA says later;
+/// one they left alone follows a change made in UNA. A profile imported
+/// before audiences were follows UNA where it still has the column's
+/// `public`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn profile_privacy_follows_una_until_changed_in_una_rs(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "privacy", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let both =
+        |visible_to: &str, contactable_by: &str| (visible_to.to_owned(), contactable_by.to_owned());
+
+    // Ada, public in UNA, keeps her profile to her friends in una-rs;
+    // Brook, for friends in UNA, opens his, and who may write to him.
+    for (email, password, legacy, changes) in [
+        (
+            "ada@example.test",
+            "correct horse",
+            ADA,
+            serde_json::json!({ "visible_to": "friends" }),
+        ),
+        (
+            "brook@example.test",
+            "battery staple",
+            BROOK,
+            serde_json::json!({ "visible_to": "public", "contactable_by": "members" }),
+        ),
+    ] {
+        let auth = sign_in(&app, email, password).await;
+        let change = app
+            .patch(&format!("/api/v1/profiles/{}", of(legacy)), &auth, changes)
+            .await;
+        assert_eq!(change.status, StatusCode::OK, "{}", change.body);
+    }
+    for full in [false, true] {
+        import(&app, &source.url(), full).await;
+        assert_eq!(
+            privacy(&pool, of(ADA)).await,
+            both("friends", "public"),
+            "full: {full}"
+        );
+        assert_eq!(
+            privacy(&pool, of(BROOK)).await,
+            both("public", "members"),
+            "full: {full}"
+        );
+    }
+
+    // UNA changes. Cyrus and Flo, untouched in una-rs, follow. Ada's
+    // profile goes to "me only" in UNA and stays her friends' here, while
+    // who may contact her, which she left alone, follows. Brook's go to
+    // members and to no one in UNA and stay as he set them.
+    for change in [
+        "UPDATE bx_persons_data SET allow_view_to = '5', allow_contact_to = '3' WHERE id = 3",
+        "UPDATE bx_persons_data SET allow_view_to = '3' WHERE id = 7",
+        "UPDATE bx_persons_data SET allow_view_to = '2', allow_contact_to = '5' WHERE id = 1",
+        "UPDATE bx_persons_data SET allow_view_to = '4', allow_contact_to = '2' WHERE id = 2",
+        "UPDATE bx_organizations_data SET allow_view_to = '3' WHERE id = 2",
+    ] {
+        source.run(change).await;
+    }
+    for full in [false, true] {
+        import(&app, &source.url(), full).await;
+        assert_eq!(
+            privacy(&pool, of(CYRUS)).await,
+            both("friends", "public"),
+            "follows UNA"
+        );
+        assert_eq!(
+            privacy(&pool, of(FLO)).await,
+            both("public", "public"),
+            "follows UNA"
+        );
+        assert_eq!(
+            privacy(&pool, of(BAKERY)).await,
+            both("public", "public"),
+            "follows UNA"
+        );
+        assert_eq!(
+            privacy(&pool, of(ADA)).await,
+            both("friends", "friends"),
+            "hers, and UNA's contact"
+        );
+        assert_eq!(
+            privacy(&pool, of(BROOK)).await,
+            both("public", "members"),
+            "his own"
+        );
+    }
+    // Settled: a further run writes nothing.
+    let settled = privacy_snapshot(&pool).await;
+    for full in [false, true] {
+        import(&app, &source.url(), full).await;
+        assert_eq!(privacy_snapshot(&pool).await, settled, "full: {full}");
+    }
+
+    // Profiles as a version before this one imported them: nothing
+    // remembered, and both audiences at the columns' `public` unless a
+    // member changed one since, as Ada did her profile's. What is at the
+    // default takes UNA's; hers stays.
+    sqlx::query("UPDATE import_ids SET written = NULL WHERE entity = 'profile'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE profiles SET contactable_by = 'public'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE profiles SET visible_to = 'public' WHERE id <> $1")
+        .bind(of(ADA))
+        .execute(&pool)
+        .await
+        .unwrap();
+    import(&app, &source.url(), false).await;
+    assert_eq!(privacy(&pool, of(ADA)).await, both("friends", "friends"));
+    assert_eq!(privacy(&pool, of(BROOK)).await, both("members", "private"));
+    assert_eq!(privacy(&pool, of(CYRUS)).await, both("friends", "public"));
+    assert_eq!(privacy(&pool, of(DANA)).await, both("private", "private"));
+    assert_eq!(
+        privacy(&pool, of(SOCIETY)).await,
+        both("private", "friends")
+    );
+    // Remembered from here on: Brook opens his profile again, and it holds.
+    sqlx::query("UPDATE profiles SET visible_to = 'public' WHERE id = $1")
+        .bind(of(BROOK))
+        .execute(&pool)
+        .await
+        .unwrap();
+    for full in [false, true] {
+        import(&app, &source.url(), full).await;
+        assert_eq!(
+            privacy(&pool, of(BROOK)).await,
+            both("public", "private"),
+            "full: {full}"
+        );
+    }
 }

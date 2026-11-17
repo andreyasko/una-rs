@@ -1532,6 +1532,11 @@ export interface paths {
          * Starts a conversation, or returns the direct one the viewer already has
          *     with that profile (200), shown again if they'd hidden it. A group makes
          *     the viewer its owner. `text` or `media_ids` become the first message.
+         * @description Each profile named chooses who may start a conversation with it
+         *     (`contactable_by`: anyone, followers, friends or no one); the viewer's
+         *     own profiles and staff who may edit any profile always may, and seeing
+         *     the profile isn't needed. A conversation that exists goes on whatever
+         *     it is set to.
          */
         post: operations["startConversation"];
         delete?: never;
@@ -2589,6 +2594,10 @@ export interface paths {
          * The page for a path, with every block the viewer may see on this
          *     platform. Blocks from disabled modules are left out; a block whose data
          *     fails carries the error instead.
+         * @description A block about a profile whose `visible_to` doesn't reach the viewer
+         *     (`profile_restricted`) is left out instead, on any page. On that
+         *     profile's own page, the profile being the one the path names, only its
+         *     `identity.profile` block is answered, as a private profile.
          */
         get: operations["resolvePage"];
         put?: never;
@@ -3291,7 +3300,13 @@ export interface paths {
          *     featured ones, most recently featured first, either of them only those
          *     whose fields meet `where`. People the viewer blocked, or who blocked
          *     them, are left out.
-         * @description A filtered page reads a bounded number of profiles, so when matches are
+         * @description A guest is shown only profiles that are `public` (`visible_to`); anyone
+         *     signed in, all but the `private` ones, by name and picture
+         *     (`restricted`), and their own; staff who may edit any profile, all of
+         *     them. With `where`, only profiles open to the public, or to members
+         *     once signed in, are matched, whatever their values' own audiences.
+         *
+         *     A filtered page reads a bounded number of profiles, so when matches are
          *     scattered it may hold fewer items than `limit`, or none, while
          *     `next_cursor` is still set: keep paging until it is `null`.
          */
@@ -3479,7 +3494,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Looks a profile up by its handle. */
+        /**
+         * Looks a profile up by its handle.
+         * @description Answered as `GET /profiles/{id}` answers it.
+         */
         get: operations["getProfileByHandle"];
         put?: never;
         post?: never;
@@ -3520,6 +3538,14 @@ export interface paths {
         /**
          * A person or organization profile. Pending and suspended profiles are
          *     visible only to their owner and staff.
+         * @description A profile that isn't `public` (`visible_to`) is answered in full to
+         *     those its audience reaches: signed-in members, followers, friends or
+         *     only its owner, and always its owner and staff who may edit any
+         *     profile. Anyone else, a viewer either profile blocks included, gets it
+         *     with `restricted: true` and without `about` and `cover`: enough to show
+         *     a private profile by name and picture, with a way to follow it or ask
+         *     to be its friend. Its information, timeline and connections then answer
+         *     `403 profile_restricted`.
          */
         get: operations["getProfile"];
         put?: never;
@@ -3573,7 +3599,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Counts for a profile, and the viewer's relation to it. */
+        /**
+         * Counts for a profile, and the viewer's relation to it.
+         * @description Following and asking to be a friend stay open whatever the profile's
+         *     `visible_to` is: that is how a viewer comes to be in its audience.
+         */
         get: operations["getConnections"];
         put?: never;
         post?: never;
@@ -3664,7 +3694,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Profiles following this one, newest first. */
+        /**
+         * Profiles following this one, newest first.
+         * @description Only for viewers the profile's `visible_to` reaches.
+         */
         get: operations["listFollowers"];
         put?: never;
         post?: never;
@@ -3681,7 +3714,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Profiles this one follows, newest first. */
+        /**
+         * Profiles this one follows, newest first.
+         * @description Only for viewers the profile's `visible_to` reaches.
+         */
         get: operations["listFollowing"];
         put?: never;
         post?: never;
@@ -3719,7 +3755,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** This profile's friends, newest friendship first. */
+        /**
+         * This profile's friends, newest friendship first.
+         * @description Only for viewers the profile's `visible_to` reaches.
+         */
         get: operations["listFriends"];
         put?: never;
         post?: never;
@@ -3742,6 +3781,9 @@ export interface paths {
          *     instead of translated text. Each value has its own audience (public,
          *     members, followers, friends or only its owner); a field may also be
          *     limited to some roles. A viewer either profile blocks sees none.
+         * @description The profile's own audience comes first: a viewer its `visible_to`
+         *     doesn't reach, a blocked one included, is answered `403
+         *     profile_restricted` whatever the values' audiences are.
          */
         get: operations["getProfileInfo"];
         put?: never;
@@ -3780,6 +3822,9 @@ export interface paths {
          * A profile's or group's timeline: pinned activities first, then what it
          *     owns and what the profile posted or reposted elsewhere, newest first.
          *     Anonymous items never appear on their author's timeline.
+         * @description A person's or organization's timeline is only for viewers its
+         *     `visible_to` reaches. Its items keep their own audiences wherever else
+         *     they are listed.
          */
         get: operations["profileTimeline"];
         put?: never;
@@ -3897,6 +3942,10 @@ export interface paths {
          *     either way. The words lead the search: `where` narrows what they find
          *     and doesn't bound it, so a word that many names hold reads many
          *     profiles, filtered or not. The `search.profiles` block takes no `where`.
+         * @description Which profiles a viewer finds follows their `visible_to`, as in `GET
+         *     /people`: a guest only public ones, anyone signed in all but the
+         *     private ones (and their own), and with `where` only those open to the
+         *     public, or to members once signed in.
          */
         get: operations["searchProfiles"];
         put?: never;
@@ -4665,6 +4714,11 @@ export interface components {
             /** Format: date-time */
             since: string;
         };
+        /**
+         * @description A profile's counts and the viewer's ties to it. The three counts are 0
+         *     for a viewer the profile's `visible_to` doesn't reach, who may not list
+         *     them either.
+         */
         Connections: {
             /** Format: int32 */
             followers: number;
@@ -4673,6 +4727,16 @@ export interface components {
             /** Format: int32 */
             friends: number;
             viewer: components["schemas"]["Relation"] | null;
+            /**
+             * @description Whether this profile's setting (`contactable_by`) and blocks let
+             *     the acting profile start a new conversation with it: false for
+             *     guests, for the profile itself and across a block. It is that and
+             *     no more: a conversation the two already have stays usable where
+             *     this is false, and where it is true `POST /conversations` may still
+             *     refuse for what isn't asked here (the viewer's permission to start
+             *     conversations and its quota, an account that is suspended).
+             */
+            can_contact: boolean;
         };
         /** @enum {string} */
         ContentState: "draft" | "scheduled" | "processing" | "published" | "hidden" | "deleted";
@@ -4776,6 +4840,8 @@ export interface components {
             kind: components["schemas"]["NewProfileKind"];
             display_name: string;
             handle?: string | null;
+            visible_to?: components["schemas"]["FieldAudience"] | null;
+            contactable_by?: components["schemas"]["FieldAudience"] | null;
             /**
              * @description Values of the kind's fields shown at sign-up (`GET /profiles/fields`);
              *     the required ones must be given.
@@ -4947,6 +5013,18 @@ export interface components {
         EditComment: {
             body: string;
         };
+        /**
+         * @description A profile as its edit form starts from it: in full, with who may contact
+         *     it, which no other read tells.
+         */
+        EditableProfile: components["schemas"]["Profile"] & {
+            /**
+             * @description Who may start a conversation with the profile: anyone signed in
+             *     (`public` or `members`), its followers, its friends, or no one
+             *     (`private`). Conversations it is already in go on.
+             */
+            contactable_by: components["schemas"]["FieldAudience"];
+        };
         Event: {
             id: components["schemas"]["Id"];
             title: string;
@@ -5059,8 +5137,9 @@ export interface components {
             body_html: string;
         };
         /**
-         * @description Who may see one field's value. A profile isn't posted into a group, so
-         *     the content audience `context` doesn't apply.
+         * @description Who may see one field's value, or a profile, and who may contact it.
+         *     A profile isn't posted into a group, so the content audience `context`
+         *     doesn't apply.
          * @enum {string}
          */
         FieldAudience: "public" | "members" | "followers" | "friends" | "private";
@@ -6891,7 +6970,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -6906,6 +6985,20 @@ export interface components {
             created_at: string;
             /** @description Featured by staff, for showcases such as Explore. */
             featured: boolean;
+            /**
+             * @description Who may see the profile beyond its name and picture: its page, its
+             *     information, its timeline and its connections. Groups are always
+             *     `public` here; a group's own `visibility` is its privacy.
+             */
+            visible_to: components["schemas"]["FieldAudience"];
+            /**
+             * @description `about` and `cover` are withheld in this copy. Always so for a
+             *     profile that isn't `public` where it is embedded (an author, a
+             *     member, a row of a list), which is the same for every viewer; and in
+             *     `GET /profiles/{id}` for a viewer `visible_to` doesn't reach, who
+             *     shows a private profile with its name and picture.
+             */
+            restricted: boolean;
         };
         /** @description A field profiles of one kind have. */
         ProfileField: {
@@ -6957,7 +7050,8 @@ export interface components {
             /**
              * @description The values the viewer may see of the fields shown in profiles'
              *     information, in the fields' order; fields without a value are left
-             *     out. None for a viewer either profile blocks.
+             *     out. None for a viewer either profile blocks, when the profile is
+             *     open to the public.
              */
             fields: components["schemas"]["InfoField"][];
         };
@@ -7531,6 +7625,8 @@ export interface components {
             display_name?: string | null;
             handle?: string | null;
             about?: string | null;
+            visible_to?: components["schemas"]["FieldAudience"] | null;
+            contactable_by?: components["schemas"]["FieldAudience"] | null;
             /**
              * @description The profile's fields to change, of those its edit form shows
              *     (`GET /profiles/fields`); the others stay as they are.
@@ -15010,7 +15106,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `blocked`, or `permission_denied`. */
+            /** @description `blocked`, `permission_denied`, or `contact_restricted`: someone named doesn't take a new conversation from the viewer (their `contactable_by`). */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -15229,7 +15325,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `not_conversation_owner`, or `blocked`. */
+            /** @description `not_conversation_owner`, `blocked`, or `contact_restricted`: someone named doesn't take messages from the viewer (their `contactable_by`). */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -21641,7 +21737,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Profile"];
+                    "application/json": components["schemas"]["EditableProfile"];
                 };
             };
             /** @description Not Modified: the copy named by `If-None-Match` is current. */
@@ -21870,6 +21966,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `profile_restricted`: the profile isn't visible to the viewer. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -21910,6 +22015,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `profile_restricted`: the profile isn't visible to the viewer. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
@@ -22018,6 +22132,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `profile_restricted`: the profile isn't visible to the viewer. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -22053,6 +22176,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `profile_restricted`: the profile isn't visible to the viewer. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description Not Found. */
             404: {
@@ -22155,6 +22287,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `profile_restricted`: the profile isn't visible to the viewer. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];

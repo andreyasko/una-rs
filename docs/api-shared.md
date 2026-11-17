@@ -29,7 +29,8 @@ invites, moderation, admin, agents, layout, sign-in; v2: conversations,
   URL(x, origin)`). una-rs sends `ImagePath` (`/api/v1/images/{id}`, sizes
   by `?size=`); v2 sends absolute URLs, which resolve to themselves.
 - **Embedded profiles**: una-rs's `Profile`; v2 adds `module` and `url`
-  as optional fields.
+  as optional fields. A profile that isn't public comes `restricted`,
+  without `about` and `cover` ("Profile privacy" below).
 - **Media**: `variants {thumb, medium, large, mp4, poster}`,
   `download_url`, `original_name`, `duration_ms`.
 - **Activities and items** carry `version` (a digest of the activity as
@@ -101,6 +102,77 @@ limit (UNA's `visible_for_levels`) and the value's own privacy (UNA's
 per-field privacy, here the audiences `public`, `members`, `followers`,
 `friends` and `private`). A client written for one shape needs an adapter
 for the other.
+
+## Profile privacy
+
+A person or an organization chooses who may see its profile and who may
+contact it, as UNA's "Visible to" and "Who can contact me"
+(`allow_view_to`, `allow_contact_to`). una-rs has five audiences for each:
+`public`, `members` (anyone signed in), `followers`, `friends` and
+`private` (the owner alone; for contact, no one). The owner, the account's
+other profiles and staff who may edit any profile pass both. Groups have
+their own `visibility` and are always `public` here.
+
+- **`Profile.visible_to`** is on every copy of a profile, and
+  **`Profile.restricted`** says that `about` and `cover` are withheld in
+  this one. An embedded profile (an author, a member, a row of a list) is
+  the same for every viewer: `restricted` whenever it isn't `public`,
+  also for its friends and for itself. `GET /profiles/{id}` and `GET
+  /profiles/by-handle/{handle}` answer `200` either way: in full, with
+  `restricted: false`, to a viewer the audience reaches, and otherwise
+  the same withheld copy, which a client shows as a private profile, by
+  name and picture, with its follow and friend buttons. Following and
+  asking to be a friend stay open: that is how a viewer joins the
+  audience. `GET /me` and `GET /profiles/{id}/editable` are the owner's
+  and always in full.
+- **Reads behind it** answer `403 profile_restricted` to a viewer the
+  audience doesn't reach, a guest included (never `401`): `GET
+  /profiles/{id}/info`, `/timeline`, `/followers`, `/following` and
+  `/friends`. `GET /profiles/{id}/connections` answers its three counts
+  as 0, and the viewer's own ties as they are. A viewer either profile
+  blocks is refused like anyone else once the profile isn't public; a
+  public profile is as it was.
+- **Pages** (`/layout/resolve`): a block whose endpoint answers
+  `profile_restricted` is left out of the page, on any page, instead of
+  carrying the error; an `identity.profile` block stays, as the private
+  profile it answers; no other block changes. On the profile's own page
+  (the profile is the one the page's path names, as on
+  `/profiles/{id}`) only its `identity.profile` block is answered, so
+  the profile's photos and videos, which answer anyone by their own
+  audiences, aren't on it. Guests' pages are kept for
+  `layout.guest_cache_seconds`, but a change of any profile's
+  `visible_to` drops them all, so a guest's next page is the current
+  one.
+- **Lists of profiles**: `GET /people` and `GET /search/profiles` show a
+  guest only public profiles, anyone signed in all but the private ones
+  (and their own), and staff who may edit any profile all of them, each
+  as the embedded copy. A `where` condition matches only profiles open
+  to the public, or to members once signed in, so a search can't tell
+  what a closed profile's fields hold. Other lists that embed profiles
+  (members, attendees, reactions, participants) aren't filtered.
+- **Contact**: `contactable_by` isn't on `Profile`; only `GET
+  /profiles/{id}/editable` (`EditableProfile`) tells it, for the edit
+  form. `GET /profiles/{id}/connections` answers `can_contact` for the
+  viewer: whether this profile's setting and blocks let them start a new
+  conversation with it, so false for guests, for the profile itself and
+  across a block. It says that and no more: a conversation the two
+  already have stays usable where it is false, and where it is true
+  `POST /conversations` may still refuse for what `can_contact` doesn't
+  ask (the viewer's permission and quota, a suspended account).
+  `POST /conversations` and `POST /conversations/{id}/members` refuse
+  with `403 contact_restricted` when someone named doesn't take messages
+  from the viewer; seeing the profile isn't needed. A direct conversation
+  that exists is answered as before, and sending in any conversation is
+  untouched.
+- **Content** keeps its own audience: a private profile's public post is
+  still in feeds, lists and search, under an author shown by name and
+  picture. The cover's image (`/api/v1/images/{id}`) answers whoever has
+  its URL.
+- **Not there**: UNA's lists of selected friends, relations and
+  membership levels (imported as `private`), an organization's "closed"
+  and "secret" (imported as `friends` and `private`), and "Who can post
+  to my profile" (`allow_post_to`), una-rs having no posting on someone
+  else's timeline.
 
 ## Badges on profiles
 

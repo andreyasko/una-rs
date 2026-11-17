@@ -58,8 +58,10 @@ INSERT INTO sys_accounts (id, profile_id, name, email, email_confirmed, password
   (6, 6, 'Ghost', '', 0, '', '', 1, 1, 1750000600, 1750000600, 0, 0),
   (7, 10, 'Flo', 'flo@example.test', 1, 'cc5e9e0e7c3bd0e7d4c9a8c3e8b5b7f1e0f2a3b4', 'saltF', 1, 1, 1750000700, 1750000700, 0, 0);
 
--- Profiles: people, an organization and two groups. Profile 6 belongs to
--- the account without an email, so it and everything it wrote are skipped.
+-- Profiles: people, three organizations and two groups. Profile 6 belongs
+-- to the account without an email, so it and everything it wrote are
+-- skipped. Organizations 11 and 12 are Brook's, there for their privacy
+-- (below).
 
 INSERT INTO sys_profiles (id, account_id, type, content_id, status) VALUES
   (1, 1, 'bx_persons', 1, 'active'),
@@ -71,7 +73,9 @@ INSERT INTO sys_profiles (id, account_id, type, content_id, status) VALUES
   (7, 1, 'bx_organizations', 1, 'active'),
   (8, 1, 'bx_groups', 1, 'active'),
   (9, 2, 'bx_groups', 2, 'active'),
-  (10, 7, 'bx_persons', 7, 'active');
+  (10, 7, 'bx_persons', 7, 'active'),
+  (11, 2, 'bx_organizations', 2, 'active'),
+  (12, 2, 'bx_organizations', 3, 'active');
 
 INSERT INTO bx_persons_data (id, author, added, changed, fullname, description) VALUES
   (1, 1, 1750000000, 1750000100, 'Ada Quill', '<p>Walks the <b>north pier</b> every morning.</p>'),
@@ -83,7 +87,26 @@ INSERT INTO bx_persons_data (id, author, added, changed, fullname, description) 
   (7, 10, 1750000700, 1750000700, '', 'No name given; imports as Member 10.');
 
 INSERT INTO bx_organizations_data (id, author, added, changed, org_name, org_desc) VALUES
-  (1, 1, 1750001000, 1750001000, 'Quill & Co', '<p>Maps and charts of the coast.</p>');
+  (1, 1, 1750001000, 1750001000, 'Quill & Co', '<p>Maps and charts of the coast.</p>'),
+  (2, 11, 1750001100, 1750001100, 'Night Bakery', 'Closed: its fans see what it posts.'),
+  (3, 12, 1750001200, 0, 'Tide Table Society', 'Secret: only its fans find it.');
+
+-- Who may see a profile and who may contact it (`allow_view_to`,
+-- `allow_contact_to`; both '3', public, unless set). Brook is seen by
+-- friends (set with his fields, below) and contacted by friends. Cyrus is
+-- public and takes messages from no one ("me only"). Dana is seen by
+-- selected friends and contacted by selected membership levels, neither of
+-- which una-rs has: private, both. Eli is private (set with his fields,
+-- below). Flo is seen by members. The bakery is closed ('c') and the
+-- society secret ('s') and contacted by its fans. The society's row has no
+-- time of change (`changed` 0), as rows UNA never edited have: a second
+-- run must not take that for a change.
+UPDATE bx_persons_data SET allow_contact_to = '5' WHERE id = 2;
+UPDATE bx_persons_data SET allow_contact_to = '2' WHERE id = 3;
+UPDATE bx_persons_data SET allow_view_to = '6', allow_contact_to = '9' WHERE id = 4;
+UPDATE bx_persons_data SET allow_view_to = '4' WHERE id = 7;
+UPDATE bx_organizations_data SET allow_view_to = 'c' WHERE id = 2;
+UPDATE bx_organizations_data SET allow_view_to = 's', allow_contact_to = 'c' WHERE id = 3;
 
 -- Group 8 is public; group 9 is closed and asks to approve new members.
 INSERT INTO bx_groups_data (id, author, added, changed, group_name, group_desc, join_confirmation, allow_view_to) VALUES

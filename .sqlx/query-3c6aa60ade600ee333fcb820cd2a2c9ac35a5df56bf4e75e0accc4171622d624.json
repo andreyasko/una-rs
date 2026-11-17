@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account_id: Id\", p.kind AS \"kind: ProfileKind\",\n                  p.handle::text AS handle, p.display_name, p.about, p.status AS \"status: ProfileStatus\",\n                  p.avatar_media_id AS \"avatar: ImagePath\", p.cover_media_id AS \"cover: ImagePath\", p.created_at,\n                  p.featured_at IS NOT NULL AS \"featured!\"\n           FROM profiles p\n           WHERE p.status = 'active' AND p.kind <> 'group'\n             AND ($5::text IS NULL OR p.kind::text = $5)\n             AND (p.display_name ILIKE '%' || $1 || '%' OR p.handle::text ILIKE $1 || '%' OR p.display_name % $2)\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)\n                                                    OR (b.blocker_id = $3 AND b.blocked_id = p.id))\n             AND NOT EXISTS (\n                 SELECT 1 FROM UNNEST($14::int8[], $15::int2[], $16::int4[], $17::int4[]) AS q(f, r, s, e)\n                 WHERE NOT EXISTS (\n                     SELECT 1 FROM profile_field_values v\n                     WHERE v.profile_id = p.id AND v.field_id = q.f\n                       AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))\n                       AND EXISTS (\n                           SELECT 1\n                           FROM UNNEST(($6::text[])[q.s:q.e], ($7::float8[])[q.s:q.e], ($8::float8[])[q.s:q.e],\n                                       ($9::date[])[q.s:q.e], ($10::date[])[q.s:q.e], ($11::timestamptz[])[q.s:q.e],\n                                       ($12::timestamptz[])[q.s:q.e], ($13::bool[])[q.s:q.e])\n                                AS c(t, nl, nh, dl, dh, sl, sh, b)\n                           WHERE (c.t IS NULL OR v.t = c.t)\n                             AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)\n                             AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)\n                             AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)\n                             AND (c.b IS NULL OR v.b = c.b))))\n           ORDER BY (p.handle::text = lower($2)) DESC, similarity(p.display_name, $2) DESC, p.id\n           LIMIT $4",
+  "query": "UPDATE profiles SET\n               display_name = COALESCE($2, display_name),\n               handle = CASE WHEN $3 THEN ($4::text)::citext ELSE handle END,\n               about = COALESCE($5, about),\n               visible_to = COALESCE($6, visible_to),\n               contactable_by = COALESCE($7, contactable_by),\n               updated_at = now()\n           WHERE id = $1\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                     handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\",\n                  visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                  contactable_by AS \"contactable_by: FieldAudience\"",
   "describe": {
     "columns": [
       {
@@ -136,27 +136,101 @@
         "name": "featured!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "visible_to: FieldAudience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "visible_to"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "restricted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "contactable_by: FieldAudience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "contactable_by"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
-        "Int8",
         "Int8",
         "Text",
-        "TextArray",
-        "Float8Array",
-        "Float8Array",
-        "DateArray",
-        "DateArray",
-        "TimestamptzArray",
-        "TimestamptzArray",
-        "BoolArray",
-        "Int8Array",
-        "Int2Array",
-        "Int4Array",
-        "Int4Array"
+        "Bool",
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        }
       ]
     },
     "nullable": [
@@ -170,8 +244,11 @@
       true,
       true,
       false,
-      null
+      null,
+      false,
+      null,
+      false
     ]
   },
-  "hash": "e6108548539aae7bfeca9b985f8544734c3681736058c8aa6a5d4581f1ca3f02"
+  "hash": "3c6aa60ade600ee333fcb820cd2a2c9ac35a5df56bf4e75e0accc4171622d624"
 }

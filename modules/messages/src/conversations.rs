@@ -11,7 +11,7 @@ use serde_json::json;
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_core::{Error, Id, Page, PageRequest, Result};
-use una_identity::Viewer;
+use una_identity::{Contact, FieldAudience, Looker, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
@@ -148,18 +148,29 @@ pub(crate) async fn blocked_any(
     .await?)
 }
 
-/// 404 unless every one of `ids` is an active person or organization.
-async fn require_active(conn: &mut PgConnection, ids: &[Id]) -> Result<()> {
+/// 404 unless every one of `ids`, each named once, is an active person or
+/// organization. Answers who each takes messages from, for
+/// [`una_identity::require_contact`].
+async fn require_active(conn: &mut PgConnection, ids: &[Id]) -> Result<Vec<Contact>> {
     let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
-    let found = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!" FROM profiles p JOIN accounts a ON a.id = p.account_id
+    let found = sqlx::query!(
+        r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id",
+                  p.contactable_by AS "contactable_by: FieldAudience"
+           FROM profiles p JOIN accounts a ON a.id = p.account_id
            WHERE p.id = ANY($1) AND p.status = 'active' AND p.kind <> 'group' AND a.status = 'active'"#,
         &raw,
     )
-    .fetch_one(conn)
+    .fetch_all(conn)
     .await?;
-    if found as usize == ids.len() {
-        Ok(())
+    if found.len() == ids.len() {
+        Ok(found
+            .into_iter()
+            .map(|row| Contact {
+                profile: row.id,
+                account: row.account_id,
+                contactable_by: row.contactable_by,
+            })
+            .collect())
     } else {
         Err(Error::not_found("profile"))
     }
@@ -306,13 +317,19 @@ pub struct NewConversation {
 /// Starts a conversation, or returns the direct one the viewer already has
 /// with that profile (200), shown again if they'd hidden it. A group makes
 /// the viewer its owner. `text` or `media_ids` become the first message.
+///
+/// Each profile named chooses who may start a conversation with it
+/// (`contactable_by`: anyone, followers, friends or no one); the viewer's
+/// own profiles and staff who may edit any profile always may, and seeing
+/// the profile isn't needed. A conversation that exists goes on whatever
+/// it is set to.
 #[utoipa::path(
     post, path = "/conversations", tag = "messages", operation_id = "startConversation",
     request_body = NewConversation,
     responses(
         (status = 200, description = "The direct conversation that already existed.", body = Conversation),
         (status = 201, body = Conversation),
-        (status = 403, description = "`blocked`, or `permission_denied`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`blocked`, `permission_denied`, or `contact_restricted`: someone named doesn't take a new conversation from the viewer (their `contactable_by`).", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "A member isn't an active profile.", body = Problem, content_type = "application/problem+json"),
         (status = 422, body = Problem, content_type = "application/problem+json"),
     ),
@@ -405,7 +422,7 @@ pub(crate) async fn start(
     let start = Start::check(&settings, me, input)?;
 
     let mut conn = state.db().rw().acquire().await?;
-    require_active(&mut conn, &start.others).await?;
+    let others = require_active(&mut conn, &start.others).await?;
     if blocked_any(&mut conn, me, &start.others).await? {
         return Err(Error::forbidden("blocked"));
     }
@@ -413,6 +430,12 @@ pub(crate) async fn start(
         ConversationKind::Direct => direct_between(&mut conn, start.pair()).await?,
         ConversationKind::Group => None,
     };
+    // A new conversation needs each of the others to take messages from
+    // the viewer (`contactable_by`). One they already have goes on.
+    if existing.is_none() {
+        una_identity::require_contact(&mut *conn, Looker::signed_in(state, viewer), &others)
+            .await?;
+    }
     drop(conn);
     if existing.is_none() {
         acl.consume(
@@ -754,7 +777,7 @@ pub struct ConversationMembersAdd {
     params(("id" = Id, Path)), request_body = ConversationMembersAdd,
     responses(
         (status = 200, body = Conversation),
-        (status = 403, description = "`not_conversation_owner`, or `blocked`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`not_conversation_owner`, `blocked`, or `contact_restricted`: someone named doesn't take messages from the viewer (their `contactable_by`).", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`not_a_group`.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "No one named, or `too_many` members.", body = Problem, content_type = "application/problem+json"),
@@ -791,10 +814,12 @@ async fn add_members(
         return Err(too_many(&settings, "profile_ids").into());
     }
     if !new.is_empty() {
-        require_active(&mut tx, &new).await?;
+        let added = require_active(&mut tx, &new).await?;
         if blocked_any(&mut tx, me, &new).await? {
             return Err(Error::forbidden("blocked").into());
         }
+        // Being added is being contacted: each takes messages from the owner.
+        una_identity::require_contact(&mut *tx, Looker::signed_in(&state, &viewer), &added).await?;
         let ids: Vec<i64> = new.iter().map(|p| p.get()).collect();
         sqlx::query!(
             "INSERT INTO conversation_members

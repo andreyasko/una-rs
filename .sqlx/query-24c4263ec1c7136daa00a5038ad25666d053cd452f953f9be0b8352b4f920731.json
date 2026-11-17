@@ -1,0 +1,251 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.id AS \"id!: Id\", x.account_id AS \"account_id!: Id\", x.kind AS \"kind!: ProfileKind\",\n                      x.handle, x.display_name AS \"display_name!\", x.about AS \"about!\", x.status AS \"status!: ProfileStatus\",\n                      x.avatar AS \"avatar: ImagePath\", x.cover AS \"cover: ImagePath\", x.created_at AS \"created_at!\",\n                      x.featured_at, x.visible_to AS \"visible_to!: FieldAudience\",\n                      x.contactable_by AS \"contactable_by!: FieldAudience\", x.ok AS \"ok!\", x.edge AS \"edge!\"\n               FROM (\n                   SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,\n                           p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,\n                           p.featured_at, p.visible_to, p.contactable_by,\n                          (p.status = 'active'\n                           AND (p.visible_to = 'public' OR ($18::int2 >= 1 AND p.visible_to <> 'private')\n                                OR $18 = 2 OR p.account_id = $19::int8)\n                           AND ($20::int4 = 0 OR p.visible_to = 'public'\n                                OR ($18 >= 1 AND p.visible_to = 'members') OR $18 = 2)\n                           AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)\n                                OR (b.blocker_id = $3 AND b.blocked_id = p.id))\n                           AND NOT EXISTS (\n                                   SELECT 1 FROM UNNEST($12::int8[], $13::int2[], $14::int4[], $15::int4[]) AS q(f, r, s, e)\n                                   WHERE NOT EXISTS (\n                                       SELECT 1 FROM profile_field_values v\n                                       WHERE v.profile_id = p.id AND v.field_id = q.f\n                                         AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))\n                                         AND EXISTS (\n                                             SELECT 1\n                                             FROM UNNEST(($4::text[])[q.s:q.e], ($5::float8[])[q.s:q.e], ($6::float8[])[q.s:q.e],\n                                                         ($7::date[])[q.s:q.e], ($8::date[])[q.s:q.e], ($9::timestamptz[])[q.s:q.e],\n                                                         ($10::timestamptz[])[q.s:q.e], ($11::bool[])[q.s:q.e])\n                                                  AS c(t, nl, nh, dl, dh, sl, sh, b)\n                                             WHERE (c.t IS NULL OR v.t = c.t)\n                                               AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)\n                                               AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)\n                                               AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)\n                                               AND (c.b IS NULL OR v.b = c.b))))) AS ok,\n                          row_number() OVER (ORDER BY p.featured_at DESC, p.id DESC) = $16 AS edge\n                   FROM profiles p\n                   WHERE p.kind = 'person' AND p.featured_at IS NOT NULL\n                     AND ($1::timestamptz IS NULL OR (p.featured_at, p.id) < ($1, $2))\n                   ORDER BY p.featured_at DESC, p.id DESC LIMIT $16\n               ) x\n               WHERE x.ok OR x.edge\n               ORDER BY x.featured_at DESC, x.id DESC LIMIT $17::int8 + 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!: ProfileKind",
+        "type_info": {
+          "Custom": {
+            "name": "profile_kind",
+            "kind": {
+              "Enum": [
+                "person",
+                "organization",
+                "group"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "handle",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "display_name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "about!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "about"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "status!: ProfileStatus",
+        "type_info": {
+          "Custom": {
+            "name": "profile_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "pending",
+                "suspended",
+                "deleted"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "avatar: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "avatar_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "cover: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "cover_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "featured_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "featured_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "visible_to!: FieldAudience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "visible_to"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "contactable_by!: FieldAudience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "contactable_by"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "ok!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "edge!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8",
+        "Int8",
+        "TextArray",
+        "Float8Array",
+        "Float8Array",
+        "DateArray",
+        "DateArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "BoolArray",
+        "Int8Array",
+        "Int2Array",
+        "Int4Array",
+        "Int4Array",
+        "Int8",
+        "Int8",
+        "Int2",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "24c4263ec1c7136daa00a5038ad25666d053cd452f953f9be0b8352b4f920731"
+}

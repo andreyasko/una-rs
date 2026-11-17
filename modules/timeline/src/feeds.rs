@@ -544,9 +544,17 @@ async fn for_you(
 /// A profile's or group's timeline: pinned activities first, then what it
 /// owns and what the profile posted or reposted elsewhere, newest first.
 /// Anonymous items never appear on their author's timeline.
+///
+/// A person's or organization's timeline is only for viewers its
+/// `visible_to` reaches. Its items keep their own audiences wherever else
+/// they are listed.
 #[utoipa::path(
     get, path = "/profiles/{id}/timeline", tag = "timeline", operation_id = "profileTimeline", security((), ("session" = []), ("bearer" = [])),
-    params(("id" = Id, Path), FeedQuery), responses((status = 200, body = Page<Activity>)),
+    params(("id" = Id, Path), FeedQuery),
+    responses(
+        (status = 200, body = Page<Activity>),
+        (status = 403, description = "`profile_restricted`: the profile isn't visible to the viewer.", body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn timeline(
     State(state): State<AppState>,
@@ -556,5 +564,15 @@ async fn timeline(
 ) -> ApiResult<Json<Page<Activity>>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
     let window = chronological(&state, &ctx, Scope::Timeline(id), &query.request()).await?;
-    Ok(Json(render(&state, &ctx, window).await?))
+    // Whose timeline it is comes with the page's authors, so a page costs
+    // what it did; the page is dropped when the profile's audience doesn't
+    // reach the viewer. A group has no audience here: its content has.
+    let (items, subject) = view::render_about(&state, &ctx, window.rows, id).await?;
+    if let Some(subject) = subject {
+        una_identity::require_view(&state, &viewer, &subject).await?;
+    }
+    Ok(Json(Page {
+        items,
+        next_cursor: window.next,
+    }))
 }

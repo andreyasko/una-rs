@@ -265,11 +265,43 @@ pub(crate) async fn render_many(
     state: &AppState,
     batch: Vec<(&ViewerCtx, Vec<Row>)>,
 ) -> Result<Vec<Vec<Activity>>> {
+    Ok(render_with(state, batch, None).await?.0)
+}
+
+/// [`render`] for the timeline of `subject`, with that profile as anyone
+/// may be shown it: read with the page's authors, of whom it usually is
+/// one, so knowing whose timeline it is costs no query of its own.
+pub(crate) async fn render_about(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    rows: Vec<Row>,
+    subject: Id,
+) -> Result<(Vec<Activity>, Option<Profile>)> {
+    let (mut pages, subject) = render_with(state, vec![(ctx, rows)], Some(subject)).await?;
+    Ok((pages.pop().unwrap_or_default(), subject))
+}
+
+/// [`render_many`], also answering the profile `also` when one is asked for.
+async fn render_with(
+    state: &AppState,
+    batch: Vec<(&ViewerCtx, Vec<Row>)>,
+    also: Option<Id>,
+) -> Result<(Vec<Vec<Activity>>, Option<Profile>)> {
     let all = || batch.iter().flat_map(|(_, rows)| rows.iter());
     if all().next().is_none() {
-        return Ok(batch.iter().map(|_| Vec::new()).collect());
+        let subject = match also {
+            Some(id) => una_identity::load_profiles_by_ids(state, &[id])
+                .await?
+                .into_iter()
+                .next(),
+            None => None,
+        };
+        return Ok((batch.iter().map(|_| Vec::new()).collect(), subject));
     }
-    let mut profile_ids: Vec<Id> = all().flat_map(|r| [r.actor_id, r.author_id]).collect();
+    let mut profile_ids: Vec<Id> = all()
+        .flat_map(|r| [r.actor_id, r.author_id])
+        .chain(also)
+        .collect();
     profile_ids.sort_unstable();
     profile_ids.dedup();
     let mut seen = HashSet::new();
@@ -308,6 +340,7 @@ pub(crate) async fn render_many(
         polls
     };
     let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
+    let subject = also.and_then(|id| profiles.get(&id).cloned());
     let no_counts = PollCounts::default();
     let mut out = Vec::with_capacity(batch.len());
     for (ctx, rows) in batch {
@@ -404,7 +437,7 @@ pub(crate) async fn render_many(
             .collect();
         out.push(activities);
     }
-    Ok(out)
+    Ok((out, subject))
 }
 
 /// A digest of the activity as the viewer sees it. Media URLs are signed

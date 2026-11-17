@@ -11,6 +11,7 @@ use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 
 use crate::crypto;
+use crate::fields::FieldAudience;
 use crate::model::{AccountStatus, ProfileKind, ProfileStatus, SessionKind, TokenPurpose};
 
 const MAX_PASSWORD_CHARS: usize = 128;
@@ -64,6 +65,32 @@ pub struct Profile {
     pub created_at: DateTime<Utc>,
     /// Featured by staff, for showcases such as Explore.
     pub featured: bool,
+    /// Who may see the profile beyond its name and picture: its page, its
+    /// information, its timeline and its connections. Groups are always
+    /// `public` here; a group's own `visibility` is its privacy.
+    pub visible_to: FieldAudience,
+    /// `about` and `cover` are withheld in this copy. Always so for a
+    /// profile that isn't `public` where it is embedded (an author, a
+    /// member, a row of a list), which is the same for every viewer; and in
+    /// `GET /profiles/{id}` for a viewer `visible_to` doesn't reach, who
+    /// shows a private profile with its name and picture.
+    pub restricted: bool,
+    /// Who may start a conversation with it. Only the edit form is told.
+    #[serde(skip)]
+    pub contactable_by: FieldAudience,
+}
+
+impl Profile {
+    /// The copy anyone may be shown: a profile that isn't public keeps its
+    /// name, handle and picture, and loses `about` and `cover`.
+    pub fn withheld(mut self) -> Self {
+        if self.visible_to != FieldAudience::Public {
+            self.about.clear();
+            self.cover = None;
+            self.restricted = true;
+        }
+        self
+    }
 }
 
 pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
@@ -71,7 +98,9 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
+                  visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                  contactable_by AS "contactable_by: FieldAudience"
            FROM profiles WHERE account_id = $1 ORDER BY id"#,
         account_id.get(),
     )
@@ -79,12 +108,17 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
     .await?)
 }
 
+/// A profile as it is, `about` and `cover` included whatever `visible_to`
+/// says: for its owner, for writes, and for reads that go on to check who
+/// asks ([`crate::may_view`]).
 pub async fn load_profile(db: &Db, id: Id) -> Result<Option<Profile>> {
     Ok(sqlx::query_as!(
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
+                  visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                  contactable_by AS "contactable_by: FieldAudience"
            FROM profiles WHERE id = $1"#,
         id.get(),
     )
@@ -97,7 +131,9 @@ pub(crate) async fn load_profile_by_handle(db: &Db, handle: &str) -> Result<Opti
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
+                  visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                  contactable_by AS "contactable_by: FieldAudience"
            FROM profiles WHERE handle = ($1::text)::citext"#,
         handle,
     )
@@ -496,10 +532,11 @@ pub async fn mark_email_verified(db: &Db, account_id: Id) -> Result<()> {
     Ok(())
 }
 
-/// Profiles by id, in no particular order; missing ids are skipped.
 /// Profiles for `ids`, in no particular order; unknown ids are skipped.
 /// Kept in memory for `[cache] items_seconds`, so feeds and lists don't ask
-/// for the same authors again and again.
+/// for the same authors again and again. These are the copies anyone may
+/// be shown ([`Profile::withheld`]): a profile that isn't public comes
+/// without `about` and `cover`, whoever asks.
 pub async fn load_profiles_by_ids(state: &AppState, ids: &[Id]) -> Result<Vec<Profile>> {
     let profiles = state
         .ext::<crate::Identity>()
@@ -511,13 +548,16 @@ pub async fn load_profiles_by_ids(state: &AppState, ids: &[Id]) -> Result<Vec<Pr
                 Profile,
                 r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                           handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                          avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!"
+                          avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
+                  visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                  contactable_by AS "contactable_by: FieldAudience"
                    FROM profiles WHERE id = ANY($1)"#,
                 &raw,
             )
             .fetch_all(state.db().rw())
             .await?;
-            Ok::<_, una_core::Error>(rows.into_iter().map(|p| (p.id, p)).collect())
+            // What's kept is the same for every viewer: see `Profile::withheld`.
+            Ok::<_, una_core::Error>(rows.into_iter().map(|p| (p.id, p.withheld())).collect())
         })
         .await?;
     Ok(profiles.into_values().collect())
@@ -541,6 +581,55 @@ pub async fn owned_profile_ids(db: &Db, account_id: Id) -> Result<Vec<Id>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The copy anyone may be shown keeps a public profile whole, and of
+    /// any other only what a private profile shows: its name, handle and
+    /// picture.
+    #[test]
+    fn a_profile_that_isnt_public_is_withheld() {
+        let profile = |visible_to| Profile {
+            id: Id::from_raw(1),
+            account_id: Id::from_raw(2),
+            kind: ProfileKind::Person,
+            handle: Some("ana".into()),
+            display_name: "Ana".into(),
+            about: "Sails.".into(),
+            status: ProfileStatus::Active,
+            avatar: Some(ImagePath(Id::from_raw(3))),
+            cover: Some(ImagePath(Id::from_raw(4))),
+            created_at: Utc::now(),
+            featured: false,
+            visible_to,
+            restricted: false,
+            contactable_by: FieldAudience::Friends,
+        };
+        let open = profile(FieldAudience::Public).withheld();
+        assert_eq!(
+            (open.about.as_str(), open.cover.is_some(), open.restricted),
+            ("Sails.", true, false)
+        );
+        for audience in [
+            FieldAudience::Members,
+            FieldAudience::Followers,
+            FieldAudience::Friends,
+            FieldAudience::Private,
+        ] {
+            let closed = profile(audience).withheld();
+            assert_eq!(
+                (closed.about.as_str(), closed.cover, closed.restricted),
+                ("", None, true),
+                "{audience:?}"
+            );
+            assert_eq!(closed.display_name, "Ana");
+            assert_eq!(closed.handle.as_deref(), Some("ana"));
+            assert!(closed.avatar.is_some());
+            assert_eq!(closed.visible_to, audience);
+            // Never told, withheld or not.
+            let sent = serde_json::to_value(&closed).unwrap();
+            assert!(sent.get("contactable_by").is_none(), "{sent}");
+            assert!(sent.get("account_id").is_none(), "{sent}");
+        }
+    }
 
     #[test]
     fn validates_inputs() {

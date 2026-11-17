@@ -20,19 +20,35 @@
 //!   once. A row that isn't shown in the app is closed when it's emailed
 //!   (as reading closes one that is), so the next event starts a new one
 //!   rather than sending the running total again.
+//! - A standing row (its kind has a describer, [`crate::outgoing`]) isn't
+//!   closed: it stays until what it's about is seen. It goes out again only
+//!   for something newer than it last announced (`emailed_mark`), and no
+//!   sooner than the kind's quiet time after its last email (`emailed_at`)
+//!   unless that one's news was seen since; a row held back so stays due,
+//!   and the job runs again when its quiet time ends. One its describer
+//!   calls done is deleted.
+//! - The job queues what the email is of, not its wording: the rows' ids.
+//!   The email is worded when the mail job sends it ([`Compose`]), on each
+//!   try, from what is there then, so nothing a describer says (a private
+//!   message's text) is ever kept in a job, and what was deleted or seen
+//!   while the mail server was down isn't sent.
 //! - A notification written while its recipient's job runs, which that run
 //!   may not have read, queues another job to run after it ([`hold`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use una_core::{FieldError, Id};
 use una_identity::Profile;
 use una_kernel::{AppState, Channel, Enqueue, Job, SettingsGroup};
-use una_mail::{EmailClass, EmailItem, SendEmail};
+use una_mail::{ComposeWith, Composed, Composer, EmailClass, EmailItem, SendEmail};
+
+use crate::outgoing::{Describers, Said, Waiting, Wording, excerpt, seen_through};
 
 /// Notifications one email names at most; "N new" counts the rest.
 const SHOWN: usize = 10;
@@ -74,24 +90,51 @@ impl SettingsGroup for NotifySettings {
 
 /// Holds `profile`'s next notification email, unless one is held already.
 /// On `conn`, the transaction that writes the notification.
-///
-/// A job already queued under the key is locked until this commits, so it
-/// can't start before it and will read the notification. One that is
-/// running may have read already: then another job is queued to run after
-/// it, under a key of its own.
 pub(crate) async fn hold(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     profile: Id,
 ) -> una_core::Result<()> {
     let hold = state.settings().get::<NotifySettings>().email_hold_seconds;
-    let run_at = Utc::now() + Duration::seconds(i64::from(hold));
+    hold_until(
+        conn,
+        state,
+        profile,
+        Utc::now() + Duration::seconds(i64::from(hold)),
+    )
+    .await
+}
+
+/// [`hold`], for a job no later than `run_at`.
+async fn hold_until(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    profile: Id,
+    run_at: DateTime<Utc>,
+) -> una_core::Result<()> {
     let base = format!("{}:{profile}", SendEmails::KIND);
-    let mut key = base.clone();
+    queue_after(conn, state, &SendEmails { profile }, &base, run_at).await
+}
+
+/// Queues `job` to run at `run_at` under the key `base`, unless one waits
+/// under it already; that one is brought forward if it would run later.
+///
+/// A job already queued under the key is locked until this commits, so it
+/// can't start before it and will read what this transaction wrote. One
+/// that is running may have read already: then another job is queued to
+/// run after it, under a key of its own.
+pub(crate) async fn queue_after<J: Job>(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    job: &J,
+    base: &str,
+    run_at: DateTime<Utc>,
+) -> una_core::Result<()> {
+    let mut key = base.to_owned();
     // Each turn follows a running job to the one after it; there are as
     // many as runs overlap, which is one or two.
     for _ in 0..FOLLOW_AT_MOST {
-        let queued = Enqueue::new(&SendEmails { profile })?
+        let queued = Enqueue::new(job)?
             .run_at(run_at)
             .unique_key(key.clone())
             .send(conn, state.ids())
@@ -100,7 +143,7 @@ pub(crate) async fn hold(
             return Ok(());
         }
         let taken = sqlx::query!(
-            r#"SELECT id AS "id: Id", status = 'running' AS "running!" FROM jobs
+            r#"SELECT id AS "id: Id", status = 'running' AS "running!", run_at FROM jobs
                WHERE unique_key = $1 AND status <> 'dead' FOR UPDATE"#,
             key,
         )
@@ -109,14 +152,25 @@ pub(crate) async fn hold(
         match taken {
             // Done since: queue it again.
             None => {}
-            Some(job) if !job.running => return Ok(()),
-            Some(job) => key = format!("{base}:after:{}", job.id),
+            Some(waiting) if !waiting.running => {
+                if waiting.run_at > run_at {
+                    sqlx::query!(
+                        "UPDATE jobs SET run_at = $2 WHERE id = $1",
+                        waiting.id.get(),
+                        run_at,
+                    )
+                    .execute(&mut *conn)
+                    .await?;
+                }
+                return Ok(());
+            }
+            Some(running) => key = format!("{base}:after:{}", running.id),
         }
     }
-    Err(anyhow::anyhow!("no email job for profile {profile} could be held").into())
+    Err(anyhow::anyhow!("no `{}` job could be queued under `{base}`", J::KIND).into())
 }
 
-/// Running jobs [`hold`] follows before it gives up.
+/// Running jobs [`queue_after`] follows before it gives up.
 const FOLLOW_AT_MOST: usize = 8;
 
 /// Sends a profile's notifications that waited out the hold.
@@ -135,11 +189,17 @@ impl Job for SendEmails {
 
 /// A notification as email and push word it.
 pub(crate) struct Row {
+    pub(crate) id: Id,
     pub(crate) kind: String,
     pub(crate) actor_id: Option<Id>,
     pub(crate) actors: i32,
     pub(crate) object_id: Option<Id>,
     pub(crate) data: Value,
+    /// Whether the app's list shows it.
+    pub(crate) in_app: bool,
+    /// What the kind's [`crate::outgoing::Describer`] said of it, once
+    /// [`still_wanted`] asked.
+    pub(crate) wording: Option<Wording>,
 }
 
 /// The email's key, from the rows it is of and how far each had come
@@ -161,18 +221,6 @@ fn key(profile: Id, rows: &[(Id, i32)]) -> Id {
     Id::from_raw(i64::from_be_bytes(bytes) & i64::MAX)
 }
 
-fn excerpt(text: &str, chars: usize) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= chars {
-        return text;
-    }
-    let mut cut: String = text.chars().take(chars).collect();
-    if let Some(at) = cut.rfind(' ') {
-        cut.truncate(at);
-    }
-    format!("{cut}…")
-}
-
 fn profile_kind(profile: &Profile) -> String {
     serde_json::to_value(profile.kind)
         .ok()
@@ -180,39 +228,73 @@ fn profile_kind(profile: &Profile) -> String {
         .unwrap_or_default()
 }
 
-/// Sends what `profile` has waiting, if anything.
-async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
-    let db = state.db().rw();
-    let Some(recipient) = sqlx::query!(
+/// Who a profile's notification emails go to.
+struct Recipient {
+    account: Id,
+    email: String,
+    locale: String,
+    /// The account takes notification emails now, and it and the profile
+    /// are active.
+    reachable: bool,
+}
+
+async fn recipient_of(state: &AppState, profile: Id) -> anyhow::Result<Option<Recipient>> {
+    Ok(sqlx::query_as!(
+        Recipient,
         r#"SELECT a.id AS "account: Id", a.email::text AS "email!", a.locale,
                   (a.email_notifications AND a.email_verified_at IS NOT NULL AND a.status = 'active'
                    AND p.status = 'active') AS "reachable!"
            FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1"#,
         profile.get(),
     )
-    .fetch_optional(db)
-    .await?
-    else {
+    .fetch_optional(state.db().rw())
+    .await?)
+}
+
+/// How far a standing row had gone out by email when the job found it.
+struct Emailed {
+    /// Its `emailed_actors` before this run marked it.
+    was: Option<i32>,
+    mark: Option<i64>,
+    /// Seconds since its last email.
+    ago: Option<f64>,
+}
+
+/// Sends what `profile` has waiting, if anything.
+async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
+    let db = state.db().rw();
+    let Some(recipient) = recipient_of(state, profile).await? else {
         return Ok(());
     };
+    let describers = state.ext::<Describers>();
+    let standing = describers.kinds();
     let mut tx = db.begin().await?;
     // Every due row is marked as gone out, the newest read: what isn't
     // wanted now, or is beyond them, is passed over. A run alongside waits
     // on the rows and then finds them no longer due. One not shown in the
-    // app is closed.
+    // app is closed, unless it's a standing one.
     let rows = sqlx::query!(
-        r#"WITH marked AS (
-               UPDATE notifications
-               SET emailed_actors = actors,
-                   read_at = CASE WHEN channels & 1 = 0 THEN now() ELSE read_at END
+        r#"WITH due AS (
+               SELECT id, emailed_actors AS was FROM notifications
                WHERE recipient_id = $1 AND read_at IS NULL AND channels & 2 <> 0
                  AND (emailed_actors IS NULL OR actors > emailed_actors)
-               RETURNING id, kind, actor_id, actors, object_id, data, last_event)
+               FOR UPDATE),
+           marked AS (
+               UPDATE notifications n
+               SET emailed_actors = n.actors,
+                   read_at = CASE WHEN n.channels & 1 = 0 AND n.kind <> ALL($3) THEN now()
+                                  ELSE n.read_at END
+               FROM due WHERE n.id = due.id
+               RETURNING n.id, n.kind, n.actor_id, n.actors, n.object_id, n.data, n.last_event,
+                         n.channels, n.emailed_mark, n.emailed_at, due.was)
            SELECT id AS "id!: Id", kind AS "kind!", actor_id AS "actor_id: Id", actors AS "actors!",
-                  object_id AS "object_id: Id", data AS "data!"
+                  object_id AS "object_id: Id", data AS "data!", channels & 1 <> 0 AS "in_app!",
+                  was, emailed_mark,
+                  extract(epoch FROM now() - emailed_at)::float8 AS "emailed_ago"
            FROM marked ORDER BY last_event DESC, id DESC LIMIT $2"#,
         profile.get(),
         READ_AT_MOST,
+        &standing,
     )
     .fetch_all(&mut *tx)
     .await?;
@@ -220,49 +302,262 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
         tx.commit().await?;
         return Ok(());
     }
-    let email_key = key(
-        profile,
-        &rows.iter().map(|r| (r.id, r.actors)).collect::<Vec<_>>(),
-    );
+    let emailed: HashMap<Id, Emailed> = rows
+        .iter()
+        .map(|r| {
+            (
+                r.id,
+                Emailed {
+                    was: r.was,
+                    mark: r.emailed_mark,
+                    ago: r.emailed_ago,
+                },
+            )
+        })
+        .collect();
     let rows: Vec<Row> = rows
         .into_iter()
         .map(|r| Row {
+            id: r.id,
             kind: r.kind,
             actor_id: r.actor_id,
             actors: r.actors,
             object_id: r.object_id,
             data: r.data,
+            in_app: r.in_app,
+            wording: None,
         })
         .collect();
-    let kept = if recipient.reachable {
-        still_wanted(state, profile, rows, Channel::Email).await?
+    let wanted = if recipient.reachable {
+        still_wanted(state, profile, rows, Channel::Email, &recipient.locale).await?
     } else {
-        Vec::new()
+        Wanted::default()
     };
-    if !kept.is_empty() {
-        let email = compose(
-            state,
-            &kept,
-            recipient.email,
-            recipient.locale,
-            recipient.account,
+    delete_done(&mut tx, &wanted.done).await?;
+
+    // Standing rows: nothing that was announced already, and nothing
+    // inside its kind's quiet time, which stays due.
+    let mut kept: Vec<(Id, i32)> = Vec::new();
+    let mut queued: Vec<Queued> = Vec::new();
+    let mut announced: (Vec<i64>, Vec<Option<i64>>) = (Vec::new(), Vec::new());
+    let mut later: (Vec<i64>, Vec<Option<i32>>) = (Vec::new(), Vec::new());
+    let mut again_in: Option<f64> = None;
+    for row in &wanted.rows {
+        if let (Some(wording), Some(before)) = (&row.wording, emailed.get(&row.id)) {
+            if let (Some(mark), Some(sent)) = (wording.mark, before.mark)
+                && mark <= sent
+            {
+                continue;
+            }
+            let quiet = describers
+                .timing(state, &row.kind)
+                .email_quiet
+                .as_secs_f64();
+            if let Some(ago) = before.ago
+                && ago < quiet
+                && !seen_through(wording.seen, before.mark)
+            {
+                later.0.push(row.id.get());
+                later.1.push(before.was);
+                again_in = Some(again_in.map_or(quiet - ago, |s| s.min(quiet - ago)));
+                continue;
+            }
+            announced.0.push(row.id.get());
+            announced.1.push(wording.mark);
+        }
+        kept.push((row.id, row.actors));
+        queued.push(Queued {
+            id: row.id,
+            after: emailed.get(&row.id).and_then(|before| before.mark),
+        });
+    }
+    if !later.0.is_empty() {
+        sqlx::query!(
+            "UPDATE notifications n SET emailed_actors = l.was
+             FROM unnest($1::bigint[], $2::int[]) AS l (id, was) WHERE n.id = l.id",
+            &later.0,
+            &later.1 as &[Option<i32>],
         )
+        .execute(&mut *tx)
         .await?;
-        email.queue_once(&mut tx, state.ids(), email_key).await?;
+    }
+    if !announced.0.is_empty() {
+        sqlx::query!(
+            "UPDATE notifications n SET emailed_at = now(), emailed_mark = coalesce(a.mark, n.emailed_mark)
+             FROM unnest($1::bigint[], $2::bigint[]) AS a (id, mark) WHERE n.id = a.id",
+            &announced.0,
+            &announced.1 as &[Option<i64>],
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    if !kept.is_empty() {
+        let email = SendEmail {
+            to: recipient.email,
+            locale: recipient.locale,
+            class: EmailClass::Notification,
+            account: Some(recipient.account),
+            compose: Some(ComposeWith {
+                by: Compose::NAME.into(),
+                data: json!(Composing {
+                    profile,
+                    rows: queued,
+                }),
+            }),
+            ..SendEmail::default()
+        };
+        email
+            .queue_once(&mut tx, state.ids(), key(profile, &kept))
+            .await?;
+    }
+    if let Some(seconds) = again_in {
+        let at = Utc::now() + Duration::milliseconds((seconds * 1_000.0).ceil() as i64);
+        hold_until(&mut tx, state, profile, at).await?;
     }
     tx.commit().await?;
     Ok(())
 }
 
+/// Deletes standing notifications their describer called done. On `conn`,
+/// which may be the transaction that holds them.
+pub(crate) async fn delete_done(conn: &mut sqlx::PgConnection, done: &[Id]) -> anyhow::Result<()> {
+    if done.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<i64> = done.iter().map(|id| id.get()).collect();
+    sqlx::query!(
+        "DELETE FROM notifications WHERE id = ANY($1) AND channels & 1 = 0",
+        &ids
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// What an email is of, kept in its job until it's sent.
+#[derive(Debug, Serialize, Deserialize)]
+struct Composing {
+    profile: Id,
+    /// The notifications, at most [`READ_AT_MOST`].
+    rows: Vec<Queued>,
+}
+
+/// One notification of an email that waits to be sent.
+#[derive(Debug, Serialize, Deserialize)]
+struct Queued {
+    id: Id,
+    /// The mark a standing one had been emailed through before this email
+    /// was queued: if what it was queued for is gone by the time it's sent,
+    /// what is left was announced already and isn't again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    after: Option<i64>,
+}
+
+/// Words a notification email when the mail job sends it: the rows that
+/// are still there, as the recipient still wants them, as they read now.
+pub(crate) struct Compose;
+
+impl Compose {
+    const NAME: &'static str = "notify";
+
+    pub(crate) fn install(state: &AppState) {
+        state.ext::<una_mail::Composers>().install(Arc::new(Self));
+    }
+}
+
+impl Composer for Compose {
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn compose<'a>(
+        &'a self,
+        state: &'a AppState,
+        data: &'a Value,
+        locale: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<Composed>>> {
+        Box::pin(async move {
+            let Composing { profile, rows } = serde_json::from_value(data.clone())?;
+            let ids: Vec<i64> = rows.iter().map(|queued| queued.id.get()).collect();
+            let after: HashMap<Id, i64> = rows
+                .iter()
+                .filter_map(|queued| Some((queued.id, queued.after?)))
+                .collect();
+            let reachable = recipient_of(state, profile)
+                .await?
+                .is_some_and(|r| r.reachable);
+            if !reachable {
+                return Ok(None);
+            }
+            // Whatever was read in the app meanwhile still goes, as it did
+            // when emails were worded before they waited; a standing row
+            // that was seen is gone.
+            let rows = sqlx::query!(
+                r#"SELECT id AS "id: Id", kind, actor_id AS "actor_id: Id", actors,
+                          object_id AS "object_id: Id", data, channels & 1 <> 0 AS "in_app!"
+                   FROM notifications WHERE recipient_id = $1 AND id = ANY($2)
+                   ORDER BY last_event DESC, id DESC"#,
+                profile.get(),
+                &ids,
+            )
+            .fetch_all(state.db().rw())
+            .await?;
+            let rows: Vec<Row> = rows
+                .into_iter()
+                .map(|r| Row {
+                    id: r.id,
+                    kind: r.kind,
+                    actor_id: r.actor_id,
+                    actors: r.actors,
+                    object_id: r.object_id,
+                    data: r.data,
+                    in_app: r.in_app,
+                    wording: None,
+                })
+                .collect();
+            let wanted = still_wanted(state, profile, rows, Channel::Email, locale).await?;
+            if !wanted.done.is_empty() {
+                let mut conn = state.db().rw().acquire().await?;
+                delete_done(&mut conn, &wanted.done).await?;
+            }
+            let rows: Vec<Row> = wanted
+                .rows
+                .into_iter()
+                .filter(|row| {
+                    let mark = row.wording.as_ref().and_then(|wording| wording.mark);
+                    !matches!((mark, after.get(&row.id)), (Some(mark), Some(after)) if mark <= *after)
+                })
+                .collect();
+            if rows.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(compose(state, &rows, locale).await?))
+        })
+    }
+}
+
+/// What [`still_wanted`] found.
+#[derive(Default)]
+pub(crate) struct Wanted {
+    /// The rows that go out, standing ones with their wording.
+    pub(crate) rows: Vec<Row>,
+    /// Standing rows their describer called done, for the caller to delete
+    /// ([`delete_done`]): it may hold them locked.
+    pub(crate) done: Vec<Id>,
+}
+
 /// The rows the profile still wants on `channel` now: kinds it gets there,
 /// about what it may still see, from actors it hasn't blocked (nor been
-/// blocked by) since.
+/// blocked by) since. A standing row is what its kind's describer says of
+/// it now, in `locale`: it answers for blocks itself, message by message.
 pub(crate) async fn still_wanted(
     state: &AppState,
     profile: Id,
     rows: Vec<Row>,
     channel: Channel,
-) -> anyhow::Result<Vec<Row>> {
+    locale: &str,
+) -> anyhow::Result<Wanted> {
+    let describers = state.ext::<Describers>();
     let kinds: HashSet<&str> = rows.iter().map(|r| r.kind.as_str()).collect();
     let mut wanted: HashSet<String> = HashSet::new();
     for kind in kinds {
@@ -274,7 +569,11 @@ pub(crate) async fn still_wanted(
             wanted.insert(kind.to_owned());
         }
     }
-    let actors: Vec<Id> = rows.iter().filter_map(|r| r.actor_id).collect();
+    let actors: Vec<Id> = rows
+        .iter()
+        .filter(|r| !describers.has(&r.kind))
+        .filter_map(|r| r.actor_id)
+        .collect();
     let blocked: HashSet<Id> = if actors.is_empty() {
         HashSet::new()
     } else {
@@ -289,28 +588,89 @@ pub(crate) async fn still_wanted(
         HashSet::new()
     } else {
         let Some(ctx) = crate::recipient_ctx(state, profile).await? else {
-            return Ok(Vec::new());
+            return Ok(Wanted::default());
         };
         una_content::visible_ids(state.db(), &ctx, &objects)
             .await?
             .into_iter()
             .collect()
     };
-    Ok(rows
+    let rows: Vec<Row> = rows
         .into_iter()
         .filter(|r| wanted.contains(&r.kind))
-        .filter(|r| r.actor_id.is_none_or(|a| !blocked.contains(&a)))
+        .filter(|r| describers.has(&r.kind) || r.actor_id.is_none_or(|a| !blocked.contains(&a)))
         .filter(|r| r.object_id.is_none_or(|o| visible.contains(&o)))
-        .collect())
+        .collect();
+    worded(state, profile, rows, locale).await
+}
+
+/// `rows`, each standing one worded by its kind's describer (asked once
+/// per kind for them all), without those it doesn't word now.
+async fn worded(
+    state: &AppState,
+    profile: Id,
+    rows: Vec<Row>,
+    locale: &str,
+) -> anyhow::Result<Wanted> {
+    let describers = state.ext::<Describers>();
+    let mut by_kind: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, row) in rows.iter().enumerate() {
+        if describers.has(&row.kind) {
+            by_kind.entry(row.kind.clone()).or_default().push(i);
+        }
+    }
+    if by_kind.is_empty() {
+        return Ok(Wanted {
+            rows,
+            done: Vec::new(),
+        });
+    }
+    let mut said: HashMap<usize, Said> = HashMap::new();
+    for (kind, at) in by_kind {
+        let Some(describer) = describers.get(&kind) else {
+            continue;
+        };
+        let waiting: Vec<Waiting> = at
+            .iter()
+            .map(|&i| Waiting {
+                actor_id: rows[i].actor_id,
+                actors: rows[i].actors,
+                data: rows[i].data.clone(),
+            })
+            .collect();
+        let answers = describer.describe(state, profile, &waiting, locale).await?;
+        if answers.len() != at.len() {
+            anyhow::bail!(
+                "the describer of `{kind}` said {} things of {} notifications",
+                answers.len(),
+                at.len()
+            );
+        }
+        said.extend(at.into_iter().zip(answers));
+    }
+    let mut wanted = Wanted::default();
+    for (i, mut row) in rows.into_iter().enumerate() {
+        match said.remove(&i) {
+            None => wanted.rows.push(row),
+            Some(Said::Send(wording)) => {
+                row.wording = Some(wording);
+                wanted.rows.push(row);
+            }
+            Some(Said::Wait) => {}
+            Some(Said::Done) => wanted.done.push(row.id),
+        }
+    }
+    Ok(wanted)
 }
 
 /// What a notification's wording says: the arguments of its catalog
-/// strings (`actor`, `others`, `count`, `title` and `link`; the caller
-/// adds `site`), and the path of the page it leads to.
+/// strings (`actor`, `others`, `count`, `title` and `link`, and whatever its
+/// kind's describer adds; the caller adds `site`), and the path of the page
+/// it leads to.
 pub(crate) struct Described {
     pub(crate) args: BTreeMap<String, String>,
-    /// Under the app's address: `/posts/1`, a profile's page, or
-    /// `/notifications`.
+    /// Under the app's address: `/posts/1`, a profile's page, the path a
+    /// describer gave, or `/notifications`.
     pub(crate) path: String,
 }
 
@@ -400,37 +760,39 @@ pub(crate) async fn describe(
                     &[("actor", &name), ("others", &others)],
                 ),
             };
-            let args = BTreeMap::from([
+            let mut args = BTreeMap::from([
                 ("actor".to_owned(), named),
                 ("others".to_owned(), others),
                 ("count".to_owned(), actors.to_string()),
                 ("title".to_owned(), title),
-                ("link".to_owned(), format!("{app_url}{path}")),
             ]);
+            // What the kind's describer said goes over all of it, but an
+            // empty name doesn't take the place of one.
+            let path = match &row.wording {
+                Some(wording) => {
+                    for (name, value) in &wording.args {
+                        if value.trim().is_empty() && matches!(name.as_str(), "actor" | "title") {
+                            continue;
+                        }
+                        args.insert(name.clone(), value.clone());
+                    }
+                    wording.path.clone()
+                }
+                None => path,
+            };
+            args.insert("link".to_owned(), format!("{app_url}{path}"));
             Described { args, path }
         })
         .collect())
 }
 
-/// One email for `rows`, newest first.
-async fn compose(
-    state: &AppState,
-    rows: &[Row],
-    to: String,
-    locale: String,
-    account: Id,
-) -> anyhow::Result<SendEmail> {
+/// The wording of one email for `rows`, newest first, in `locale`.
+async fn compose(state: &AppState, rows: &[Row], locale: &str) -> anyhow::Result<Composed> {
     let shown = &rows[..rows.len().min(SHOWN)];
     let app_url = state.config().http.app_url().to_owned();
-    let described = describe(state, shown, &locale).await?;
+    let described = describe(state, shown, locale).await?;
 
-    let mut email = SendEmail {
-        to,
-        locale: locale.clone(),
-        class: EmailClass::Notification,
-        account: Some(account),
-        ..SendEmail::default()
-    };
+    let mut email = Composed::default();
     match (rows, described.as_slice()) {
         ([row], [described]) => {
             let spec = crate::prefs::spec(state, &row.kind).ok_or_else(|| {
@@ -441,12 +803,37 @@ async fn compose(
             email.action = Some("notify.email.action".into());
         }
         _ => {
-            email.template = "notify.email.digest".into();
+            // Where the button leads: the app's list when it has them all;
+            // the kind's own place when they're all of one standing kind;
+            // else the site, each line having its own link.
+            let own = rows
+                .first()
+                .filter(|first| rows.iter().all(|r| r.kind == first.kind))
+                .and_then(|first| state.ext::<Describers>().get(&first.kind))
+                .and_then(|describer| describer.digest());
+            let (template, path, action) = match own {
+                Some(digest) => (
+                    digest.template.to_owned(),
+                    digest.path,
+                    format!("{}.action", digest.template),
+                ),
+                None if rows.iter().all(|r| r.in_app) => (
+                    "notify.email.digest".to_owned(),
+                    "/notifications",
+                    "notify.email.digest.action".to_owned(),
+                ),
+                None => (
+                    "notify.email.digest".to_owned(),
+                    "",
+                    "notify.email.action".to_owned(),
+                ),
+            };
+            email.template = template;
             email.args = BTreeMap::from([
                 ("count".to_owned(), rows.len().to_string()),
-                ("link".to_owned(), format!("{app_url}/notifications")),
+                ("link".to_owned(), format!("{app_url}{path}")),
             ]);
-            email.action = Some("notify.email.digest.action".into());
+            email.action = Some(action);
             for (row, described) in shown.iter().zip(described) {
                 let Some(spec) = crate::prefs::spec(state, &row.kind) else {
                     continue;

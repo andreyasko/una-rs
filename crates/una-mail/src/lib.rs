@@ -5,6 +5,11 @@
 //! locale, in the one layout every email shares ([`render`]), and hands
 //! text and HTML to the configured transport.
 //!
+//! An email whose wording is private, or may change while it waits, is
+//! queued with what it's of instead ([`SendEmail::compose`]), and worded
+//! by a [`Composer`] each time the job tries to send it: the job never
+//! holds the text.
+//!
 //! Each email has a class. System emails (confirming an address, a new
 //! password, an invitation) always go out and can't be unsubscribed from;
 //! notification and news emails carry a link and the `List-Unsubscribe`
@@ -16,10 +21,11 @@ mod unsubscribe;
 
 pub use brand::{Brand, BrandSource, Branding, DEFAULT_ACCENT};
 
-use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Context;
+use futures::future::BoxFuture;
 use lettre::message::header::{HeaderName, HeaderValue};
 use lettre::message::{Mailbox, MultiPart};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -55,6 +61,7 @@ impl Module for MailModule {
             )
         });
         r.extension(|_state: AppState| async { Ok(Branding::default()) });
+        r.extension(|_state: AppState| async { Ok(Composers::default()) });
         r.job::<Delivery>();
         r.job::<PruneDeliveries>();
         r.cron("mail.prune_deliveries", "0 50 3 * * *", PruneDeliveries);
@@ -163,6 +170,11 @@ pub struct Outgoing {
     pub to: String,
     pub rendered: Rendered,
     pub headers: Vec<(&'static str, String)>,
+    /// The catalog template it was rendered from, and its class: what a
+    /// log may say of it, where its subject (a private conversation's
+    /// name, say) may not go.
+    pub template: String,
+    pub class: EmailClass,
 }
 
 enum Transport {
@@ -262,7 +274,13 @@ impl Mailer {
                         "email not sent (log transport)"
                     );
                 } else {
-                    tracing::info!(subject, "email not sent (log transport)");
+                    // Not the subject: it can name what only the recipient
+                    // may know.
+                    tracing::info!(
+                        template = email.template,
+                        class = email.class.as_str(),
+                        "email not sent (log transport)"
+                    );
                 }
             }
             Transport::Smtp(smtp) => {
@@ -340,6 +358,8 @@ impl Mailer {
             to: email.to.clone(),
             rendered,
             headers,
+            template: email.template.clone(),
+            class: email.class,
         })
     }
 }
@@ -376,6 +396,69 @@ pub struct SendEmail {
     pub items: Vec<EmailItem>,
     #[serde(default)]
     pub action: Option<String>,
+    /// Has the email's `template`, `args`, `items` and `action` made when
+    /// it's sent instead of when it's queued, by the [`Composer`] named:
+    /// for an email whose wording is private or may change while it waits.
+    /// The job then holds only `data`, never the wording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compose: Option<ComposeWith>,
+}
+
+/// Which [`Composer`] words an email when it's sent, and what it's of.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComposeWith {
+    /// [`Composer::name`].
+    pub by: String,
+    /// What the composer needs to find it again: ids, never text.
+    pub data: serde_json::Value,
+}
+
+/// What a [`Composer`] made of an email.
+#[derive(Debug, Clone, Default)]
+pub struct Composed {
+    pub template: String,
+    pub args: BTreeMap<String, String>,
+    pub items: Vec<EmailItem>,
+    pub action: Option<String>,
+}
+
+/// Words emails when they're sent ([`SendEmail::compose`]). Each try of the
+/// job asks again, so what was deleted, edited or seen while the email
+/// waited (a hold, a mail server that is down) is never sent as it was, and
+/// a job that fails for good keeps none of it.
+pub trait Composer: Send + Sync + 'static {
+    /// What emails name it by. Never rename it: queued jobs hold it.
+    fn name(&self) -> &'static str;
+
+    /// The email `data` stands for, in `locale`; `None` when there is
+    /// nothing left to send.
+    fn compose<'a>(
+        &'a self,
+        state: &'a AppState,
+        data: &'a serde_json::Value,
+        locale: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<Composed>>>;
+}
+
+/// The installed composers, by name.
+#[derive(Default)]
+pub struct Composers(RwLock<HashMap<&'static str, Arc<dyn Composer>>>);
+
+impl Composers {
+    pub fn install(&self, composer: Arc<dyn Composer>) {
+        self.0
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(composer.name(), composer);
+    }
+
+    fn get(&self, name: &str) -> Option<Arc<dyn Composer>> {
+        self.0
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+            .cloned()
+    }
 }
 
 impl SendEmail {
@@ -430,9 +513,24 @@ impl Job for Delivery {
                 return Ok(());
             }
         }
+        let mut email = self.email;
+        // Worded now, on every try: what it's of may have changed, or gone.
+        if let Some(with) = email.compose.take() {
+            let composer = state
+                .ext::<Composers>()
+                .get(&with.by)
+                .with_context(|| format!("no email composer `{}` is installed", with.by))?;
+            let Some(composed) = composer.compose(&state, &with.data, &email.locale).await? else {
+                return Ok(());
+            };
+            email.template = composed.template;
+            email.args = composed.args;
+            email.items = composed.items;
+            email.action = composed.action;
+        }
         let mailer = state.ext::<Mailer>();
-        let class = self.email.class.as_str();
-        let outgoing = mailer.render(&state, &self.email).await?;
+        let class = email.class.as_str();
+        let outgoing = mailer.render(&state, &email).await?;
         if let Err(e) = mailer.send(&outgoing).await {
             metrics::counter!("una_mail_sent_total", "class" => class, "outcome" => "failed")
                 .increment(1);

@@ -192,6 +192,8 @@ pub(crate) async fn insert(
             .collect(),
     };
     una_kernel::publish(&mut *conn, state.ids(), &event).await?;
+    // Writing here is having seen what came before.
+    crate::notify::caught_up(&mut *conn, conversation, me).await?;
     Ok(id)
 }
 

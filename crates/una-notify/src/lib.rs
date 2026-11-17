@@ -11,10 +11,14 @@
 //! row is written when it goes out on any channel, with the channels it is
 //! for; the list and the unread count are of the in-app ones. Email goes
 //! out after a hold, gathered per recipient ([`email`]); push at once, to
-//! each device of the recipient's account ([`push`]).
+//! each device of the recipient's account ([`push`]). A kind about no
+//! content or profile words its emails and pushes itself, when they're
+//! sent, as standing notifications that last until what they're about is
+//! seen ([`outgoing`]); its module ends them with [`forget`].
 
 mod admin;
 mod email;
+pub mod outgoing;
 pub mod prefs;
 pub mod push;
 mod stream;
@@ -80,6 +84,7 @@ impl Module for NotifyModule {
                 vapid_public_key,
             })
         });
+        r.extension(|_state: AppState| async { Ok(outgoing::Describers::default()) });
         r.job::<email::SendEmails>();
         r.job::<push::send::FanOut>();
         r.job::<push::send::SendPush>();
@@ -90,6 +95,7 @@ impl Module for NotifyModule {
         });
         r.translations("en", include_str!("../i18n/en.json"));
         r.install(|state: AppState| async move {
+            email::Compose::install(&state);
             state
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::NotificationsSync));
@@ -342,6 +348,16 @@ pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyho
                 note.kind
             );
         }
+        // A standing kind's rows are deleted when they're done with, which
+        // the app's list and its unread count couldn't follow.
+        if state.ext::<outgoing::Describers>().has(note.kind)
+            && spec.default_for(Channel::InApp).is_some()
+        {
+            anyhow::bail!(
+                "notification kind `{}` has a describer, so it can't be shown in the app",
+                note.kind
+            );
+        }
         if note.recipient != note.actor {
             recipients
                 .entry(note.kind)
@@ -382,25 +398,31 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
             _ => return Ok(()),
         }
     }
+    // A standing row has no delivery record: its `last_event` makes an
+    // event that comes again a no-op, and its module chose the recipient.
+    let standing = state.ext::<outgoing::Describers>().has(note.kind);
     let mut tx = state.db().rw().begin().await?;
-    let first = sqlx::query!(
-        "INSERT INTO notification_deliveries (event_id, recipient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        event.get(),
-        note.recipient.get(),
-    )
-    .execute(&mut *tx)
-    .await?;
-    if first.rows_affected() == 0
-        || una_graph::blocked_either(&mut tx, note.actor, note.recipient).await?
-    {
-        tx.commit().await?;
-        return Ok(());
+    if !standing {
+        let first = sqlx::query!(
+            "INSERT INTO notification_deliveries (event_id, recipient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            event.get(),
+            note.recipient.get(),
+        )
+        .execute(&mut *tx)
+        .await?;
+        if first.rows_affected() == 0
+            || una_graph::blocked_either(&mut tx, note.actor, note.recipient).await?
+        {
+            tx.commit().await?;
+            return Ok(());
+        }
     }
     let written = sqlx::query!(
         r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event, channels)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (recipient_id, group_key, (channels & 1)) WHERE read_at IS NULL DO UPDATE SET
-               actors = notifications.actors + 1,
+               actors = notifications.actors
+                   + CASE WHEN $10 AND EXCLUDED.last_event <= notifications.last_event THEN 0 ELSE 1 END,
                channels = notifications.channels | EXCLUDED.channels,
                actor_id = CASE WHEN EXCLUDED.last_event > notifications.last_event
                                THEN EXCLUDED.actor_id ELSE notifications.actor_id END,
@@ -418,6 +440,7 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         note.group_key,
         event.get(),
         channels,
+        standing,
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -436,10 +459,34 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         email::hold(&mut tx, state, note.recipient).await?;
     }
     if channels & Channel::Push.bit() != 0 {
-        push::send::queue(&mut tx, state, id, written.last_event).await?;
+        push::send::queue(&mut tx, state, id, written.last_event, &note).await?;
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// Ends `recipient`'s standing notifications under `group_key`: what they
+/// were about has been seen, as its module knows (a conversation read to
+/// its end). On `conn`, the caller's transaction. They're deleted, so the
+/// email and push that waited for them find nothing, and nothing is kept of
+/// a notification that was read as it came.
+///
+/// One a job holds at that moment is passed over rather than waited for,
+/// so a reader never waits on a mail job: its describer, asked the next
+/// time anything looks at it, calls it done, and it goes then. Answers how
+/// many were deleted.
+pub async fn forget(conn: &mut sqlx::PgConnection, recipient: Id, group_key: &str) -> Result<u64> {
+    let gone = sqlx::query!(
+        "DELETE FROM notifications WHERE id IN (
+             SELECT id FROM notifications
+             WHERE recipient_id = $1 AND group_key = $2 AND read_at IS NULL AND channels & 1 = 0
+             FOR UPDATE SKIP LOCKED)",
+        recipient.get(),
+        group_key,
+    )
+    .execute(conn)
+    .await?;
+    Ok(gone.rows_affected())
 }
 
 pub(crate) async fn unread(conn: &mut sqlx::PgConnection, recipient: Id) -> Result<i64> {

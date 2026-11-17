@@ -15,6 +15,31 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: email and push notifications of new private messages, the
+  `messages.message` kind. It goes out by email and push only, on by
+  default: `GET /me/notification-settings` offers it with its `email` and
+  `push` channels, a push's `data.kind` names it, and it is never listed
+  by `GET /notifications` nor counted in `GET
+  /notifications/unread-count`, so it is no member of the `Notification`
+  union. A recipient has one per conversation while something in it is
+  unseen, worded when it's sent from the newest message they haven't
+  seen; the same message is never announced twice on a channel. Reading
+  the conversation to its end (`POST /conversations/{id}/read`) or
+  writing in it ends it, and what waited isn't sent. Its pushes wait the
+  new `messages.push_delay_seconds` setting (10, 0 to 300; 0 at once)
+  from the first message of a burst; after a push no other goes out
+  about the conversation for `messages.push_quiet_seconds` (300, 0 to
+  86400), and after an email none for `messages.email_quiet_seconds`
+  (3600, 0 to 86400), unless what was announced has been seen. Emails and
+  pushes link to `/messenger/inbox/{conversation_id}` (the push's
+  `data.path`); an email of several conversations leads to `/messenger`.
+- Changed: the `badge` of every push is the account's unread
+  notifications plus its conversations with unread messages (it was the
+  notifications alone).
+- Changed: a notification email is worded when it's sent, not when it's
+  queued: what was deleted or edited in between goes out as it is then,
+  or not at all. An email of several notifications that aren't all in
+  the app's list leads to the site instead of `/notifications`.
 - Changed: a profile field limited to roles (`visible_to`) now binds its
   owner too, as UNA's level limits do. An owner without one of the roles
   no longer sees the field in `GET /profiles/{id}/info` or in the profile

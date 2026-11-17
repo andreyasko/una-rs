@@ -874,6 +874,9 @@ pub struct ConversationRead {
 }
 
 /// Moves the viewer's read marker forward to `message_id`.
+///
+/// Read to the end, it cancels the email and push of the conversation's
+/// new messages that were still waiting.
 #[utoipa::path(
     post, path = "/conversations/{id}/read", tag = "messages", operation_id = "readConversation",
     params(("id" = Id, Path)), request_body = ConversationRead,
@@ -928,6 +931,9 @@ async fn read_conversation(
             json!({ "conversation_id": id, "profile_id": me, "message_id": input.message_id }),
         )
         .await?;
+        // Read to the end: what waits to be emailed or pushed about it
+        // doesn't go out.
+        crate::notify::caught_up(&mut tx, id, me).await?;
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)

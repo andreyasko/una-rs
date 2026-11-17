@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications n SET emailed_at = now(), emailed_mark = coalesce(a.mark, n.emailed_mark)\n             FROM unnest($1::bigint[], $2::bigint[]) AS a (id, mark) WHERE n.id = a.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1c7b0708e530da7de29de4a302f5b3d0f2bf12c7afdcfb2553638c806ae752a0"
+}

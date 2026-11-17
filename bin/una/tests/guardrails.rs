@@ -442,19 +442,28 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("searchProfiles", "suggestions; `limit` caps it"),
 ];
 
-/// Every notification kind and sync type a module declares is a member of
-/// the documented union, so generated clients have a type for each, and
-/// every type a sync source sends is declared.
+/// Every notification kind the app's list can hold and every sync type a
+/// module declares is a member of the documented union, so generated
+/// clients have a type for each, and every type a sync source sends is
+/// declared. A kind that never goes out in the app isn't listed, so it has
+/// no member.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn declared_payloads_are_documented(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
     let doc = una_api::openapi(Registry::build(&modules::all()).unwrap());
     let state = app.state();
-    let notifications: Vec<_> = state
-        .notifications()
-        .iter()
-        .map(|n| n.payload.clone())
-        .collect();
+    let notifications = una_api::listed_notifications(state.notifications());
+    assert!(
+        state
+            .notifications()
+            .iter()
+            .any(|n| n.kind == "messages.message"),
+        "messages.message is declared"
+    );
+    assert!(
+        notifications.iter().all(|n| n.kind != "messages.message"),
+        "a kind the app never lists is no member of the union"
+    );
     for (base, declared) in [
         ("Notification", notifications.as_slice()),
         ("Change", state.sync_types()),

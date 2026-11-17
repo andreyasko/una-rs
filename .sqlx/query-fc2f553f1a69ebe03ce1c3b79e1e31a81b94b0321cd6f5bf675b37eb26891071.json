@@ -1,0 +1,128 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n               SELECT id, emailed_actors AS was FROM notifications\n               WHERE recipient_id = $1 AND read_at IS NULL AND channels & 2 <> 0\n                 AND (emailed_actors IS NULL OR actors > emailed_actors)\n               FOR UPDATE),\n           marked AS (\n               UPDATE notifications n\n               SET emailed_actors = n.actors,\n                   read_at = CASE WHEN n.channels & 1 = 0 AND n.kind <> ALL($3) THEN now()\n                                  ELSE n.read_at END\n               FROM due WHERE n.id = due.id\n               RETURNING n.id, n.kind, n.actor_id, n.actors, n.object_id, n.data, n.last_event,\n                         n.channels, n.emailed_mark, n.emailed_at, due.was)\n           SELECT id AS \"id!: Id\", kind AS \"kind!\", actor_id AS \"actor_id: Id\", actors AS \"actors!\",\n                  object_id AS \"object_id: Id\", data AS \"data!\", channels & 1 <> 0 AS \"in_app!\",\n                  was, emailed_mark,\n                  extract(epoch FROM now() - emailed_at)::float8 AS \"emailed_ago\"\n           FROM marked ORDER BY last_event DESC, id DESC LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "actors!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "actors"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "object_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "object_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "data!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "data"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "in_app!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "was",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "emailed_actors"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "emailed_mark",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "emailed_mark"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "emailed_ago",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      null,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "fc2f553f1a69ebe03ce1c3b79e1e31a81b94b0321cd6f5bf675b37eb26891071"
+}

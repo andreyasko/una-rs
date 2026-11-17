@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH marked AS (\n               UPDATE notifications\n               SET emailed_actors = actors,\n                   read_at = CASE WHEN channels & 1 = 0 THEN now() ELSE read_at END\n               WHERE recipient_id = $1 AND read_at IS NULL AND channels & 2 <> 0\n                 AND (emailed_actors IS NULL OR actors > emailed_actors)\n               RETURNING id, kind, actor_id, actors, object_id, data, last_event)\n           SELECT id AS \"id!: Id\", kind AS \"kind!\", actor_id AS \"actor_id: Id\", actors AS \"actors!\",\n                  object_id AS \"object_id: Id\", data AS \"data!\"\n           FROM marked ORDER BY last_event DESC, id DESC LIMIT $2",
+  "query": "SELECT id AS \"id: Id\", kind, actor_id AS \"actor_id: Id\", actors,\n                          object_id AS \"object_id: Id\", data, channels & 1 <> 0 AS \"in_app!\"\n                   FROM notifications WHERE recipient_id = $1 AND id = ANY($2)\n                   ORDER BY last_event DESC, id DESC",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id!: Id",
+        "name": "id: Id",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "kind!",
+        "name": "kind",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "actors!",
+        "name": "actors",
         "type_info": "Int4",
         "origin": {
           "Table": {
@@ -60,7 +60,7 @@
       },
       {
         "ordinal": 5,
-        "name": "data!",
+        "name": "data",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -68,12 +68,18 @@
             "name": "data"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "in_app!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
         "Int8",
-        "Int8"
+        "Int8Array"
       ]
     },
     "nullable": [
@@ -82,8 +88,9 @@
       true,
       false,
       true,
-      false
+      false,
+      null
     ]
   },
-  "hash": "c7402a97edbbe833cf61e02cd2d49117cd4fa0cb70601e71aef754d4fce5b743"
+  "hash": "ce38597da6866d6897c399a55e46108c0327750cca5a1bdd0bb062d8560cf06c"
 }

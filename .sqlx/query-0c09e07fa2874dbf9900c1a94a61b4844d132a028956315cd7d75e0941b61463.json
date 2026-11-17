@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications n SET emailed_actors = l.was\n             FROM unnest($1::bigint[], $2::int[]) AS l (id, was) WHERE n.id = l.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c09e07fa2874dbf9900c1a94a61b4844d132a028956315cd7d75e0941b61463"
+}

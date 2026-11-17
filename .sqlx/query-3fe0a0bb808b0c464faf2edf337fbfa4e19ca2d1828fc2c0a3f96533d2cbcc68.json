@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", status = 'running' AS \"running!\" FROM jobs\n               WHERE unique_key = $1 AND status <> 'dead' FOR UPDATE",
+  "query": "SELECT id AS \"id: Id\", status = 'running' AS \"running!\", run_at FROM jobs\n               WHERE unique_key = $1 AND status <> 'dead' FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -19,6 +19,17 @@
         "name": "running!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "run_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "run_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -28,8 +39,9 @@
     },
     "nullable": [
       false,
-      null
+      null,
+      false
     ]
   },
-  "hash": "e58d7467fa3ca2efad4813de4a76c1bf72d87b4cb9bad81b68d786a3e5125ec9"
+  "hash": "3fe0a0bb808b0c464faf2edf337fbfa4e19ca2d1828fc2c0a3f96533d2cbcc68"
 }

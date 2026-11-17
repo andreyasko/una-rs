@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM conversation_members m JOIN messages x ON x.conversation_id = m.conversation_id\n               WHERE m.conversation_id = $1 AND m.profile_id = $2\n                 AND x.id > coalesce(m.last_read_message_id, 0)\n                 AND x.author_id IS DISTINCT FROM $2 AND x.deleted_at IS NULL) AS \"unseen!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "unseen!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "16daec309da12aebbeea5707e322f317a91f43c4db39b37bae6e72f51dcf9a9b"
+}

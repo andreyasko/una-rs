@@ -10102,6 +10102,7 @@
           "messages"
         ],
         "summary": "Moves the viewer's read marker forward to `message_id`.",
+        "description": "Read to the end, it cancels the email and push of the conversation's\nnew messages that were still waiting.",
         "operationId": "readConversation",
         "parameters": [
           {

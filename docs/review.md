@@ -131,9 +131,9 @@ What blocks a real site from cutting over, in order:
    are no standard or custom fields and no forms builder, and the importer
    drops all field data and profile pictures.
 2. **Notifications outside the app.** Preferences, email and push through
-   APNs, FCM, OneSignal and Web Push are in (Phase 4, N1 to N6); message
-   notifications, client registration and the import of UNA's settings are
-   not.
+   APNs, FCM, OneSignal and Web Push are in (Phase 4, N1 to N6), and so
+   are email and push of new messages (N7); client registration and the
+   import of UNA's settings are not.
 3. **Payments and paid levels.** Roles, quotas and expiry exist; purchase does
    not. There is no payment code at all.
 4. **Importer holes.** Feed-post comments, reactions and media, post covers,
@@ -689,8 +689,21 @@ privacy (bounded by the profile's own), labels and values checked as
 profile writes check them; a re-run changes nothing, `--full` removes
 values the source lost, and what an admin made, changed or deleted in
 una-rs is left alone, tracked by what the importer last wrote. A field
-limited to some roles now binds its owner too. Next: N7 and N8 (messages,
-import of settings).
+limited to some roles now binds its owner too. N7 (17 November): new
+private messages by email and push, a `messages.message` kind never shown
+in the app: one standing notification per recipient and conversation
+while something in it is unseen, delivered only to members still in it
+who haven't muted, hidden or read past it and aren't blocked, and deleted
+when the conversation is read, so messages read as they come keep
+nothing and queue no job of their own. A describer the messages module
+installs words it when it goes out (the newest unseen message as plain
+text, an edit as it is now), with a mark so the same message is never
+announced twice; pushes wait a short delay from the first message of a
+burst (UNA's skip of members in the talk, without presence), and each
+channel then keeps quiet for a while unless what it announced was seen.
+Notification emails are now worded by the mail job as it sends them, so
+no message text waits in the queue. Next: N8
+(import of settings).
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

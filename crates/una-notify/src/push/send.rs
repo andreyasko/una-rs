@@ -15,7 +15,16 @@
 //!   device's language, else the account's. The collapse id is the
 //!   notification's id, so one that gathers more actors replaces itself on
 //!   the device; the badge is the unread count of all the account's
-//!   profiles.
+//!   profiles, and what each describer adds to it (unread conversations).
+//! - A standing notification (its kind has a describer,
+//!   [`crate::outgoing`]) is pushed by what its describer says when the
+//!   fan-out runs: only for something newer than it last pushed
+//!   (`pushed_mark`), and not within the kind's quiet time of its last push
+//!   (`pushed_at`) unless what that one announced was seen since. When the
+//!   kind delays its pushes, the fan-out is one job per notification,
+//!   queued by the first event of a burst and run that long after it, so
+//!   messages that keep coming don't put it off; each device's job then
+//!   words what is there when it runs.
 //! - A device is sent `push.per_minute` pushes a minute at most; more are
 //!   dropped. A provider that asks to be tried later is, by another job, up
 //!   to [`RETRIES`] times. A token the provider no longer knows removes the
@@ -34,41 +43,98 @@ use una_core::Id;
 use una_kernel::{AppState, Channel, Enqueue, Job, PushService};
 
 use super::{Device, Outcome, PushMessage, Pusher};
-use crate::email::{Row, describe, still_wanted};
+use crate::email::{Row, delete_done, describe, queue_after, still_wanted};
+use crate::outgoing::{Describers, Said, Waiting, seen_through};
 
 /// Times a push is tried again when its provider asks.
 pub(crate) const RETRIES: u32 = 5;
 /// Refusals in a row that remove a device.
 pub(crate) const DROP_AFTER: i32 = 3;
 
-/// Queues the pushes of notification `id` as of event `last_event`: one
-/// job, which queues one for each device of the recipient's account
-/// ([`FanOut`]). On `conn`, the transaction that writes the notification,
-/// which so does one write however many devices there are.
+/// Queues the pushes of `recipient`'s notification `id` as of event
+/// `last_event`: one job, which queues one for each device of the
+/// recipient's account ([`FanOut`]). On `conn`, the transaction that writes
+/// the notification, which so does one write however many devices there
+/// are.
+///
+/// A kind whose describer delays its pushes
+/// ([`crate::outgoing::Timing::push_delay`]) gets one job per recipient and
+/// `group_key` rather than per event, that long after the first event that
+/// finds none waiting: a burst is pushed once, one that keeps coming
+/// doesn't put its push off, and messages read as they come (each ending
+/// the notification and the next starting another) queue nothing more.
 pub(crate) async fn queue(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     id: Id,
     last_event: Id,
+    note: &crate::Note,
 ) -> una_core::Result<()> {
+    let delay = state
+        .ext::<Describers>()
+        .timing(state, note.kind)
+        .push_delay;
+    if delay.is_zero() {
+        let job = FanOut {
+            notification: id,
+            last_event: Some(last_event),
+            standing: None,
+        };
+        Enqueue::new(&job)?
+            .unique_key(format!("{}:{id}:{last_event}", FanOut::KIND))
+            .send(conn, state.ids())
+            .await?;
+        return Ok(());
+    }
     let job = FanOut {
         notification: id,
-        last_event,
+        last_event: None,
+        standing: Some(Standing {
+            recipient: note.recipient,
+            group_key: note.group_key.clone(),
+        }),
     };
-    Enqueue::new(&job)?
-        .unique_key(format!("{}:{id}:{last_event}", FanOut::KIND))
-        .send(conn, state.ids())
-        .await?;
-    Ok(())
+    let run_at = Utc::now() + chrono::Duration::from_std(delay).map_err(anyhow::Error::from)?;
+    let key = format!("{}:{}:{}", FanOut::KIND, note.recipient, note.group_key);
+    queue_after(conn, state, &job, &key, run_at).await
 }
 
 /// Queues a [`SendPush`] for each device of the account a notification
 /// went to, as of one of its events. Each is keyed, and each push is
 /// recorded once done with, so running this again sends nothing twice.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct FanOut {
     pub(crate) notification: Id,
-    pub(crate) last_event: Id,
+    /// The event it's as of; the notification's latest when it runs, for
+    /// the one job a delayed burst has.
+    #[serde(default)]
+    pub(crate) last_event: Option<Id>,
+    /// For that one job: whose standing notification it's for, found when
+    /// it runs, whichever row that is by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) standing: Option<Standing>,
+}
+
+/// A recipient's standing notification, by what it's about.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Standing {
+    recipient: Id,
+    group_key: String,
+}
+
+/// The notification a fan-out is for, as it is when it runs.
+struct Pushing {
+    id: Id,
+    kind: String,
+    recipient: Id,
+    actor_id: Option<Id>,
+    actors: i32,
+    data: serde_json::Value,
+    last_event: Id,
+    pushed_mark: Option<i64>,
+    /// Seconds since its last push.
+    pushed_ago: Option<f64>,
+    locale: String,
 }
 
 impl Job for FanOut {
@@ -77,24 +143,133 @@ impl Job for FanOut {
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         let services = state.ext::<Pusher>().service_names();
         let mut tx = state.db().rw().begin().await?;
-        let devices = sqlx::query_scalar!(
-            r#"SELECT d.id AS "id: Id" FROM notifications n
+        // Locked, so one fan-out at a time decides what a standing
+        // notification has pushed.
+        let row = match &self.standing {
+            None => {
+                sqlx::query_as!(
+                    Pushing,
+                    r#"SELECT n.id AS "id: Id", n.kind, n.recipient_id AS "recipient: Id",
+                              n.actor_id AS "actor_id: Id", n.actors, n.data,
+                              n.last_event AS "last_event: Id", n.pushed_mark,
+                              extract(epoch FROM now() - n.pushed_at)::float8 AS "pushed_ago",
+                              a.locale
+                       FROM notifications n
+                       JOIN profiles p ON p.id = n.recipient_id
+                       JOIN accounts a ON a.id = p.account_id
+                       WHERE n.id = $1 FOR UPDATE OF n"#,
+                    self.notification.get(),
+                )
+                .fetch_optional(&mut *tx)
+                .await?
+            }
+            Some(standing) => {
+                sqlx::query_as!(
+                    Pushing,
+                    r#"SELECT n.id AS "id: Id", n.kind, n.recipient_id AS "recipient: Id",
+                              n.actor_id AS "actor_id: Id", n.actors, n.data,
+                              n.last_event AS "last_event: Id", n.pushed_mark,
+                              extract(epoch FROM now() - n.pushed_at)::float8 AS "pushed_ago",
+                              a.locale
+                       FROM notifications n
+                       JOIN profiles p ON p.id = n.recipient_id
+                       JOIN accounts a ON a.id = p.account_id
+                       WHERE n.recipient_id = $1 AND n.group_key = $2
+                         AND n.read_at IS NULL AND n.channels & 1 = 0
+                       FOR UPDATE OF n"#,
+                    standing.recipient.get(),
+                    standing.group_key,
+                )
+                .fetch_optional(&mut *tx)
+                .await?
+            }
+        };
+        let Some(row) = row else {
+            return Ok(());
+        };
+        let notification = row.id;
+        let devices = sqlx::query!(
+            r#"SELECT d.id AS "id: Id", d.provider FROM notifications n
                JOIN profiles p ON p.id = n.recipient_id
                JOIN push_devices d ON d.account_id = p.account_id
                JOIN sessions s ON s.id = d.session_id
                WHERE n.id = $1 AND d.provider = ANY($2)
                  AND s.revoked_at IS NULL AND s.expires_at > now()"#,
-            self.notification.get(),
+            notification.get(),
             &services,
         )
         .fetch_all(&mut *tx)
         .await?;
+        // No device to push to: nothing goes out, so nothing is noted as
+        // having gone out.
+        if devices.is_empty() {
+            tx.commit().await?;
+            return Ok(());
+        }
+        let describers = state.ext::<Describers>();
+        let mut after = None;
+        if let Some(describer) = describers.get(&row.kind) {
+            after = row.pushed_mark;
+            let waiting = [Waiting {
+                actor_id: row.actor_id,
+                actors: row.actors,
+                data: row.data,
+            }];
+            let said = describer
+                .describe(&state, row.recipient, &waiting, &row.locale)
+                .await?
+                .pop();
+            match said {
+                Some(Said::Send(wording)) => {
+                    // Pushed already: an event that announces nothing new
+                    // (its message is gone).
+                    if let (Some(mark), Some(pushed)) = (wording.mark, row.pushed_mark)
+                        && mark <= pushed
+                    {
+                        tx.commit().await?;
+                        return Ok(());
+                    }
+                    let quiet = describers.timing(&state, &row.kind).push_quiet;
+                    if let Some(ago) = row.pushed_ago
+                        && ago < quiet.as_secs_f64()
+                        && !seen_through(wording.seen, row.pushed_mark)
+                    {
+                        for device in &devices {
+                            if let Some(provider) = PushService::parse(&device.provider) {
+                                count(provider, "quiet");
+                            }
+                        }
+                        tx.commit().await?;
+                        return Ok(());
+                    }
+                    sqlx::query!(
+                        "UPDATE notifications
+                         SET pushed_at = now(), pushed_mark = coalesce($2, pushed_mark) WHERE id = $1",
+                        notification.get(),
+                        wording.mark,
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                Some(Said::Wait) => {
+                    tx.commit().await?;
+                    return Ok(());
+                }
+                Some(Said::Done) | None => {
+                    delete_done(&mut tx, &[notification]).await?;
+                    tx.commit().await?;
+                    return Ok(());
+                }
+            }
+        }
+        let last_event = self.last_event.unwrap_or(row.last_event);
         for device in devices {
             let job = SendPush {
-                notification: self.notification,
-                last_event: self.last_event,
-                device,
+                notification,
+                last_event,
+                device: device.id,
                 attempt: 0,
+                after,
             };
             Enqueue::new(&job)?
                 .unique_key(job.key_name())
@@ -115,6 +290,11 @@ pub(crate) struct SendPush {
     /// 0, then one more each time the provider asks to be tried later.
     #[serde(default)]
     pub(crate) attempt: u32,
+    /// The mark a standing notification had been pushed through before
+    /// this push was queued: if what it was queued for is gone by the time
+    /// it's sent, what is left was pushed already and isn't again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) after: Option<i64>,
 }
 
 impl Job for SendPush {
@@ -193,6 +373,7 @@ impl SendPush {
                       n.actors, n.object_id AS "object_id: Id", n.data,
                       n.last_event AS "last_event: Id",
                       (n.read_at IS NOT NULL AND n.channels & 1 <> 0) AS "read!",
+                      n.channels & 1 <> 0 AS "in_app!",
                       (a.status = 'active' AND p.status = 'active') AS "active!"
                FROM push_devices d
                JOIN sessions s ON s.id = d.session_id
@@ -212,24 +393,38 @@ impl SendPush {
             return Ok(());
         };
         // Read in the app since, or overtaken by a newer event (whose job
-        // sends it as it is now).
-        if !target.active || target.read || target.last_event > self.last_event {
+        // sends it as it is now). A standing notification is deleted once
+        // it's seen, and whichever job runs words what is newest then.
+        let standing = state.ext::<Describers>().has(&target.kind);
+        if !target.active || target.read || (!standing && target.last_event > self.last_event) {
             return self.done(state).await;
         }
         let recipient = target.recipient;
         let row = Row {
+            id: self.notification,
             kind: target.kind,
             actor_id: target.actor_id,
             actors: target.actors,
             object_id: target.object_id,
             data: target.data,
+            in_app: target.in_app,
+            wording: None,
         };
-        let Some(row) = still_wanted(state, recipient, vec![row], Channel::Push)
-            .await?
-            .pop()
-        else {
+        let wanted =
+            still_wanted(state, recipient, vec![row], Channel::Push, &target.locale).await?;
+        if !wanted.done.is_empty() {
+            let mut conn = db.acquire().await?;
+            delete_done(&mut conn, &wanted.done).await?;
+        }
+        let Some(row) = wanted.rows.into_iter().next() else {
             return self.done(state).await;
         };
+        let mark = row.wording.as_ref().and_then(|wording| wording.mark);
+        if let (Some(mark), Some(after)) = (mark, self.after)
+            && mark <= after
+        {
+            return self.done(state).await;
+        }
         let pusher = state.ext::<Pusher>();
         let capped = una_kernel::rate::hit(
             state.db(),
@@ -348,6 +543,11 @@ impl SendPush {
         )
         .fetch_one(state.db().rw())
         .await?;
+        // And what the list of notifications doesn't count.
+        let mut badge = badge;
+        for describer in state.ext::<Describers>().all() {
+            badge += describer.badge(state, recipient).await?;
+        }
         let mut data = BTreeMap::from([
             ("notification_id".to_owned(), self.notification.to_string()),
             ("kind".to_owned(), row.kind.clone()),

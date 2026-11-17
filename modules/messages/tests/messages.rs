@@ -26,6 +26,7 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_social::SocialModule),
             Arc::new(una_media::MediaModule),
             Arc::new(una_realtime::RealtimeModule),
+            Arc::new(una_notify::NotifyModule),
             Arc::new(una_messages::MessagesModule),
         ],
     )

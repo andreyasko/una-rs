@@ -1638,7 +1638,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Moves the viewer's read marker forward to `message_id`. */
+        /**
+         * Moves the viewer's read marker forward to `message_id`.
+         * @description Read to the end, it cancels the email and push of the conversation's
+         *     new messages that were still waiting.
+         */
         post: operations["readConversation"];
         delete?: never;
         options?: never;

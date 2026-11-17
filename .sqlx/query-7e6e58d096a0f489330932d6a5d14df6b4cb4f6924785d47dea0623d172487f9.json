@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications WHERE id IN (\n             SELECT id FROM notifications\n             WHERE recipient_id = $1 AND group_key = $2 AND read_at IS NULL AND channels & 1 = 0\n             FOR UPDATE SKIP LOCKED)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e6e58d096a0f489330932d6a5d14df6b4cb4f6924785d47dea0623d172487f9"
+}

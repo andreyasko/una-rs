@@ -262,13 +262,13 @@ pub const METRICS: &[MetricSpec] = &[
         "una_push_sent_total",
         MetricKind::Counter,
         &["provider", "outcome"],
-        "Pushes handed to a provider, by `provider` (`apns`, `fcm`, `onesignal` or `webpush`) and `outcome`: `delivered`; `invalid_token` when the provider no longer knows the device (its row is removed); `retry` when it asked to be tried later (a later job does); `failed` when it refused the device's token, counted against the device, which is removed after three in a row; `error` when the provider couldn't be reached, refused our credentials or configuration, or failed itself (the job tries again, and the device isn't blamed); `capped` when the device had had `push.per_minute` already and the push was dropped; `dropped` when a push couldn't be made to fit what the service takes (it's logged, and not tried again).",
+        "Pushes handed to a provider, by `provider` (`apns`, `fcm`, `onesignal` or `webpush`) and `outcome`: `delivered`; `invalid_token` when the provider no longer knows the device (its row is removed); `retry` when it asked to be tried later (a later job does); `failed` when it refused the device's token, counted against the device, which is removed after three in a row; `error` when the provider couldn't be reached, refused our credentials or configuration, or failed itself (the job tries again, and the device isn't blamed); `capped` when the device had had `push.per_minute` already and the push was dropped; `quiet` when its kind keeps quiet for a while after a push of the same notification and this one fell inside that time (`messages.push_quiet_seconds`), counted for each device it would have gone to; `dropped` when a push couldn't be made to fit what the service takes (it's logged, and not tried again).",
     ),
     metric(
         "una_notify_email_waiting",
         MetricKind::Gauge,
         &[],
-        "Notifications waiting out the hold (`notify.email_hold_seconds`) before they go out by email, each once however many jobs its recipient has queued, up to 100,000.",
+        "Notifications waiting out the hold (`notify.email_hold_seconds`), or their kind's quiet time after an email (`messages.email_quiet_seconds`), before they go out by email, each once however many jobs its recipient has queued, up to 100,000.",
     ),
 ];
 

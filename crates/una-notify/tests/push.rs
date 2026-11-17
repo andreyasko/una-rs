@@ -303,6 +303,22 @@ async fn a_blocked_actor_is_not_pushed(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn one_read_in_the_app_is_not_pushed(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let device = register_apns(&app, &ana).await;
+    follow(&app, &bob, &ana).await;
+    assert_eq!(pushes(&app).len(), 1);
+    let read = app
+        .post("/api/v1/notifications/read", &ana.auth, json!({}))
+        .await;
+    assert_eq!(read.status, StatusCode::NO_CONTENT, "{}", read.body);
+    // A push still waiting (a retry, say) finds it read.
+    push_again(&app, ana.profile_id, device, 1).await;
+    assert_eq!(pushes(&app).len(), 1);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_signed_out_or_revoked_session_takes_its_devices_with_it(pool: PgPool) {
     let app = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);

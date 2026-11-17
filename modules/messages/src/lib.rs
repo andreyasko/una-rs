@@ -16,13 +16,19 @@
 //! - Messages are sanitized rich text with up to 10 uploads. Deleting one
 //!   leaves a tombstone.
 //! - Staff with `messages.moderate` may read any conversation's messages.
+//! - New messages go out by email and push (the `messages.message`
+//!   notification, never shown in the app): one per recipient and
+//!   conversation while something in it is unseen, worded when it's sent
+//!   from the newest message the recipient hasn't seen, never the same
+//!   message twice, ended by reading the conversation, pushed after a short
+//!   delay, and then quiet for a while on each channel ([`notify`]).
 //!
-//! Not yet ported: calls, reactions, message search, and email or push
-//! notifications of new messages (`messages.sent` is announced for them).
+//! Not yet ported: calls, reactions and message search.
 
 mod conversations;
 pub mod events;
 mod messages;
+pub mod notify;
 mod stream;
 mod view;
 
@@ -31,7 +37,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use una_core::FieldError;
 use una_kernel::{
-    AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+    AppState, Channel, Envelope, Manifest, Module, NotificationGroup, NotificationSpec,
+    PermissionSpec, Quota, Registrar, SettingsGroup, roles,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -68,7 +75,7 @@ impl Module for MessagesModule {
             name: "messages",
             version: env!("CARGO_PKG_VERSION"),
             core: false,
-            depends_on: &["identity", "graph", "media", "realtime"],
+            depends_on: &["identity", "graph", "media", "realtime", "notify"],
         }
     }
 
@@ -78,8 +85,28 @@ impl Module for MessagesModule {
             state
                 .ext::<una_realtime::SyncSources>()
                 .install(Arc::new(stream::ConversationsSync));
+            state
+                .ext::<una_notify::outgoing::Describers>()
+                .install(Arc::new(notify::Messages));
             Ok(())
         });
+        r.notification(
+            NotificationSpec::new::<notify::MessageNote>(
+                notify::KIND,
+                "Someone sent the recipient a private message. Never shown in the app, \
+                 where the conversation's unread count stands for it.",
+            )
+            .group(NotificationGroup::Personal)
+            .channel(Channel::InApp, None)
+            .email(true)
+            .push(true),
+        );
+        r.on(
+            "notify",
+            |state: AppState, e: Envelope<events::MessageSent>| async move {
+                notify::sent(&state, e).await
+            },
+        );
         r.permission(PermissionSpec {
             key: permissions::SEND,
             description: "Send private messages.",
@@ -124,6 +151,18 @@ pub struct MessagesSettings {
     pub max_members: u32,
     /// Characters of text one message may have.
     pub max_length: u32,
+    /// Seconds a push waits after the first message of a burst, so one
+    /// read meanwhile (in an open conversation) isn't pushed and the burst
+    /// is pushed once. 0 to 300; 0 pushes each message at once.
+    pub push_delay_seconds: u32,
+    /// Seconds after a push about a conversation during which more of its
+    /// messages aren't pushed, unless the member has seen what was pushed.
+    /// 0 to 86400; 0 pushes every burst.
+    pub push_quiet_seconds: u32,
+    /// Seconds after an email about a conversation before the next one
+    /// about it, unless the member has seen what was emailed. 0 to 86400; 0
+    /// emails every hold (`notify.email_hold_seconds`).
+    pub email_quiet_seconds: u32,
 }
 
 impl Default for MessagesSettings {
@@ -131,6 +170,9 @@ impl Default for MessagesSettings {
         Self {
             max_members: 50,
             max_length: 4_000,
+            push_delay_seconds: 10,
+            push_quiet_seconds: 300,
+            email_quiet_seconds: 3_600,
         }
     }
 }
@@ -152,6 +194,27 @@ impl SettingsGroup for MessagesSettings {
                 "max_length",
                 "out_of_range",
                 "Must be 1 to 100000.",
+            ));
+        }
+        if self.push_delay_seconds > 300 {
+            errors.push(FieldError::new(
+                "push_delay_seconds",
+                "out_of_range",
+                "Must be 0 to 300.",
+            ));
+        }
+        if self.push_quiet_seconds > 86_400 {
+            errors.push(FieldError::new(
+                "push_quiet_seconds",
+                "out_of_range",
+                "Must be 0 to 86400.",
+            ));
+        }
+        if self.email_quiet_seconds > 86_400 {
+            errors.push(FieldError::new(
+                "email_quiet_seconds",
+                "out_of_range",
+                "Must be 0 to 86400.",
             ));
         }
         if errors.is_empty() {

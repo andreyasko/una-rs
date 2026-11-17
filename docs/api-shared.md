@@ -146,9 +146,12 @@ sends `other` for actions with no kind here.
 | `groups.invited` | The recipient was invited to a group | none; `data.group_id` | personal |
 | `invites.joined` | Someone the recipient invited joined the site | none: the new member is the actor | personal |
 | `timeline.reposted` | Someone reposted the recipient's item | the item | personal |
+| `messages.message` | New private messages in a conversation of the recipient's (email and push only) | none; `data.conversation_id` | personal |
 
-Every kind offers all three channels, in the app, email and push, on by
-default as in UNA. The group is UNA's settings type (`personal`,
+Every kind but `messages.message` offers all three channels, in the app,
+email and push, on by default as in UNA; `messages.message` goes out by
+email and push only (see "Message notifications"), so it's in the
+settings and never in `Notification.kind`. The group is UNA's settings type (`personal`,
 `follow_member` and `follow_context` as `following` and `context`,
 `other`), which the settings page groups kinds by.
 
@@ -156,8 +159,8 @@ The kinds are declared with `Registrar::notification` and delivered with
 `una_notify::deliver`, or `una_notify::deliver_all` for many recipients
 of one event, which reads their channels in one query per kind
 (`crates/una-notify/src/lib.rs`,
-`modules/{discussions,groups,invites,timeline}/src/lib.rs`); add new ones
-here.
+`modules/{discussions,groups,invites,messages,timeline}/src/lib.rs`); add
+new ones here.
 
 ## Notification settings
 
@@ -201,7 +204,13 @@ As UNA's notifications cron with its `delivery_timeout`:
   page offers the settings per kind. UNA's links were `md5(email.salt.secret)`;
   these are a signature over the account and the kind of email.
 - Links go to the item's page in the web app (`KindSpec::path` after
-  `http.app_url`), a group's page for group kinds, else the actor's.
+  `http.app_url`), a group's page for group kinds, else the actor's. An
+  email of several notifications leads to `/notifications` when the app's
+  list has them all, and to the site when it doesn't (a message among
+  them), each line having its own link.
+- The mail job holds which notifications the email is of, and words it
+  when it sends it, on every try: what was deleted meanwhile isn't
+  quoted, and nothing of the wording is kept in the queue.
 
 ## Push notifications
 
@@ -227,7 +236,7 @@ subscription id, for apps built with its SDK) and browsers' push services
   `path`, the web app's page for it, as email links have. The collapse id
   is the notification's id, so one that gathers more actors replaces
   itself on the device; the badge is the unread count of all the
-  account's profiles.
+  account's profiles, plus their conversations with unread messages.
 - When it goes out the session, the account, the settings, blocks and
   visibility are read again, and one read in the app since isn't sent.
   A device gets `push.per_minute` pushes a minute at most.
@@ -267,3 +276,60 @@ subscription id, for apps built with its SDK) and browsers' push services
   data, the badge (`ios_badgeCount`) and the notification's id as
   `collapse_id`. A subscription id OneSignal calls invalid is removed; one
   it says isn't subscribed counts against the device.
+
+## Message notifications
+
+As UNA's messenger sent `got_jot_ntfs` through its notifications module,
+new private messages go out by email and push as `messages.message`
+(`modules/messages/src/notify.rs`), never in the app, where a
+conversation's unread count (`GET /me/messages/unread-count`) stands for
+them. The kind is in notification settings with its `email` and `push`
+channels, and is no member of the document's `Notification`, which is
+what the app's list holds.
+
+- A message notifies the conversation's other members who, when it's
+  delivered, are still in it, haven't muted or hidden it, haven't read
+  past it, and don't block the author or aren't blocked by them. Its
+  author is told of nothing.
+- A recipient has one standing notification per conversation for as long
+  as something in it is unseen, which every new message there joins. It
+  isn't closed when it's emailed. Reading the conversation to its end
+  (`POST /conversations/{id}/read`) or writing in it deletes it, so the
+  email and push waiting for it aren't sent, and a conversation read as
+  it comes keeps nothing: per message and recipient the server updates
+  that one row and queues no job (the email job is per recipient and
+  hold, the push job per recipient, conversation and burst).
+- UNA skipped members who were in the talk; una-rs has no presence, so a
+  push waits `messages.push_delay_seconds` (10) from the first message of
+  a burst instead: read meanwhile, it isn't sent, and the messages that
+  came in that time are one push, of the newest. Messages that keep
+  coming don't put it off.
+- After a push about a conversation no other goes out about it for
+  `messages.push_quiet_seconds` (300), and after an email none for
+  `messages.email_quiet_seconds` (3600), unless the recipient has seen
+  what was announced (then the next message is announced as the first
+  was). An email held back goes out when its quiet time ends, with what
+  came since. UNA's cap was `max_ntfs_number` per talk and interval. 0
+  for either setting announces every burst, or every hold.
+- The same newest message is never pushed twice nor emailed twice. A
+  message that is sent and deleted announces nothing, not the one before
+  it again.
+- The wording is read when the push is sent and when the mail job sends
+  the email (on each try, so the job never holds a message's text, and a
+  message edited, deleted or read while a mail server was down goes out
+  as it is then or not at all). `{title}` is the group's name, or the
+  other members' names (the other person's in a direct conversation);
+  `{actor}` wrote the newest message the recipient hasn't seen, and
+  `{excerpt}` is that message as plain text, cut to 190 characters as
+  UNA's push was (`Sent a file` when it has only uploads); `{count}` is
+  how many they haven't seen (`99+` past that). Messages by someone the
+  recipient blocks, or who blocks them, are neither quoted nor counted.
+- It links to `/messenger/inbox/{conversation_id}`, NEO's messenger with
+  the conversation open; the push's `path` is the same. An email of
+  several conversations and nothing else says so and leads to
+  `/messenger`.
+- The badge of every push, about a message or anything else, is the
+  unread notifications plus the conversations with unread messages, of
+  all the account's profiles.
+- una-rs's messages have no mentions, so UNA's `got_mention_ntfs`, which
+  went past mute and the cap, has no counterpart.

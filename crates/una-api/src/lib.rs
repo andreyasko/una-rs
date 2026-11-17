@@ -58,11 +58,7 @@ pub fn app(kernel: &mut Kernel) -> Router {
     let config = state.config().clone();
     let (api, doc) = document(kernel.take_routes()).split_for_parts();
     let deprecations = layers::Deprecations::of(&doc);
-    let notifications: Vec<_> = state
-        .notifications()
-        .iter()
-        .map(|n| n.payload.clone())
-        .collect();
+    let notifications = listed_notifications(state.notifications());
     let doc = spec::finish(
         doc,
         &spec::Declared {
@@ -140,17 +136,27 @@ pub fn admin_app(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// The kinds the document's `Notification` is the union of: those the app's
+/// list can hold. A kind that never goes out in the app (new private
+/// messages, which go by email and push) is no member of it; clients meet
+/// it only by name, in notification settings and in a push's `kind`.
+pub fn listed_notifications(
+    declared: &[una_kernel::NotificationSpec],
+) -> Vec<una_kernel::PayloadSpec> {
+    declared
+        .iter()
+        .filter(|n| n.default_for(una_kernel::Channel::InApp).is_some())
+        .map(|n| n.payload.clone())
+        .collect()
+}
+
 /// The API document for a set of modules, without a database. Paths are
 /// relative to its `servers`. Besides the routes, `x-una-blocks` lists every
 /// block type with its endpoint (a path of the document), so clients can
 /// type each block's `data` as that endpoint's response.
 pub fn openapi(registry: Registry) -> serde_json::Value {
     let blocks = registry.blocks().to_vec();
-    let notifications: Vec<_> = registry
-        .notifications()
-        .iter()
-        .map(|n| n.payload.clone())
-        .collect();
+    let notifications = listed_notifications(registry.notifications());
     let sync_types = registry.sync_types().to_vec();
     let problem_codes = registry.problem_codes().to_vec();
     spec::finish(

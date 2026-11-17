@@ -19,6 +19,12 @@ fn source() -> Option<String> {
 }
 
 async fn app(pool: &PgPool) -> TestApp {
+    // Its kind of notification has no in-app channel.
+    app_with(pool, Arc::new(una_messages::MessagesModule)).await
+}
+
+/// The test app with `messages` as its messages module.
+async fn app_with(pool: &PgPool, messages: Arc<dyn una_kernel::Module>) -> TestApp {
     TestApp::new(
         pool,
         vec![
@@ -38,6 +44,7 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_files::VideosModule),
             Arc::new(una_files::FilesModule),
             Arc::new(una_albums::AlbumsModule),
+            messages,
             // The profile forms are served by layout, which needs admin.
             Arc::new(una_admin::AdminModule),
             Arc::new(una_layout::LayoutModule),
@@ -1034,4 +1041,1202 @@ async fn staff_only_fields_reach_staff_not_their_owner(pool: PgPool) {
         form.body["values"]["fields.staff_notes"],
         "Paid dues in cash."
     );
+}
+
+/// `kind/channel/enabled/allowed` of the site's defaults, in order.
+async fn site_defaults(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT concat_ws('/', kind, channel, enabled::text, allowed::text) FROM notification_defaults
+         ORDER BY kind, channel",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// `kind/channel/enabled` of a profile's own choices, in order.
+async fn choices(pool: &PgPool, profile: i64) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT concat_ws('/', kind, channel, enabled::text) FROM notification_prefs WHERE profile_id = $1
+         ORDER BY kind, channel",
+    )
+    .bind(profile)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Everything the notification settings step writes, and the accounts'
+/// switches with what the importer remembers of them, with each row's
+/// `xmin`: a write that changes nothing shows. Flo's account is left out:
+/// UNA suspends her by a membership level, which the roles step applies
+/// after the accounts step on every run.
+async fn notify_snapshot(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT concat_ws(' | ',
+            (SELECT string_agg(concat_ws(',', kind, channel, enabled, allowed, updated_at, xmin::text), ';'
+                               ORDER BY kind, channel) FROM notification_defaults),
+            (SELECT string_agg(concat_ws(',', profile_id, kind, channel, enabled, xmin::text), ';'
+                               ORDER BY profile_id, kind, channel) FROM notification_prefs),
+            (SELECT string_agg(concat_ws(',', entity, legacy_id, id, imported_at, written::text, xmin::text), ';'
+                               ORDER BY entity, legacy_id)
+               FROM import_ids WHERE entity LIKE 'notification%' OR entity = 'account'),
+            (SELECT string_agg(concat_ws(',', id, email_notifications, email_news, xmin::text), ';' ORDER BY id)
+               FROM accounts WHERE email <> 'flo@example.test'))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// The channels a profile gets `kind` on, as the delivery path asks.
+async fn channels_of(app: &TestApp, kind: &str, profile: i64) -> i16 {
+    app.sync().await;
+    let profile = una_core::Id::from_raw(profile);
+    una_notify::prefs::resolve(app.state(), kind, &[profile])
+        .await
+        .unwrap()
+        .get(&profile)
+        .copied()
+        .unwrap_or(0)
+}
+
+const IN_APP: i16 = 1;
+const EMAIL: i16 = 2;
+
+/// The step's counts of an entity, and that they add up: every kind's
+/// channel the source has an answer for is either a row the importer
+/// holds (counted in the database, not tallied) or skipped with a reason.
+fn accounted<'a>(report: &'a Report, entity: &str) -> &'a Counts {
+    let counts = counts(report, entity);
+    let skipped: u64 = counts.skipped.values().sum();
+    assert_eq!(
+        counts.source_total, counts.read as i64,
+        "{entity}: {counts:?}"
+    );
+    assert_eq!(
+        counts.imported_total + skipped as i64,
+        counts.source_total,
+        "{entity}: {counts:?}"
+    );
+    counts
+}
+
+fn notes(counts: &Counts) -> Vec<(&str, u64)> {
+    counts.notes.iter().map(|(r, n)| (*r, *n)).collect()
+}
+
+fn left_out(reasons: &std::collections::BTreeMap<&'static str, u64>) -> Vec<(&'static str, u64)> {
+    reasons.iter().map(|(r, n)| (*r, *n)).collect()
+}
+
+/// A copy of the fixture in a database of its own, for a test that changes
+/// the source or needs one without some of its tables. The fixture's user
+/// may not create a database, so it is made as the MariaDB's root (with the
+/// password docker-compose.yml and CI give it), read by the importer as
+/// root too, so that no grant is left behind, and dropped when this goes,
+/// also when the test panics.
+struct Scratch {
+    /// The server as root, without a database.
+    root: String,
+    name: String,
+    pool: sqlx::MySqlPool,
+}
+
+impl Scratch {
+    /// Copies every table of `source` whose name doesn't start with
+    /// `without`.
+    async fn new(source: &str, test: &str, without: Option<&str>) -> Self {
+        let (_, rest) = source
+            .strip_prefix("mysql://")
+            .and_then(|s| s.split_once('@'))
+            .expect("mysql://user:password@host/database");
+        let (host, database) = rest.split_once('/').expect("a database in the source");
+        let root = format!("mysql://root:root@{host}");
+        let name = format!("una_scratch_{}_{test}", std::process::id());
+        let server = sqlx::MySqlPool::connect(&root)
+            .await
+            .expect("the fixture's MariaDB as root");
+        let run = |sql: String| {
+            let server = &server;
+            async move {
+                sqlx::raw_sql(sqlx::AssertSqlSafe(sql.clone()))
+                    .execute(server)
+                    .await
+                    .unwrap_or_else(|e| panic!("{sql}: {e}"));
+            }
+        };
+        run(format!("DROP DATABASE IF EXISTS `{name}`")).await;
+        run(format!("CREATE DATABASE `{name}`")).await;
+        let pool = sqlx::MySqlPool::connect(&format!("{root}/{name}"))
+            .await
+            .unwrap();
+        // From here the database is dropped whatever happens.
+        let scratch = Self { root, name, pool };
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT CAST(table_name AS CHAR) FROM information_schema.tables WHERE table_schema = ?",
+        )
+        .bind(database)
+        .fetch_all(&server)
+        .await
+        .unwrap();
+        assert!(tables.iter().any(|t| t == "bx_notifications_settings"));
+        for table in tables
+            .iter()
+            .filter(|t| without.is_none_or(|prefix| !t.starts_with(prefix)))
+        {
+            let name = &scratch.name;
+            run(format!(
+                "CREATE TABLE `{name}`.`{table}` LIKE `{database}`.`{table}`"
+            ))
+            .await;
+            run(format!(
+                "INSERT INTO `{name}`.`{table}` SELECT * FROM `{database}`.`{table}`"
+            ))
+            .await;
+        }
+        server.close().await;
+        scratch
+    }
+
+    /// What the importer reads it by.
+    fn url(&self) -> String {
+        format!("{}/{}", self.root, self.name)
+    }
+
+    /// Changes the source.
+    async fn run(&self, sql: &str) {
+        let done = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned()))
+            .execute(&self.pool)
+            .await
+            .unwrap_or_else(|e| panic!("{sql}: {e}"));
+        assert!(done.rows_affected() > 0, "changed nothing: {sql}");
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let (root, name) = (self.root.clone(), self.name.clone());
+        // On a thread and a runtime of its own: this one may be unwinding
+        // inside the test's.
+        let dropped = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .ok()?;
+            runtime.block_on(async {
+                let server = sqlx::MySqlPool::connect(&root).await.ok()?;
+                sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                    "DROP DATABASE IF EXISTS `{name}`"
+                )))
+                .execute(&server)
+                .await
+                .ok()?;
+                server.close().await;
+                Some(())
+            })
+        })
+        .join();
+        if !matches!(dropped, Ok(Some(()))) {
+            eprintln!("could not drop the scratch database {}", self.name);
+        }
+    }
+}
+
+const ADA: i64 = 1;
+const BROOK: i64 = 2;
+const CYRUS: i64 = 3;
+const DANA: i64 = 4;
+const ELI: i64 = 5;
+const ORG: i64 = 7;
+
+/// The una-rs profile of one of the fixture's.
+fn member(legacy: i64) -> i64 {
+    let added = match legacy {
+        ADA => 1_750_000_000,
+        BROOK => 1_750_000_200,
+        CYRUS => 1_750_000_300,
+        DANA => 1_750_000_400,
+        ELI => 1_750_000_500,
+        ORG => 1_750_001_000,
+        other => panic!("no fixture profile {other}"),
+    };
+    profile(legacy, added)
+}
+
+/// Signs in with a UNA password.
+async fn sign_in(app: &TestApp, email: &str, password: &str) -> Auth {
+    let login = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            serde_json::json!({ "email": email, "password": password, "client": "native" }),
+        )
+        .await;
+    assert_eq!(login.status, StatusCode::OK, "{}", login.body);
+    Auth::Bearer(login.body["session"]["token"].as_str().unwrap().to_owned())
+}
+
+/// What the fixture's notification settings become.
+const FIXTURE_DEFAULTS: [&str; 8] = [
+    // "Events to hide" for push names the friendship handler, which is two
+    // kinds here.
+    "graph.befriended/push/true/false",
+    "graph.friend_requested/push/true/false",
+    // A new member of a group one follows, by email: `value = 0`.
+    "groups.approved/email/false/true",
+    // Comments on posts email by default, on timeline posts don't: email is
+    // off if any is.
+    "social.comment/email/false/true",
+    // In the app comments on posts are switched off for everyone and on
+    // timeline posts off by default: allowed (one is), and off, since
+    // neither was shown. Merged column by column it would be on.
+    "social.comment/in_app/false/true",
+    // `active = 0`.
+    "social.mentioned/email/true/false",
+    // Push about reactions is switched off, about likes not: off if any is.
+    "social.reacted/push/true/false",
+    // `value = 0`.
+    "timeline.reposted/push/false/true",
+];
+
+/// UNA's notification settings become the site's defaults and members'
+/// choices, merged where several of UNA's mean one kind; the accounts'
+/// email switches come with the accounts; what una-rs has no kind for, and
+/// the wording an admin made, is counted.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn notification_settings_come_as_una_had_them(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    let report = import(&app, &source, false).await;
+
+    // The site's defaults: only where UNA's differ from what the kinds
+    // declare (everything on, everything allowed).
+    assert_eq!(site_defaults(&pool).await, FIXTURE_DEFAULTS);
+    let defaults = accounted(&report, "notification_default");
+    // 35 kinds' channels have settings in UNA; 27 say what the kind does.
+    assert_eq!(
+        (defaults.read, defaults.imported, defaults.removed),
+        (35, 8, 0)
+    );
+    assert_eq!(skipped(defaults), [("as_declared", 27)]);
+    assert_eq!((defaults.source_total, defaults.imported_total), (35, 8));
+    // Comments in the app and by email, reactions by push.
+    assert_eq!(notes(defaults), [("mixed", 3)]);
+
+    assert_eq!(
+        choices(&pool, member(ADA)).await,
+        // No email about followers; and none about likes, though reactions
+        // (the same kind here) were on. In the app likes were off and
+        // reactions on: on, UNA's default, so no row.
+        ["graph.followed/email/false", "social.reacted/email/false"]
+    );
+    // Push about reposts, which UNA has off by default. His choice about
+    // the messenger's site setting has no channel here.
+    assert_eq!(
+        choices(&pool, member(BROOK)).await,
+        ["timeline.reposted/push/true"]
+    );
+    // Email about comments on both kinds of his items, and comments on his
+    // timeline posts in the app: both on over UNA's "off".
+    assert_eq!(
+        choices(&pool, member(CYRUS)).await,
+        ["social.comment/email/true", "social.comment/in_app/true"]
+    );
+    // Rows the settings page wrote her, each its setting's default. By
+    // email: on for posts and no row for timeline posts, whose default is
+    // off, so off (a missing row is the setting's `value`, not "on"). In
+    // the app: her "on" is for the setting switched off for everyone, and
+    // the other is off, so off. Both are written though they are what the
+    // site's defaults say. Her "on" for followers isn't: it is UNA's
+    // default, a snapshot and not a choice.
+    assert_eq!(
+        choices(&pool, member(DANA)).await,
+        ["social.comment/email/false", "social.comment/in_app/false"]
+    );
+    // His "off" for comments is the default's and kept all the same; his
+    // "off" for mentions is kept beside the admin's switch for everyone.
+    assert_eq!(
+        choices(&pool, member(ELI)).await,
+        ["social.comment/email/false", "social.mentioned/email/false"]
+    );
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM notification_prefs")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 9);
+    let prefs = accounted(&report, "notification_pref");
+    assert_eq!((prefs.read, prefs.imported, prefs.removed), (11, 9, 0));
+    // Ada's reactions in the app and Dana's followers by email.
+    assert_eq!(skipped(prefs), [("as_una_default", 2)]);
+    assert_eq!((prefs.source_total, prefs.imported_total), (11, 9));
+    assert_eq!(notes(prefs), [("mixed", 5)]);
+
+    // What was read of UNA's tables, and what una-rs has no place for.
+    let notify = &report.notification_settings;
+    assert!(!notify.not_installed);
+    assert_eq!(notify.settings_read, 66);
+    assert_eq!(
+        left_out(&notify.settings_left_out),
+        [("channel_not_offered", 1), ("unmapped", 27)]
+    );
+    assert_eq!(notify.choices_read, 17);
+    assert_eq!(
+        left_out(&notify.choices_left_out),
+        [
+            ("channel_not_offered", 1),
+            ("no_setting", 1),
+            ("profile_not_imported", 1),
+            ("unmapped", 1)
+        ]
+    );
+    let unmapped: Vec<(&str, u64, u64)> = notify
+        .unmapped
+        .iter()
+        .map(|(name, n)| (name.as_str(), n.settings, n.overrides))
+        .collect();
+    assert_eq!(
+        unmapped,
+        [
+            ("bx_groups/fan_added/follow_member", 3, 0),
+            ("bx_groups/join_request/follow_member", 3, 0),
+            ("bx_market/added/follow_member", 3, 0),
+            ("bx_posts/added/follow_context", 3, 0),
+            ("bx_posts/added/follow_member", 3, 1),
+            ("bx_posts/commentPost/follow_context", 3, 0),
+            ("bx_posts/commentPost/follow_member", 3, 0),
+            ("bx_posts/doVote/follow_member", 3, 0),
+            ("comment/added/personal", 3, 0),
+        ]
+    );
+    // The welcome email edited in Studio, and the module's own template.
+    assert_eq!(
+        (notify.edited_email_templates, notify.notification_templates),
+        (1, 1)
+    );
+    let printed = report.to_string();
+    for line in [
+        "UNA's notification settings: 66 read, left out: channel_not_offered: 1, unmapped: 27; \
+         members' choices: 17 read, left out: channel_not_offered: 1, no_setting: 1, \
+         profile_not_imported: 1, unmapped: 1",
+        "bx_posts/added/follow_member: 3 (1)",
+        "1 edited in Studio, 1 of the notifications module",
+    ] {
+        assert!(printed.contains(line), "{line}\n{printed}");
+    }
+
+    // The accounts' switches: Brook takes no notification emails, Ada takes
+    // the news; the rest are UNA's defaults, which are una-rs's.
+    let switches: Vec<(String, bool, bool)> = sqlx::query_as(
+        "SELECT email::text, email_notifications, email_news FROM accounts ORDER BY email",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    for (email, notifications, news) in &switches {
+        assert_eq!(*notifications, email != "brook@example.test", "{email}");
+        assert_eq!(*news, email == "ada@example.test", "{email}");
+    }
+    assert_eq!(switches.len(), 6);
+}
+
+/// The acceptance check: what a member or the admin switched off in UNA
+/// doesn't go out from una-rs, by the resolver the delivery path asks and
+/// by what the mail transport is handed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_was_switched_off_in_una_is_not_sent(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    import(&app, &source, false).await;
+    let (ada, brook, eli, org) = (member(ADA), member(BROOK), member(ELI), member(ORG));
+    // Ada switched emails about followers off; her organization, a profile
+    // of the same account, didn't. Nobody has a device, so no push.
+    assert_eq!(channels_of(&app, "graph.followed", ada).await, IN_APP);
+    assert_eq!(
+        channels_of(&app, "graph.followed", org).await,
+        IN_APP | EMAIL
+    );
+    // Her other kinds: reactions by email are off too (likes were), friend
+    // requests are as the site has them.
+    assert_eq!(channels_of(&app, "social.reacted", ada).await, IN_APP);
+    assert_eq!(
+        channels_of(&app, "graph.friend_requested", ada).await,
+        IN_APP | EMAIL
+    );
+    // Comments are off for the site in the app and by email. Cyrus has
+    // them in the app (his email isn't confirmed); Dana, whose only "on" in
+    // the app is for the setting the admin switched off, has nothing.
+    assert_eq!(channels_of(&app, "social.comment", ada).await, 0);
+    assert_eq!(
+        channels_of(&app, "social.comment", member(CYRUS)).await,
+        IN_APP
+    );
+    assert_eq!(channels_of(&app, "social.comment", member(DANA)).await, 0);
+    // Being approved to join a group ("a new member" of a group one follows
+    // in UNA): no email by default.
+    assert_eq!(channels_of(&app, "groups.approved", ada).await, IN_APP);
+    assert_eq!(
+        channels_of(&app, "groups.invited", ada).await,
+        IN_APP | EMAIL
+    );
+    // Brook's account takes no notification emails, whatever the kind.
+    for kind in ["graph.followed", "graph.friend_requested", "social.reply"] {
+        assert_eq!(channels_of(&app, kind, brook).await, IN_APP, "{kind}");
+    }
+    // Emails about mentions are off for everyone, also for Eli.
+    assert_eq!(channels_of(&app, "social.mentioned", eli).await, IN_APP);
+    assert_eq!(channels_of(&app, "social.mentioned", org).await, IN_APP);
+    assert_eq!(channels_of(&app, "social.reply", eli).await, IN_APP | EMAIL);
+
+    // The delivery path itself: a newcomer follows Ada and Brook.
+    let fan = app.member("fan").await;
+    let follow = |profile: i64| {
+        let (app, auth) = (&app, &fan.auth);
+        async move {
+            let reply = app
+                .post(
+                    &format!("/api/v1/profiles/{profile}/follow"),
+                    auth,
+                    serde_json::json!({}),
+                )
+                .await;
+            assert!(reply.status.is_success(), "{}", reply.body);
+            app.kernel.run_pending().await.unwrap();
+            // As if the hold before a notification email had passed.
+            sqlx::query("UPDATE jobs SET run_at = now() WHERE kind = 'notify.email'")
+                .execute(app.state().db().rw())
+                .await
+                .unwrap();
+            app.kernel.run_pending().await.unwrap();
+        }
+    };
+    let sent = || async {
+        app.emails()
+            .await
+            .into_iter()
+            .filter(|e| e.to.ends_with("@example.test"))
+            .map(|e| e.to)
+            .collect::<Vec<_>>()
+    };
+    follow(ada).await;
+    follow(brook).await;
+    let told: Vec<(i64, i16)> = sqlx::query_as(
+        "SELECT recipient_id, channels FROM notifications WHERE kind = 'graph.followed' ORDER BY recipient_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(told, [(ada, IN_APP), (brook, IN_APP)], "in the app only");
+    assert!(sent().await.is_empty(), "{:?}", sent().await);
+    // And her organization, which gets the email: the path does send.
+    follow(org).await;
+    assert_eq!(sent().await, ["ada@example.test"]);
+}
+
+/// A member's "off" holds when an admin later changes the site's default
+/// in una-rs, also where it was the default when imported; an "on" that
+/// was UNA's default is the settings page's snapshot, not a choice, and
+/// isn't written, not even once una-rs's default has moved away from it.
+/// In the app, one setting's switch doesn't stand in for another's answer.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_off_is_kept_and_a_default_on_is_not_a_choice(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "choices", None).await;
+    // Comments on timeline posts in the app are on by default here (and
+    // allowed), on posts switched off for everyone. Ada switches the first
+    // off: UNA shows her neither.
+    source
+        .run("UPDATE bx_notifications_settings SET value = 1 WHERE id = 40")
+        .await;
+    source
+        .run("INSERT INTO bx_notifications_settings2users (user_id, setting_id, active) VALUES (1, 40, 0)")
+        .await;
+    // Cyrus opened the settings page: email about followers, on as it is
+    // by default.
+    source
+        .run("INSERT INTO bx_notifications_settings2users (user_id, setting_id, active) VALUES (3, 8, 1)")
+        .await;
+    let app = app(&pool).await;
+    let first = import(&app, &source.url(), false).await;
+    let (ada, cyrus, dana, eli, org) = (
+        member(ADA),
+        member(CYRUS),
+        member(DANA),
+        member(ELI),
+        member(ORG),
+    );
+
+    // In the app: allowed and on for the site (the timeline's setting is),
+    // which is what the kind declares, so no row; off for Ada.
+    let defaults = site_defaults(&pool).await;
+    assert!(
+        !defaults
+            .iter()
+            .any(|d| d.starts_with("social.comment/in_app")),
+        "{defaults:?}"
+    );
+    assert!(
+        choices(&pool, ada)
+            .await
+            .contains(&"social.comment/in_app/false".to_owned())
+    );
+    assert_eq!(channels_of(&app, "social.comment", ada).await & IN_APP, 0);
+    assert_eq!(channels_of(&app, "social.comment", org).await, IN_APP);
+    // Cyrus's "on" in the app is now UNA's default: not a choice.
+    assert_eq!(choices(&pool, cyrus).await, ["social.comment/email/true"]);
+    accounted(&first, "notification_default");
+    accounted(&first, "notification_pref");
+
+    // Eli's "off" for comments by email was the site's default too. The
+    // admin, in una-rs, turns the default on: Eli still gets none, others do.
+    assert_eq!(channels_of(&app, "social.comment", eli).await, IN_APP);
+    assert_eq!(channels_of(&app, "social.comment", org).await, IN_APP);
+    sqlx::query(
+        "UPDATE notification_defaults SET enabled = true, updated_at = now()
+         WHERE kind = 'social.comment' AND channel = 'email'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(channels_of(&app, "social.comment", eli).await, IN_APP);
+    assert_eq!(
+        channels_of(&app, "social.comment", org).await,
+        IN_APP | EMAIL
+    );
+    // And emails about followers off by default: Cyrus's and Dana's "on"
+    // from UNA's settings page differ from una-rs's default now, and still
+    // aren't choices.
+    sqlx::query(
+        "INSERT INTO notification_defaults (kind, channel, enabled, allowed)
+         VALUES ('graph.followed', 'email', false, true)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for full in [false, true] {
+        let again = import(&app, &source.url(), full).await;
+        let prefs = accounted(&again, "notification_pref");
+        assert_eq!((prefs.imported, prefs.removed), (0, 0), "{prefs:?}");
+        for profile in [cyrus, dana] {
+            let own = choices(&pool, profile).await;
+            assert!(
+                !own.iter().any(|c| c.starts_with("graph.followed")),
+                "{own:?}"
+            );
+        }
+        assert_eq!(
+            choices(&pool, eli).await,
+            ["social.comment/email/false", "social.mentioned/email/false"]
+        );
+        assert_eq!(channels_of(&app, "social.comment", eli).await, IN_APP);
+        assert_eq!(channels_of(&app, "graph.followed", org).await, IN_APP);
+    }
+}
+
+/// A second run with the same source writes nothing: not the defaults, the
+/// choices, what the importer remembers of them, nor an account. A full
+/// run neither.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn notification_settings_import_again_unchanged(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    import(&app, &source, false).await;
+    let first = notify_snapshot(&pool).await;
+    for full in [false, true] {
+        let again = import(&app, &source, full).await;
+        assert_eq!(notify_snapshot(&pool).await, first, "full: {full}");
+        for entity in ["notification_default", "notification_pref"] {
+            let counts = accounted(&again, entity);
+            assert_eq!((counts.imported, counts.removed), (0, 0), "{entity}");
+            assert!(
+                !counts.notes.contains_key("changed_in_una_rs"),
+                "{counts:?}"
+            );
+        }
+        assert_eq!(
+            skipped(counts(&again, "notification_default")),
+            [("as_declared", 27)]
+        );
+        assert_eq!(
+            skipped(counts(&again, "notification_pref")),
+            [("as_una_default", 2)]
+        );
+        assert_eq!(again.notification_settings.settings_read, 66);
+        assert_eq!(again.notification_settings.choices_read, 17);
+    }
+}
+
+/// What a member or an admin changed in una-rs after the import stays: a
+/// choice changed or taken back, a default changed or put back to what the
+/// kind declares, and rows they made that the importer never wrote. When
+/// the source's answers change afterwards, the rows that still are what the
+/// importer wrote follow, and the others stay.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn notification_changes_made_in_una_rs_survive_the_import(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "changes", None).await;
+    let app = app(&pool).await;
+    // Before the first import the admin switched push about reposts off
+    // for everyone, where UNA has it allowed and off by default.
+    sqlx::query(
+        "INSERT INTO notification_defaults (kind, channel, enabled, allowed)
+         VALUES ('timeline.reposted', 'push', true, false)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let first = import(&app, &source.url(), false).await;
+    assert!(
+        site_defaults(&pool)
+            .await
+            .contains(&"timeline.reposted/push/true/false".to_owned()),
+        "a default the admin set before the import is theirs"
+    );
+    assert_eq!(
+        skipped(accounted(&first, "notification_default")),
+        [("as_declared", 27), ("set_in_una_rs", 1)]
+    );
+
+    // Ada signs in and changes her mind: emails about followers on again,
+    // reactions back to the site's default, and a choice UNA knows nothing
+    // of. Brook makes one too.
+    let (ada, brook, cyrus, eli) = (member(ADA), member(BROOK), member(CYRUS), member(ELI));
+    let ada_auth = sign_in(&app, "ada@example.test", "correct horse").await;
+    let change = app
+        .put(
+            "/api/v1/me/notification-settings",
+            &ada_auth,
+            serde_json::json!({ "changes": [
+                { "kind": "graph.followed", "channel": "email", "enabled": true },
+                { "kind": "social.reacted", "channel": "email", "enabled": null },
+                { "kind": "social.reply", "channel": "push", "enabled": false },
+            ] }),
+        )
+        .await;
+    assert_eq!(change.status, StatusCode::OK, "{}", change.body);
+    sqlx::query(
+        "INSERT INTO notification_prefs (profile_id, kind, channel, enabled) VALUES ($1, 'social.reply', 'email', true)",
+    )
+    .bind(brook)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // The admin allows emails about mentions again and puts comments by
+    // email back to what the kind declares, which removes the row.
+    sqlx::query(
+        "UPDATE notification_defaults SET allowed = true, updated_at = now()
+         WHERE kind = 'social.mentioned' AND channel = 'email'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "DELETE FROM notification_defaults WHERE kind = 'social.comment' AND channel = 'email'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let expected_defaults = [
+        "graph.befriended/push/true/false",
+        "graph.friend_requested/push/true/false",
+        "groups.approved/email/false/true",
+        "social.comment/in_app/false/true",
+        "social.mentioned/email/true/true",
+        "social.reacted/push/true/false",
+        "timeline.reposted/push/true/false",
+    ];
+    let expected_ada = ["graph.followed/email/true", "social.reply/push/false"];
+    let expected_brook = ["social.reply/email/true", "timeline.reposted/push/true"];
+    for full in [false, true] {
+        let again = import(&app, &source.url(), full).await;
+        assert_eq!(
+            site_defaults(&pool).await,
+            expected_defaults,
+            "full: {full}"
+        );
+        assert_eq!(choices(&pool, ada).await, expected_ada, "full: {full}");
+        assert_eq!(choices(&pool, brook).await, expected_brook, "full: {full}");
+        let defaults = accounted(&again, "notification_default");
+        assert_eq!(
+            (defaults.imported, defaults.removed),
+            (0, 0),
+            "{defaults:?}"
+        );
+        // The admin's own row from before the import, each run.
+        assert_eq!(defaults.skipped.get("set_in_una_rs"), Some(&1));
+        let prefs = accounted(&again, "notification_pref");
+        assert_eq!((prefs.imported, prefs.removed), (0, 0), "{prefs:?}");
+    }
+    assert_eq!(
+        channels_of(&app, "graph.followed", ada).await,
+        IN_APP | EMAIL,
+        "her later choice is what counts"
+    );
+
+    // Then UNA's answers change.
+    for change in [
+        // Ada has email about likes on again: all on, UNA's default, so no
+        // row is called for. She took the row back herself; it stays out.
+        "UPDATE bx_notifications_settings2users SET active = 1 WHERE user_id = 1 AND setting_id = 32",
+        // Eli has email about mentions on again, as the default: his row,
+        // still as written, goes.
+        "UPDATE bx_notifications_settings2users SET active = 1 WHERE user_id = 5 AND setting_id = 2",
+        // Cyrus switches email about comments on timeline posts off: his
+        // row, still as written, follows.
+        "UPDATE bx_notifications_settings2users SET active = 0 WHERE user_id = 3 AND setting_id = 41",
+        // Brook switches email about replies off in UNA. In una-rs he has a
+        // row of his own, which the importer never wrote: it stays.
+        "INSERT INTO bx_notifications_settings2users (user_id, setting_id, active) VALUES (2, 29, 0)",
+        // Mentions by email are allowed again in UNA. The admin changed
+        // that row in una-rs meanwhile: it stays theirs.
+        "UPDATE bx_notifications_settings SET active = 1 WHERE id = 2",
+        // Friendship is no longer hidden from push, and off by default: both
+        // kinds' rows, still as written, follow.
+        "UPDATE sys_options SET value = '' WHERE name = 'bx_notifications_events_hide_push'",
+        "UPDATE bx_notifications_settings SET value = 0 WHERE id = 6",
+        // A new member of a group by email is on again, as the kind
+        // declares: the row, still as written, goes.
+        "UPDATE bx_notifications_settings SET value = 1 WHERE id = 65",
+    ] {
+        source.run(change).await;
+    }
+    let expected_defaults = [
+        "graph.befriended/push/false/true",
+        "graph.friend_requested/push/false/true",
+        "social.comment/in_app/false/true",
+        "social.mentioned/email/true/true",
+        "social.reacted/push/true/false",
+        "timeline.reposted/push/true/false",
+    ];
+    let expected_cyrus = ["social.comment/email/false", "social.comment/in_app/true"];
+    let after = import(&app, &source.url(), false).await;
+    assert_eq!(site_defaults(&pool).await, expected_defaults);
+    let defaults = accounted(&after, "notification_default");
+    assert_eq!(
+        (defaults.imported, defaults.removed),
+        (2, 1),
+        "{defaults:?}"
+    );
+    assert_eq!(notes(defaults), [("changed_in_una_rs", 1), ("mixed", 3)]);
+    assert_eq!(
+        skipped(defaults),
+        [("as_declared", 28), ("set_in_una_rs", 1)]
+    );
+    assert_eq!(choices(&pool, ada).await, expected_ada);
+    assert_eq!(choices(&pool, brook).await, expected_brook);
+    assert_eq!(choices(&pool, cyrus).await, expected_cyrus);
+    assert_eq!(choices(&pool, eli).await, ["social.comment/email/false"]);
+    let prefs = accounted(&after, "notification_pref");
+    assert_eq!((prefs.imported, prefs.removed), (1, 1), "{prefs:?}");
+    assert_eq!(prefs.notes.get("changed_in_una_rs"), Some(&1));
+    // Dana's followers and Ada's reactions in the app as before, and now
+    // Eli's mentions; Brook's replies are his own.
+    assert_eq!(
+        skipped(prefs),
+        [("as_una_default", 3), ("set_in_una_rs", 1)]
+    );
+    // And that is where it rests.
+    let settled = import(&app, &source.url(), true).await;
+    for entity in ["notification_default", "notification_pref"] {
+        let counts = accounted(&settled, entity);
+        assert_eq!((counts.imported, counts.removed), (0, 0), "{entity}");
+    }
+    assert_eq!(site_defaults(&pool).await, expected_defaults);
+    assert_eq!(choices(&pool, ada).await, expected_ada);
+    assert_eq!(choices(&pool, brook).await, expected_brook);
+    assert_eq!(choices(&pool, cyrus).await, expected_cyrus);
+}
+
+/// Rows whose settings or choices the source no longer has go on the next
+/// run, full or not, while they are what the importer wrote; one changed
+/// in una-rs since stays and is no longer the importer's. Choices of a
+/// profile a full run finds gone from UNA go with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn notification_rows_the_source_lost_go_on_the_next_run(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "lost", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let (ada, brook, cyrus, eli) = (member(ADA), member(BROOK), member(CYRUS), member(ELI));
+    // In una-rs meanwhile: Ada has emails about followers on again, and the
+    // admin allows emails about mentions.
+    sqlx::query(
+        "UPDATE notification_prefs SET enabled = true WHERE profile_id = $1 AND kind = 'graph.followed'",
+    )
+    .bind(ada)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE notification_defaults SET allowed = true, updated_at = now()
+         WHERE kind = 'social.mentioned' AND channel = 'email'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for loss in [
+        // Brook's and Ada's rows about reposts and followers.
+        "DELETE FROM bx_notifications_settings2users WHERE user_id = 2 AND setting_id = 45",
+        "DELETE FROM bx_notifications_settings2users WHERE user_id = 1 AND setting_id = 8",
+        // The handlers of new group members and of mentions, with their
+        // settings: Eli's row about mentions now names a setting UNA
+        // doesn't have.
+        "DELETE FROM bx_notifications_settings WHERE handler_id IN (2, 17)",
+        "DELETE FROM bx_notifications_handlers WHERE id IN (2, 17)",
+    ] {
+        source.run(loss).await;
+    }
+
+    let next = import(&app, &source.url(), false).await;
+    let defaults = accounted(&next, "notification_default");
+    // Of the 35, the three channels each of mentions and new members.
+    assert_eq!(
+        (defaults.read, defaults.imported, defaults.removed),
+        (29, 0, 1)
+    );
+    let site = site_defaults(&pool).await;
+    assert!(
+        !site.iter().any(|d| d.starts_with("groups.approved")),
+        "as written, so gone: {site:?}"
+    );
+    assert!(
+        site.contains(&"social.mentioned/email/true/true".to_owned()),
+        "changed by the admin since, so kept: {site:?}"
+    );
+    let prefs = accounted(&next, "notification_pref");
+    assert_eq!((prefs.imported, prefs.removed), (0, 2), "{prefs:?}");
+    assert!(choices(&pool, brook).await.is_empty(), "as written");
+    assert_eq!(choices(&pool, eli).await, ["social.comment/email/false"]);
+    assert_eq!(
+        choices(&pool, ada).await,
+        ["graph.followed/email/true", "social.reacted/email/false"],
+        "changed by Ada since"
+    );
+    assert_eq!(
+        next.notification_settings
+            .choices_left_out
+            .get("no_setting"),
+        Some(&2)
+    );
+    // None of the five is the importer's any more.
+    let remembered: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM import_ids WHERE entity LIKE 'notification%'
+           AND (written->>'kind' IN ('groups.approved', 'social.mentioned', 'timeline.reposted')
+                OR (written->>'kind' = 'graph.followed' AND id = $1))
+           AND NOT (entity = 'notification_default' AND written->>'kind' = 'timeline.reposted')",
+    )
+    .bind(ada)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remembered, 0);
+    // So the row Ada changed is hers for good: UNA's "off", back again,
+    // finds a row the importer never wrote.
+    source
+        .run("INSERT INTO bx_notifications_settings2users (user_id, setting_id, active) VALUES (1, 8, 0)")
+        .await;
+    let back = import(&app, &source.url(), false).await;
+    assert_eq!(
+        counts(&back, "notification_pref")
+            .skipped
+            .get("set_in_una_rs"),
+        Some(&1)
+    );
+    assert!(
+        choices(&pool, ada)
+            .await
+            .contains(&"graph.followed/email/true".to_owned())
+    );
+
+    // Cyrus's profile goes from UNA. A full run finds it gone, and his
+    // choices with it; an incremental one doesn't look.
+    source.run("DELETE FROM sys_profiles WHERE id = 3").await;
+    let incremental = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&incremental, "notification_pref").removed, 0);
+    assert_eq!(choices(&pool, cyrus).await.len(), 2);
+    let full = import(&app, &source.url(), true).await;
+    let prefs = accounted(&full, "notification_pref");
+    assert_eq!(prefs.removed, 2, "{prefs:?}");
+    assert!(choices(&pool, cyrus).await.is_empty());
+    let remembered: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM import_ids WHERE entity = 'notification_pref' AND id = $1",
+    )
+    .bind(cyrus)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remembered, 0);
+}
+
+/// An account's email switches follow UNA while they are as the importer
+/// left them; one a member changed in una-rs (an unsubscribe) stays, on
+/// incremental and full runs, whatever UNA says. An account imported before
+/// the switches were follows UNA where the switch still is the column's
+/// default.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn account_switches_follow_una_until_changed_in_una_rs(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "switches", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    // `(email_notifications, email_news)` of an account.
+    let switches = |email: &'static str| {
+        let pool = &pool;
+        async move {
+            sqlx::query_as::<_, (bool, bool)>(
+                "SELECT email_notifications, email_news FROM accounts WHERE email = $1::text::citext",
+            )
+            .bind(email)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+        }
+    };
+    let (ada, brook, cyrus, eli) = (
+        "ada@example.test",
+        "brook@example.test",
+        "cyrus@example.test",
+        "eli@example.test",
+    );
+    assert_eq!(switches(ada).await, (true, true));
+    assert_eq!(switches(brook).await, (false, false));
+
+    // Ada unsubscribes from notification emails in una-rs; Brook, who had
+    // them off in UNA, switches them on.
+    for (email, password, on) in [
+        (ada, "correct horse", false),
+        (brook, "battery staple", true),
+    ] {
+        let auth = sign_in(&app, email, password).await;
+        let change = app
+            .patch(
+                "/api/v1/me",
+                &auth,
+                serde_json::json!({ "email_notifications": on }),
+            )
+            .await;
+        assert_eq!(change.status, StatusCode::OK, "{}", change.body);
+    }
+    for full in [false, true] {
+        import(&app, &source.url(), full).await;
+        assert_eq!(switches(ada).await, (false, true), "full: {full}");
+        assert_eq!(switches(brook).await, (true, false), "full: {full}");
+    }
+
+    // UNA changes. Eli, untouched in una-rs, takes no notification emails
+    // any more. Ada drops the news and Brook takes it, which bumps their
+    // accounts' `changed` so that the next run reads them; the switches
+    // they changed in una-rs differ from UNA's all the same. Cyrus's news
+    // changes without a bump, as some of UNA's own code paths do.
+    for change in [
+        "UPDATE sys_accounts SET receive_updates = 0, changed = changed + 1000 WHERE id = 5",
+        "UPDATE sys_accounts SET receive_news = 0, changed = changed + 1000 WHERE id = 1",
+        "UPDATE sys_accounts SET receive_news = 1, changed = changed + 1000 WHERE id = 2",
+        "UPDATE sys_accounts SET receive_news = 1 WHERE id = 3",
+    ] {
+        source.run(change).await;
+    }
+    import(&app, &source.url(), false).await;
+    assert_eq!(switches(eli).await, (false, false), "follows UNA");
+    assert_eq!(
+        switches(ada).await,
+        (false, false),
+        "her own, and UNA's news"
+    );
+    assert_eq!(
+        switches(brook).await,
+        (true, true),
+        "his own, and UNA's news"
+    );
+    assert_eq!(switches(cyrus).await, (true, false), "not read yet");
+    import(&app, &source.url(), true).await;
+    assert_eq!(switches(eli).await, (false, false));
+    assert_eq!(switches(ada).await, (false, false));
+    assert_eq!(switches(brook).await, (true, true));
+    assert_eq!(switches(cyrus).await, (true, true), "a full run reads all");
+    // UNA's notification emails for Ada: off, then on again. Her switch in
+    // una-rs was never the importer's to move.
+    for receive in [0, 1] {
+        sqlx::query(
+            "UPDATE sys_accounts SET receive_updates = ?, changed = changed + 1000 WHERE id = 1",
+        )
+        .bind(receive)
+        .execute(&source.pool)
+        .await
+        .unwrap();
+        import(&app, &source.url(), false).await;
+        assert_eq!(switches(ada).await, (false, false), "UNA: {receive}");
+    }
+    // Settled: a further run, full or not, writes no account and nothing it
+    // remembers of one.
+    let settled = notify_snapshot(&pool).await;
+    for full in [false, true] {
+        import(&app, &source.url(), full).await;
+        assert_eq!(notify_snapshot(&pool).await, settled, "full: {full}");
+    }
+
+    // Accounts as a version before this one imported them: nothing
+    // remembered, the switches at the columns' defaults unless a member
+    // changed one since. Brook's is at the default, so UNA's "off" comes;
+    // Ada's isn't, so it stays hers; Eli's is at the default and UNA's "off"
+    // comes.
+    sqlx::query("UPDATE import_ids SET written = NULL WHERE entity = 'account'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE accounts SET email_notifications = true WHERE email = 'eli@example.test'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    import(&app, &source.url(), true).await;
+    assert_eq!(switches(brook).await, (false, true));
+    assert_eq!(switches(ada).await, (false, false));
+    assert_eq!(switches(eli).await, (false, false));
+    // Remembered from here on: Brook switches them on again, and it holds.
+    sqlx::query(
+        "UPDATE accounts SET email_notifications = true WHERE email = 'brook@example.test'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    import(&app, &source.url(), true).await;
+    assert_eq!(switches(brook).await, (true, true));
+}
+
+/// A stand-in for the messages module whose kind is off by default by
+/// email and by push, as none of the real kinds is.
+struct QuietMessages;
+
+impl una_kernel::Module for QuietMessages {
+    fn manifest(&self) -> una_kernel::Manifest {
+        una_kernel::Manifest {
+            name: "messages",
+            version: "0.0.0",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut una_kernel::Registrar<'_>) {
+        r.notification(
+            una_kernel::NotificationSpec::new::<una_kernel::NoData>(
+                "messages.message",
+                "Someone sent the recipient a private message.",
+            )
+            .channel(una_kernel::Channel::InApp, None)
+            .email(false)
+            .push(false),
+        );
+        r.translations(
+            "en",
+            r#"{
+                "messages.notification.message.label": "A message",
+                "messages.notification.message.email.subject": "{actor} wrote to you",
+                "messages.notification.message.email.body": "{actor} wrote to you on {site}: {link}",
+                "messages.notification.message.push.title": "{actor}",
+                "messages.notification.message.push.body": "wrote to you"
+            }"#,
+        );
+    }
+}
+
+/// A default is written where UNA's differs from what the kind declares,
+/// not from "on": a kind that is off by default gets a row for UNA's "on"
+/// and none for UNA's "off".
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_default_is_compared_with_what_the_kind_declares(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "declared", None).await;
+    // The messenger's notifications: by email on by default (as installed),
+    // by push off.
+    source
+        .run("UPDATE bx_notifications_settings SET value = 0 WHERE id = 48")
+        .await;
+    let app = app_with(&pool, Arc::new(QuietMessages)).await;
+    let report = import(&app, &source.url(), false).await;
+    let messages: Vec<String> = site_defaults(&pool)
+        .await
+        .into_iter()
+        .filter(|d| d.starts_with("messages."))
+        .collect();
+    assert_eq!(messages, ["messages.message/email/true/true"]);
+    let defaults = accounted(&report, "notification_default");
+    assert_eq!((defaults.read, defaults.imported), (35, 9));
+}
+
+/// A UNA site without the notifications module: the step says so and
+/// writes nothing, and the rest of the import runs as ever, the accounts'
+/// email switches included. A site that has lost the module since an
+/// earlier run keeps what that run brought.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_source_without_the_notifications_module_is_skipped(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let bare = Scratch::new(&fixture, "bare", Some("bx_notifications_")).await;
+    let app = app(&pool).await;
+    let report = import(&app, &bare.url(), false).await;
+
+    assert!(report.notification_settings.not_installed);
+    assert!(report.notification_settings.unmapped.is_empty());
+    assert_eq!(report.notification_settings.settings_read, 0);
+    assert!(!report.entities.contains_key("notification_default"));
+    assert!(!report.entities.contains_key("notification_pref"));
+    assert!(
+        report
+            .to_string()
+            .contains("the source has no notifications module"),
+        "{report}"
+    );
+    let rows = || async {
+        sqlx::query_as::<_, (i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM notification_defaults), (SELECT count(*) FROM notification_prefs),
+                    (SELECT count(*) FROM import_ids WHERE entity LIKE 'notification%')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(rows().await, (0, 0, 0));
+    // The rest came: the accounts with their switches, the edited template
+    // counted (the module's own table isn't there to count).
+    assert_eq!(counts(&report, "account").imported, 6);
+    let off: Vec<String> =
+        sqlx::query_scalar("SELECT email::text FROM accounts WHERE NOT email_notifications")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(off, ["brook@example.test"]);
+    assert_eq!(
+        (
+            report.notification_settings.edited_email_templates,
+            report.notification_settings.notification_templates
+        ),
+        (1, 0)
+    );
+
+    // With the module, and then without it again: nothing goes, also on a
+    // full run.
+    import(&app, &fixture, false).await;
+    assert_eq!(rows().await, (8, 9, 17));
+    let after = import(&app, &bare.url(), true).await;
+    assert!(after.notification_settings.not_installed);
+    assert_eq!(rows().await, (8, 9, 17));
 }

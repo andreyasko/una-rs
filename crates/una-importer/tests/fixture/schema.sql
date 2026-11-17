@@ -379,6 +379,50 @@ CREATE TABLE `bx_groups_fans` (
   UNIQUE KEY `initiator` (`initiator`,`content`),
   KEY `content` (`content`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_notifications_etemplates` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `type` varchar(255) NOT NULL,
+  `action` varchar(255) NOT NULL,
+  `subject` varchar(255) NOT NULL DEFAULT '',
+  `body` text NOT NULL,
+  `active` tinyint(4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `etemplate` (`type`(32),`action`(127))
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_notifications_handlers` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `group` varchar(64) NOT NULL DEFAULT '',
+  `type` enum('insert','update','delete') NOT NULL DEFAULT 'insert',
+  `alert_unit` varchar(64) NOT NULL DEFAULT '',
+  `alert_action` varchar(64) NOT NULL DEFAULT '',
+  `content` text NOT NULL,
+  `privacy` varchar(64) NOT NULL DEFAULT '',
+  `priority` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `handler` (`group`,`type`),
+  UNIQUE KEY `alert` (`alert_unit`,`alert_action`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_notifications_settings` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `group` varchar(64) NOT NULL DEFAULT '',
+  `handler_id` int(11) NOT NULL DEFAULT 0,
+  `delivery` enum('site','email','push') NOT NULL DEFAULT 'site',
+  `type` enum('personal','follow_member','follow_context','other') NOT NULL DEFAULT 'personal',
+  `title` varchar(64) NOT NULL DEFAULT '',
+  `value` tinyint(4) NOT NULL DEFAULT 1,
+  `active` tinyint(4) NOT NULL DEFAULT 1,
+  `order` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `setting` (`handler_id`,`type`,`delivery`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_notifications_settings2users` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL DEFAULT 0,
+  `setting_id` int(11) NOT NULL DEFAULT 0,
+  `active` tinyint(4) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `setting` (`setting_id`,`user_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `bx_organizations_data` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `author` int(10) unsigned NOT NULL,
@@ -883,6 +927,15 @@ CREATE TABLE `sys_acl_levels_members` (
   `TransactionID` varchar(16) NOT NULL DEFAULT '',
   PRIMARY KEY (`IDMember`,`IDLevel`,`DateStarts`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_email_templates` (
+  `ID` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `Module` varchar(32) NOT NULL,
+  `NameSystem` varchar(255) NOT NULL,
+  `Name` varchar(255) NOT NULL,
+  `Subject` varchar(255) NOT NULL,
+  `Body` varchar(255) NOT NULL,
+  PRIMARY KEY (`ID`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `sys_form_display_inputs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `display_name` varchar(64) NOT NULL,
@@ -964,6 +1017,12 @@ CREATE TABLE `sys_keys` (
   `salt` varchar(255) NOT NULL,
   PRIMARY KEY (`key`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_localization_categories` (
+  `ID` int(6) unsigned NOT NULL AUTO_INCREMENT,
+  `Name` varchar(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (`ID`),
+  UNIQUE KEY `Name` (`Name`(191))
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `sys_localization_keys` (
   `ID` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `IDCategory` int(6) unsigned NOT NULL DEFAULT 0,
@@ -989,6 +1048,23 @@ CREATE TABLE `sys_localization_strings` (
   `String` mediumtext NOT NULL,
   PRIMARY KEY (`IDKey`,`IDLanguage`),
   FULLTEXT KEY `String` (`String`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_options` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `category_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `name` varchar(64) NOT NULL DEFAULT '',
+  `caption` varchar(255) NOT NULL DEFAULT '',
+  `info` varchar(255) NOT NULL DEFAULT '',
+  `value` mediumtext NOT NULL,
+  `type` enum('value','digit','secret','secret_text','text','code','checkbox','select','combobox','file','image','list','rlist','rgb','rgba','datetime') NOT NULL DEFAULT 'digit',
+  `extra` text NOT NULL DEFAULT '',
+  `check` varchar(32) NOT NULL,
+  `check_params` text NOT NULL,
+  `check_error` varchar(255) NOT NULL DEFAULT '',
+  `order` int(11) DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `name` (`name`),
+  KEY `category_id` (`category_id`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `sys_profiles` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,

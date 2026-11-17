@@ -23,7 +23,8 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut newest = since;
     loop {
         let rows = sqlx::query(
-            "SELECT id, email, email_confirmed, password, salt, role, lang_id, added, changed, logged, locked
+            "SELECT id, email, email_confirmed, receive_updates, receive_news, password, salt, role, lang_id,
+                    added, changed, logged, locked
              FROM sys_accounts WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
         )
         .bind(since)
@@ -36,6 +37,35 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
         };
         after = last;
         let mut tx = import.state.db().rw().begin().await?;
+        // The accounts' email switches as they are, and what the importer
+        // last wrote of each.
+        let ids: Vec<i64> = rows
+            .iter()
+            .map(|r| Entity::Account.id(int(r, "id"), int(r, "added")).get())
+            .collect();
+        let held: HashMap<i64, (Switches, Remembered)> = sqlx::query!(
+            "SELECT a.id, a.email_notifications, a.email_news, i.written
+             FROM accounts a LEFT JOIN import_ids i ON i.entity = $2 AND i.id = a.id
+             WHERE a.id = ANY($1)",
+            &ids,
+            name,
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|r| {
+            let remembered = r
+                .written
+                .and_then(|w| serde_json::from_value(w).ok())
+                .unwrap_or_default();
+            let switches = Switches {
+                notifications: r.email_notifications,
+                news: r.email_news,
+            };
+            (r.id, (switches, remembered))
+        })
+        .collect();
+        let mut remember: Vec<(i64, i64, Remembered)> = Vec::new();
         for row in &rows {
             import.report.counts(name).read += 1;
             let legacy = int(row, "id");
@@ -70,9 +100,41 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             } else {
                 "active"
             };
+            // UNA's `receive_updates` and `receive_news` are the account's
+            // switches for notification emails and the site's news. Unlike
+            // the rest of the row, which is UNA's on every run that reads
+            // the account, a switch follows UNA only while it is as the
+            // importer left it: someone who unsubscribes in una-rs stays
+            // unsubscribed. A run that finds the account as it is writes
+            // nothing.
+            let (was, remembered) = match held.get(&id.get()) {
+                Some((was, remembered)) => (Some(*was), *remembered),
+                None => (None, Remembered::default()),
+            };
+            let (notifications, wrote_notifications) = switch(
+                int(row, "receive_updates") != 0,
+                was.map(|w| w.notifications),
+                remembered.email_notifications,
+                true,
+            );
+            let (news, wrote_news) = switch(
+                int(row, "receive_news") != 0,
+                was.map(|w| w.news),
+                remembered.email_news,
+                false,
+            );
+            let now = Remembered {
+                email_notifications: wrote_notifications,
+                email_news: wrote_news,
+            };
+            if now != remembered {
+                remember.push((legacy, id.get(), now));
+            }
             sqlx::query!(
-                "INSERT INTO accounts (id, email, email_verified_at, password_hash, status, locale, last_login_at, created_at, updated_at)
-                 VALUES ($1, $2::text::citext, $3, $4, $5::text::account_status, $6, $7, COALESCE($8, now()), COALESCE($9, now()))
+                "INSERT INTO accounts (id, email, email_verified_at, password_hash, status, locale, last_login_at,
+                                       email_notifications, email_news, created_at, updated_at)
+                 VALUES ($1, $2::text::citext, $3, $4, $5::text::account_status, $6, $7, $8, $9,
+                         COALESCE($10, now()), COALESCE($11, now()))
                  ON CONFLICT (id) DO UPDATE SET
                      email = EXCLUDED.email, email_verified_at = EXCLUDED.email_verified_at,
                      -- Keep a password set in una-rs; refresh one still in UNA's format.
@@ -80,7 +142,16 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
                                           THEN EXCLUDED.password_hash ELSE accounts.password_hash END,
                      status = EXCLUDED.status, locale = EXCLUDED.locale,
                      last_login_at = GREATEST(accounts.last_login_at, EXCLUDED.last_login_at),
-                     updated_at = EXCLUDED.updated_at",
+                     email_notifications = EXCLUDED.email_notifications, email_news = EXCLUDED.email_news,
+                     updated_at = EXCLUDED.updated_at
+                 WHERE (accounts.email, accounts.email_verified_at, accounts.status, accounts.locale,
+                        accounts.email_notifications, accounts.email_news, accounts.updated_at)
+                       IS DISTINCT FROM
+                       (EXCLUDED.email, EXCLUDED.email_verified_at, EXCLUDED.status, EXCLUDED.locale,
+                        EXCLUDED.email_notifications, EXCLUDED.email_news, EXCLUDED.updated_at)
+                    OR accounts.last_login_at IS DISTINCT FROM GREATEST(accounts.last_login_at, EXCLUDED.last_login_at)
+                    OR ((accounts.password_hash IS NULL OR accounts.password_hash LIKE 'una-legacy$%')
+                        AND accounts.password_hash IS DISTINCT FROM EXCLUDED.password_hash)",
                 id.get(),
                 email,
                 (int(row, "email_confirmed") != 0).then_some(time(added)).flatten(),
@@ -88,6 +159,8 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
                 status,
                 clip(&locale, 10),
                 time(int(row, "logged")),
+                notifications,
+                news,
                 time(added),
                 time(int(row, "changed")),
             )
@@ -98,6 +171,26 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             }
             import.remember(Entity::Account, legacy, id);
             import.report.counts(name).imported += 1;
+        }
+        if !remember.is_empty() {
+            let legacy: Vec<i64> = remember.iter().map(|r| r.0).collect();
+            let ids: Vec<i64> = remember.iter().map(|r| r.1).collect();
+            let written: Vec<String> = remember
+                .iter()
+                .map(|r| serde_json::to_string(&r.2))
+                .collect::<Result<_, _>>()?;
+            sqlx::query!(
+                "INSERT INTO import_ids (entity, legacy_id, id, written)
+                 SELECT $1, u.legacy, u.id, u.written::jsonb
+                 FROM UNNEST($2::bigint[], $3::bigint[], $4::text[]) AS u (legacy, id, written)
+                 ON CONFLICT (entity, legacy_id) DO UPDATE SET written = EXCLUDED.written",
+                name,
+                &legacy,
+                &ids,
+                &written,
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
         import.flush().await?;
@@ -127,6 +220,41 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
         import.forget(Entity::Account, &legacy).await?;
     }
     Ok(())
+}
+
+/// An account's email switches: notification emails and the site's news.
+#[derive(Debug, Clone, Copy)]
+struct Switches {
+    notifications: bool,
+    news: bool,
+}
+
+/// What the importer last wrote of an account's switches
+/// (`import_ids.written`); nothing for an account imported before they
+/// were.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Remembered {
+    email_notifications: Option<bool>,
+    email_news: Option<bool>,
+}
+
+/// What a switch becomes, and what the importer then remembers having
+/// written. `source` is UNA's, `current` the account's (none for a new
+/// account), `written` what was last written and `default` the column's.
+/// It follows UNA while it still is what the importer wrote; one never
+/// written, of an account imported before the switches were, while it
+/// still is what the column made it. Otherwise someone changed it here,
+/// and it stays.
+fn switch(
+    source: bool,
+    current: Option<bool>,
+    written: Option<bool>,
+    default: bool,
+) -> (bool, Option<bool>) {
+    match current {
+        Some(current) if current != written.unwrap_or(default) => (current, written),
+        _ => (source, Some(source)),
+    }
 }
 
 async fn grant(
@@ -624,4 +752,39 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::switch;
+
+    #[test]
+    fn a_switch_follows_una_until_someone_changes_it_here() {
+        // A new account takes UNA's.
+        assert_eq!(switch(false, None, None, true), (false, Some(false)));
+        // As the importer left it: UNA's, whichever way it goes.
+        assert_eq!(
+            switch(true, Some(false), Some(false), true),
+            (true, Some(true))
+        );
+        assert_eq!(
+            switch(false, Some(false), Some(false), true),
+            (false, Some(false))
+        );
+        // Changed here since: it stays, and what was written is remembered.
+        assert_eq!(
+            switch(false, Some(true), Some(false), true),
+            (true, Some(false))
+        );
+        assert_eq!(
+            switch(true, Some(false), Some(true), true),
+            (false, Some(true))
+        );
+        // Imported before the switches were: UNA's while it is the column's
+        // default, the member's otherwise.
+        assert_eq!(switch(false, Some(true), None, true), (false, Some(false)));
+        assert_eq!(switch(true, Some(false), None, true), (false, None));
+        assert_eq!(switch(true, Some(false), None, false), (true, Some(true)));
+        assert_eq!(switch(false, Some(true), None, false), (true, None));
+    }
 }

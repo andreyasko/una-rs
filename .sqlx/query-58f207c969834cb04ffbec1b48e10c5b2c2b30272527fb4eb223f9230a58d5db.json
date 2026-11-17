@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notification_prefs p\n         USING UNNEST($1::bigint[], $2::text[], $3::text[]) AS u (profile, kind, channel)\n         WHERE p.profile_id = u.profile AND p.kind = u.kind AND p.channel = u.channel",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "58f207c969834cb04ffbec1b48e10c5b2c2b30272527fb4eb223f9230a58d5db"
+}

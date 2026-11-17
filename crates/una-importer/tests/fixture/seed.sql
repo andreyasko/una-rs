@@ -616,3 +616,215 @@ INSERT INTO sys_form_inputs_privacy (input_id, author_id, allow_view_to) VALUES
   (10, 1, '5'),
   (10, 2, '6'),
   (36, 7, '4');
+
+-- Notification settings. Handlers as UNA's modules register them (an
+-- alert's unit and action); each has a setting per type and delivery,
+-- numbered here in the order site, email, push:
+--
+--   handler                                      type            settings
+--    2 meta_mention / added                      personal         1-3
+--    3 sys_profiles_friends / connection_added   personal         4-6
+--    4 sys_profiles_subscriptions / connection_added personal     7-9
+--    5 comment / added                           personal        10-12
+--    6 bx_posts / added                          follow_member   13-15
+--                                                follow_context  16-18
+--    7 bx_posts / commentPost                    personal        19-21
+--                                                follow_member   22-24
+--                                                follow_context  25-27
+--    8 bx_posts / replyPost                      personal        28-30
+--    9 bx_posts / doVote                         personal        31-33
+--                                                follow_member   34-36
+--   10 bx_posts_reactions / doVote               personal        37-39
+--   11 bx_timeline / commentPost                 personal        40-42
+--   12 bx_timeline / repost                      personal        43-45
+--   13 bx_messenger / got_jot_ntfs               personal        46-48
+--   14 bx_groups / join_request                  follow_member   49-51
+--                                                follow_context  52-54
+--   15 bx_groups / join_invitation_notif         personal        55-57
+--   16 bx_market / added                         follow_member   58-60
+--   17 bx_groups / fan_added                     follow_member   61-63
+--                                                follow_context  64-66
+--
+-- una-rs has kinds for the personal ones but 5 ("someone commented where
+-- you did"), and for a group's join requests and new members as its
+-- followers got them (its admins, and the member who joined); the rest are
+-- counted as unmapped: 27 settings. The messenger's site setting has no
+-- channel in una-rs, whose messages aren't shown as notifications.
+INSERT INTO bx_notifications_handlers (id, `group`, type, alert_unit, alert_action, content) VALUES
+  (1, 'profile', 'delete', 'profile', 'delete', ''),
+  (2, 'mention', 'insert', 'meta_mention', 'added', ''),
+  (3, 'friendship', 'insert', 'sys_profiles_friends', 'connection_added', ''),
+  (4, 'subscription', 'insert', 'sys_profiles_subscriptions', 'connection_added', ''),
+  (5, 'comment', 'insert', 'comment', 'added', ''),
+  (6, 'bx_posts_object', 'insert', 'bx_posts', 'added', ''),
+  (7, 'bx_posts_comment', 'insert', 'bx_posts', 'commentPost', ''),
+  (8, 'bx_posts_reply', 'insert', 'bx_posts', 'replyPost', ''),
+  (9, 'bx_posts_vote', 'insert', 'bx_posts', 'doVote', ''),
+  (10, 'bx_posts_reaction', 'insert', 'bx_posts_reactions', 'doVote', ''),
+  (11, 'bx_timeline_comment', 'insert', 'bx_timeline', 'commentPost', ''),
+  (12, 'bx_timeline_repost', 'insert', 'bx_timeline', 'repost', ''),
+  (13, 'bx_messenger', 'insert', 'bx_messenger', 'got_jot_ntfs', ''),
+  (14, 'bx_groups_join_request', 'insert', 'bx_groups', 'join_request', ''),
+  (15, 'bx_groups_join_invitation', 'insert', 'bx_groups', 'join_invitation_notif', ''),
+  (16, 'bx_market_object', 'insert', 'bx_market', 'added', ''),
+  (17, 'bx_groups_fan_added', 'insert', 'bx_groups', 'fan_added', '');
+
+INSERT INTO bx_notifications_settings (id, `group`, handler_id, delivery, type, value, active) VALUES
+  (1, 'mention', 2, 'site', 'personal', 1, 1),
+  -- The admin switched emails about mentions off for everyone.
+  (2, 'mention', 2, 'email', 'personal', 1, 0),
+  (3, 'mention', 2, 'push', 'personal', 1, 1),
+  (4, 'friendship', 3, 'site', 'personal', 1, 1),
+  (5, 'friendship', 3, 'email', 'personal', 1, 1),
+  (6, 'friendship', 3, 'push', 'personal', 1, 1),
+  (7, 'subscription', 4, 'site', 'personal', 1, 1),
+  (8, 'subscription', 4, 'email', 'personal', 1, 1),
+  (9, 'subscription', 4, 'push', 'personal', 1, 1),
+  (10, 'comment', 5, 'site', 'personal', 1, 1),
+  (11, 'comment', 5, 'email', 'personal', 1, 1),
+  (12, 'comment', 5, 'push', 'personal', 1, 1),
+  (13, 'content', 6, 'site', 'follow_member', 1, 1),
+  (14, 'content', 6, 'email', 'follow_member', 1, 1),
+  (15, 'content', 6, 'push', 'follow_member', 1, 1),
+  (16, 'content', 6, 'site', 'follow_context', 1, 1),
+  (17, 'content', 6, 'email', 'follow_context', 1, 1),
+  (18, 'content', 6, 'push', 'follow_context', 1, 1),
+  -- The admin switched comments on posts off in the app for everyone. With
+  -- setting 40 below, which is allowed and off by default, the app shows no
+  -- comments by default in una-rs either: one setting's switch doesn't
+  -- stand in for the other's answer.
+  (19, 'comment', 7, 'site', 'personal', 1, 0),
+  (20, 'comment', 7, 'email', 'personal', 1, 1),
+  (21, 'comment', 7, 'push', 'personal', 1, 1),
+  (22, 'comment', 7, 'site', 'follow_member', 1, 1),
+  (23, 'comment', 7, 'email', 'follow_member', 1, 1),
+  (24, 'comment', 7, 'push', 'follow_member', 1, 1),
+  (25, 'comment', 7, 'site', 'follow_context', 1, 1),
+  (26, 'comment', 7, 'email', 'follow_context', 1, 1),
+  (27, 'comment', 7, 'push', 'follow_context', 1, 1),
+  (28, 'reply', 8, 'site', 'personal', 1, 1),
+  (29, 'reply', 8, 'email', 'personal', 1, 1),
+  (30, 'reply', 8, 'push', 'personal', 1, 1),
+  (31, 'vote', 9, 'site', 'personal', 1, 1),
+  (32, 'vote', 9, 'email', 'personal', 1, 1),
+  (33, 'vote', 9, 'push', 'personal', 1, 1),
+  (34, 'vote', 9, 'site', 'follow_member', 1, 1),
+  (35, 'vote', 9, 'email', 'follow_member', 1, 1),
+  (36, 'vote', 9, 'push', 'follow_member', 1, 1),
+  (37, 'vote', 10, 'site', 'personal', 1, 1),
+  (38, 'vote', 10, 'email', 'personal', 1, 1),
+  -- Push about reactions is switched off for everyone, about likes not:
+  -- one kind in una-rs, whose push is then switched off.
+  (39, 'vote', 10, 'push', 'personal', 1, 0),
+  -- Comments on timeline posts are off by default in the app and by email,
+  -- comments on posts on: one kind in una-rs, where email takes the "off"
+  -- and the app the "on".
+  (40, 'comment', 11, 'site', 'personal', 0, 1),
+  (41, 'comment', 11, 'email', 'personal', 0, 1),
+  (42, 'comment', 11, 'push', 'personal', 1, 1),
+  (43, 'content', 12, 'site', 'personal', 1, 1),
+  (44, 'content', 12, 'email', 'personal', 1, 1),
+  -- The admin changed a default: no push about reposts unless a member
+  -- asks for it.
+  (45, 'content', 12, 'push', 'personal', 0, 1),
+  (46, 'bx_messenger', 13, 'site', 'personal', 1, 1),
+  (47, 'bx_messenger', 13, 'email', 'personal', 1, 1),
+  (48, 'bx_messenger', 13, 'push', 'personal', 1, 1),
+  (49, 'join', 14, 'site', 'follow_member', 1, 1),
+  (50, 'join', 14, 'email', 'follow_member', 1, 1),
+  (51, 'join', 14, 'push', 'follow_member', 1, 1),
+  (52, 'join', 14, 'site', 'follow_context', 1, 1),
+  (53, 'join', 14, 'email', 'follow_context', 1, 1),
+  (54, 'join', 14, 'push', 'follow_context', 1, 1),
+  (55, 'invite', 15, 'site', 'personal', 1, 1),
+  (56, 'invite', 15, 'email', 'personal', 1, 1),
+  (57, 'invite', 15, 'push', 'personal', 1, 1),
+  (58, 'content', 16, 'site', 'follow_member', 1, 1),
+  (59, 'content', 16, 'email', 'follow_member', 1, 1),
+  (60, 'content', 16, 'push', 'follow_member', 1, 1),
+  (61, 'fan', 17, 'site', 'follow_member', 1, 1),
+  (62, 'fan', 17, 'email', 'follow_member', 1, 1),
+  (63, 'fan', 17, 'push', 'follow_member', 1, 1),
+  (64, 'fan', 17, 'site', 'follow_context', 1, 1),
+  -- No email about new members of a group one follows unless asked for:
+  -- una-rs's "your request to join was approved".
+  (65, 'fan', 17, 'email', 'follow_context', 0, 1),
+  (66, 'fan', 17, 'push', 'follow_context', 1, 1);
+
+-- "Events to hide" in the module's settings: friendship (handler 3) never
+-- goes out by push, which is two kinds in una-rs.
+INSERT INTO sys_options (id, name, value, type, extra, `check`, check_params) VALUES
+  (1, 'bx_notifications_events_hide_site', '', 'rlist', '', '', ''),
+  (2, 'bx_notifications_events_hide_email', '', 'rlist', '', '', ''),
+  (3, 'bx_notifications_events_hide_push', '3', 'rlist', '', '', '');
+
+-- Members' own answers (`active` is theirs here; `user_id` is a profile).
+-- UNA's settings page writes a row per setting, with its default, for
+-- whoever opens it.
+INSERT INTO bx_notifications_settings2users (id, user_id, setting_id, active) VALUES
+  -- Ada: no email about new followers.
+  (1, 1, 8, 0),
+  -- Ada: no email about likes of her posts, email about reactions to them;
+  -- one kind in una-rs, so no email. In the app likes are off and reactions
+  -- on (the default): on, which needs no row.
+  (2, 1, 32, 0),
+  (3, 1, 38, 1),
+  (4, 1, 31, 0),
+  -- Ada: a setting una-rs has no kind for.
+  (5, 1, 14, 0),
+  -- Ghost isn't imported.
+  (6, 6, 8, 0),
+  -- Cyrus: email about comments on his posts and on his timeline posts,
+  -- which the site has off by default.
+  (7, 3, 20, 1),
+  (8, 3, 41, 1),
+  -- Brook: the messenger's site setting has no channel in una-rs; and push
+  -- about reposts, off by default.
+  (9, 2, 46, 0),
+  (10, 2, 45, 1),
+  -- A choice about a setting UNA no longer has.
+  (11, 1, 999, 0),
+  -- Eli: no email about mentions, which the admin switched off anyway.
+  (12, 5, 2, 0),
+  -- Cyrus: comments on his timeline posts in the app, off by default. On
+  -- posts they are switched off for everyone, so that is all he sees.
+  (13, 3, 40, 1),
+  -- Dana opened the settings page once, which wrote her a row per setting
+  -- she saw with its default: comments on posts in the app (switched off
+  -- since) and by email, and email about followers. With no row for
+  -- comments on timeline posts, off by default, she gets comments neither
+  -- in the app nor by email; her "on" for followers is the default's, not
+  -- a choice.
+  (14, 4, 19, 1),
+  (15, 4, 20, 1),
+  (16, 4, 8, 1),
+  -- Eli: no email about comments on timeline posts, as the default has it.
+  (17, 5, 41, 0);
+
+-- The account's switches: Brook takes no notification emails, Ada takes
+-- the site's news.
+UPDATE sys_accounts SET receive_updates = 0 WHERE id = 2;
+UPDATE sys_accounts SET receive_news = 1 WHERE id = 1;
+
+-- Email templates. Studio files the strings it saves under `Custom`: the
+-- welcome email's body was edited there, the forgotten password's wasn't.
+-- And one template of the notifications module's own.
+INSERT INTO sys_localization_categories (ID, Name) VALUES
+  (1, 'System'),
+  (2, 'Custom');
+
+INSERT INTO sys_localization_keys (ID, IDCategory, `Key`) VALUES
+  (41, 1, '_sys_et_txt_subject_welcome'),
+  (42, 2, '_sys_et_txt_body_welcome'),
+  (43, 1, '_sys_et_txt_subject_forgot'),
+  (44, 1, '_sys_et_txt_body_forgot');
+
+INSERT INTO sys_localization_strings (IDKey, IDLanguage, `String`) VALUES
+  (42, 1, '<p>Welcome aboard, {account_name}. The harbour office opens at nine.</p>');
+
+INSERT INTO sys_email_templates (ID, Module, NameSystem, Name, Subject, Body) VALUES
+  (1, 'system', '_sys_et_txt_name_system_welcome', 't_Welcome', '_sys_et_txt_subject_welcome', '_sys_et_txt_body_welcome'),
+  (2, 'system', '_sys_et_txt_name_system_forgot', 't_Forgot', '_sys_et_txt_subject_forgot', '_sys_et_txt_body_forgot');
+
+INSERT INTO bx_notifications_etemplates (id, type, action, subject, body, active) VALUES
+  (1, 'bx_posts', 'commentPost', 'A comment on your post', '<p>{content}</p>', 1);

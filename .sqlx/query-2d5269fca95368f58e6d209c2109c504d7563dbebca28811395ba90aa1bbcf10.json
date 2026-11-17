@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO accounts (id, email, email_verified_at, password_hash, status, locale, last_login_at,\n                                       email_notifications, email_news, created_at, updated_at)\n                 VALUES ($1, $2::text::citext, $3, $4, $5::text::account_status, $6, $7, $8, $9,\n                         COALESCE($10, now()), COALESCE($11, now()))\n                 ON CONFLICT (id) DO UPDATE SET\n                     email = EXCLUDED.email, email_verified_at = EXCLUDED.email_verified_at,\n                     -- Keep a password set in una-rs; refresh one still in UNA's format.\n                     password_hash = CASE WHEN accounts.password_hash IS NULL OR accounts.password_hash LIKE 'una-legacy$%'\n                                          THEN EXCLUDED.password_hash ELSE accounts.password_hash END,\n                     status = EXCLUDED.status, locale = EXCLUDED.locale,\n                     last_login_at = GREATEST(accounts.last_login_at, EXCLUDED.last_login_at),\n                     email_notifications = EXCLUDED.email_notifications, email_news = EXCLUDED.email_news,\n                     updated_at = EXCLUDED.updated_at\n                 WHERE (accounts.email, accounts.email_verified_at, accounts.status, accounts.locale,\n                        accounts.email_notifications, accounts.email_news, accounts.updated_at)\n                       IS DISTINCT FROM\n                       (EXCLUDED.email, EXCLUDED.email_verified_at, EXCLUDED.status, EXCLUDED.locale,\n                        EXCLUDED.email_notifications, EXCLUDED.email_news, EXCLUDED.updated_at)\n                    OR accounts.last_login_at IS DISTINCT FROM GREATEST(accounts.last_login_at, EXCLUDED.last_login_at)\n                    OR ((accounts.password_hash IS NULL OR accounts.password_hash LIKE 'una-legacy$%')\n                        AND accounts.password_hash IS DISTINCT FROM EXCLUDED.password_hash)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Bool",
+        "Bool",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d5269fca95368f58e6d209c2109c504d7563dbebca28811395ba90aa1bbcf10"
+}

@@ -36,10 +36,12 @@ una-graph = { workspace = true }
 una-groups = { workspace = true }
 una-layout = { workspace = true }
 una-admin = { workspace = true }
+una-messages = { workspace = true }
 una-notify = { workspace = true }
 una-posts = { workspace = true }
 una-realtime = { workspace = true }
 una-search = { workspace = true }
+una-server = { workspace = true }
 una-testkit = { workspace = true }
 
 [lints]

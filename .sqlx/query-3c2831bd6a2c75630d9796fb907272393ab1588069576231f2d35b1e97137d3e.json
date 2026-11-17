@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notification_defaults\n             WHERE (kind, channel) IN (SELECT * FROM UNNEST($1::text[], $2::text[]))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3c2831bd6a2c75630d9796fb907272393ab1588069576231f2d35b1e97137d3e"
+}

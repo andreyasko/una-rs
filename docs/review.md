@@ -132,8 +132,8 @@ What blocks a real site from cutting over, in order:
    drops all field data and profile pictures.
 2. **Notifications outside the app.** Preferences, email and push through
    APNs, FCM, OneSignal and Web Push are in (Phase 4, N1 to N6), and so
-   are email and push of new messages (N7); client registration and the
-   import of UNA's settings are not.
+   are email and push of new messages (N7) and the import of UNA's
+   settings (N8); client registration is not.
 3. **Payments and paid levels.** Roles, quotas and expiry exist; purchase does
    not. There is no payment code at all.
 4. **Importer holes.** Feed-post comments, reactions and media, post covers,
@@ -702,8 +702,24 @@ announced twice; pushes wait a short delay from the first message of a
 burst (UNA's skip of members in the talk, without presence), and each
 channel then keeps quiet for a while unless what it announced was seen.
 Notification emails are now worded by the mail job as it sends them, so
-no message text waits in the queue. Next: N8
-(import of settings).
+no message text waits in the queue. N8 (18 November): the importer
+carries UNA's notification settings over. A fixed map takes UNA's handlers
+to una-rs kinds (comments, replies, votes and reactions of every ported
+module to the three social kinds, follows, friendships, mentions, reposts,
+messages, group invitations, join requests and joins); where several
+settings land on one kind's channel, email and push are off if any was and
+the app only if all were, with the admin's switch and UNA's hidden events
+as `allowed`. Site defaults are written where they differ from the kind's;
+a member's "off" is always kept, an "on" only over UNA's own "off", so
+nobody pinned in UNA is moved by a later default. The account's
+`receive_updates` and `receive_news` come as its two email switches. A run
+over an unchanged source writes nothing, what an admin or member changed
+in una-rs since is left alone (settings and switches both, by what the
+importer last wrote), and rows the source lost go on the next run. Unmapped
+handlers, reworded email templates and choices of profiles not imported
+are counted in the report; a source without the module is skipped. The
+notification track is done but for client registration, which waits on the
+NEO or native decision.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

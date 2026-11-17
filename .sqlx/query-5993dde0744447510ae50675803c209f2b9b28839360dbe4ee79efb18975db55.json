@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO import_ids (entity, legacy_id, id, imported_at, written)\n         SELECT $1, u.key, u.id, now(), u.written::jsonb\n         FROM UNNEST($2::bigint[], $3::bigint[], $4::text[]) AS u (key, id, written)\n         ON CONFLICT (entity, legacy_id) DO UPDATE\n         SET id = EXCLUDED.id, imported_at = now(), written = EXCLUDED.written",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array",
+        "Int8Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5993dde0744447510ae50675803c209f2b9b28839360dbe4ee79efb18975db55"
+}

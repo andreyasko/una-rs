@@ -18,10 +18,16 @@
 //! form inputs, their pre-lists, labels and values, with each owner's
 //! choice of who sees a value (see `fields`). Polls, link previews and
 //! invitations come after the items they belong to (see `extras`). Photos, videos, files and albums bring their files
-//! from UNA's storage directory (see `media`). Not imported yet: the files
-//! of posts and profiles, notifications, pages
+//! from UNA's storage directory (see `media`). Notification settings come
+//! after profiles too: the site's defaults and each member's choices per
+//! kind and channel (see `notify`), and with the accounts their switches
+//! for notification emails and news; each follows UNA on later runs only
+//! until someone changes it in una-rs. Not imported yet: the files
+//! of posts and profiles, the notifications themselves (the list starts
+//! empty) and the wording of emails (edited templates are counted), pages
 //! and menus (the starting site stays), votes and favorites. Sessions never are: people
-//! sign in again, and their UNA password still works once.
+//! sign in again, and their UNA password still works once; push devices
+//! neither, which UNA doesn't keep.
 //!
 //! The source side uses runtime queries: the UNA schema isn't available to
 //! check them at compile time. Writes to una-rs are checked as usual.
@@ -31,6 +37,7 @@ mod extras;
 mod fields;
 pub mod map;
 mod media;
+pub mod notify;
 mod people;
 pub mod php;
 mod source;
@@ -84,6 +91,44 @@ pub struct Report {
     pub skipped_events: BTreeMap<String, u64>,
     /// Activities queued for fan-out into home feeds.
     pub queued_fan_outs: u64,
+    /// What the notification settings step found besides the rows it wrote
+    /// (`notification_default` and `notification_pref` in `entities`).
+    pub notification_settings: NotificationSettings,
+}
+
+/// What the notification settings step read of UNA's tables, and what of it
+/// isn't in una-rs after the import.
+#[derive(Debug, Default, Serialize)]
+pub struct NotificationSettings {
+    /// The source has no notifications module (no
+    /// `bx_notifications_settings`): there was nothing to import, and what
+    /// earlier runs brought is left as it is.
+    pub not_installed: bool,
+    /// Rows of `bx_notifications_settings` (one per handler, type and
+    /// delivery).
+    pub settings_read: u64,
+    /// Those no kind's channel takes, by reason.
+    pub settings_left_out: BTreeMap<&'static str, u64>,
+    /// Rows of `bx_notifications_settings2users`: members' own answers.
+    pub choices_read: u64,
+    /// Those that went into no profile's choice, by reason.
+    pub choices_left_out: BTreeMap<&'static str, u64>,
+    /// Settings una-rs has no kind for, by `unit/action/type`.
+    pub unmapped: BTreeMap<String, Unmapped>,
+    /// Email templates edited in UNA's Studio (`sys_email_templates` whose
+    /// subject or body is a custom string), to be worded again in una-rs.
+    pub edited_email_templates: u64,
+    /// The notifications module's own templates
+    /// (`bx_notifications_etemplates`), to be worded again too.
+    pub notification_templates: u64,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Unmapped {
+    /// Rows of `bx_notifications_settings`: one per delivery.
+    pub settings: u64,
+    /// Members' own choices about them.
+    pub overrides: u64,
 }
 
 impl Report {
@@ -133,6 +178,51 @@ impl fmt::Display for Report {
                 .map(|(t, n)| format!("{t}: {n}"))
                 .collect();
             writeln!(f, "timeline events of other modules: {}", events.join(", "))?;
+        }
+        let notify = &self.notification_settings;
+        if notify.not_installed {
+            writeln!(
+                f,
+                "notification settings: the source has no notifications module, none imported"
+            )?;
+        }
+        if notify.settings_read > 0 {
+            let reasons = |left_out: &BTreeMap<&'static str, u64>| {
+                let reasons: Vec<String> =
+                    left_out.iter().map(|(r, n)| format!("{r}: {n}")).collect();
+                if reasons.is_empty() {
+                    "none".to_owned()
+                } else {
+                    reasons.join(", ")
+                }
+            };
+            writeln!(
+                f,
+                "UNA's notification settings: {} read, left out: {}; members' choices: {} read, left out: {}",
+                notify.settings_read,
+                reasons(&notify.settings_left_out),
+                notify.choices_read,
+                reasons(&notify.choices_left_out),
+            )?;
+        }
+        if !notify.unmapped.is_empty() {
+            let unmapped: Vec<String> = notify
+                .unmapped
+                .iter()
+                .map(|(name, n)| format!("{name}: {} ({})", n.settings, n.overrides))
+                .collect();
+            writeln!(
+                f,
+                "notification settings without a una-rs kind, settings (members' choices): {}",
+                unmapped.join(", ")
+            )?;
+        }
+        if notify.edited_email_templates + notify.notification_templates > 0 {
+            writeln!(
+                f,
+                "email templates to word again in una-rs: {} edited in Studio, {} of the notifications module",
+                notify.edited_email_templates, notify.notification_templates
+            )?;
         }
         write!(
             f,
@@ -251,10 +341,17 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
         .max_connections(4)
         .connect(&options.source)
         .await?;
-    let rows = sqlx::query!("SELECT entity, legacy_id, id FROM import_ids")
-        .fetch_all(state.db().rw())
-        .await?;
+    // The ids steps refer to by entity. Rows of other kinds (profile field
+    // values' bookkeeping, a row per notification choice) are read by the
+    // steps that keep them, a batch at a time.
     let by_name: HashMap<&str, Entity> = Entity::ALL.iter().map(|e| (e.name(), *e)).collect();
+    let names: Vec<String> = Entity::ALL.iter().map(|e| e.name().to_owned()).collect();
+    let rows = sqlx::query!(
+        "SELECT entity, legacy_id, id FROM import_ids WHERE entity = ANY($1)",
+        &names
+    )
+    .fetch_all(state.db().rw())
+    .await?;
     let ids = rows
         .into_iter()
         .filter_map(|r| {
@@ -282,6 +379,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     people::accounts(&mut import).await?;
     people::profiles(&mut import).await?;
     fields::fields(&mut import).await?;
+    notify::settings(&mut import).await?;
     people::roles(&mut import).await?;
     people::graph(&mut import).await?;
     people::members(&mut import).await?;

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT entity, legacy_id, id FROM import_ids",
+  "query": "SELECT entity, legacy_id, id FROM import_ids WHERE entity = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,9 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "TextArray"
+      ]
     },
     "nullable": [
       false,
@@ -46,5 +48,5 @@
       false
     ]
   },
-  "hash": "0909955fcf5c7aec54dcd9a5105a07aab768d49d6c20798cc76b59101cd306f6"
+  "hash": "7cdf017d609e0778e67a4fcc25a74b95615a4858806022bb6834446f3081aa71"
 }

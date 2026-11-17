@@ -15,6 +15,11 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: a profile field limited to roles (`visible_to`) now binds its
+  owner too, as UNA's level limits do. An owner without one of the roles
+  no longer sees the field in `GET /profiles/{id}/info` or in the profile
+  forms, and a write of it is refused with `not_in_form`; sign-up doesn't
+  require it.
 - New: finding people and profiles by their fields. `GET /people` and
   `GET /search/profiles` take `where`, repeated for each condition (at
   most 8, all of which must hold), each `<field>:<op>:<value>`: `eq` for

@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO field_defs (id, form, name, type, list_key, rules, required, unique_values,\n                                              displays, visible_to, audience_default, audience_choosable,\n                                              searchable, position, module)\n                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, ($11::text)::audience, $12, false, $13, 'custom')\n                       RETURNING created_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "field_defs",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "field_type",
+            "kind": {
+              "Enum": [
+                "text",
+                "textarea",
+                "rich_text",
+                "number",
+                "date",
+                "datetime",
+                "boolean",
+                "select",
+                "radio",
+                "multi_select",
+                "checkboxes",
+                "range"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Jsonb",
+        "Bool",
+        "Bool",
+        "TextArray",
+        "TextArray",
+        "Text",
+        "Bool",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "af6043b12576ca0026a466d2fe783ecab4e5cd3b1dc2732a9fdf980de5c349cb"
+}

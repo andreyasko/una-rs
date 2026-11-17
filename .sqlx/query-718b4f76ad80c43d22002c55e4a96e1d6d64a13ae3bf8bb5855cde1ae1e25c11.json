@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO i18n_messages (locale, key, message, source) VALUES ($1, $2, $3, 'import')\n                 ON CONFLICT (locale, key) DO UPDATE SET message = EXCLUDED.message, updated_at = now()\n                 WHERE i18n_messages.source = 'import'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "718b4f76ad80c43d22002c55e4a96e1d6d64a13ae3bf8bb5855cde1ae1e25c11"
+}

@@ -4155,8 +4155,9 @@ export interface components {
             /** @description Where it appears; none: hidden. */
             displays: components["schemas"]["FieldDisplay"][];
             /**
-             * @description Roles that see it in profiles' information and on cards; none:
-             *     everyone who may see the value.
+             * @description Roles that see it, fill it in and find profiles by it, its owner
+             *     included, as UNA's level limits bind every viewer; none: everyone
+             *     who may see the value.
              */
             visible_to: string[];
             audience_default: components["schemas"]["FieldAudience"];

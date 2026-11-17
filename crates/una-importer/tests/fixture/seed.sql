@@ -367,3 +367,252 @@ INSERT INTO bx_timeline_links (id, profile_id, media_id, url, title, text, added
 
 INSERT INTO bx_timeline_links2events (id, event_id, link_id) VALUES
   (1, 4, 1);
+
+-- Profile fields: the person and organization forms as UNA's install
+-- makes them (a few of their own inputs, the standard fields), plus the
+-- site's own fields from Studio (`module = 'custom'`), their pre-lists,
+-- captions in English and Russian (una-rs serves only English), displays,
+-- owners' privacy choices and values.
+
+INSERT INTO sys_localization_keys (ID, IDCategory, `Key`) VALUES
+  (6, 0, '_Male'),
+  (7, 0, '_Female'),
+  (8, 0, '__New Zealand'),
+  (9, 0, '__Portugal'),
+  (10, 0, '_bx_orgs_cat_Agriculture'),
+  (11, 0, '_bx_orgs_cat_Financial'),
+  (12, 0, '_custom_hobby_hiking'),
+  (13, 0, '_custom_hobby_sailing'),
+  (14, 0, '_custom_hobby_chess'),
+  (15, 0, '_custom_hobby_knots'),
+  (16, 0, '_bx_persons_form_profile_input_gender'),
+  (17, 0, '_bx_persons_form_profile_input_birthday'),
+  (18, 0, '_bx_persons_form_profile_input_last_name'),
+  (19, 0, '_custom_input_hobbies'),
+  (20, 0, '_custom_input_hobbies_info'),
+  (21, 0, '_custom_input_sailing_since'),
+  (22, 0, '_custom_input_home_country'),
+  (23, 0, '_custom_input_favorite_hobby'),
+  (24, 0, '_custom_input_motto'),
+  (25, 0, '_custom_input_boat_length'),
+  (26, 0, '_custom_input_staff_notes'),
+  (27, 0, '_custom_input_story'),
+  (28, 0, '_bx_orgs_form_profile_input_org_cat'),
+  (29, 0, '_bx_orgs_form_profile_input_join_confirm'),
+  (30, 0, '_custom_input_founded'),
+  (31, 0, '_custom_input_website'),
+  (32, 0, '_custom_input_fleet_size'),
+  (33, 0, '_custom_input_newsletter'),
+  (34, 0, '_custom_input_org_motto'),
+  (35, 0, '_custom_input_club_rank'),
+  (36, 0, '_custom_input_sail_number'),
+  (37, 0, '_custom_input_last_regatta'),
+  (38, 0, '_custom_input_wind_range'),
+  (39, 0, '_custom_input_dues'),
+  (40, 0, '_custom_input_joined_club');
+
+INSERT INTO sys_localization_strings (IDKey, IDLanguage, `String`) VALUES
+  (6, 1, 'Man'), (6, 2, 'Мужчина'),
+  (7, 1, 'Woman'), (7, 2, 'Женщина'),
+  (8, 1, 'New Zealand'), (8, 2, 'Новая Зеландия'),
+  (9, 1, 'Portugal'), (9, 2, 'Португалия'),
+  (10, 1, 'Agriculture'), (10, 2, 'Сельское хозяйство'),
+  (11, 1, 'Financial'), (11, 2, 'Финансы'),
+  (12, 1, 'Hiking'), (12, 2, 'Походы'),
+  (13, 1, 'Sailing'), (13, 2, 'Парусный спорт'),
+  (14, 1, 'Chess'), (14, 2, 'Шахматы'),
+  (15, 1, 'Knots'), (15, 2, 'Узлы'),
+  (16, 1, 'Gender'), (16, 2, 'Пол'),
+  (17, 1, 'Birthday'), (17, 2, 'День рождения'),
+  (18, 1, 'Last Name'), (18, 2, 'Фамилия'),
+  (19, 1, 'Hobbies'), (19, 2, 'Увлечения'),
+  (20, 1, 'Pick any.'), (20, 2, 'Выберите любые.'),
+  (21, 1, 'Sailing since'), (21, 2, 'Под парусом с'),
+  (22, 1, 'Home country'), (22, 2, 'Страна'),
+  (23, 1, 'Favourite hobby'), (23, 2, 'Любимое увлечение'),
+  (24, 1, 'Motto'), (24, 2, 'Девиз'),
+  (25, 1, 'Boat length (m)'), (25, 2, 'Длина лодки (м)'),
+  (26, 1, 'Staff notes'), (26, 2, 'Заметки модераторов'),
+  (27, 1, 'Story'), (27, 2, 'История'),
+  (28, 1, 'Category'), (28, 2, 'Категория'),
+  (29, 1, 'Approval required to join'), (29, 2, 'Вступление по одобрению'),
+  (30, 1, 'Founded'), (30, 2, 'Основана'),
+  (31, 1, 'Website'), (31, 2, 'Сайт'),
+  (32, 1, 'Fleet size'), (32, 2, 'Размер флота'),
+  (33, 1, 'Sends a newsletter'), (33, 2, 'Рассылка'),
+  (34, 1, 'Company motto'), (34, 2, 'Девиз компании'),
+  (35, 1, 'Club rank'), (35, 2, 'Звание в клубе'),
+  (36, 1, 'Sail number'), (36, 2, 'Номер на парусе'),
+  (37, 1, 'Last regatta'), (37, 2, 'Последняя регата'),
+  (38, 1, 'Wind range (knots)'), (38, 2, 'Ветер (узлы)'),
+  (39, 1, 'Club dues'), (39, 2, 'Взносы'),
+  (40, 1, 'Joined the club'), (40, 2, 'В клубе с');
+
+-- `Hull Types` is a key una-rs can't hold (a space), so the list and the
+-- field drawing from it are skipped.
+INSERT INTO sys_form_pre_lists (id, module, `key`, title, use_for_sets, extendable) VALUES
+  (1, 'system', 'Sex', '_adm_form_txt_pre_lists_sex', 1, 1),
+  (2, 'system', 'Country', '_adm_form_txt_pre_lists_country', 0, 1),
+  (3, 'bx_organizations', 'bx_organizations_cats', '_bx_orgs_pre_lists_cats', 0, 1),
+  (4, 'custom', 'Hobbies', '_custom_pre_lists_hobbies', 1, 1),
+  (5, 'custom', 'Hull Types', '_custom_pre_lists_hulls', 0, 1);
+
+INSERT INTO sys_form_pre_values (id, `Key`, Value, `Order`, LKey) VALUES
+  (7, 'Sex', '', 1, '_sys_not_specified'),
+  (8, 'Sex', '1', 2, '_Male'),
+  (9, 'Sex', '2', 3, '_Female'),
+  (10, 'Country', 'NZ', 1, '__New Zealand'),
+  (11, 'Country', 'PT', 2, '__Portugal'),
+  (12, 'bx_organizations_cats', '', 0, '_sys_please_select'),
+  (13, 'bx_organizations_cats', '1', 1, '_bx_orgs_cat_Agriculture'),
+  (14, 'bx_organizations_cats', '2', 2, '_bx_orgs_cat_Financial'),
+  (15, 'Hobbies', '1', 1, '_custom_hobby_hiking'),
+  (16, 'Hobbies', '2', 2, '_custom_hobby_sailing'),
+  (17, 'Hobbies', '3', 3, '_custom_hobby_chess'),
+  (18, 'Hobbies', '4', 4, '_custom_hobby_knots'),
+  (19, 'Hull Types', '1', 1, '_custom_hull_mono');
+
+-- Inputs 1 to 6 and 30, 33 are the modules' own, kept elsewhere or not
+-- needed; 7 to 9, 31 and 32 are the standard fields. Of the site's own,
+-- 17 to 19 have no una-rs type, 20 is a header and 21 draws from the list
+-- una-rs can't hold. Hobbies (a set) and the fleet size let their owners
+-- choose who sees them; staff notes are shown to moderators and
+-- administrators only (levels 7 and 8, mask 192), and the club rank is
+-- edited by them only; the website and sail number are unique. The
+-- organization's motto has the name of a person's field.
+-- A last regatta is a date and time stored as a timestamp, the wind range a
+-- double range, dues a price, and joining the club a `DateUtc` date.
+INSERT INTO sys_form_inputs (id, object, module, name, `values`, type, caption_system, caption, info, required, `unique`, html, privacy, checker_func, checker_params, db_pass) VALUES
+  (1, 'bx_person', 'bx_persons', 'allow_view_to', '', 'custom', '_bx_persons_form_profile_input_sys_allow_view_to', '', '', 0, 0, 0, 0, '', '', ''),
+  (2, 'bx_person', 'bx_persons', 'fullname', '', 'text', '', '_bx_persons_form_profile_input_fullname', '', 1, 0, 0, 0, 'ProfileName', '', 'Xss'),
+  (3, 'bx_person', 'bx_persons', 'description', '', 'textarea', '', '_bx_persons_form_profile_input_desc', '', 0, 0, 1, 0, '', '', 'XssHtml'),
+  (4, 'bx_person', 'bx_persons', 'picture', '', 'files', '', '_bx_persons_form_profile_input_picture', '', 0, 0, 0, 0, '', '', ''),
+  (5, 'bx_person', 'bx_persons', 'location', '', 'location', '', '_sys_form_input_location', '', 0, 0, 0, 0, '', '', ''),
+  (6, 'bx_person', 'bx_persons', 'do_submit', '', 'submit', '', '', '', 0, 0, 0, 0, '', '', ''),
+  (7, 'bx_person', 'bx_persons', 'gender', '#!Sex', 'select', '', '_bx_persons_form_profile_input_gender', '', 0, 0, 0, 0, '', '', 'Xss'),
+  (8, 'bx_person', 'bx_persons', 'birthday', '', 'datepicker', '', '_bx_persons_form_profile_input_birthday', '', 1, 0, 0, 0, 'date_range', 'a:3:{s:3:"min";i:18;s:3:"max";i:99;s:8:"required";b:0;}', 'Date'),
+  (9, 'bx_person', 'bx_persons', 'last_name', '', 'text', '', '_bx_persons_form_profile_input_last_name', '', 1, 0, 0, 0, '', '', 'Xss'),
+  (10, 'bx_person', 'custom', 'hobbies', '#!Hobbies', 'checkbox_set', '', '_custom_input_hobbies', '_custom_input_hobbies_info', 0, 0, 0, 1, '', '', 'Set'),
+  (11, 'bx_person', 'custom', 'sailing_since', '', 'datepicker', '', '_custom_input_sailing_since', '', 0, 0, 0, 0, '', '', 'DateTs'),
+  (12, 'bx_person', 'custom', 'home_country', '#!Country', 'select', '', '_custom_input_home_country', '', 0, 0, 0, 0, '', '', 'Xss'),
+  (13, 'bx_person', 'custom', 'favorite_hobby', '#!Hobbies', 'select', '', '_custom_input_favorite_hobby', '', 0, 0, 0, 0, '', '', 'Xss'),
+  (14, 'bx_person', 'custom', 'motto', '', 'text', '', '_custom_input_motto', '', 0, 0, 0, 0, 'length', 'a:2:{s:3:"min";i:2;s:3:"max";i:60;}', 'Xss'),
+  (15, 'bx_person', 'custom', 'boat_length', '', 'number', '', '_custom_input_boat_length', '', 0, 0, 0, 0, '', '', 'Int'),
+  (16, 'bx_person', 'custom', 'staff_notes', '', 'textarea', '', '_custom_input_staff_notes', '', 0, 0, 0, 0, '', '', 'XssMultiline'),
+  (17, 'bx_person', 'custom', 'home_port', '', 'location', '', '_custom_input_home_port', '', 0, 0, 0, 0, '', '', ''),
+  (18, 'bx_person', 'custom', 'logbook', '', 'files', '', '_custom_input_logbook', '', 0, 0, 0, 0, '', '', ''),
+  (19, 'bx_person', 'custom', 'crew', 'bx_person_crew', 'nested_form', '', '_custom_input_crew', '', 0, 0, 0, 0, '', '', ''),
+  (20, 'bx_person', 'custom', 'about_boat', '', 'block_header', '', '_custom_input_about_boat', '', 0, 0, 0, 0, '', '', ''),
+  (21, 'bx_person', 'custom', 'hull', '#!Hull Types', 'select', '', '_custom_input_hull', '', 0, 0, 0, 0, '', '', 'Xss'),
+  (22, 'bx_person', 'custom', 'story', '', 'textarea', '', '_custom_input_story', '', 0, 0, 2, 0, '', '', 'XssHtml'),
+  (30, 'bx_organization', 'bx_organizations', 'org_name', '', 'text', '', '_bx_orgs_form_profile_input_org_name', '', 1, 0, 0, 0, 'ProfileName', '', 'Xss'),
+  (31, 'bx_organization', 'bx_organizations', 'org_cat', '#!bx_organizations_cats', 'select', '', '_bx_orgs_form_profile_input_org_cat', '', 1, 0, 0, 0, 'avail', '', 'Xss'),
+  (32, 'bx_organization', 'bx_organizations', 'join_confirmation', '', 'switcher', '', '_bx_orgs_form_profile_input_join_confirm', '', 0, 0, 0, 0, '', '', 'Xss'),
+  (33, 'bx_organization', 'bx_organizations', 'location', '', 'location', '', '_sys_form_input_location', '', 0, 0, 0, 0, '', '', ''),
+  (34, 'bx_organization', 'custom', 'founded', '', 'datepicker', '', '_custom_input_founded', '', 0, 0, 0, 0, '', '', 'Date'),
+  (35, 'bx_organization', 'custom', 'website', '', 'text', '', '_custom_input_website', '', 0, 1, 0, 0, '', '', 'Xss'),
+  (36, 'bx_organization', 'custom', 'fleet_size', '', 'number', '', '_custom_input_fleet_size', '', 0, 0, 0, 1, '', '', 'Int'),
+  (37, 'bx_organization', 'custom', 'newsletter', '', 'checkbox', '', '_custom_input_newsletter', '', 0, 0, 0, 0, '', '', 'Int'),
+  (38, 'bx_organization', 'custom', 'motto', '', 'text', '', '_custom_input_org_motto', '', 0, 0, 0, 0, '', '', 'Xss'),
+  (23, 'bx_person', 'custom', 'club_rank', '', 'text', '', '_custom_input_club_rank', '', 0, 0, 0, 0, '', '', 'Xss'),
+  (24, 'bx_person', 'custom', 'sail_number', '', 'text', '', '_custom_input_sail_number', '', 0, 1, 0, 0, '', '', 'Xss'),
+  (25, 'bx_person', 'custom', 'last_regatta', '', 'datetime', '', '_custom_input_last_regatta', '', 0, 0, 0, 0, '', '', 'DateTimeTs'),
+  (26, 'bx_person', 'custom', 'wind_range', '', 'doublerange', '', '_custom_input_wind_range', '', 0, 0, 0, 0, '', '', 'Xss'),
+  (27, 'bx_person', 'custom', 'dues', '', 'price', '', '_custom_input_dues', '', 0, 0, 0, 0, '', '', 'Float'),
+  (28, 'bx_person', 'custom', 'joined_club', '', 'datepicker', '', '_custom_input_joined_club', '', 0, 0, 0, 0, '', '', 'DateUtc');
+
+INSERT INTO sys_form_display_inputs (display_name, input_name, visible_for_levels, active, `order`) VALUES
+  ('bx_person_add', 'picture', 2147483647, 1, 1),
+  ('bx_person_add', 'gender', 2147483647, 1, 2),
+  ('bx_person_add', 'birthday', 2147483647, 1, 3),
+  ('bx_person_add', 'fullname', 2147483647, 1, 4),
+  ('bx_person_add', 'last_name', 2147483647, 0, 5),
+  ('bx_person_add', 'hobbies', 2147483647, 1, 10),
+  ('bx_person_add', 'home_country', 2147483647, 1, 12),
+  ('bx_person_add', 'motto', 2147483647, 1, 14),
+  ('bx_person_add', 'do_submit', 2147483647, 1, 30),
+  ('bx_person_edit', 'gender', 2147483647, 1, 2),
+  ('bx_person_edit', 'birthday', 2147483647, 1, 3),
+  ('bx_person_edit', 'last_name', 2147483647, 0, 5),
+  ('bx_person_edit', 'hobbies', 2147483647, 1, 10),
+  ('bx_person_edit', 'sailing_since', 2147483647, 1, 11),
+  ('bx_person_edit', 'home_country', 2147483647, 1, 12),
+  ('bx_person_edit', 'favorite_hobby', 2147483647, 1, 13),
+  ('bx_person_edit', 'motto', 2147483647, 1, 14),
+  ('bx_person_edit', 'boat_length', 2147483647, 1, 15),
+  ('bx_person_edit', 'staff_notes', 2147483647, 1, 16),
+  ('bx_person_edit', 'story', 2147483647, 1, 17),
+  ('bx_person_view', 'gender', 2147483647, 1, 1),
+  ('bx_person_view', 'birthday', 2147483647, 1, 2),
+  ('bx_person_view', 'last_name', 2147483647, 0, 4),
+  ('bx_person_view', 'hobbies', 2147483647, 1, 10),
+  ('bx_person_view', 'sailing_since', 2147483647, 1, 11),
+  ('bx_person_view', 'home_country', 2147483647, 1, 12),
+  ('bx_person_view', 'favorite_hobby', 2147483647, 1, 13),
+  ('bx_person_view', 'motto', 2147483647, 1, 14),
+  ('bx_person_view', 'boat_length', 2147483647, 1, 15),
+  ('bx_person_view', 'staff_notes', 192, 1, 16),
+  ('bx_person_view_full', 'staff_notes', 192, 1, 16),
+  ('bx_person_view_full', 'story', 2147483647, 1, 17),
+  ('bx_organization_add', 'org_name', 2147483647, 1, 3),
+  ('bx_organization_add', 'org_cat', 2147483647, 1, 4),
+  ('bx_organization_add', 'join_confirmation', 2147483647, 1, 7),
+  ('bx_organization_add', 'website', 2147483647, 1, 8),
+  ('bx_organization_edit', 'org_cat', 2147483647, 1, 3),
+  ('bx_organization_edit', 'join_confirmation', 2147483647, 1, 6),
+  ('bx_organization_edit', 'founded', 2147483647, 1, 7),
+  ('bx_organization_edit', 'website', 2147483647, 1, 8),
+  ('bx_organization_edit', 'fleet_size', 2147483647, 1, 9),
+  ('bx_organization_edit', 'newsletter', 2147483647, 1, 10),
+  ('bx_organization_view', 'org_cat', 2147483647, 1, 2),
+  ('bx_organization_view', 'founded', 2147483647, 1, 7),
+  ('bx_organization_view', 'website', 2147483647, 1, 8),
+  ('bx_organization_view', 'fleet_size', 2147483647, 1, 9),
+  ('bx_organization_edit', 'motto', 2147483647, 1, 11),
+  ('bx_organization_view', 'motto', 2147483647, 1, 11),
+  ('bx_person_edit', 'club_rank', 192, 1, 18),
+  ('bx_person_view', 'club_rank', 2147483647, 1, 18),
+  ('bx_person_edit', 'sail_number', 2147483647, 1, 19),
+  ('bx_person_view', 'sail_number', 2147483647, 1, 19),
+  ('bx_person_edit', 'last_regatta', 2147483647, 1, 20),
+  ('bx_person_view', 'last_regatta', 2147483647, 1, 20),
+  ('bx_person_edit', 'wind_range', 2147483647, 1, 21),
+  ('bx_person_view', 'wind_range', 2147483647, 1, 21),
+  ('bx_person_edit', 'dues', 2147483647, 1, 22),
+  ('bx_person_view', 'dues', 2147483647, 1, 22),
+  ('bx_person_edit', 'joined_club', 2147483647, 1, 23),
+  ('bx_person_view', 'joined_club', 2147483647, 1, 23);
+
+-- Values. Ada: a set of two hobbies (bits 1 and 2) she shows to friends,
+-- sailing since 1 June 2015 as a timestamp, and the rest. Brook, whose
+-- profile only friends see: two hobbies he shows to selected friends (6),
+-- which una-rs can't express, a favourite hobby the list doesn't have
+-- (skipped), and a gender and birthday of fields public to all (skipped,
+-- his profile being narrower). Cyrus: a hobby the list has and one it
+-- doesn't (bit 6), a sail number Ada already has (case aside, so taken) and
+-- a wind range with a negative end. Eli's profile is private: his motto
+-- (public to all) is skipped and his hobby, his to choose, private. Flo's
+-- birthday is under the birthday's 18 years (skipped). Ghost is never
+-- imported.
+UPDATE bx_persons_data SET gender = '2', birthday = '1990-04-12', last_name = 'Quill', hobbies = 3,
+  sailing_since = 1433116800, home_country = 'NZ', favorite_hobby = '2', motto = 'Fair winds',
+  boat_length = 9, staff_notes = 'Paid dues in cash.', story = '<p>Built a <b>dinghy</b>.</p>',
+  club_rank = 'Bosun', sail_number = 'NZL 42', last_regatta = 1700000000, wind_range = '12-25',
+  dues = 12.5, joined_club = 1582934400
+  WHERE id = 1;
+UPDATE bx_persons_data SET gender = '1', birthday = '1985-09-30', hobbies = 12, favorite_hobby = '9',
+  allow_view_to = '5' WHERE id = 2;
+UPDATE bx_persons_data SET motto = 'Steady as she goes', hobbies = 33, sail_number = 'nzl 42',
+  wind_range = '-5-10' WHERE id = 3;
+UPDATE bx_persons_data SET motto = 'Quiet waters', hobbies = 1, allow_view_to = '2' WHERE id = 5;
+UPDATE bx_persons_data SET motto = 'Boo' WHERE id = 6;
+UPDATE bx_persons_data SET birthday = '2016-01-01' WHERE id = 7;
+UPDATE bx_organizations_data SET org_cat = 2, join_confirmation = 1, founded = '2001-03-15',
+  website = 'https://quill.example', fleet_size = 4, newsletter = 1, motto = 'Charts for all' WHERE id = 1;
+
+-- The owners' choices: Ada's hobbies for friends, Brook's for selected
+-- friends, the organization's fleet size for members.
+INSERT INTO sys_form_inputs_privacy (input_id, author_id, allow_view_to) VALUES
+  (10, 1, '5'),
+  (10, 2, '6'),
+  (36, 7, '4');

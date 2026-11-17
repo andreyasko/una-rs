@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT legacy_id, id, written FROM import_ids WHERE entity = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "legacy_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "import_ids",
+            "name": "legacy_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "import_ids",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "written",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "import_ids",
+            "name": "written"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "93528a2cc9296b2c7bba7a884e93ca08067885728c05ed7ffbee5401696d0fe8"
+}

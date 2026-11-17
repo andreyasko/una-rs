@@ -194,19 +194,18 @@ impl Relation {
         }
     }
 
-    /// Whether the viewer sees fields limited to some roles whatever they
-    /// hold, as the owner and staff do.
+    /// Whether the viewer is told each value's audience, as the owner and
+    /// staff are.
     pub(crate) fn sees_every_field(self) -> bool {
         matches!(self, Self::Owner | Self::Staff)
     }
 
     /// Whether the viewer, holding `roles`, sees `stored`'s value: the
-    /// field's role limit and the value's audience both let them.
+    /// field's role limit and the value's audience both let them. The role
+    /// limit binds the owner too, as UNA's level masks do (a field for staff
+    /// isn't its owner's to read); staff with `fields.view_hidden` pass it.
     pub(crate) fn sees_value(self, roles: &RoleSet, stored: &Stored<'_>) -> bool {
-        let def = stored.def;
-        let limited = !self.sees_every_field()
-            && !def.visible_to.is_empty()
-            && !def.visible_to.iter().any(|role| roles.contains(role));
+        let limited = self != Self::Staff && !stored.def.open_to(roles);
         !limited && self.sees(stored.audience)
     }
 }

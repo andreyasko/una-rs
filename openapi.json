@@ -23446,7 +23446,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Roles that see it in profiles' information and on cards; none:\neveryone who may see the value."
+            "description": "Roles that see it, fill it in and find profiles by it, its owner\nincluded, as UNA's level limits bind every viewer; none: everyone\nwho may see the value."
           },
           "audience_default": {
             "$ref": "#/components/schemas/FieldAudience"

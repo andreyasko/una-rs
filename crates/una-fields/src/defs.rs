@@ -227,6 +227,13 @@ pub struct FieldRules {
 }
 
 impl FieldRules {
+    /// Whether a field of `field_type` can have these rules, and why not:
+    /// the check the admin API and the server's snapshot make, for rules
+    /// that come from elsewhere (the importer).
+    pub fn check(&self, field_type: FieldType) -> Result<(), String> {
+        self.compile(field_type).map(|_| ())
+    }
+
     /// Whether `field_type` can have these rules; the compiled pattern if
     /// they have one.
     pub(crate) fn compile(&self, field_type: FieldType) -> Result<Option<Regex>, String> {
@@ -346,7 +353,8 @@ pub struct FieldDef {
     pub required: bool,
     pub unique: bool,
     pub displays: Vec<FieldDisplay>,
-    /// Roles that see it in info and on cards; none: everyone.
+    /// Roles that see it, in info, on cards and in forms (owners too);
+    /// none: everyone.
     pub visible_to: Vec<String>,
     pub audience_default: FieldAudience,
     pub audience_choosable: bool,
@@ -358,6 +366,15 @@ pub struct FieldDef {
 impl FieldDef {
     pub fn shown_in(&self, display: FieldDisplay) -> bool {
         self.displays.contains(&display)
+    }
+
+    /// Whether someone holding `roles` may have the field at all: a field
+    /// limited to some roles (`visible_to`) is shown, offered in forms and
+    /// written only for holders of one of them, its owner included, as
+    /// UNA's level masks bind every viewer. Staff with
+    /// `fields.view_hidden` pass whatever their roles; callers say so.
+    pub fn open_to(&self, roles: &una_acl::RoleSet) -> bool {
+        self.visible_to.is_empty() || self.visible_to.iter().any(|r| roles.contains(r))
     }
 
     /// The audience a value with `stored` has now. Where its owner may
@@ -439,8 +456,9 @@ impl Definitions {
     }
 
     /// Reads every definition and list again, from the primary so a change
-    /// just announced is there.
-    pub(crate) async fn reload(&self, db: &Db) -> anyhow::Result<()> {
+    /// just announced is there. The change listener calls it; so does the
+    /// importer after writing definitions, as it runs without one.
+    pub async fn reload(&self, db: &Db) -> anyhow::Result<()> {
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Id", form AS "form!", name AS "name!", type AS "field_type!: FieldType",
                       list_key, rules AS "rules!", required AS "required!", unique_values AS "unique!",

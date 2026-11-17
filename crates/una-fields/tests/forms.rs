@@ -484,6 +484,8 @@ async fn staff_get_only_the_values_they_may_see_in_the_edit_form(pool: PgPool) {
     .unwrap();
     app.sync().await;
     let ana = app.member("ana").await;
+    // The club is for premium members, its owner too.
+    app.grant(&ana, "premium").await;
     let text = |field: &str, value: &str| json!({ "field": field, "value": { "type": "text", "value": value } });
     let mut city = text("city", "Lyon");
     city["audience"] = json!("friends");

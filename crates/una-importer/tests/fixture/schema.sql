@@ -414,6 +414,11 @@ CREATE TABLE `bx_organizations_data` (
   `allow_contact_to` varchar(16) NOT NULL DEFAULT '3',
   `status` enum('active','awaiting','hidden') NOT NULL DEFAULT 'active',
   `settings` text NOT NULL,
+  `founded` date DEFAULT NULL,
+  `website` varchar(255) NOT NULL DEFAULT '',
+  `fleet_size` int(11) NOT NULL DEFAULT 0,
+  `newsletter` int(11) NOT NULL DEFAULT 0,
+  `motto` varchar(255) NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
   FULLTEXT KEY `search_fields` (`org_name`,`org_desc`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -450,6 +455,22 @@ CREATE TABLE `bx_persons_data` (
   `allow_post_to` varchar(16) NOT NULL DEFAULT '5',
   `allow_contact_to` varchar(16) NOT NULL DEFAULT '3',
   `settings` text NOT NULL,
+  `hobbies` bigint(20) NOT NULL DEFAULT 0,
+  `sailing_since` int(11) NOT NULL DEFAULT 0,
+  `home_country` varchar(255) NOT NULL DEFAULT '',
+  `favorite_hobby` varchar(255) NOT NULL DEFAULT '',
+  `motto` varchar(255) NOT NULL DEFAULT '',
+  `boat_length` int(11) NOT NULL DEFAULT 0,
+  `staff_notes` text NOT NULL,
+  `story` text NOT NULL,
+  `home_port` text NOT NULL,
+  `hull` varchar(255) NOT NULL DEFAULT '',
+  `club_rank` varchar(255) NOT NULL DEFAULT '',
+  `sail_number` varchar(255) NOT NULL DEFAULT '',
+  `last_regatta` int(11) NOT NULL DEFAULT 0,
+  `wind_range` varchar(255) NOT NULL DEFAULT '',
+  `dues` float NOT NULL DEFAULT 0,
+  `joined_club` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   FULLTEXT KEY `search_fields` (`fullname`,`description`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -861,6 +882,68 @@ CREATE TABLE `sys_acl_levels_members` (
   `State` varchar(16) NOT NULL DEFAULT '',
   `TransactionID` varchar(16) NOT NULL DEFAULT '',
   PRIMARY KEY (`IDMember`,`IDLevel`,`DateStarts`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_form_display_inputs` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `display_name` varchar(64) NOT NULL,
+  `input_name` varchar(32) NOT NULL,
+  `visible_for_levels` int(11) NOT NULL DEFAULT 2147483647,
+  `active` tinyint(4) NOT NULL DEFAULT 0,
+  `order` int(11) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `display_input` (`display_name`,`input_name`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_form_inputs` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `object` varchar(64) NOT NULL,
+  `module` varchar(32) NOT NULL,
+  `name` varchar(255) NOT NULL,
+  `value` varchar(255) NOT NULL,
+  `values` text NOT NULL,
+  `checked` tinyint(4) NOT NULL DEFAULT 0,
+  `type` varchar(32) NOT NULL,
+  `caption_system` varchar(255) NOT NULL,
+  `caption` varchar(255) NOT NULL,
+  `info` varchar(255) NOT NULL,
+  `help` varchar(255) NOT NULL,
+  `area_label` varchar(255) NOT NULL DEFAULT '',
+  `icon` text NOT NULL,
+  `required` tinyint(4) NOT NULL DEFAULT 0,
+  `unique` tinyint(4) NOT NULL DEFAULT 0,
+  `collapsed` tinyint(4) NOT NULL DEFAULT 0,
+  `html` tinyint(4) NOT NULL DEFAULT 0,
+  `privacy` tinyint(4) NOT NULL DEFAULT 0,
+  `rateable` varchar(32) NOT NULL DEFAULT '',
+  `attrs` text NOT NULL,
+  `attrs_tr` text NOT NULL,
+  `attrs_wrapper` text NOT NULL,
+  `checker_func` varchar(32) NOT NULL,
+  `checker_params` text NOT NULL,
+  `checker_error` varchar(255) NOT NULL,
+  `db_pass` varchar(32) NOT NULL,
+  `db_params` text NOT NULL,
+  `editable` tinyint(4) NOT NULL DEFAULT 1,
+  `deletable` tinyint(4) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `display_name` (`object`(64),`name`(127))
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_form_inputs_privacy` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `input_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `author_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `allow_view_to` varchar(16) NOT NULL DEFAULT '3',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `input` (`input_id`,`author_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_form_pre_lists` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `module` varchar(32) NOT NULL DEFAULT '',
+  `key` varchar(255) NOT NULL DEFAULT '',
+  `title` varchar(255) NOT NULL DEFAULT '',
+  `use_for_sets` tinyint(4) unsigned NOT NULL DEFAULT 1,
+  `extendable` tinyint(4) unsigned NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `key` (`key`(191))
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `sys_form_pre_values` (
   `id` int(11) NOT NULL AUTO_INCREMENT,

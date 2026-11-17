@@ -17,7 +17,10 @@
 //!   worked out from the viewer's relation to the owner. A value's audience
 //!   is the one stored with it only while its owner may choose; otherwise
 //!   it is the field's default as the definition says now
-//!   ([`FieldDef::audience_of`]).
+//!   ([`FieldDef::audience_of`]). A field limited to some roles
+//!   (`visible_to`) is read, offered in forms and written only by holders
+//!   of one of them, its owner included, as UNA's level masks bind every
+//!   viewer ([`FieldDef::open_to`]); staff with `fields.view_hidden` pass.
 //! - People and profiles are found by their fields (`where` on
 //!   `GET /people` and `GET /search/profiles`, `filter`): the conditions
 //!   are resolved against the definitions in memory into arrays identity's
@@ -41,6 +44,13 @@
 //!   converted (a change they wouldn't fit is refused), standard fields
 //!   may be hidden but not deleted, and a deleted field is a tombstone
 //!   whose values a job removes in batches before the definition goes.
+//! - `una import` brings UNA's fields (`una-importer`'s `fields`): its
+//!   standard inputs onto the seeded definitions, the site's own as custom
+//!   ones, their pre-lists, captions and values, each value checked by
+//!   [`check_value`] as a profile write checks it. Definitions an admin made
+//!   or changed here are left as they are. Not imported: location, file and
+//!   nested-form inputs, UNA's search forms and checkers other than lengths
+//!   and ages.
 //! - The profile forms (`identity.register`, `identity.new_profile`,
 //!   `identity.profile`) gain the fields when they are served, with the
 //!   profile's values and audiences in the edit form: all of them for its
@@ -60,7 +70,10 @@ use una_kernel::{
     AppState, BlockSpec, ItemParams, Manifest, Module, PermissionSpec, Registrar, roles,
 };
 
-pub use admin::{MAX_LIST_VALUES, MAX_LISTS};
+pub use admin::{
+    MAX_HELP_CHARS, MAX_LABEL_CHARS, MAX_LIST_VALUES, MAX_LISTS, tombstone, valid_list_key,
+    valid_name as valid_field_name, valid_value as valid_list_value,
+};
 pub use api::{FieldChoice, ProfileField};
 pub use defs::{
     Definitions, FieldDef, FieldDisplay, FieldForm, FieldRules, FieldType, ListValues, MAX_CHOICES,
@@ -68,6 +81,7 @@ pub use defs::{
 };
 pub use filter::{MAX_ANY_VALUES, MAX_EQ_TEXT_BYTES};
 pub use read::{InfoField, ProfileInfo};
+pub use values::{Cell as StoredCell, Stored as StoredValue, check_value};
 
 pub mod permissions {
     /// Choosing who sees one's own field values, UNA's "set form fields privacy".

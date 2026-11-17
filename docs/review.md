@@ -40,7 +40,7 @@ Now at **0.6**, tagged `v0.6.0`, with Phase 4 under way; the scores below are in
 | Aspect | Score | One line |
 |---|---|---|
 | Parity: stock UNA install | 7/10 | The fourteen stock modules are mostly there |
-| Parity: what NEO client sites run | 5.5/10 | About 60%: custom profile fields (definitions, values with an audience each, the info block, forms) and notification preferences, emails and push (APNs, FCM, OneSignal, Web Push) are in; payments and import of fields are missing |
+| Parity: what NEO client sites run | 5.5/10 | About 60%: custom profile fields (definitions, values with an audience each, the info block, forms) and notification preferences, emails and push (APNs, FCM, OneSignal, Web Push) are in; payments are missing, and profiles have no privacy of their own |
 | Parity: full 95-module catalogue | 2/10 | About 20%; much of the rest is legacy or not planned |
 | Structure | 8/10 | Clean crate graph, one kernel, files split by concern, the long handlers over service functions; services not yet shared with jobs |
 | No duplicated systems | 8/10 | Kinds share their rules, listing, page loader, attachments, published event and helpers |
@@ -649,7 +649,10 @@ The whole plan:
 
 In blocker order: custom fields with a forms builder and their import; email
 and push notifications with preferences; language overrides, Polyglot and
-more locales; the importer's holes; privacy lists; social and OIDC sign-in;
+more locales; the importer's holes; privacy lists and profile privacy (UNA's
+`allow_view_to` on a person or organization, which una-rs doesn't have:
+private UNA profiles import as visible; F7 keeps only their field values
+back); social and OIDC sign-in;
 messenger completion; the rich editor; sitemap, page meta and redirects from
 UNA URLs; payments and paid levels; outbound webhooks. Then a pilot cutover of
 one real client site with a full runbook.
@@ -679,8 +682,15 @@ labels per language, displays, roles and audiences, with deletes purged by
 a batched job. F6 (17 November): people and profile search filtered by
 field (eq, any, range, age), matching only values a stranger may see by
 the field's definition as it is now, in one statement per page with a
-bounded scan (short pages carry a cursor). Next: F7 (import of fields),
-N7 and N8 (messages, import of settings).
+bounded scan (short pages carry a cursor). F7 (17 November): the importer
+brings UNA's profile fields: standard inputs onto the seeded definitions,
+the site's own as custom ones, with pre-lists, displays, level limits,
+privacy (bounded by the profile's own), labels and values checked as
+profile writes check them; a re-run changes nothing, `--full` removes
+values the source lost, and what an admin made, changed or deleted in
+una-rs is left alone, tracked by what the importer last wrote. A field
+limited to some roles now binds its owner too. Next: N7 and N8 (messages,
+import of settings).
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

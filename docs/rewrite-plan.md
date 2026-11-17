@@ -268,7 +268,7 @@ Each module crate implements `trait Module`, which declares:
 - Order:
   1. languages and settings for the ported modules
   2. accounts (legacy hash kept as `una_legacy`)
-  3. profiles
+  3. profiles, then their fields: the person and organization forms' inputs as definitions (standard ones onto the seeded fields), pre-lists, captions as labels, values and per-value privacy
   4. roles and memberships
   5. follows, friends and blocks
   6. media (storage keys reused, so files aren't copied when the bucket is shared)

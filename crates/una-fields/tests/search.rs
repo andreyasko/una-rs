@@ -1374,6 +1374,8 @@ async fn search_keeps_roles_audiences_and_kinds(pool: PgPool) {
     let mo = app.member("seek_mo").await;
     let bea = app.member("seek_bea").await;
     app.grant(&mo, "moderator").await;
+    // A field for moderators is written by one, its owner too.
+    app.grant(&ana, "moderator").await;
     set(
         &app,
         &ana,

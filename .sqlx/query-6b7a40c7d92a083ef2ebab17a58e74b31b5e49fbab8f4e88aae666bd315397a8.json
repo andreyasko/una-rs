@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT list_key, value FROM field_list_values WHERE list_key = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "list_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_list_values",
+            "name": "list_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "field_list_values",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6b7a40c7d92a083ef2ebab17a58e74b31b5e49fbab8f4e88aae666bd315397a8"
+}

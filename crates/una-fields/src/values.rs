@@ -41,7 +41,10 @@ impl ProfileFieldsHook for Hook {
     ) -> una_core::Result<Box<dyn FieldsSave>> {
         let snapshot = state.ext::<Definitions>().current();
         let today = state.clock().now().date_naive();
-        let checked = check(&snapshot, write, today, errors);
+        let staff = state
+            .ext::<Acl>()
+            .allows(write.roles, permissions::VIEW_HIDDEN);
+        let checked = check(&snapshot, write, staff, today, errors);
         if checked.chooses_audience {
             state
                 .ext::<Acl>()
@@ -70,9 +73,12 @@ struct Checked {
     chooses_audience: bool,
 }
 
+/// `staff`: the writer holds `fields.view_hidden`, and may write fields
+/// limited to roles they don't hold.
 fn check(
     snapshot: &Snapshot,
     write: &FieldsWrite<'_>,
+    staff: bool,
     today: NaiveDate,
     errors: &mut Vec<FieldError>,
 ) -> Checked {
@@ -120,7 +126,9 @@ fn check(
             continue;
         }
         let path = format!("fields.{}", def.name);
-        if !def.shown_in(display) {
+        // A field limited to roles the writer doesn't hold isn't in their
+        // form, the profile's owner's included.
+        if !def.shown_in(display) || !(staff || def.open_to(write.roles)) {
             errors.push(FieldError::new(
                 &path,
                 "not_in_form",
@@ -187,6 +195,7 @@ fn check(
         for def in snapshot.fields(form) {
             if def.required
                 && def.shown_in(FieldDisplay::Signup)
+                && (staff || def.open_to(write.roles))
                 && !given.contains(&def.id)
                 && !refused.contains(&def.id)
             {
@@ -218,7 +227,7 @@ fn problem(code: &'static str, message: impl Into<String>) -> Problem {
 
 /// One stored value, in the column its type uses.
 #[derive(Debug, Clone, PartialEq)]
-enum Cell {
+pub enum Cell {
     Text(String),
     Number(f64),
     Date(NaiveDate),
@@ -227,17 +236,31 @@ enum Cell {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Stored {
-    cells: Vec<Cell>,
+pub struct Stored {
+    /// In order: a multi-choice value's choices, a range's low end first.
+    pub cells: Vec<Cell>,
     /// The digest of the value as it is compared with other profiles', for
     /// fields no two may share. A digest has one length whatever the value's,
     /// so a long value can't outgrow the key that refuses a second one.
-    unique: Option<Vec<u8>>,
+    pub unique: Option<Vec<u8>>,
 }
 
 /// What `field_unique_values` keeps of a normalized value.
 fn digest(key: &str) -> Vec<u8> {
     Sha256::digest(key.as_bytes()).to_vec()
+}
+
+/// A value checked as a profile write checks it, for values that come
+/// from elsewhere (the importer): the cells to store, `None` for an empty
+/// one, or the problem `code` a write would answer, so nothing is kept
+/// that a write would refuse.
+pub fn check_value(
+    snapshot: &Snapshot,
+    def: &FieldDef,
+    value: &FieldValue,
+    today: NaiveDate,
+) -> Result<Option<Stored>, &'static str> {
+    stored(snapshot, def, value, today).map_err(|p| p.code)
 }
 
 /// A value as stored, `None` for an empty one (blank text, no choices),

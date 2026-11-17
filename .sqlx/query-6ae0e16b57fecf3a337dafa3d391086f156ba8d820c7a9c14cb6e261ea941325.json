@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE field_defs SET deleted_at = now(), updated_at = now()\n         WHERE id = $1 AND deleted_at IS NULL AND module <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6ae0e16b57fecf3a337dafa3d391086f156ba8d820c7a9c14cb6e261ea941325"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO field_lists (key, module) VALUES ($1, 'custom')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0b89038ab0f57b1cab15be5d6be99041c3bc41520e6a482c09dc3c663f7fb672"
+}

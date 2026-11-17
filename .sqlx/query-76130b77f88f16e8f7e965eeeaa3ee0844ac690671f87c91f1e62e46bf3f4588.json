@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT profile_id, field_id, t, n, d, ts, b, audience::text AS \"audience!\"\n               FROM profile_field_values WHERE profile_id = ANY($1) AND field_id = ANY($2)\n               ORDER BY profile_id, field_id, ord",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "profile_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profile_field_values",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "field_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profile_field_values",
+            "name": "field_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "t",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profile_field_values",
+            "name": "t"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "n",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "profile_field_values",
+            "name": "n"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "d",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "profile_field_values",
+            "name": "d"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "ts",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "profile_field_values",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "b",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "profile_field_values",
+            "name": "b"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "audience!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "76130b77f88f16e8f7e965eeeaa3ee0844ac690671f87c91f1e62e46bf3f4588"
+}

@@ -76,6 +76,7 @@ impl ProfileForm {
                 let settings = state.settings().get::<IdentitySettings>();
                 let roles = una_identity::new_account_roles(&settings);
                 let choose = state.ext::<Acl>().allows(&roles, permissions::SET_PRIVACY);
+                let staff = state.ext::<Acl>().allows(&roles, permissions::VIEW_HIDDEN);
                 add_form(
                     &mut added,
                     &snapshot,
@@ -83,11 +84,14 @@ impl ProfileForm {
                     FieldDisplay::Signup,
                     choose,
                     None,
+                    &roles,
+                    staff,
                 );
             }
             Self::NewProfile => {
                 let roles = RoleSet::from_names(request.roles.iter().cloned());
                 let choose = state.ext::<Acl>().allows(&roles, permissions::SET_PRIVACY);
+                let staff = state.ext::<Acl>().allows(&roles, permissions::VIEW_HIDDEN);
                 for (form, kind) in [
                     (FieldForm::Person, "person"),
                     (FieldForm::Organization, "organization"),
@@ -99,6 +103,8 @@ impl ProfileForm {
                         FieldDisplay::Signup,
                         choose,
                         Some(kind),
+                        &roles,
+                        staff,
                     );
                 }
             }
@@ -115,6 +121,7 @@ impl ProfileForm {
                 };
                 let roles = RoleSet::from_names(request.roles.iter().cloned());
                 let choose = state.ext::<Acl>().allows(&roles, permissions::SET_PRIVACY);
+                let staff = state.ext::<Acl>().allows(&roles, permissions::VIEW_HIDDEN);
                 add_form(
                     &mut added,
                     &snapshot,
@@ -122,8 +129,11 @@ impl ProfileForm {
                     FieldDisplay::Edit,
                     choose,
                     None,
+                    &roles,
+                    staff,
                 );
-                // The owner gets every value; staff who may edit any
+                // The owner gets every value of a field open to their roles;
+                // staff who may edit any
                 // profile only those their relation to its owner reaches,
                 // as its information shows them (all of them with
                 // `fields.view_hidden`). What isn't filled in isn't sent
@@ -180,6 +190,9 @@ fn property(def: &FieldDef) -> String {
 
 /// Adds the fields of `form` that `display` shows, each only while the
 /// form's `kind` is `when` when it is given.
+/// A field limited to roles the form's user doesn't hold is left out,
+/// unless they hold `fields.view_hidden` (`staff`).
+#[allow(clippy::too_many_arguments)]
 fn add_form(
     added: &mut FormAdditions,
     snapshot: &Snapshot,
@@ -187,9 +200,11 @@ fn add_form(
     display: FieldDisplay,
     choose_audience: bool,
     when: Option<&str>,
+    roles: &RoleSet,
+    staff: bool,
 ) {
     for def in snapshot.fields(form) {
-        if !def.shown_in(display) {
+        if !def.shown_in(display) || !(staff || def.open_to(roles)) {
             continue;
         }
         let name = property(def);

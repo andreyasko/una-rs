@@ -96,8 +96,9 @@ pub struct AdminField {
     pub unique: bool,
     /// Where it appears; none: hidden.
     pub displays: Vec<FieldDisplay>,
-    /// Roles that see it in profiles' information and on cards; none:
-    /// everyone who may see the value.
+    /// Roles that see it, fill it in and find profiles by it, its owner
+    /// included, as UNA's level limits bind every viewer; none: everyone
+    /// who may see the value.
     pub visible_to: Vec<String>,
     pub audience_default: FieldAudience,
     pub audience_choosable: bool,
@@ -375,7 +376,8 @@ impl Draft {
     }
 }
 
-fn valid_name(name: &str) -> bool {
+/// A field's name: `^[a-z][a-z0-9_]{0,31}$`, as `field_defs` checks it.
+pub fn valid_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     (1..=32).contains(&name.len())
         && bytes.next().is_some_and(|b| b.is_ascii_lowercase())
@@ -1019,6 +1021,33 @@ pub(crate) async fn delete_field(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Marks a custom field deleted and queues the purge of its values, in the
+/// caller's transaction, as deleting it through the API does: for the
+/// importer, whose source no longer has the field. Standard fields aren't
+/// deleted. Answers whether it was live.
+pub async fn tombstone(
+    state: &AppState,
+    conn: &mut PgConnection,
+    field: Id,
+) -> una_core::Result<bool> {
+    let done = sqlx::query!(
+        "UPDATE field_defs SET deleted_at = now(), updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL AND module <> $2",
+        field.get(),
+        STANDARD,
+    )
+    .execute(&mut *conn)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Ok(false);
+    }
+    Enqueue::new(&PurgeField { field })
+        .map_err(Error::from)?
+        .send(conn, state.ids())
+        .await?;
+    Ok(true)
+}
+
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct FieldOrder {
     pub form: FieldForm,
@@ -1399,14 +1428,16 @@ pub(crate) async fn get_list(
     Ok(Json(list_detail(&mut conn, &key, &words).await?))
 }
 
-fn valid_list_key(key: &str) -> bool {
+/// A list's key, as `field_lists` checks it.
+pub fn valid_list_key(key: &str) -> bool {
     let mut bytes = key.bytes();
     (1..=64).contains(&key.len())
         && bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn valid_value(value: &str) -> bool {
+/// A list value, as `field_list_values` checks it.
+pub fn valid_value(value: &str) -> bool {
     (1..=64).contains(&value.len())
         && value
             .bytes()

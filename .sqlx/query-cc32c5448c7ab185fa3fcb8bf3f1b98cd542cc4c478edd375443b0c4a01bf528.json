@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE field_defs SET type = $2, list_key = $3, rules = $4, required = $5, unique_values = $6,\n                                    displays = $7, visible_to = $8, audience_default = ($9::text)::audience,\n                                    audience_choosable = $10, position = $11, updated_at = now()\n                             WHERE id = $1 AND updated_at = $12",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        {
+          "Custom": {
+            "name": "field_type",
+            "kind": {
+              "Enum": [
+                "text",
+                "textarea",
+                "rich_text",
+                "number",
+                "date",
+                "datetime",
+                "boolean",
+                "select",
+                "radio",
+                "multi_select",
+                "checkboxes",
+                "range"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Jsonb",
+        "Bool",
+        "Bool",
+        "TextArray",
+        "TextArray",
+        "Text",
+        "Bool",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc32c5448c7ab185fa3fcb8bf3f1b98cd542cc4c478edd375443b0c4a01bf528"
+}

@@ -325,6 +325,8 @@ async fn fields_out_of_the_information_or_limited_to_roles_are_left_out(pool: Pg
     )
     .await;
     let ana = app.member("ana").await;
+    // Only a premium member writes the premium field, its owner too.
+    app.grant(&ana, "premium").await;
     edit(
         &app,
         &ana,
@@ -348,10 +350,38 @@ async fn fields_out_of_the_information_or_limited_to_roles_are_left_out(pool: Pg
         names(&info(&app, &ana, &bob.auth).await),
         ["shown", "for_premium", "visited"]
     );
-    // The owner sees their own whatever their role.
+    // The owner sees their own with the role, as anyone does.
     assert_eq!(
         names(&info(&app, &ana, &ana.auth).await),
         ["shown", "for_premium", "visited"]
+    );
+    // Without it, an owner neither reads nor writes it: UNA's level masks
+    // bind the owner too.
+    let cy = app.member("cyrus").await;
+    sqlx::query("INSERT INTO profile_field_values (profile_id, field_id, ord, t, audience) VALUES ($1, 102, 0, 'set by staff', 'public')")
+        .bind(cy.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert!(names(&info(&app, &cy, &cy.auth).await).is_empty());
+    let reply = app
+        .patch(
+            &format!("/api/v1/profiles/{}", cy.profile_id),
+            &cy.auth,
+            json!({ "fields": [text("for_premium", "mine")] }),
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(
+        reply.body["errors"][0]["code"], "not_in_form",
+        "{}",
+        reply.body
     );
 }
 

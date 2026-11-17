@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM field_unique_values v USING UNNEST($1::bigint[], $2::bigint[]) AS u(p, f)\n             WHERE v.profile_id = u.p AND v.field_id = u.f",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "733710cd0ac2d109413e1f2e66a39c465df941715f80129efc406a86aaa16a14"
+}

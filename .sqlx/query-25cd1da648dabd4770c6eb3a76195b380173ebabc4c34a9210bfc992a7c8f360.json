@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO field_list_values (list_key, value, position) VALUES ($1, $2, $3)\n                     ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "25cd1da648dabd4770c6eb3a76195b380173ebabc4c34a9210bfc992a7c8f360"
+}

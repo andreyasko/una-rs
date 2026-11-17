@@ -14,8 +14,10 @@
 //! - **Checked.** The report compares each entity's rows in the source with
 //!   what una-rs holds, with the reasons rows were skipped.
 //!
-//! Polls, link previews and invitations come after the items they belong
-//! to (see `extras`). Photos, videos, files and albums bring their files
+//! Profile fields come right after profiles: UNA's person and organization
+//! form inputs, their pre-lists, labels and values, with each owner's
+//! choice of who sees a value (see `fields`). Polls, link previews and
+//! invitations come after the items they belong to (see `extras`). Photos, videos, files and albums bring their files
 //! from UNA's storage directory (see `media`). Not imported yet: the files
 //! of posts and profiles, notifications, pages
 //! and menus (the starting site stays), votes and favorites. Sessions never are: people
@@ -26,6 +28,7 @@
 
 mod content;
 mod extras;
+mod fields;
 pub mod map;
 mod media;
 mod people;
@@ -278,6 +281,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
 
     people::accounts(&mut import).await?;
     people::profiles(&mut import).await?;
+    fields::fields(&mut import).await?;
     people::roles(&mut import).await?;
     people::graph(&mut import).await?;
     people::members(&mut import).await?;

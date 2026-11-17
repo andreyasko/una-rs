@@ -295,6 +295,15 @@ files, albums, events and the timeline, and the sync sources:
 3. **Accepted.** Sign-up answers `email_taken`, which tells whether an email
    has an account; UNA does the same, and hiding it costs honest users more
    than it costs an attacker.
+4. **Accepted for now.** Two advisories of 17 November 2026 call `chrono`
+   and `humantime` unmaintained (RUSTSEC-2026-0543 and -0542); neither
+   reports a vulnerability. `chrono` is the workspace's date type (25
+   crates), and sqlx, utoipa, `cron` and `object_store` depend on it;
+   `object_store` also needs `humantime`, and no release of it is without
+   either. `deny.toml` ignores both with the date and the reason. Removing
+   them means moving dates to `time` or `jiff`, replacing `cron`, and
+   replacing `object_store` in the media crate; do it when `object_store`
+   drops them, or sooner if either advisory becomes a vulnerability.
 
 The timeline and conversation sync sources re-check what a viewer holds on
 every round and tombstone the rest. All mutating handlers take a viewer

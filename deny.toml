@@ -6,6 +6,15 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
+# Both say "unmaintained", not vulnerable (published 17 November 2026).
+# chrono is the date type of the workspace, sqlx and utoipa; cron 0.17.0 and
+# object_store 0.14.2, the latest of each, require it, and object_store
+# requires humantime. Nothing upstream avoids them yet: drop each entry when
+# object_store ships without the crate, or when dates move to another type.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; no release of sqlx, utoipa, cron or object_store is without it (ignored 18 November 2026)" },
+    { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained; object_store 0.14.2, the latest, requires it (ignored 18 November 2026)" },
+]
 
 [licenses]
 version = 2

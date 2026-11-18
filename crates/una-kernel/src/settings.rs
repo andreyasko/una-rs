@@ -14,6 +14,7 @@ use arc_swap::ArcSwap;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use sqlx::PgConnection;
 use tracing::{error, warn};
 use una_core::{Error, FieldError};
 use una_db::Db;
@@ -147,6 +148,22 @@ impl Settings {
     /// an admin API receives it. Missing fields take their defaults.
     /// Returns the normalized value.
     pub async fn update_json(&self, db: &Db, key: &str, value: Value) -> una_core::Result<Value> {
+        let mut tx = db.rw().begin().await?;
+        let written = self.write_json(&mut tx, key, value).await?;
+        tx.commit().await?;
+        Ok(written.committed())
+    }
+
+    /// [`Settings::update_json`] in the caller's transaction, for a
+    /// change that something else must be written with. Every server
+    /// learns of it when the transaction commits; this one has it as
+    /// soon as the caller says it did ([`WrittenSettings::committed`]).
+    pub async fn write_json(
+        &self,
+        conn: &mut PgConnection,
+        key: &str,
+        value: Value,
+    ) -> una_core::Result<WrittenSettings> {
         let entry = *self
             .0
             .entries
@@ -156,25 +173,25 @@ impl Settings {
             DecodeError::Invalid(errors) => Error::Invalid(errors),
             DecodeError::Malformed(message) => Error::invalid("value", "malformed", message),
         })?;
-
-        let mut tx = db.rw().begin().await?;
         sqlx::query!(
             "INSERT INTO settings (key, value) VALUES ($1, $2)
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
             entry.key,
             normalized,
         )
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
         listener::notify_change(
-            &mut tx,
+            conn,
             &format!("{}{}", listener::SETTINGS_CHANGED, entry.key),
         )
         .await?;
-        tx.commit().await?;
-
-        self.store(entry.key, typed);
-        Ok(normalized)
+        Ok(WrittenSettings {
+            settings: self.clone(),
+            key: entry.key,
+            typed,
+            normalized,
+        })
     }
 
     /// Every group with its schema and current value, sorted by key.
@@ -240,6 +257,26 @@ impl Settings {
             next.insert(key, value.clone());
             next
         });
+    }
+}
+
+/// A group's value written in a transaction that hasn't committed yet
+/// ([`Settings::write_json`]). Dropped, as when the transaction is rolled
+/// back, it changes nothing in memory.
+#[must_use = "say when the transaction committed, or this server waits for the announcement"]
+pub struct WrittenSettings {
+    settings: Settings,
+    key: &'static str,
+    typed: Erased,
+    normalized: Value,
+}
+
+impl WrittenSettings {
+    /// The transaction committed: this server answers with the value
+    /// from now on. Returns the normalized value.
+    pub fn committed(self) -> Value {
+        self.settings.store(self.key, self.typed);
+        self.normalized
     }
 }
 

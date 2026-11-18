@@ -54,7 +54,7 @@ pub use node::IdSource;
 pub use notification::{Channel, NotificationGroup, NotificationSpec};
 pub use payload::{NoData, PayloadSpec};
 pub use permission::{PermissionSpec, Quota, roles};
-pub use settings::{Settings, SettingsGroup, SettingsGroupInfo};
+pub use settings::{Settings, SettingsGroup, SettingsGroupInfo, WrittenSettings};
 pub use state::AppState;
 
 /// Re-exported so modules use the same versions as the kernel.

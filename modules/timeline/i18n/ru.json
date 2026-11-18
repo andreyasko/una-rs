@@ -1,0 +1,11 @@
+{
+  "page.feed_post": "Запись",
+  "problem.not_a_repost": "Здесь можно убрать только репост. Саму запись нужно удалить.",
+  "problem.not_repostable": "Сделать репост можно только того, что доступно всем или пользователям сайта.",
+  "problem.pin_limit": "Сначала открепите что-нибудь.",
+  "timeline.notification.reposted.email.body": "Здравствуйте!\n\n{actor}: новый репост на сайте {site} — «{title}».\n\n{link}",
+  "timeline.notification.reposted.email.subject": "{actor}: новый репост — {title}",
+  "timeline.notification.reposted.label": "Кто-то делает репост вашего контента",
+  "timeline.notification.reposted.push.body": "{actor}: новый репост — {title}",
+  "timeline.notification.reposted.push.title": "Новый репост"
+}

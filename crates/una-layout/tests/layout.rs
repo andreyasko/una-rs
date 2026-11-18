@@ -1898,36 +1898,43 @@ impl una_kernel::Module for German {
     }
 }
 
+/// The catalogs the server ships in other languages (this module's
+/// German, the layout's own Russian) are offered to a site: none is in
+/// its switcher until the site makes it its default or switches it on.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
     let app = app_with(&pool, vec![Arc::new(German)]).await;
-    let footer = app
-        .get("/api/v1/layout/menus/footer", &Auth::None)
-        .await
-        .body;
-    let items = footer["items"].as_array().unwrap();
-    let kinds: Vec<&str> = items
-        .iter()
-        .map(|i| i["target"]["type"].as_str().unwrap())
+    let footer = || async {
+        app.get("/api/v1/layout/menus/footer", &Auth::None)
+            .await
+            .body
+    };
+    let kinds = |footer: &Value| -> Vec<String> {
+        footer["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["target"]["type"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        kinds(&footer().await),
+        ["route", "route", "route", "copyright", "powered_by"],
+        "a site that took up no other language has no switcher"
+    );
+    let known: Vec<String> = app
+        .state()
+        .languages()
+        .into_iter()
+        .map(|l| l.locale)
         .collect();
     assert_eq!(
-        kinds,
-        [
-            "route",
-            "route",
-            "route",
-            "copyright",
-            "action",
-            "powered_by"
-        ],
-        "with two languages the switcher is in"
+        known,
+        ["en", "de", "ru"],
+        "the server has them all the same"
     );
-    let switcher = &items[4];
-    assert_eq!(switcher["target"]["action"], "switch_language");
-    assert_eq!(switcher["locales"], json!(["en", "de"]));
-    assert!(items[3].get("locales").is_none());
 
-    // The site's own default language comes first.
+    // German made the site's default is served, and comes first.
     let boss = admin(&app).await;
     let saved = app
         .put(
@@ -1938,11 +1945,38 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
         .await;
     assert!(saved.status.is_success(), "{}", saved.body);
     app.sync().await;
-    let footer = app
-        .get("/api/v1/layout/menus/footer", &Auth::None)
-        .await
-        .body;
-    assert_eq!(footer["items"][4]["locales"], json!(["de", "en"]));
+    let with_german = footer().await;
+    assert_eq!(
+        kinds(&with_german),
+        [
+            "route",
+            "route",
+            "route",
+            "copyright",
+            "action",
+            "powered_by"
+        ],
+        "with two languages the switcher is in"
+    );
+    let items = with_german["items"].as_array().unwrap();
+    let switcher = &items[4];
+    assert_eq!(switcher["target"]["action"], "switch_language");
+    assert_eq!(switcher["locales"], json!(["de", "en"]));
+    assert!(items[3].get("locales").is_none());
+
+    // Russian switched on joins them, after the default.
+    let on = app
+        .patch(
+            "/api/v1/admin/i18n/languages/ru",
+            &boss.auth,
+            json!({ "enabled": true }),
+        )
+        .await;
+    assert_eq!(on.status, StatusCode::OK, "{}", on.body);
+    assert_eq!(
+        footer().await["items"][4]["locales"],
+        json!(["de", "en", "ru"])
+    );
 }
 
 /// A language the site added is in the switcher as a built-in one is;

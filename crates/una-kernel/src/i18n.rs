@@ -19,13 +19,16 @@
 //!
 //! Which languages the site has is data too (`languages`): the locales the
 //! built-in catalogs have and the rows of `i18n_languages`, which add a
-//! language no catalog ships, rename one or switch one off. A language is
-//! *known* when it is one of them, and *served* when it is known and not
-//! switched off. Any known language can be worded, so one is made ready
-//! before it goes public; only served ones are shown, and text for a
-//! person is worded in the served language their own resolves to
-//! ([`I18n::wording_locale`]). The English built-in messages are the last
-//! fallback of every lookup.
+//! language no catalog ships, rename one or switch one on or off. A
+//! language is *known* when it is one of them. It is *served* when its row
+//! says so; without a row, English is served and any other built-in
+//! language is only offered, until an admin switches it on or makes it
+//! `site.default_locale`: a release that ships a catalog adds no language
+//! to a site that didn't ask for it. Any known language can be worded, so
+//! one is made ready before it goes public; only served ones are shown,
+//! and text for a person is worded in the served language their own
+//! resolves to ([`I18n::wording_locale`]). The English built-in messages
+//! are the last fallback of every lookup.
 //!
 //! Admins word every key (`keys`): the built-in ones, and keys of their own
 //! under `custom.`, which no module may define. A module that words keys
@@ -57,7 +60,7 @@ use message::{Flaw, Selector, argument_names, arguments};
 use plural::{Rules, RulesCache};
 
 pub use languages::{
-    Direction, Language, LanguageChange, MAX_LANGUAGES, MAX_POSITION, MAX_TITLE_CHARS,
+    AsDefault, Direction, Language, LanguageChange, MAX_LANGUAGES, MAX_POSITION, MAX_TITLE_CHARS,
     add_language, check_title, default_direction, default_title, order_languages, remove_language,
     save_language,
 };
@@ -902,6 +905,11 @@ mod tests {
         i18n
     }
 
+    /// Every language the site knows, as they are listed.
+    fn known(i18n: &I18n) -> Vec<String> {
+        i18n.languages("en").into_iter().map(|l| l.locale).collect()
+    }
+
     /// `i18n()` with `overrides` as if loaded from the table.
     fn overridden(overrides: &[(&str, &str, &str)]) -> I18n {
         with_overrides(i18n(), overrides)
@@ -995,25 +1003,39 @@ mod tests {
         let catalog = i18n().catalog("de-at");
         assert_eq!(catalog["greet"], "Servus, {name}!");
         assert_eq!(catalog["only_en"], "English");
-        assert!(i18n().has_locale("de-AT"));
-        assert!(!i18n().has_locale("fr"));
+        // A catalog makes a language known; a site that named it its
+        // default, or switched it on, serves it.
+        assert!(i18n().knows("de-at") && !i18n().has_locale("de-AT", "en"));
+        assert!(i18n().has_locale("de-AT", "de-AT"));
+        assert!(!i18n().has_locale("fr", "fr"));
     }
 
+    /// Catalogs in other languages are offered: none is served for
+    /// shipping with the binary.
     #[test]
     fn locales_list_the_default_first() {
-        assert_eq!(i18n().locales("en"), ["en", "de", "de-at"]);
+        assert_eq!(i18n().locales("en"), ["en"]);
+        assert_eq!(known(&i18n()), ["en", "de", "de-at"]);
         assert_eq!(
             I18n::new("en", &[("m", "en", "{}")]).unwrap().locales("en"),
             ["en"]
         );
+        let on = with_languages(i18n(), &[("de", true, 0), ("de-at", true, 0)]);
+        assert_eq!(on.locales("en"), ["en", "de", "de-at"]);
     }
 
     #[test]
     fn locales_put_the_sites_default_first() {
-        assert_eq!(i18n().locales("de"), ["de", "en", "de-at"]);
-        assert_eq!(i18n().locales("de-AT"), ["de-at", "en", "de"]);
-        // A default the site has no catalog for leaves the catalogs' first.
-        assert_eq!(i18n().locales("fr"), ["en", "de", "de-at"]);
+        // The default serves a built-in language that has no row: itself,
+        // not the other catalogs.
+        assert_eq!(i18n().locales("de"), ["de", "en"]);
+        assert_eq!(i18n().locales("de-AT"), ["de-at", "en"]);
+        let on = with_languages(i18n(), &[("de", true, 0), ("de-at", true, 0)]);
+        assert_eq!(on.locales("de"), ["de", "en", "de-at"]);
+        assert_eq!(on.locales("de-AT"), ["de-at", "en", "de"]);
+        // A default the site has no catalog for leaves English first.
+        assert_eq!(on.locales("fr"), ["en", "de", "de-at"]);
+        assert_eq!(i18n().locales("fr"), ["en"]);
     }
 
     #[test]
@@ -1128,36 +1150,76 @@ mod tests {
         assert!(i18n.check_override("en", "greet", "Hello } there").is_ok());
     }
 
-    /// The catalogs' locales are served as they are; a row adds a language
-    /// no catalog has, switches one off or moves it.
+    /// English's catalog is served as it is. Another language's is
+    /// offered: known, and served once a row switches it on or the site's
+    /// default names it. A row adds a language no catalog has, switches
+    /// one on or off, or moves it.
     #[test]
-    fn the_served_languages_are_the_catalogs_and_the_rows() {
-        // Built-in only.
+    fn the_served_languages_are_english_the_rows_and_the_default() {
+        // Built-in only: English is served, the others are known.
         let i18n = i18n();
-        assert_eq!(i18n.locales("en"), ["en", "de", "de-at"]);
-        assert!(i18n.has_locale("de-CH") && !i18n.has_locale("fr"));
-        assert_eq!(i18n.resolve("de_AT").as_deref(), Some("de-at"));
-        assert_eq!(i18n.resolve("de-CH").as_deref(), Some("de"));
-        assert_eq!(i18n.resolve("fr-CA"), None);
-        let german = i18n.language("de").unwrap();
+        assert_eq!(i18n.locales("en"), ["en"]);
+        assert_eq!(known(&i18n), ["en", "de", "de-at"]);
+        assert!(i18n.knows("de") && !i18n.serves("de", "en"));
+        assert!(!i18n.has_locale("de-CH", "en") && !i18n.has_locale("fr", "en"));
+        assert_eq!(i18n.resolve("de_AT", "en"), None);
+        assert_eq!(i18n.wording_locale("de", "en"), "en");
+        let german = i18n.language("de", "en").unwrap();
         assert_eq!(
             (
                 german.title.as_str(),
                 german.direction,
                 german.builtin,
-                german.stored
+                german.stored,
+                german.enabled
             ),
-            ("Deutsch", Direction::Ltr, true, false)
+            ("Deutsch", Direction::Ltr, true, false, false)
         );
+        assert_eq!(i18n.languages("en").len(), 3, "listed, served or not");
+        // Known is enough to word it: a language is made ready first.
+        assert_eq!(i18n.check_override("de", "greet", "Hallo"), Ok("de".into()));
 
-        // A row adds one, after the others by its position.
-        let i18n = with_languages(i18n, &[("ar", true, 3), ("fr", true, 2)]);
+        // The site's default serves a built-in language without a row:
+        // that one, not every catalog.
+        assert_eq!(i18n.site_default("DE"), "de");
+        assert_eq!(i18n.locales("de"), ["de", "en"]);
+        assert!(i18n.serves("de", "de") && i18n.language("de", "DE").unwrap().enabled);
+        assert!(!i18n.serves("de-at", "de"));
+        assert_eq!(i18n.resolve("de-CH", "de").as_deref(), Some("de"));
+        assert_eq!(i18n.resolve("de_AT", "de").as_deref(), Some("de"));
+        assert_eq!(i18n.wording_locale("de-AT", "de"), "de");
+        assert_eq!(i18n.locales("de-AT"), ["de-at", "en"]);
+        assert_eq!(i18n.resolve("de", "de-AT"), None, "the region alone");
+        // A default that is no language of the site's serves nothing.
+        assert_eq!(i18n.site_default("fr"), "en");
+        assert_eq!(i18n.locales("fr"), ["en"]);
+
+        // Rows switch the built-in ones on, and add one after the others
+        // by its position.
+        let i18n = with_languages(
+            i18n,
+            &[
+                ("de", true, 0),
+                ("de-at", true, 0),
+                ("ar", true, 3),
+                ("fr", true, 2),
+            ],
+        );
         assert_eq!(i18n.locales("en"), ["en", "de", "de-at", "fr", "ar"]);
-        assert!(i18n.has_locale("fr-CA") && i18n.serves("ar") && !i18n.serves("fr-ca"));
-        assert_eq!(i18n.resolve("fr-CA").as_deref(), Some("fr"));
+        assert!(i18n.has_locale("de-CH", "en"));
+        assert_eq!(i18n.resolve("de_AT", "en").as_deref(), Some("de-at"));
+        assert_eq!(i18n.resolve("de-CH", "en").as_deref(), Some("de"));
+        assert!(
+            i18n.has_locale("fr-CA", "en")
+                && i18n.serves("ar", "en")
+                && !i18n.serves("fr-ca", "en")
+        );
+        assert_eq!(i18n.resolve("fr-CA", "en").as_deref(), Some("fr"));
         assert_eq!(i18n.direction("ar-EG"), Direction::Rtl);
         assert_eq!(i18n.direction("fr"), Direction::Ltr);
-        let arabic = i18n.language("AR").unwrap();
+        let german = i18n.language("de", "en").unwrap();
+        assert!(german.builtin && german.stored && german.enabled);
+        let arabic = i18n.language("AR", "en").unwrap();
         assert!(!arabic.builtin && arabic.stored && arabic.enabled);
         assert_eq!(
             i18n.check_override("fr", "greet", "Salut, {name} !"),
@@ -1170,11 +1232,18 @@ mod tests {
 
         // A row switches a built-in one off: it is known and not served.
         // Its regions go with it unless they are languages of their own.
-        let i18n = with_languages(i18n, &[("de", false, 0), ("fr", true, 0)]);
+        let i18n = with_languages(
+            i18n,
+            &[("de", false, 0), ("de-at", true, 0), ("fr", true, 0)],
+        );
         assert_eq!(i18n.locales("en"), ["en", "de-at", "fr"]);
-        assert_eq!(i18n.known_locales("en"), ["en", "de", "de-at", "fr"]);
-        assert!(!i18n.has_locale("de") && !i18n.has_locale("de-CH") && i18n.has_locale("de-AT"));
-        assert!(i18n.knows("de") && !i18n.serves("de") && !i18n.knows("de-ch"));
+        assert_eq!(known(&i18n), ["en", "de", "de-at", "fr"]);
+        assert!(
+            !i18n.has_locale("de", "en")
+                && !i18n.has_locale("de-CH", "en")
+                && i18n.has_locale("de-AT", "en")
+        );
+        assert!(i18n.knows("de") && !i18n.serves("de", "en") && !i18n.knows("de-ch"));
         // Known is enough to word it: a language is made ready first.
         assert_eq!(i18n.check_override("de", "greet", "Hallo"), Ok("de".into()));
         assert_eq!(i18n.check_label("l", "de", "Stadt", 20), Ok("de".into()));
@@ -1185,9 +1254,9 @@ mod tests {
                 .code,
             "unserved_locale"
         );
-        let german = i18n.language("de").unwrap();
+        let german = i18n.language("de", "en").unwrap();
         assert!(german.builtin && german.stored && !german.enabled);
-        assert_eq!(i18n.languages().len(), 4, "listed, served or not");
+        assert_eq!(i18n.languages("en").len(), 4, "listed, served or not");
 
         // Someone whose language it is is worded in the default: the
         // served language their tag resolves to, else the site's.
@@ -1198,18 +1267,29 @@ mod tests {
         assert_eq!(i18n.wording_locale("EN-us", "fr"), "en");
         assert_eq!(i18n.wording_locale("not a locale", "fr"), "fr");
         assert_eq!(i18n.wording_locale("", "pt"), "en");
-        assert_eq!(i18n.resolve("en-"), None, "malformed");
-        assert_eq!(i18n.resolve(&format!("en-{}", "z".repeat(40))), None);
+        assert_eq!(i18n.resolve("en-", "en"), None, "malformed");
+        assert_eq!(i18n.resolve(&format!("en-{}", "z".repeat(40)), "en"), None);
 
-        // A default the site doesn't serve is English's place.
+        // A default the site doesn't serve is English's place. A row
+        // that switches a language off holds against the default too:
+        // only a built-in language nobody decided about is served by it.
         assert_eq!(i18n.site_default("de"), "en");
+        assert!(!i18n.serves("de", "de") && !i18n.language("de", "de").unwrap().enabled);
         assert_eq!(i18n.locales("de"), ["en", "de-at", "fr"]);
         assert_eq!(i18n.locales("pt"), ["en", "de-at", "fr"]);
         // English itself may be switched off where another is the default,
         // and is still worded and still the last fallback.
-        let i18n = with_languages(i18n, &[("en", false, 0), ("fr", true, 0)]);
+        let i18n = with_languages(
+            i18n,
+            &[
+                ("en", false, 0),
+                ("de", true, 0),
+                ("de-at", true, 0),
+                ("fr", true, 0),
+            ],
+        );
         assert_eq!(i18n.locales("fr"), ["fr", "de", "de-at"]);
-        assert!(!i18n.has_locale("en-GB") && i18n.knows("en"));
+        assert!(!i18n.has_locale("en-GB", "fr") && i18n.knows("en"));
         assert_eq!(
             i18n.check_override("en", "greet", "Hi, {name}"),
             Ok("en".into())
@@ -1233,7 +1313,69 @@ mod tests {
         );
         assert_eq!(i18n.locales("de"), ["en"]);
         assert_eq!(i18n.site_default("de"), "en");
-        assert!(i18n.serves("en") && i18n.language("en").unwrap().enabled);
+        assert!(i18n.serves("en", "de") && i18n.language("en", "de").unwrap().enabled);
+
+        // English switched off beside a built-in default without a row:
+        // the default is what the site serves, and English stays off.
+        let i18n = with_languages(i18n, &[("en", false, 0)]);
+        assert_eq!(i18n.locales("de"), ["de"]);
+        assert!(!i18n.serves("en", "de") && !i18n.language("en", "de").unwrap().enabled);
+        // Without that default nothing is served, so English is.
+        assert_eq!(i18n.locales("en"), ["en"]);
+        assert!(i18n.language("en", "en").unwrap().enabled);
+    }
+
+    /// The languages a site has taken up are those with a row, on or off,
+    /// and one served only by being the default. An offered one is listed
+    /// after them, and what making a language the default takes is read
+    /// from the rows as they are.
+    #[test]
+    fn adopted_languages_have_a_row_or_are_the_default() {
+        let i18n = i18n();
+        assert_eq!(i18n.adopted_locales("en"), ["en"]);
+        assert!(!i18n.language("de", "en").unwrap().adopted());
+        // Served only by being the default: no row, and adopted.
+        assert_eq!(i18n.adopted_locales("de"), ["de", "en"]);
+        assert!(i18n.language("de", "de").unwrap().adopted());
+        assert!(!i18n.language("de-at", "de").unwrap().adopted());
+
+        // A row, switched off or on.
+        let i18n = with_languages(i18n, &[("de", false, 1), ("fr", true, 2)]);
+        assert_eq!(i18n.adopted_locales("en"), ["en", "de", "fr"]);
+        assert_eq!(i18n.locales("en"), ["en", "fr"]);
+        assert_eq!(i18n.adopted_locales("de-AT"), ["de-at", "en", "de", "fr"]);
+        // The one still offered comes after the rows, in the place it
+        // would take.
+        assert_eq!(known(&i18n), ["en", "de", "fr", "de-at"]);
+        let offered = i18n.language("de-at", "en").unwrap();
+        assert_eq!(
+            (offered.position, offered.stored, offered.enabled),
+            (3, false, false)
+        );
+
+        // What it takes to make each the default.
+        assert_eq!(i18n.as_default("en"), Some(AsDefault::Served));
+        assert_eq!(i18n.as_default("fr"), Some(AsDefault::Served));
+        assert_eq!(i18n.as_default("de"), None, "its row says off");
+        assert_eq!(i18n.as_default("pt"), None, "no language of the site's");
+        let Some(AsDefault::Offered(taken)) = i18n.as_default("de-at") else {
+            panic!("a built-in language nobody decided about is taken");
+        };
+        assert_eq!(
+            (
+                taken.locale.as_str(),
+                taken.enabled,
+                taken.stored,
+                taken.position
+            ),
+            ("de-at", true, true, 3)
+        );
+        // English switched off is refused like any other, though the site
+        // would fall back to serving it were it the default.
+        let i18n = with_languages(i18n, &[("en", false, 0)]);
+        assert!(i18n.serves("en", "en"));
+        assert_eq!(i18n.as_default("en"), None);
+        assert!(matches!(i18n.as_default("de"), Some(AsDefault::Offered(_))));
     }
 
     /// A language's direction is its row's, whatever its tag says.

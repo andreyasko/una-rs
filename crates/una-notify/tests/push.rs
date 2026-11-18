@@ -235,6 +235,12 @@ async fn a_follow_is_pushed_once_to_the_accounts_device(pool: PgPool) {
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_push_is_worded_in_the_devices_language(pool: PgPool) {
     let app = app(&pool).await;
+    // The site switched on the German the server ships a catalog for.
+    sqlx::query("INSERT INTO i18n_languages (locale, title) VALUES ('de', 'Deutsch')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     register(
         &app,
@@ -250,9 +256,10 @@ async fn a_push_is_worded_in_the_devices_language(pool: PgPool) {
 }
 
 /// The tag a device registered with is read as the site serves it: a
-/// region as its language, and a language the site doesn't serve, or has
-/// switched off, as the site's default. Nobody is pushed a language the
-/// site took away.
+/// region as its language, and a language the site doesn't serve (one
+/// the server only ships a catalog for, or one switched off) as the
+/// site's default. Nobody is pushed a language the site hasn't taken up,
+/// or took away.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_push_is_worded_in_a_language_the_site_serves(pool: PgPool) {
     let app = app(&pool).await;
@@ -267,23 +274,32 @@ async fn a_push_is_worded_in_a_language_the_site_serves(pool: PgPool) {
         let sent = pushes(app);
         sent.last().expect("a push went out").message.title.clone()
     };
-    // A region of German: German.
+    // German ships with the server and the site hasn't switched it on:
+    // the site's default, though the German words are there.
+    let ben = app.member("ben").await;
+    follow(&app, &ben, &ana).await;
+    assert_eq!(last(&app), "New follower");
+
+    // Switched on, a region of German is German.
+    sqlx::query("INSERT INTO i18n_languages (locale, title) VALUES ('de', 'Deutsch')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
     let bob = app.member("bob").await;
     follow(&app, &bob, &ana).await;
     assert_eq!(last(&app), "Neuer Follower");
 
     // German switched off: the site's default, though the device and the
     // German words are still there.
-    sqlx::query(
-        "INSERT INTO i18n_languages (locale, title, enabled) VALUES ('de', 'Deutsch', false)",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE i18n_languages SET enabled = false WHERE locale = 'de'")
+        .execute(&pool)
+        .await
+        .unwrap();
     app.sync().await;
     let cyd = app.member("cyd").await;
     follow(&app, &cyd, &ana).await;
-    assert_eq!(pushes(&app).len(), 2);
+    assert_eq!(pushes(&app).len(), 3);
     assert_eq!(last(&app), "New follower");
 
     // Switched on again, with German the site's default: a device in a
@@ -312,7 +328,7 @@ async fn a_push_is_worded_in_a_language_the_site_serves(pool: PgPool) {
     )
     .await;
     follow(&app, &ana, &dan).await;
-    assert_eq!(pushes(&app).len(), 3);
+    assert_eq!(pushes(&app).len(), 4);
     assert_eq!(last(&app), "Neuer Follower");
 }
 

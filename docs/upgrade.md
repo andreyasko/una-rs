@@ -65,3 +65,26 @@ Leaving `node_id` set afterwards is safe but slower to recover: a process that w
 ## From 0.5: the image's volume
 
 The 0.5 image ran in `/home/nonroot` and the 0.6 one runs in `/var/lib/una`, and `media.local_path` is relative to it. A site that keeps media on a local volume mounts that volume at `/var/lib/una/data` from 0.6, where it was at `/home/nonroot/data` (docs/operations.md, "The image"). Sites on S3 have nothing to do.
+
+## From 0.6: catalogs in other languages
+
+0.6.0 had no table of languages: a site served every language some compiled-in module shipped a catalog for, and the platform's modules shipped English alone. From 0.7 languages are rows (`i18n_languages`) beside the catalogs, the server ships a Russian catalog, and a catalog in a language other than English is **offered** to a site, not served by it, until the site takes the language.
+
+What a site sees on upgrading depends on what it runs:
+
+- **The platform's modules only, on 0.6.0.** Nothing changes for members. Studio → Languages lists Русский as built in and off. Nobody is served it: `GET /i18n` doesn't list it and `GET /i18n/ru` is 404.
+- **A site with modules of its own that ship a catalog in another language, on 0.6.0** ([modules-outside-the-tree.md](modules-outside-the-tree.md)). 0.6.0 served that language; 0.7 offers it. Until an admin switches it on or makes it the default, `GET /i18n/{locale}` for it is 404, the switcher doesn't list it, and accounts whose `locale` is that language are worded in the site's default (their choice is kept and answers again once the language is on). Switch each such language on after upgrading: Studio → Languages, or `PATCH /admin/i18n/languages/{locale}` with `enabled: true`. No migration does it, because the migration can't know which catalogs a binary has.
+- **A site running a build of main from after languages became rows (after 0.6.0), which added Russian itself.** It keeps Russian as it has it: its row says whether it is served, and its name, direction and place in the list. What changes:
+  - Messages the site worded itself stay and still win. Every key it had not worded read in English and now reads in Russian, from the catalog. Read the site in Russian once after upgrading: `GET /admin/i18n/keys?locale=ru&state=overridden` lists the site's own wording, to compare with the catalog's (`builtin` in each entry) and delete where the catalog's is better.
+  - Russian is a built-in language now: it is switched off, not deleted (`DELETE /admin/i18n/languages/ru` answers `409 language_builtin`), and its row no longer counts towards the 50 languages a site may add.
+
+How a site takes an offered language:
+
+- **Serve it**: switch it on in Studio → Languages, or `PATCH /admin/i18n/languages/ru` with `enabled: true`.
+- **Make it the default**: `PUT /admin/settings/site` with `default_locale: "ru"` switches it on in the same write, and it stays on when the default later moves elsewhere.
+- **Prepare it first**: `PATCH` with `enabled: false` (or a change of its name) takes it switched off. The field and list editors then have a column for it, so its labels can be written before anyone is served it.
+- **`una import`** gives Russian its row, switched on, when UNA has it enabled: an imported Russian site serves Russian. A label of a profile field or a list that UNA words exactly as the catalog does is not stored (the report counts it as `built_in`); any other is stored and wins over the catalog.
+
+Putting the languages in order doesn't take an offered one: it stays after the site's own, with no row. A language that is switched off was decided about, and stays off whatever the default or an import says. A `default_locale` written straight into the `settings` table for a language that has no row is still honoured (the language is served while it is the default), and the next `una import` or settings write through the API gives it its row.
+
+Emails and pushes follow the same rule as pages: a member whose account says `ru` is written to in Russian once the site serves it, and in the site's default language until then.

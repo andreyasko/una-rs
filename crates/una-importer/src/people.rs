@@ -20,7 +20,6 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             .iter()
             .map(|r| (int(r, "ID"), text(r, "Name")))
             .collect();
-    let i18n = import.state.i18n();
     let site_default = import.state.site_locale();
     let since = import.mark("account:changed").await?;
     let mut after = 0_i64;
@@ -101,7 +100,7 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             // default.
             let una_language = languages.get(&int(row, "lang_id"));
             let source_locale = una_language
-                .and_then(|name| i18n.resolve(name))
+                .and_then(|name| import.state.resolve_locale(name))
                 .unwrap_or_else(|| site_default.clone());
             // What a version before languages were imported stored: UNA's
             // name of the language as it was, English for none.

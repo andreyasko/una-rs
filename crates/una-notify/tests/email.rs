@@ -229,15 +229,36 @@ async fn a_notification_that_gathered_others_names_them(pool: PgPool) {
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn it_goes_out_in_the_recipients_language(pool: PgPool) {
     let app = app(&pool).await;
-    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
     sqlx::query("UPDATE accounts SET locale = 'de' WHERE id = $1")
         .bind(ana.account_id.get())
         .execute(&pool)
         .await
         .unwrap();
-    follow(&app, &bob, &ana).await;
+    // A catalog the server ships is offered to the site: until the site
+    // switches German on, nobody is written to in it.
+    follow(&app, &cyd, &ana).await;
     hold_over(&app).await;
     let sent = inbox(&app, "ana").await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].subject, "cyd started following you");
+    sqlx::query("UPDATE notifications SET read_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO i18n_languages (locale, title) VALUES ('de', 'Deutsch')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+
+    follow(&app, &bob, &ana).await;
+    hold_over(&app).await;
+    let sent: Vec<SentEmail> = inbox(&app, "ana").await.into_iter().skip(1).collect();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].subject, "bob folgt dir jetzt");
     assert!(sent[0].body.contains("bob folgt dir jetzt auf UNA."));

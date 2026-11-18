@@ -1,0 +1,12 @@
+{
+  "form.albums.media_ids": "Изображения",
+  "form.albums.text_html": "Описание альбома",
+  "form.albums.title": "Название",
+  "menu.albums": "Альбомы",
+  "menu.new_album": "Создать альбом",
+  "page.add_to_album": "Добавить в альбом",
+  "page.album": "Альбом",
+  "page.albums": "Альбомы",
+  "page.edit_album": "Редактировать альбом",
+  "page.new_album": "Новый альбом"
+}

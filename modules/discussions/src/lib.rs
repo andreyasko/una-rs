@@ -213,6 +213,7 @@ impl Module for DiscussionsModule {
                 .merge(categories::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
     }
 }
 

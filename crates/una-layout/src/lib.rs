@@ -47,6 +47,7 @@ impl Module for LayoutModule {
     fn register(&self, r: &mut Registrar<'_>) {
         // Titles and labels of the starting site's pages, blocks and menus.
         r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
         r.settings::<LayoutSettings>();
         r.settings::<SplashSettings>();
         r.settings::<FormsSettings>();

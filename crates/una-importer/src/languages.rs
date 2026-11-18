@@ -1,9 +1,13 @@
 //! The site's languages: UNA's `sys_localization_languages`.
 //!
 //! A language UNA has enabled becomes a row of `i18n_languages` unless
-//! una-rs has that language already (a catalog built in, or one an admin
-//! added). It runs first: accounts' languages and the labels of profile
-//! fields are then checked against what the site serves with them.
+//! una-rs has that language already (English, or a row an admin made).
+//! One una-rs ships a catalog for and nobody has switched on or off here
+//! (Russian) gets its row too, switched on: the site served it in UNA, so
+//! it goes on serving it, with the built-in catalog under whatever of its
+//! wording is imported. It runs first: accounts' languages and the labels
+//! of profile fields are then checked against what the site serves with
+//! them.
 //!
 //! - **Re-runnable.** Each imported language has an `import_ids` row with
 //!   what the importer last wrote of it (`written`). A run over an
@@ -15,7 +19,7 @@
 //!   not the importer's (an `import_ids` row with nothing `written`), so
 //!   that it isn't imported after an admin deletes it.
 //! - **Bounded and tolerant.** A site holds 50 languages besides the
-//!   built-in ones; the rest are counted. Two of UNA's names that are one tag here (`pt_BR` and
+//!   built-in ones (whose rows don't count); the rest are counted. Two of UNA's names that are one tag here (`pt_BR` and
 //!   `pt-br`) are one language, the first; a direction UNA doesn't name
 //!   is the tag's.
 //! - **Nothing is taken away.** A language UNA switched off or dropped
@@ -28,6 +32,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
+use una_kernel::SiteSettings;
 use una_kernel::i18n::{self, Direction, Language};
 
 use crate::Import;
@@ -82,16 +87,21 @@ pub(crate) async fn languages(import: &mut Import<'_>) -> anyhow::Result<()> {
             .map(|r| (r.locale, (r.title, r.direction, r.enabled)))
             .collect();
     // The languages the site added: rows of built-in ones don't count.
+    let languages = state.languages();
+    let language = |locale: &str| languages.iter().find(|l| l.locale == locale);
     let mut rows_held = stored
         .keys()
-        .filter(|locale| !i18n.language(locale).is_some_and(|l| l.builtin))
+        .filter(|locale| !language(locale).is_some_and(|l| l.builtin))
         .count() as i64;
-    let mut last = i18n
-        .languages()
+    // After the site's own; a built-in language it hasn't taken is
+    // listed after them all without a place of its own.
+    let mut last = languages
         .iter()
+        .filter(|l| l.adopted())
         .map(|l| l.position)
         .max()
         .unwrap_or(0);
+    let mut taken: HashSet<String> = HashSet::new();
     let mut wrote = false;
     let mut seen = HashSet::new();
     for row in &rows {
@@ -122,22 +132,31 @@ pub(crate) async fn languages(import: &mut Import<'_>) -> anyhow::Result<()> {
             locale: locale.clone(),
         };
         // What una-rs makes of a language that isn't the importer's.
-        let theirs = match i18n.language(&locale) {
+        let ours = language(&locale);
+        // A built-in language without a row that isn't served is as gone
+        // as one that was deleted: nobody here has it switched off.
+        let theirs = match ours {
             Some(language) if language.enabled => "served",
-            Some(_) => "switched_off_in_una_rs",
-            None => "removed_in_una_rs",
+            Some(language) if language.stored => "switched_off_in_una_rs",
+            _ => "removed_in_una_rs",
         };
+        // A catalog una-rs ships for a language nobody here has decided
+        // about: no row, and not English, which is served without one.
+        // Whether `site.default_locale` happens to serve it now doesn't
+        // make it someone's decision.
+        let offered =
+            ours.is_some_and(|l| l.builtin && !l.stored && l.locale != i18n::DEFAULT_LOCALE);
         let written = match known.get(&legacy) {
             // Not met yet.
             None => {
                 if !enabled {
                     import.report.skip(LANGUAGE, "disabled");
-                } else if i18n.language(&locale).is_some() {
-                    // una-rs has it, built in or an admin's: never the
+                } else if ours.is_some() && !offered {
+                    // una-rs has it, English or an admin's: never the
                     // importer's, also once an admin deletes it.
                     import.report.skip(LANGUAGE, theirs);
                     remember(&mut tx, legacy, None).await?;
-                } else if rows_held >= i18n::MAX_LANGUAGES {
+                } else if !offered && rows_held >= i18n::MAX_LANGUAGES {
                     import.report.skip(LANGUAGE, "language_limit");
                 } else {
                     last = (last + 1).min(i18n::MAX_POSITION);
@@ -149,13 +168,17 @@ pub(crate) async fn languages(import: &mut Import<'_>) -> anyhow::Result<()> {
                             direction: desired.direction,
                             enabled: true,
                             position: last,
-                            builtin: false,
+                            builtin: offered,
                             stored: true,
                         },
                     )
                     .await?;
                     remember(&mut tx, legacy, Some(&desired)).await?;
-                    rows_held += 1;
+                    taken.insert(desired.locale.clone());
+                    // A built-in language's row isn't one the site added.
+                    if !offered {
+                        rows_held += 1;
+                    }
                     wrote = true;
                     import.report.counts(LANGUAGE).imported += 1;
                 }
@@ -219,6 +242,30 @@ pub(crate) async fn languages(import: &mut Import<'_>) -> anyhow::Result<()> {
     )
     .fetch_one(&mut *tx)
     .await?;
+    // A default language that is a built-in one without a row (the
+    // setting was written before the site took the language, by SQL or
+    // by a build that served it so) is served only while it is the
+    // default. It gets its row, switched on, whatever UNA says of that
+    // language: accounts and labels in it then stay when the default
+    // moves. The settings route does the same when it makes one the
+    // default.
+    let configured = i18n::normalize(&state.settings().get::<SiteSettings>().default_locale);
+    if !taken.contains(&configured)
+        && let Some(i18n::AsDefault::Offered(language)) = i18n.as_default(&configured)
+    {
+        last = (last + 1).min(i18n::MAX_POSITION);
+        let on = i18n::LanguageChange {
+            enabled: Some(true),
+            ..i18n::LanguageChange::default()
+        };
+        let language = Language {
+            position: last,
+            ..language
+        };
+        i18n::save_language(&mut tx, &language, &on).await?;
+        wrote = true;
+        import.report.note(LANGUAGE, "default_given_its_row");
+    }
     tx.commit().await?;
     import.report.counts(LANGUAGE).imported_total = held;
     if wrote {

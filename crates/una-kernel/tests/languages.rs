@@ -1,6 +1,8 @@
 //! Catalogs are checked when a server starts: one in another language is
 //! held to the English catalogs, and no module takes the site's own
-//! prefix. And the languages are read from the database at start.
+//! prefix. And the languages are read from the database at start: a
+//! catalog in another language is offered, and served once a row or the
+//! site's default says so.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -87,7 +89,7 @@ async fn a_server_refuses_a_catalog_english_doesnt_back(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_server_serves_its_catalogs_and_the_stored_languages(pool: PgPool) {
+async fn a_server_serves_english_and_the_stored_languages(pool: PgPool) {
     sqlx::query(
         "INSERT INTO i18n_languages (locale, title, direction, enabled, position) VALUES
             ('he', 'עברית', 'rtl', true, 2), ('ru', 'По-русски', 'ltr', true, 1), ('de', 'Deutsch', 'ltr', false, 3)",
@@ -106,10 +108,14 @@ async fn a_server_serves_its_catalogs_and_the_stored_languages(pool: PgPool) {
     .await
     .unwrap();
     let i18n = kernel.state().i18n();
-    // Catalogs and rows together, a row's place and name over the tag's.
-    assert_eq!(i18n.locales("en"), ["en", "uk", "ru", "he"]);
+    // English and the rows that are on, a row's place and name over the
+    // tag's. Ukrainian ships a catalog and has no row: it is known, for
+    // an admin to switch on, and served to nobody meanwhile.
+    assert_eq!(i18n.locales("en"), ["en", "ru", "he"]);
+    assert_eq!(i18n.resolve("uk-UA", "en"), None);
+    assert_eq!(i18n.wording_locale("uk", "en"), "en");
     let all: Vec<(String, String, bool, bool)> = i18n
-        .languages()
+        .languages("en")
         .iter()
         .map(|l| (l.locale.clone(), l.title.clone(), l.builtin, l.enabled))
         .collect();
@@ -118,12 +124,17 @@ async fn a_server_serves_its_catalogs_and_the_stored_languages(pool: PgPool) {
         all,
         [
             row("en", "English", true, true),
-            row("uk", "Українська", true, true),
             row("ru", "По-русски", true, true),
             row("he", "עברית", false, true),
             row("de", "Deutsch", false, false),
+            // Offered: after the site's own.
+            row("uk", "Українська", true, false),
         ]
     );
+    // As the site's default it is served, without a row.
+    assert_eq!(i18n.locales("uk"), ["uk", "en", "ru", "he"]);
+    assert!(i18n.language("uk", "uk").unwrap().enabled);
+    assert_eq!(i18n.resolve("uk-UA", "uk").as_deref(), Some("uk"));
     assert_eq!(i18n.direction("he-IL"), Direction::Rtl);
     assert_eq!(i18n.coverage("ru"), (1, 2));
     assert_eq!(i18n.coverage("he"), (0, 2));

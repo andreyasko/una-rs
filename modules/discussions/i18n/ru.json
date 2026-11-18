@@ -1,0 +1,14 @@
+{
+  "dashboard.discussions": "Обсуждения",
+  "discussions.notification.reply.email.body": "Здравствуйте!\n\n{actor}: новый ответ в обсуждении «{title}», на которое вы подписаны, на сайте {site}.\n\n{link}",
+  "discussions.notification.reply.email.subject": "{actor}: новый ответ в обсуждении «{title}»",
+  "discussions.notification.reply.label": "Новые ответы в обсуждениях, на которые вы подписаны",
+  "discussions.notification.reply.push.body": "{actor}: новый ответ в обсуждении «{title}»",
+  "discussions.notification.reply.push.title": "Новый ответ",
+  "form.discussions.resolvable": "Можно отметить решённым",
+  "form.discussions.title": "Тема",
+  "problem.category_not_empty": "Сначала перенесите обсуждения из этой категории в другую.",
+  "problem.discussion_locked": "Это обсуждение закрыто для новых ответов.",
+  "problem.has_subcategories": "Сначала удалите или перенесите её подкатегории.",
+  "problem.not_resolvable": "Это обсуждение нельзя отметить решённым."
+}

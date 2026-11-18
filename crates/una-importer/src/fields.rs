@@ -1227,9 +1227,11 @@ async fn labels(
     }
     let state = import.state;
     let i18n = state.i18n();
-    // Every language una-rs has, switched off or not: one being made
-    // ready gets its labels too.
-    let served = i18n.known_locales(&state.settings().get::<SiteSettings>().default_locale);
+    // Every language the site has taken up, switched off or not: one
+    // being made ready gets its labels too. The languages step, before
+    // this one, gave a row to each language UNA serves that una-rs ships
+    // a catalog for, so a Russian site's labels are among them.
+    let served = i18n.adopted_locales(&state.settings().get::<SiteSettings>().default_locale);
     let keys: Vec<String> = wanted.iter().map(|w| w.0.clone()).collect();
     let mut tx = state.db().rw().begin().await?;
     let ours = mapped(&mut tx, LABEL).await?;

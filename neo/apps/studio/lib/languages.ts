@@ -26,7 +26,7 @@ const ORDER_CHANGED = 'The site’s languages changed meanwhile, perhaps in anot
  * which wins; one Studio has no words for is told in the server's.
  */
 const PROBLEMS: Record<string, string> = {
-    language_exists: 'The site already has that language.',
+    language_exists: 'The site already has that language. If it’s built in and not served, switch it on in the list.',
     language_limit: 'The site has added 50 languages, the most it may. Delete one it doesn’t use first.',
     language_is_default: 'The default language is always served, and a site always serves one. Choose another default first.',
     language_builtin: 'This language is built in: it can be switched off, but not deleted.',

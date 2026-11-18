@@ -1,0 +1,23 @@
+{
+  "notify.channel.email": "Email",
+  "notify.channel.in_app": "На сайте",
+  "notify.channel.push": "Push",
+  "notify.email.action": "Открыть на сайте {site}",
+  "notify.email.actor_and_one": "{actor} и ещё один человек",
+  "notify.email.actor_and_others": "{actor} и ещё {others, plural, one {# человек} few {# человека} many {# человек} other {# человека}}",
+  "notify.email.digest.action": "Смотреть все уведомления",
+  "notify.email.digest.body": "Здравствуйте!\n\nУ вас {count, plural, one {# новое уведомление} few {# новых уведомления} many {# новых уведомлений} other {# нового уведомления}} на сайте {site}.\n\n{link}",
+  "notify.email.digest.more": "И ещё {more, plural, one {# уведомление} few {# уведомления} many {# уведомлений} other {# уведомления}}",
+  "notify.email.digest.subject": "{count, plural, one {# новое уведомление} few {# новых уведомления} many {# новых уведомлений} other {# нового уведомления}} на сайте {site}",
+  "notify.email.untitled": "публикация без названия",
+  "notify.group.context": "Активность в пространствах (группах, событиях и т. п.), на которые вы подписаны",
+  "notify.group.following": "Активность пользователей и обсуждений, на которые вы подписаны",
+  "notify.group.other": "Другая активность",
+  "notify.group.personal": "Активность, связанная с вами",
+  "notify.settings.email_news": "Новости и анонсы сайта",
+  "notify.settings.email_notifications": "Присылать уведомления об активности по email",
+  "notify.settings.email_off": "Уведомления по email в вашем аккаунте выключены, поэтому ни одно из этих уведомлений не приходит на почту.",
+  "notify.settings.email_unconfirmed": "Подтвердите ваш email, чтобы получать уведомления на почту.",
+  "notify.settings.emails": "Письма",
+  "notify.settings.push_none": "Push-уведомления начнут приходить, когда вы разрешите их в приложении."
+}

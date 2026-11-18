@@ -50,35 +50,90 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(set_override, delete_override))
 }
 
-/// `site`'s settings as they may be stored: the default language is one
-/// the site serves, written as it is served. `SettingsGroup::validate`
-/// sees only the value, so the settings route asks here.
+/// `site`'s settings as they may be stored, and the language the change
+/// takes for the site, if it takes one. `SettingsGroup::validate` sees
+/// only the value, so the settings route asks here.
+///
+/// A default language the request names is one whose row is switched on,
+/// English without a row, or a built-in language without a row, which
+/// becoming the default takes: the route writes its row, switched on,
+/// with the setting. One whose row says off is refused, English too,
+/// whatever the site would fall back to. The tag is written as it is
+/// served.
+///
+/// A request that leaves `default_locale` out keeps the one stored: the
+/// rest of the group may be saved without saying the language again, and
+/// saving the site's name never turns the site to English.
 pub(crate) fn check_site_settings(
     state: &AppState,
     key: &str,
     mut value: Value,
-) -> Result<Value, Error> {
+) -> Result<(Value, Option<Language>), Error> {
     if key != SiteSettings::KEY {
-        return Ok(value);
+        return Ok((value, None));
     }
     let configured = match value.get("default_locale") {
         Some(Value::String(locale)) => i18n::normalize(locale),
-        // Absent takes the default; anything else is refused as malformed
-        // by the settings themselves.
-        None => SiteSettings::default().default_locale,
-        Some(_) => return Ok(value),
+        None => {
+            let stored = state.settings().get::<SiteSettings>();
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "default_locale".into(),
+                    Value::String(stored.default_locale.clone()),
+                );
+            }
+            return Ok((value, None));
+        }
+        // Anything else is refused as malformed by the settings themselves.
+        Some(_) => return Ok((value, None)),
     };
-    if !state.i18n().serves(&configured) {
-        return Err(Error::invalid(
-            "default_locale",
-            "locale_not_served",
-            "The default language is one the site serves (`GET /admin/i18n/languages`).",
-        ));
-    }
+    let taken = match state.i18n().as_default(&configured) {
+        Some(i18n::AsDefault::Served) => None,
+        Some(i18n::AsDefault::Offered(language)) => Some(language),
+        None => {
+            return Err(Error::invalid(
+                "default_locale",
+                "locale_not_served",
+                "The default language is one the site serves, or a built-in language it hasn't switched off (`GET /admin/i18n/languages`).",
+            ));
+        }
+    };
     if let Some(object) = value.as_object_mut() {
         object.insert("default_locale".into(), Value::String(configured));
     }
-    Ok(value)
+    Ok((value, taken))
+}
+
+/// Gives a built-in language the site is taking its row, switched on, in
+/// the caller's transaction, and records it.
+pub(crate) async fn take_language(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: una_core::Id,
+    ip: ClientIp,
+    language: &Language,
+) -> Result<(), Error> {
+    let on = LanguageChange {
+        enabled: Some(true),
+        ..LanguageChange::default()
+    };
+    i18n::save_language(conn, language, &on).await?;
+    audit_in(
+        conn,
+        state,
+        account,
+        ip,
+        "i18n.language_update",
+        &language.locale,
+        json!({
+            "locale": language.locale,
+            "title": null,
+            "direction": null,
+            "enabled": true,
+            "position": null,
+        }),
+    )
+    .await
 }
 
 /// One of the site's languages, as an admin manages it.
@@ -93,13 +148,25 @@ pub struct AdminLanguage {
     /// messages and can still be worded, to be ready before it goes
     /// public; nobody is shown it or written to in it meanwhile: members
     /// who chose it are worded in the site's default language, and their
-    /// choice answers again once it is switched on.
+    /// choice answers again once it is switched on. A built-in language
+    /// other than English starts `false`: the server ships its catalog,
+    /// and the site serves it once it is switched on here
+    /// (`PATCH` with `enabled: true`) or made the default language.
     pub enabled: bool,
-    /// Languages are listed by this, then by locale.
+    /// Languages are listed by this, then by locale. A built-in language
+    /// the site hasn't taken has the place after the site's last.
     pub position: i32,
     /// Whether a catalog built into the server has it. Such a language
-    /// can be switched off but not deleted.
+    /// is always listed, and can be switched on and off but not deleted.
     pub builtin: bool,
+    /// Whether the site has taken the language up: it serves it, or has
+    /// decided about it (switched it off, renamed it). `false` only for a
+    /// built-in language the site is offered and hasn't touched: it is
+    /// listed after the others, `PUT /admin/i18n/languages/order` gives
+    /// it no place, and the site's profile fields aren't labelled in it.
+    /// Switching it on, changing its name or direction, switching it off
+    /// or making it the default language takes it.
+    pub taken: bool,
     /// Whether it is the site's default language.
     pub default: bool,
     /// How many of the `total` built-in English keys this language words
@@ -124,6 +191,7 @@ impl AdminLanguage {
         Self {
             plural_forms: plural_forms.into_iter().map(str::to_owned).collect(),
             default: language.locale == default,
+            taken: language.adopted(),
             locale: language.locale,
             title: language.title,
             direction: language.direction,
@@ -145,7 +213,8 @@ pub struct AdminLanguages {
     /// `site.default_locale` as the settings have it. It differs from
     /// `default` when the site doesn't serve it.
     pub configured_default: String,
-    /// Every language, served or not: at most 50 besides the built-in.
+    /// Every language the site knows, served or not: the built-in ones,
+    /// switched on or not, and at most 50 besides.
     pub languages: Vec<AdminLanguage>,
 }
 
@@ -154,7 +223,8 @@ fn site_default(state: &AppState) -> String {
 }
 
 /// The site's languages: those built into the server and those the site
-/// added, with how much of the catalogs each words.
+/// added, with how much of the catalogs each words. A built-in language
+/// the site hasn't switched on is listed with `enabled: false`.
 #[utoipa::path(
     get, path = "/admin/i18n/languages", tag = "admin", operation_id = "listAdminLanguages",
     responses(
@@ -167,10 +237,7 @@ async fn list_languages(
     viewer: Viewer,
 ) -> ApiResult<Json<AdminLanguages>> {
     require_admin(&state, &viewer).await?;
-    Ok(Json(admin_languages(
-        &state,
-        state.i18n().languages().to_vec(),
-    )))
+    Ok(Json(admin_languages(&state, state.languages())))
 }
 
 /// `languages`, in their order, as the admin list answers them.
@@ -204,7 +271,7 @@ fn check_title(title: &str) -> Result<String, Error> {
 /// This server answers with a change to the languages at once. The others
 /// hear of it from the table's trigger, and so does this one: a re-read
 /// that fails here is only logged.
-async fn reread_languages(state: &AppState) {
+pub(crate) async fn reread_languages(state: &AppState) {
     if let Err(e) = state.i18n().reload_languages(state.db()).await {
         tracing::warn!(error = %e, "failed to re-read the languages after changing them");
     }
@@ -242,7 +309,6 @@ async fn hold_languages(conn: &mut sqlx::PgConnection) -> Result<(), Error> {
 async fn room_for_a_language(state: &AppState, conn: &mut sqlx::PgConnection) -> Result<(), Error> {
     hold_languages(conn).await?;
     let builtin: Vec<String> = state
-        .i18n()
         .languages()
         .iter()
         .filter(|l| l.builtin)
@@ -277,7 +343,9 @@ pub struct NewLanguage {
 /// Adds a language no built-in catalog has. Unless added switched off,
 /// the site serves it at once, with the fallbacks' messages until it is
 /// worded (`/admin/i18n/keys`, or a translator's file). A site adds at
-/// most 50 to the built-in ones.
+/// most 50 to the built-in ones. A language the server ships a catalog
+/// for is the site's already (`language_exists`): it is switched on with
+/// `PATCH /admin/i18n/languages/{locale}`.
 #[utoipa::path(
     post, path = "/admin/i18n/languages", tag = "admin", operation_id = "addLanguage",
     request_body = NewLanguage,
@@ -308,7 +376,7 @@ async fn add_language(
         Some(title) => check_title(title)?,
         None => i18n::default_title(&locale),
     };
-    let languages = state.i18n().languages();
+    let languages = state.languages();
     if languages.iter().any(|l| l.locale == locale) {
         return Err(Error::conflict("language_exists").into());
     }
@@ -318,9 +386,11 @@ async fn add_language(
             .unwrap_or_else(|| i18n::default_direction(&locale)),
         title,
         enabled: request.enabled.unwrap_or(true),
-        // After the others.
+        // After the site's others; a built-in language it hasn't taken
+        // is listed after them all, whatever comes.
         position: languages
             .iter()
+            .filter(|l| l.adopted())
             .map(|l| l.position)
             .max()
             .map_or(0, |last| (last + 1).min(i18n::MAX_POSITION)),
@@ -359,15 +429,20 @@ async fn add_language(
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct LanguageOrder {
-    /// Every one of the site's languages, served or not, once each, in
-    /// the order they are to be listed in.
+    /// Every language the site has taken up, served or switched off, once
+    /// each, in the order they are to be listed in. A built-in language
+    /// the site hasn't taken (no row; `enabled: false`) may be named too,
+    /// anywhere, or left out: it has no place to change.
     pub locales: Vec<String>,
 }
 
 /// Puts the site's languages in order, all at once: each gets its place
-/// in `locales` as its `position`. The list names every language exactly
-/// once, so that no change made meanwhile is lost in it. The default
-/// language is still listed first for members, wherever it is here.
+/// in `locales` as its `position`. The list names every language the
+/// site has taken up exactly once, so that no change made meanwhile is
+/// lost in it. The default language is still listed first for members,
+/// wherever it is here. A built-in language the site hasn't taken stays
+/// after them all and isn't taken by being named: ordering the list
+/// never switches a language on or off, nor decides about one.
 #[utoipa::path(
     put, path = "/admin/i18n/languages/order", tag = "admin", operation_id = "orderLanguages",
     request_body = LanguageOrder,
@@ -384,9 +459,11 @@ async fn order_languages(
     Json(request): Json<LanguageOrder>,
 ) -> ApiResult<Json<AdminLanguages>> {
     let account = require_admin_change(&state, &viewer).await?;
-    let known = state.i18n().languages();
+    let known = state.languages();
     let mut errors = Vec::new();
+    // The site's languages in the order asked, and every tag named.
     let mut ordered: Vec<Language> = Vec::new();
+    let mut named: Vec<String> = Vec::new();
     // No more names than there are languages are looked at.
     for (n, locale) in request.locales.iter().take(known.len() + 1).enumerate() {
         let at = format!("locales.{n}");
@@ -397,14 +474,19 @@ async fn order_languages(
                 "invalid_locale",
                 "A BCP 47 language tag, for example `en` or `pt-BR`.",
             ));
-        } else if ordered.iter().any(|l| l.locale == normalized) {
+        } else if named.contains(&normalized) {
             errors.push(FieldError::new(at, "duplicate", "Name each language once."));
         } else if let Some(language) = known.iter().find(|l| l.locale == normalized) {
-            ordered.push(Language {
-                position: ordered.len() as i32,
-                stored: true,
-                ..language.clone()
-            });
+            named.push(normalized);
+            // An offered language gets no place and no row: placing the
+            // others isn't deciding about it.
+            if language.adopted() {
+                ordered.push(Language {
+                    position: ordered.len() as i32,
+                    stored: true,
+                    ..language.clone()
+                });
+            }
         } else {
             errors.push(FieldError::new(
                 at,
@@ -422,6 +504,7 @@ async fn order_languages(
     };
     if let Some(missing) = known
         .iter()
+        .filter(|l| l.adopted())
         .find(|l| !ordered.iter().any(|o| o.locale == l.locale))
     {
         errors.push(incomplete(&missing.locale));
@@ -459,6 +542,17 @@ async fn order_languages(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     reread_languages(&state).await;
+    // The offered ones after them, as they are listed.
+    let after = (ordered.len() as i32).min(i18n::MAX_POSITION);
+    let offered: Vec<Language> = known
+        .iter()
+        .filter(|l| !l.adopted())
+        .map(|l| Language {
+            position: after,
+            ..l.clone()
+        })
+        .collect();
+    ordered.extend(offered);
     Ok(Json(admin_languages(&state, ordered)))
 }
 
@@ -476,9 +570,14 @@ pub struct LanguageUpdate {
 
 /// Changes a language: its name, direction, place in the list, or whether
 /// the site serves it. Absent fields stay as they are. A built-in language
-/// can be changed too; English switched off still answers as the last
-/// fallback where a language has no words of its own, and can still be
-/// worded.
+/// can be changed too, and this is how the site takes one other than
+/// English: `enabled: true` serves it with the catalog the server ships,
+/// and a change of its name or direction, or `enabled: false`, takes it
+/// switched off, to label the site's profile fields in it before it goes
+/// public. A `position` alone doesn't take it: until it is taken it is
+/// listed after the site's languages. English switched off still answers
+/// as the last fallback where a language has no words of its own, and can
+/// still be worded.
 #[utoipa::path(
     patch, path = "/admin/i18n/languages/{locale}", tag = "admin", operation_id = "updateLanguage",
     params(("locale" = String, Path, description = "One of the site's languages.")),
@@ -500,7 +599,6 @@ async fn update_language(
 ) -> ApiResult<Json<AdminLanguage>> {
     let account = require_admin_change(&state, &viewer).await?;
     let language = state
-        .i18n()
         .language(&locale)
         .ok_or(Error::not_found("language"))?;
     let change = LanguageChange {
@@ -518,21 +616,19 @@ async fn update_language(
     let default = site_default(&state);
     // The default is always served, so the last language served is it:
     // either way the site would be left serving nothing it says it does.
-    let last_served = language.enabled
-        && state
-            .i18n()
-            .languages()
-            .iter()
-            .filter(|l| l.enabled)
-            .count()
-            == 1;
+    let last_served =
+        language.enabled && state.languages().iter().filter(|l| l.enabled).count() == 1;
     if change.enabled == Some(false) && (language.locale == default || last_served) {
         return Err(Error::conflict("language_is_default").into());
     }
+    // A built-in language the site hasn't taken has no place to move
+    // from: it is listed after the site's own until it is taken, and a
+    // place alone doesn't take it.
+    let no_place = !language.adopted() && change.enabled != Some(true);
     if change.title.is_none()
         && change.direction.is_none()
         && change.enabled.is_none()
-        && change.position.is_none()
+        && (change.position.is_none() || no_place)
     {
         // Nothing to change: no row is made for it.
         return Ok(Json(AdminLanguage::of(&state, language, &default)));
@@ -595,7 +691,6 @@ async fn delete_language(
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer).await?;
     let language = state
-        .i18n()
         .language(&locale)
         .ok_or(Error::not_found("language"))?;
     if language.builtin {
@@ -604,12 +699,7 @@ async fn delete_language(
     if language.locale == site_default(&state) {
         return Err(Error::conflict("language_is_default").into());
     }
-    let known: Vec<String> = state
-        .i18n()
-        .languages()
-        .iter()
-        .map(|l| l.locale.clone())
-        .collect();
+    let known: Vec<String> = state.languages().iter().map(|l| l.locale.clone()).collect();
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let (removed, messages) = i18n::remove_language(&mut tx, &language.locale, &known)
         .await

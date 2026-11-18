@@ -36,6 +36,8 @@ export default function LanguagesPage() {
 
     const languages = data?.languages ?? [];
     const served = languages.filter((l) => l.enabled).length;
+    // The site's own come first; a built-in language it hasn't taken is listed after them and has no place to move to.
+    const placed = languages.filter((l) => l.taken).length;
 
     /**
      * Runs a change and shows its refusal above the list. The list is read
@@ -126,7 +128,7 @@ export default function LanguagesPage() {
         <>
             <PageHeader
                 title="Languages"
-                description="The languages the site is offered in. Add one, write its wording, then serve it: visitors and members choose among the languages that are served."
+                description="The languages the site is offered in. Add one, write its wording, then serve it: visitors and members choose among the languages that are served. A built-in language comes with its wording and is off until you serve it."
                 actions={!adding && <Button id={ADD} tone="primary" onClick={() => setAdding(true)}>Add language</Button>}
             />
             {adding && (
@@ -241,8 +243,8 @@ export default function LanguagesPage() {
                                             </td>
                                             <td className="px-2 py-2.5">
                                                 <div className="flex flex-wrap justify-end gap-1">
-                                                    <Button id={at(language, 'up')} size="mini" disabled={busy || i === 0} onClick={() => move(i, i - 1)} aria-label={`Move ${language.title} up`}>↑</Button>
-                                                    <Button id={at(language, 'down')} size="mini" disabled={busy || i === languages.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move ${language.title} down`}>↓</Button>
+                                                    <Button id={at(language, 'up')} size="mini" disabled={busy || i === 0 || !language.taken} onClick={() => move(i, i - 1)} aria-label={`Move ${language.title} up`}>↑</Button>
+                                                    <Button id={at(language, 'down')} size="mini" disabled={busy || i >= placed - 1 || !language.taken} onClick={() => move(i, i + 1)} aria-label={`Move ${language.title} down`}>↓</Button>
                                                     <Button id={at(language, 'edit')} size="mini" disabled={busy} onClick={() => setEditing(language.locale)} aria-label={`Edit ${language.title}`}>Edit</Button>
                                                     {!language.default && (
                                                         <Button

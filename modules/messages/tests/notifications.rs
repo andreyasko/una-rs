@@ -1003,6 +1003,12 @@ async fn a_channel_switched_off_stays_off(pool: PgPool) {
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn it_is_worded_in_the_recipients_language_from_what_is_there_now(pool: PgPool) {
     let app = app(&pool).await;
+    // The site switched on the German the server ships a catalog for.
+    sqlx::query("INSERT INTO i18n_languages (locale, title) VALUES ('de', 'Deutsch')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     sqlx::query("UPDATE accounts SET locale = 'de' WHERE id = $1")
         .bind(bob.account_id.get())

@@ -1,0 +1,23 @@
+{
+  "block.event_attendees": "Придут",
+  "dashboard.events": "События",
+  "form.events.all_day": "Весь день",
+  "form.events.body_html": "Описание",
+  "form.events.capacity": "Количество мест",
+  "form.events.cover_media_id": "Обложка",
+  "form.events.ends_at": "Окончание",
+  "form.events.online_url": "Ссылка для участия онлайн",
+  "form.events.starts_at": "Начало",
+  "form.events.timezone": "Часовой пояс",
+  "form.events.timezone.help": "Как он назван в базе данных tz, например Europe/Berlin.",
+  "form.events.title": "Название события",
+  "menu.add.event": "Событие",
+  "menu.events": "События",
+  "page.edit_event": "Редактировать событие",
+  "page.event": "Событие",
+  "page.events": "События",
+  "page.new_event": "Создать событие",
+  "problem.event_ended": "Это событие уже закончилось.",
+  "problem.event_full": "На этом событии не осталось мест.",
+  "problem.event_not_published": "Это событие ещё не опубликовано."
+}

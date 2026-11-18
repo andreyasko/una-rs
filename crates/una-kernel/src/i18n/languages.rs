@@ -1,9 +1,31 @@
 //! The site's languages: the locales the built-in catalogs have and the
 //! rows of `i18n_languages` (UNA's `sys_localization_languages`).
 //!
-//! Servers keep them in memory with the catalogs. A trigger on the table
-//! tells every server to read the rows again, so asking whether a locale
-//! is served never touches the database.
+//! A language is *known* with a row or a built-in catalog, and any known
+//! language can be worded. Which of them the site *serves*:
+//!
+//! - one with a row, as the row says (`enabled`);
+//! - English without a row: served, as the binary's own language;
+//! - another built-in language without a row: offered, not imposed. A
+//!   release that ships a catalog doesn't add a language to anyone's
+//!   site. The site takes it by giving it a row: an admin switches it
+//!   on, renames it, or makes it the default language (which writes the
+//!   row, switched on). Until then it is listed after the site's own
+//!   languages, and putting those in order leaves it alone;
+//! - a built-in language without a row that is `site.default_locale` all
+//!   the same (the setting was written by SQL): served, so that a site's
+//!   default is never a language it lacks;
+//! - and with nothing served at all (only SQL gets a site there),
+//!   English.
+//!
+//! *Switched off* is a row that says so: someone decided, and neither the
+//! default nor an import switches it back on.
+//!
+//! Servers keep the rows in memory with the catalogs. A trigger on the
+//! table tells every server to read them again, and `site.default_locale`
+//! is passed in by the caller from the settings it already holds, so
+//! asking whether a locale is served never touches the database and
+//! never answers from a default this module remembered.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -58,7 +80,9 @@ pub struct Language {
     /// Its own name, as its speakers write it.
     pub title: String,
     pub direction: Direction,
-    /// Whether the site serves it.
+    /// Whether the site serves it. As [`I18n::languages`] and
+    /// [`I18n::language`] answer it, this is the whole rule of the
+    /// module's documentation, `site.default_locale` included.
     pub enabled: bool,
     pub position: i32,
     /// Whether a catalog built into the binary has it.
@@ -66,6 +90,15 @@ pub struct Language {
     /// Whether `i18n_languages` has a row for it; a built-in language
     /// without one is as the binary describes it.
     pub stored: bool,
+}
+
+impl Language {
+    /// Whether the site has taken the language up, as [`I18n::languages`]
+    /// answers it: it has a row, or the site serves it. One that hasn't
+    /// been is offered: a built-in language nobody decided about.
+    pub fn adopted(&self) -> bool {
+        self.stored || self.enabled
+    }
 }
 
 /// A row of `i18n_languages`.
@@ -92,8 +125,18 @@ impl LanguageRow {
 impl I18n {
     /// Every language with `rows` as the table has them, in the order they
     /// are listed: by position, English before the others at a position,
-    /// then by locale.
+    /// then by locale. `enabled` is what the rows and the binary say
+    /// alone; [`I18n::is_served`] adds what `site.default_locale` does.
     pub(super) fn languages_of(&self, mut rows: HashMap<String, LanguageRow>) -> Vec<Language> {
+        // An offered language has no place of its own: it is listed after
+        // the site's languages, and takes that place if it gets a row.
+        let after = rows
+            .values()
+            .map(|r| r.position)
+            .max()
+            .map_or(0, |last| last.max(0))
+            .saturating_add(1)
+            .min(MAX_POSITION);
         let mut languages: Vec<Language> = self
             .builtin
             .keys()
@@ -114,8 +157,14 @@ impl I18n {
                     locale: locale.clone(),
                     title: default_title(locale),
                     direction: default_direction(locale),
-                    enabled: true,
-                    position: 0,
+                    // Another language's catalog is offered: served once
+                    // it is switched on or made the site's default.
+                    enabled: *locale == self.default_locale,
+                    position: if *locale == self.default_locale {
+                        0
+                    } else {
+                        after
+                    },
                     builtin: true,
                     stored: false,
                 },
@@ -130,15 +179,6 @@ impl I18n {
             builtin: false,
             stored: true,
         }));
-        // The site always serves something: with every language switched
-        // off (only SQL gets a site there), English is served.
-        if !languages.iter().any(|l| l.enabled)
-            && let Some(english) = languages
-                .iter_mut()
-                .find(|l| l.locale == self.default_locale)
-        {
-            english.enabled = true;
-        }
         languages.sort_by(|a, b| {
             (a.position, a.locale != self.default_locale, &a.locale).cmp(&(
                 b.position,
@@ -176,42 +216,73 @@ impl I18n {
         Ok(())
     }
 
-    /// Every language the site has, served or not, in the order they are
-    /// listed.
-    pub fn languages(&self) -> Arc<Vec<Language>> {
-        self.languages.load_full()
+    /// Whether the site serves `language`, one of `all` (the stored
+    /// list), with `configured` (normalized) as `site.default_locale`:
+    /// the rule of the module's documentation.
+    fn is_served(&self, all: &[Language], language: &Language, configured: &str) -> bool {
+        // Without a row it is a built-in language, and English is
+        // `enabled` already.
+        let offered = |l: &Language| !l.stored && l.locale == configured;
+        language.enabled
+            || offered(language)
+            // The site always serves something.
+            || (language.locale == self.default_locale
+                && !all.iter().any(|l| l.enabled || offered(l)))
     }
 
-    /// One of the site's languages by its exact tag, served or not.
-    pub fn language(&self, locale: &str) -> Option<Language> {
+    /// Every language the site knows, served or not, in the order they
+    /// are listed, each with whether the site serves it (`enabled`).
+    /// `configured` is `site.default_locale`.
+    pub fn languages(&self, configured: &str) -> Vec<Language> {
+        let configured = normalize(configured);
+        let all = self.languages.load();
+        all.iter()
+            .map(|l| Language {
+                enabled: self.is_served(&all, l, &configured),
+                ..l.clone()
+            })
+            .collect()
+    }
+
+    /// One of the site's languages by its exact tag, served or not, with
+    /// whether the site serves it. `configured` is `site.default_locale`.
+    pub fn language(&self, locale: &str, configured: &str) -> Option<Language> {
         let locale = normalize(locale);
-        self.languages
-            .load()
-            .iter()
-            .find(|l| l.locale == locale)
-            .cloned()
+        let configured = normalize(configured);
+        let all = self.languages.load();
+        all.iter().find(|l| l.locale == locale).map(|l| Language {
+            enabled: self.is_served(&all, l, &configured),
+            ..l.clone()
+        })
     }
 
     /// The locales the site serves, in the order they are listed, with the
     /// site's default language first ([`I18n::site_default`] of `first`,
     /// which is `site.default_locale`). Never empty.
     pub fn locales(&self, first: &str) -> Vec<String> {
-        self.listed(first, true)
+        self.listed(first, Listed::Served)
     }
 
-    /// Every language the site knows, served or not, in the same order:
-    /// the ones that can be worded.
-    pub fn known_locales(&self, first: &str) -> Vec<String> {
-        self.listed(first, false)
+    /// The languages the site has taken up, in the same order: the ones
+    /// it serves and the ones with a row, switched off or not. A built-in
+    /// language nobody has decided about is left out: it is offered, and
+    /// a site that never switches it on isn't asked to word its own
+    /// things (the labels of its profile fields) in it.
+    pub fn adopted_locales(&self, first: &str) -> Vec<String> {
+        self.listed(first, Listed::Adopted)
     }
 
-    fn listed(&self, first: &str, served: bool) -> Vec<String> {
-        let first = self.site_default(first);
-        let mut locales: Vec<String> = self
-            .languages
-            .load()
+    fn listed(&self, configured: &str, which: Listed) -> Vec<String> {
+        let configured = normalize(configured);
+        let first = self.site_default(&configured);
+        let all = self.languages.load();
+        let mut locales: Vec<String> = all
             .iter()
-            .filter(|l| (l.enabled || !served) && l.locale != first)
+            .filter(|l| match which {
+                Listed::Adopted => l.stored || self.is_served(&all, l, &configured),
+                Listed::Served => self.is_served(&all, l, &configured),
+            })
+            .filter(|l| l.locale != first)
             .map(|l| l.locale.clone())
             .collect();
         locales.insert(0, first);
@@ -220,7 +291,7 @@ impl I18n {
 
     /// The served languages in the order of [`I18n::locales`].
     pub fn served(&self, first: &str) -> Vec<Language> {
-        let languages = self.languages.load();
+        let languages = self.languages(first);
         self.locales(first)
             .into_iter()
             .filter_map(|locale| languages.iter().find(|l| l.locale == locale).cloned())
@@ -228,21 +299,44 @@ impl I18n {
     }
 
     /// The site's default language, always one it serves: `configured`
-    /// (`site.default_locale`) when the site serves that locale, else
-    /// English when it serves that, else the first language it serves.
+    /// (`site.default_locale`) when the site serves that locale (a
+    /// built-in language without a row is served by being named here),
+    /// else English when it serves that, else the first language it
+    /// serves.
     pub fn site_default(&self, configured: &str) -> String {
         let configured = normalize(configured);
-        let languages = self.languages.load();
-        let serves = |locale: &str| languages.iter().any(|l| l.enabled && l.locale == locale);
+        let all = self.languages.load();
+        let served = |l: &&Language| self.is_served(&all, l, &configured);
+        let serves = |locale: &str| all.iter().filter(served).any(|l| l.locale == locale);
         if serves(&configured) {
             configured
         } else if serves(&self.default_locale) {
             self.default_locale.clone()
         } else {
-            languages
-                .iter()
-                .find(|l| l.enabled)
+            all.iter()
+                .find(served)
                 .map_or_else(|| self.default_locale.clone(), |l| l.locale.clone())
+        }
+    }
+
+    /// Whether `locale` (normalized) may be made the site's default, by
+    /// the rows as they are and whatever the default is now: `None` for a
+    /// language the site doesn't know, and for one whose row says off,
+    /// English too. The question isn't [`I18n::serves`]: that answers for
+    /// a default already in place, and "a site always serves something"
+    /// would say yes of an English that is switched off.
+    pub fn as_default(&self, locale: &str) -> Option<AsDefault> {
+        let all = self.languages.load();
+        let language = all.iter().find(|l| l.locale == locale)?;
+        match (language.stored, language.enabled) {
+            (true, true) => Some(AsDefault::Served),
+            (true, false) => None,
+            (false, true) => Some(AsDefault::Served),
+            (false, false) => Some(AsDefault::Offered(Language {
+                enabled: true,
+                stored: true,
+                ..language.clone()
+            })),
         }
     }
 
@@ -252,32 +346,34 @@ impl I18n {
         self.languages.load().iter().any(|l| l.locale == locale)
     }
 
-    /// Whether the site serves exactly `locale` (normalized).
-    pub fn serves(&self, locale: &str) -> bool {
-        self.languages
-            .load()
-            .iter()
-            .any(|l| l.enabled && l.locale == locale)
+    /// Whether the site serves exactly `locale` (normalized), with
+    /// `configured` as `site.default_locale`.
+    pub fn serves(&self, locale: &str, configured: &str) -> bool {
+        let configured = normalize(configured);
+        let all = self.languages.load();
+        all.iter()
+            .any(|l| l.locale == locale && self.is_served(&all, l, &configured))
     }
 
     /// The served locale `locale` is read in: itself, else its language
     /// (`de-AT` as `de`); `None` when the tag is malformed or the site
-    /// serves neither.
-    pub fn resolve(&self, locale: &str) -> Option<String> {
+    /// serves neither. `configured` is `site.default_locale`.
+    pub fn resolve(&self, locale: &str, configured: &str) -> Option<String> {
         let locale = normalize(locale);
         if !super::well_formed_locale(&locale) {
             return None;
         }
-        if self.serves(&locale) {
+        if self.serves(&locale, configured) {
             return Some(locale);
         }
         let language = locale.split('-').next().unwrap_or(&locale);
-        self.serves(language).then(|| language.to_owned())
+        self.serves(language, configured)
+            .then(|| language.to_owned())
     }
 
     /// Whether the site serves `locale` or its language.
-    pub fn has_locale(&self, locale: &str) -> bool {
-        self.resolve(locale).is_some()
+    pub fn has_locale(&self, locale: &str, configured: &str) -> bool {
+        self.resolve(locale, configured).is_some()
     }
 
     /// The language text for someone is worded in, given the tag stored
@@ -286,7 +382,7 @@ impl I18n {
     /// ([`I18n::site_default`] of `configured`). Always a served language,
     /// so nobody is worded in one the site switched off.
     pub fn wording_locale(&self, stored: &str, configured: &str) -> String {
-        self.resolve(stored)
+        self.resolve(stored, configured)
             .unwrap_or_else(|| self.site_default(configured))
     }
 
@@ -319,6 +415,25 @@ impl I18n {
             .count();
         (translated, self.english_keys.len())
     }
+}
+
+/// Which of the site's languages a list is of.
+#[derive(Clone, Copy)]
+enum Listed {
+    Served,
+    Adopted,
+}
+
+/// What it takes to make a language the site's default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AsDefault {
+    /// The site serves it by what the table says: its row is on, or it
+    /// is English without a row.
+    Served,
+    /// A built-in language nobody has decided about. Making it the
+    /// default takes it: the caller gives it this row, switched on, with
+    /// the setting.
+    Offered(Language),
 }
 
 /// What a request changes of a language; `None` leaves a column as it is.

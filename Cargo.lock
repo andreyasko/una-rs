@@ -4018,6 +4018,7 @@ dependencies = [
  "una-identity",
  "una-importer",
  "una-kernel",
+ "una-mail",
  "una-realtime",
  "una-server",
  "una-testkit",

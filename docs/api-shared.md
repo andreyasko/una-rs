@@ -82,9 +82,35 @@ To do: nothing from the agreement.
 ## Languages and message catalogs
 
 The server sends no translated prose: clients word everything from keys
-and a catalog. A site *knows* the languages built into the server and
-those its admins added, and *serves* the ones not switched off; a
-language is worded while it is off, and shown to no one until it is on.
+and a catalog. A site *knows* the languages built into the server
+(English and Russian) and those its admins added; a language is worded
+while it is off, and shown to no one until it is on. Which of them it
+*serves*:
+
+- English, unless an admin switched it off;
+- a language an admin added, unless it is switched off;
+- a built-in language other than English (Russian) once the site has
+  taken it and it is on. Such a language is *offered until the site
+  takes it*: an admin switches it on (`PATCH /admin/i18n/languages/ru`
+  with `enabled: true`), changes its name or direction, switches it
+  off, or makes it the default language (`PUT /admin/settings/site`
+  with `default_locale: "ru"`, which switches it on with the setting).
+  Each of these gives the language its row; the server ships its
+  catalog, and a release that adds one adds no language to a site that
+  didn't ask for it.
+
+*Switched off* means a row that says so: someone decided, and neither
+the default language nor an import switches it back on. A language the
+site is only offered has no row. The admin list tells the two apart
+with `taken`. An offered language is listed after the site's own,
+`PUT /admin/i18n/languages/order` gives it no place and no row, and
+the site's profile fields and lists aren't labelled in it
+(`AdminFields.locales` leaves it out). To prepare a built-in
+language's field labels before anyone is served it, take it switched
+off (`PATCH` with `enabled: false`), label the fields, then switch it
+on. Its catalog itself can be reworded at any time (`PUT
+/admin/i18n/ru/{key}`), taken or not.
+
 A site always serves at least one, and its default language is always
 one it serves. Three things tell a client what to show and in which
 language:
@@ -102,7 +128,8 @@ language:
   message that has a plural ("The message format" below). The tag is answered as itself when the site serves it, else
   as its base language, and `locale` says which: `ru-RU` answers `locale:
   "ru"` where only `ru` is served. A malformed tag, or one the site
-  serves neither way (a language switched off too), is `404`. The `ETag`
+  serves neither way (a language switched off, or a built-in one the
+  site hasn't switched on), is `404`. The `ETag`
   changes when the wording does. The catalog also carries the site's own
   keys (`custom.…`, which pages, blocks and menu items name in
   `title_key` and `label_key`) and the labels of its profile fields.

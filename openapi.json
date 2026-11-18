@@ -4030,7 +4030,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "The site's languages: those built into the server and those the site\nadded, with how much of the catalogs each words.",
+        "summary": "The site's languages: those built into the server and those the site\nadded, with how much of the catalogs each words. A built-in language\nthe site hasn't switched on is listed with `enabled: false`.",
         "operationId": "listAdminLanguages",
         "responses": {
           "200": {
@@ -4094,7 +4094,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Adds a language no built-in catalog has. Unless added switched off,\nthe site serves it at once, with the fallbacks' messages until it is\nworded (`/admin/i18n/keys`, or a translator's file). A site adds at\nmost 50 to the built-in ones.",
+        "summary": "Adds a language no built-in catalog has. Unless added switched off,\nthe site serves it at once, with the fallbacks' messages until it is\nworded (`/admin/i18n/keys`, or a translator's file). A site adds at\nmost 50 to the built-in ones. A language the server ships a catalog\nfor is the site's already (`language_exists`): it is switched on with\n`PATCH /admin/i18n/languages/{locale}`.",
         "operationId": "addLanguage",
         "requestBody": {
           "content": {
@@ -4197,7 +4197,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Puts the site's languages in order, all at once: each gets its place\nin `locales` as its `position`. The list names every language exactly\nonce, so that no change made meanwhile is lost in it. The default\nlanguage is still listed first for members, wherever it is here.",
+        "summary": "Puts the site's languages in order, all at once: each gets its place\nin `locales` as its `position`. The list names every language the\nsite has taken up exactly once, so that no change made meanwhile is\nlost in it. The default language is still listed first for members,\nwherever it is here. A built-in language the site hasn't taken stays\nafter them all and isn't taken by being named: ordering the list\nnever switches a language on or off, nor decides about one.",
         "operationId": "orderLanguages",
         "requestBody": {
           "content": {
@@ -4378,7 +4378,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Changes a language: its name, direction, place in the list, or whether\nthe site serves it. Absent fields stay as they are. A built-in language\ncan be changed too; English switched off still answers as the last\nfallback where a language has no words of its own, and can still be\nworded.",
+        "summary": "Changes a language: its name, direction, place in the list, or whether\nthe site serves it. Absent fields stay as they are. A built-in language\ncan be changed too, and this is how the site takes one other than\nEnglish: `enabled: true` serves it with the catalog the server ships,\nand a change of its name or direction, or `enabled: false`, takes it\nswitched off, to label the site's profile fields in it before it goes\npublic. A `position` alone doesn't take it: until it is taken it is\nlisted after the site's languages. English switched off still answers\nas the last fallback where a language has no words of its own, and can\nstill be worded.",
         "operationId": "updateLanguage",
         "parameters": [
           {
@@ -6864,7 +6864,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned. `site`'s `default_locale` is one of the\nlanguages the site serves (`locale_not_served` under `errors`\notherwise), stored in lower case.",
+        "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned. `site`'s `default_locale` is the exception:\nleft out, it stays as it is stored. Given, it is a language the site\nserves by its own row, English, or a built-in language the site\nhasn't taken yet (`GET /admin/i18n/languages` lists it with `enabled:\nfalse` and no row behind it), which this takes: the language is\nswitched on with the setting, and stays on when the default moves\nelsewhere. A language that is switched off is refused, English too\n(`locale_not_served` under `errors`). It is stored in lower case.",
         "operationId": "updateSettings",
         "parameters": [
           {
@@ -15929,7 +15929,7 @@
         "tags": [
           "system"
         ],
-        "summary": "The languages the site serves, for a language switcher and for\nchoosing the catalog to ask for. A signed-in member's own choice is\ntheir account's `locale` (`PATCH /me`).",
+        "summary": "The languages the site serves, for a language switcher and for\nchoosing the catalog to ask for. English is served unless it is\nswitched off; a language the site added is, unless switched off; any\nother language the server ships a catalog for (Russian) is served\nonce an admin switches it on or makes it the site's default, so a new\nrelease adds no language to a site by itself. A signed-in member's own\nchoice is their account's `locale` (`PATCH /me`).",
         "operationId": "listLanguages",
         "responses": {
           "200": {
@@ -24646,7 +24646,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The languages the site has, served or switched off, its default\nfirst: those `labels` and `help` may be written in."
+            "description": "The languages the site has taken up, its default first: those it\nserves and those with a row that is switched off. `labels` and\n`help` may be written in these. A built-in language the site never\nswitched on isn't one of them."
           },
           "fields": {
             "type": "array",
@@ -24667,6 +24667,7 @@
           "enabled",
           "position",
           "builtin",
+          "taken",
           "default",
           "translated",
           "total",
@@ -24686,16 +24687,20 @@
           },
           "enabled": {
             "type": "boolean",
-            "description": "Whether the site serves it. A language switched off keeps its\nmessages and can still be worded, to be ready before it goes\npublic; nobody is shown it or written to in it meanwhile: members\nwho chose it are worded in the site's default language, and their\nchoice answers again once it is switched on."
+            "description": "Whether the site serves it. A language switched off keeps its\nmessages and can still be worded, to be ready before it goes\npublic; nobody is shown it or written to in it meanwhile: members\nwho chose it are worded in the site's default language, and their\nchoice answers again once it is switched on. A built-in language\nother than English starts `false`: the server ships its catalog,\nand the site serves it once it is switched on here\n(`PATCH` with `enabled: true`) or made the default language."
           },
           "position": {
             "type": "integer",
             "format": "int32",
-            "description": "Languages are listed by this, then by locale."
+            "description": "Languages are listed by this, then by locale. A built-in language\nthe site hasn't taken has the place after the site's last."
           },
           "builtin": {
             "type": "boolean",
-            "description": "Whether a catalog built into the server has it. Such a language\ncan be switched off but not deleted."
+            "description": "Whether a catalog built into the server has it. Such a language\nis always listed, and can be switched on and off but not deleted."
+          },
+          "taken": {
+            "type": "boolean",
+            "description": "Whether the site has taken the language up: it serves it, or has\ndecided about it (switched it off, renamed it). `false` only for a\nbuilt-in language the site is offered and hasn't touched: it is\nlisted after the others, `PUT /admin/i18n/languages/order` gives\nit no place, and the site's profile fields aren't labelled in it.\nSwitching it on, changing its name or direction, switching it off\nor making it the default language takes it."
           },
           "default": {
             "type": "boolean",
@@ -24740,7 +24745,7 @@
             "items": {
               "$ref": "#/components/schemas/AdminLanguage"
             },
-            "description": "Every language, served or not: at most 50 besides the built-in."
+            "description": "Every language the site knows, served or not: the built-in ones,\nswitched on or not, and at most 50 besides."
           }
         }
       },
@@ -24871,7 +24876,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The languages the site has, served or switched off, its default\nfirst."
+            "description": "The languages the site has taken up, its default first: those it\nserves and those with a row that is switched off."
           },
           "lists": {
             "type": "array",
@@ -29320,7 +29325,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Every one of the site's languages, served or not, once each, in\nthe order they are to be listed in."
+            "description": "Every language the site has taken up, served or switched off, once\neach, in the order they are to be listed in. A built-in language\nthe site hasn't taken (no row; `enabled: false`) may be named too,\nanywhere, or left out: it has no place to change."
           }
         }
       },
@@ -34868,7 +34873,7 @@
             "items": {
               "$ref": "#/components/schemas/SiteLanguage"
             },
-            "description": "The languages the site serves, the default first; never empty. At\nmost 50 and the catalogs built in."
+            "description": "The languages the site serves, the default first; never empty. At\nmost 50 and the built-in ones the site switched on."
           }
         }
       },

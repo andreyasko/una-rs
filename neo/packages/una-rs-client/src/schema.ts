@@ -586,7 +586,8 @@ export interface paths {
         };
         /**
          * The site's languages: those built into the server and those the site
-         *     added, with how much of the catalogs each words.
+         *     added, with how much of the catalogs each words. A built-in language
+         *     the site hasn't switched on is listed with `enabled: false`.
          */
         get: operations["listAdminLanguages"];
         put?: never;
@@ -594,7 +595,9 @@ export interface paths {
          * Adds a language no built-in catalog has. Unless added switched off,
          *     the site serves it at once, with the fallbacks' messages until it is
          *     worded (`/admin/i18n/keys`, or a translator's file). A site adds at
-         *     most 50 to the built-in ones.
+         *     most 50 to the built-in ones. A language the server ships a catalog
+         *     for is the site's already (`language_exists`): it is switched on with
+         *     `PATCH /admin/i18n/languages/{locale}`.
          */
         post: operations["addLanguage"];
         delete?: never;
@@ -613,9 +616,12 @@ export interface paths {
         get?: never;
         /**
          * Puts the site's languages in order, all at once: each gets its place
-         *     in `locales` as its `position`. The list names every language exactly
-         *     once, so that no change made meanwhile is lost in it. The default
-         *     language is still listed first for members, wherever it is here.
+         *     in `locales` as its `position`. The list names every language the
+         *     site has taken up exactly once, so that no change made meanwhile is
+         *     lost in it. The default language is still listed first for members,
+         *     wherever it is here. A built-in language the site hasn't taken stays
+         *     after them all and isn't taken by being named: ordering the list
+         *     never switches a language on or off, nor decides about one.
          */
         put: operations["orderLanguages"];
         post?: never;
@@ -648,9 +654,14 @@ export interface paths {
         /**
          * Changes a language: its name, direction, place in the list, or whether
          *     the site serves it. Absent fields stay as they are. A built-in language
-         *     can be changed too; English switched off still answers as the last
-         *     fallback where a language has no words of its own, and can still be
-         *     worded.
+         *     can be changed too, and this is how the site takes one other than
+         *     English: `enabled: true` serves it with the catalog the server ships,
+         *     and a change of its name or direction, or `enabled: false`, takes it
+         *     switched off, to label the site's profile fields in it before it goes
+         *     public. A `position` alone doesn't take it: until it is taken it is
+         *     listed after the site's languages. English switched off still answers
+         *     as the last fallback where a language has no words of its own, and can
+         *     still be worded.
          */
         patch: operations["updateLanguage"];
         trace?: never;
@@ -1084,9 +1095,14 @@ export interface paths {
         get?: never;
         /**
          * Replaces a settings group. Omitted fields take their defaults; the
-         *     stored value is returned. `site`'s `default_locale` is one of the
-         *     languages the site serves (`locale_not_served` under `errors`
-         *     otherwise), stored in lower case.
+         *     stored value is returned. `site`'s `default_locale` is the exception:
+         *     left out, it stays as it is stored. Given, it is a language the site
+         *     serves by its own row, English, or a built-in language the site
+         *     hasn't taken yet (`GET /admin/i18n/languages` lists it with `enabled:
+         *     false` and no row behind it), which this takes: the language is
+         *     switched on with the setting, and stays on when the default moves
+         *     elsewhere. A language that is switched off is refused, English too
+         *     (`locale_not_served` under `errors`). It is stored in lower case.
          */
         put: operations["updateSettings"];
         post?: never;
@@ -2651,8 +2667,12 @@ export interface paths {
         };
         /**
          * The languages the site serves, for a language switcher and for
-         *     choosing the catalog to ask for. A signed-in member's own choice is
-         *     their account's `locale` (`PATCH /me`).
+         *     choosing the catalog to ask for. English is served unless it is
+         *     switched off; a language the site added is, unless switched off; any
+         *     other language the server ships a catalog for (Russian) is served
+         *     once an admin switches it on or makes it the site's default, so a new
+         *     release adds no language to a site by itself. A signed-in member's own
+         *     choice is their account's `locale` (`PATCH /me`).
          */
         get: operations["listLanguages"];
         put?: never;
@@ -4497,8 +4517,10 @@ export interface components {
         /** @description A kind of profile's fields, with the languages they may be worded in. */
         AdminFields: {
             /**
-             * @description The languages the site has, served or switched off, its default
-             *     first: those `labels` and `help` may be written in.
+             * @description The languages the site has taken up, its default first: those it
+             *     serves and those with a row that is switched off. `labels` and
+             *     `help` may be written in these. A built-in language the site never
+             *     switched on isn't one of them.
              */
             locales: string[];
             /** @description In display order, at most 100. */
@@ -4516,19 +4538,33 @@ export interface components {
              *     messages and can still be worded, to be ready before it goes
              *     public; nobody is shown it or written to in it meanwhile: members
              *     who chose it are worded in the site's default language, and their
-             *     choice answers again once it is switched on.
+             *     choice answers again once it is switched on. A built-in language
+             *     other than English starts `false`: the server ships its catalog,
+             *     and the site serves it once it is switched on here
+             *     (`PATCH` with `enabled: true`) or made the default language.
              */
             enabled: boolean;
             /**
              * Format: int32
-             * @description Languages are listed by this, then by locale.
+             * @description Languages are listed by this, then by locale. A built-in language
+             *     the site hasn't taken has the place after the site's last.
              */
             position: number;
             /**
              * @description Whether a catalog built into the server has it. Such a language
-             *     can be switched off but not deleted.
+             *     is always listed, and can be switched on and off but not deleted.
              */
             builtin: boolean;
+            /**
+             * @description Whether the site has taken the language up: it serves it, or has
+             *     decided about it (switched it off, renamed it). `false` only for a
+             *     built-in language the site is offered and hasn't touched: it is
+             *     listed after the others, `PUT /admin/i18n/languages/order` gives
+             *     it no place, and the site's profile fields aren't labelled in it.
+             *     Switching it on, changing its name or direction, switching it off
+             *     or making it the default language takes it.
+             */
+            taken: boolean;
             /** @description Whether it is the site's default language. */
             default: boolean;
             /**
@@ -4561,7 +4597,10 @@ export interface components {
              *     `default` when the site doesn't serve it.
              */
             configured_default: string;
-            /** @description Every language, served or not: at most 50 besides the built-in. */
+            /**
+             * @description Every language the site knows, served or not: the built-in ones,
+             *     switched on or not, and at most 50 besides.
+             */
             languages: components["schemas"]["AdminLanguage"][];
         };
         /** @description A list of choices, as admins see it. */
@@ -4608,8 +4647,8 @@ export interface components {
         /** @description The site's lists, with the languages they may be worded in. */
         AdminLists: {
             /**
-             * @description The languages the site has, served or switched off, its default
-             *     first.
+             * @description The languages the site has taken up, its default first: those it
+             *     serves and those with a row that is switched off.
              */
             locales: string[];
             /** @description By key, at most 200. */
@@ -6035,8 +6074,10 @@ export interface components {
         };
         LanguageOrder: {
             /**
-             * @description Every one of the site's languages, served or not, once each, in
-             *     the order they are to be listed in.
+             * @description Every language the site has taken up, served or switched off, once
+             *     each, in the order they are to be listed in. A built-in language
+             *     the site hasn't taken (no row; `enabled: false`) may be named too,
+             *     anywhere, or left out: it has no place to change.
              */
             locales: string[];
         };
@@ -7922,7 +7963,7 @@ export interface components {
             default: string;
             /**
              * @description The languages the site serves, the default first; never empty. At
-             *     most 50 and the catalogs built in.
+             *     most 50 and the built-in ones the site switched on.
              */
             languages: components["schemas"]["SiteLanguage"][];
         };

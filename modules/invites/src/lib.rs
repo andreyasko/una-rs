@@ -132,6 +132,7 @@ impl Module for InvitesModule {
         );
         r.routes(api::routes());
         r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
     }
 }
 

@@ -505,8 +505,11 @@ impl Registrar<'_> {
     /// `custom.`, which is for the keys a site makes up. A catalog in
     /// another language than English has only keys an English catalog
     /// has, with no argument the English message doesn't take; a server
-    /// refuses to start otherwise. A site serves every locale a catalog
-    /// has, unless an admin switches it off.
+    /// refuses to start otherwise, as it does for a message that can't
+    /// be read or a plural without a form its language uses. A site knows
+    /// every locale a catalog has and serves English; another language's
+    /// catalog is offered, and served once an admin switches the language
+    /// on or makes it `site.default_locale` (`i18n::languages`).
     pub fn translations(&mut self, locale: &'static str, json: &'static str) {
         self.registry.translations.push((self.module, locale, json));
     }

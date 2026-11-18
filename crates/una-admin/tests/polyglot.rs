@@ -55,7 +55,7 @@ async fn server(pool: &PgPool) -> TestApp {
     app
 }
 
-/// A site with Russian added.
+/// A site with Ukrainian added.
 async fn app(pool: &PgPool) -> (TestApp, Member) {
     let app = server(pool).await;
     let boss = app.member("boss").await;
@@ -65,7 +65,7 @@ async fn app(pool: &PgPool) -> (TestApp, Member) {
         .post(
             "/api/v1/admin/i18n/languages",
             &boss.auth,
-            json!({ "locale": "ru" }),
+            json!({ "locale": "uk" }),
         )
         .await;
     assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
@@ -159,16 +159,16 @@ async fn every_key_is_listed_searched_and_paged(pool: PgPool) {
         })
     );
 
-    // In Russian nothing is worded yet: all of it is missing.
-    let russian = keys(&app, &boss, "locale=ru", 100).await;
-    assert_eq!(names(&russian), sorted);
+    // In Ukrainian nothing is worded yet: all of it is missing.
+    let ukrainian = keys(&app, &boss, "locale=uk", 100).await;
+    assert_eq!(names(&ukrainian), sorted);
     assert!(
-        russian
+        ukrainian
             .iter()
             .all(|k| k["builtin"].is_null() && k["message"].is_null() && !k["english"].is_null())
     );
     assert_eq!(
-        keys(&app, &boss, "locale=ru&state=missing", 100)
+        keys(&app, &boss, "locale=uk&state=missing", 100)
             .await
             .len(),
         total
@@ -179,14 +179,14 @@ async fn every_key_is_listed_searched_and_paged(pool: PgPool) {
             .is_empty()
     );
     assert!(
-        keys(&app, &boss, "locale=ru&state=overridden", 100)
+        keys(&app, &boss, "locale=uk&state=overridden", 100)
             .await
             .is_empty()
     );
 
-    set(&app, &boss, "ru", SUBJECT, "Подтвердите почту на {site}").await;
+    set(&app, &boss, "uk", SUBJECT, "Підтвердіть пошту на {site}").await;
     set(&app, &boss, "en", SUBJECT, "Nearly there on {site}").await;
-    let worded = keys(&app, &boss, "locale=ru&state=overridden", 100).await;
+    let worded = keys(&app, &boss, "locale=uk&state=overridden", 100).await;
     assert_eq!(names(&worded), [SUBJECT]);
     assert_eq!(
         (
@@ -196,14 +196,14 @@ async fn every_key_is_listed_searched_and_paged(pool: PgPool) {
             &worded[0]["builtin"]
         ),
         (
-            &json!("Подтвердите почту на {site}"),
+            &json!("Підтвердіть пошту на {site}"),
             &json!("admin"),
             &json!(BUILT_IN),
             &Value::Null
         )
     );
     assert!(worded[0]["updated_at"].is_string());
-    let left = keys(&app, &boss, "locale=ru&state=missing", 50).await;
+    let left = keys(&app, &boss, "locale=uk&state=missing", 50).await;
     assert_eq!(left.len(), total - 1);
     assert!(!names(&left).contains(&SUBJECT));
     // English has its own wording of it, and still shows the built-in.
@@ -226,23 +226,23 @@ async fn every_key_is_listed_searched_and_paged(pool: PgPool) {
                 .collect::<Vec<_>>()
         }
     };
-    assert_eq!(search("ru", "email.VERIFY.subject").await, [SUBJECT]);
-    assert_eq!(search("ru", "confirm your email for").await, [SUBJECT]);
-    assert_eq!(search("ru", "ПОДТВЕРДИТЕ почту").await, [SUBJECT]);
+    assert_eq!(search("uk", "email.VERIFY.subject").await, [SUBJECT]);
+    assert_eq!(search("uk", "confirm your email for").await, [SUBJECT]);
+    assert_eq!(search("uk", "ПІДТВЕРДІТЬ пошту").await, [SUBJECT]);
     assert_eq!(search("en", "nearly THERE").await, [SUBJECT]);
     assert!(
-        search("en", "Подтвердите").await.is_empty(),
-        "Russian's words"
+        search("en", "Підтвердіть").await.is_empty(),
+        "Ukrainian's words"
     );
     assert!(
-        search("ru", "nearly there").await.is_empty(),
+        search("uk", "nearly there").await.is_empty(),
         "English's own wording"
     );
-    assert!(search("ru", "no such words anywhere").await.is_empty());
-    let many = search("ru", "email").await;
+    assert!(search("uk", "no such words anywhere").await.is_empty());
+    let many = search("uk", "email").await;
     assert!(many.len() > 3 && many.contains(&SUBJECT.to_owned()));
     // With a state, and paged.
-    let query = format!("locale=ru&state=missing&q={}", encoded("email"));
+    let query = format!("locale=uk&state=missing&q={}", encoded("email"));
     let missing = keys(&app, &boss, &query, 2).await;
     assert_eq!(missing.len(), many.len() - 1);
 
@@ -268,12 +268,12 @@ async fn every_key_is_listed_searched_and_paged(pool: PgPool) {
     );
     assert!(!modules.contains_key("custom"), "none yet");
     for (module, count) in &modules {
-        let of = keys(&app, &boss, &format!("locale=ru&module={module}"), 100).await;
+        let of = keys(&app, &boss, &format!("locale=uk&module={module}"), 100).await;
         assert_eq!(of.len(), *count, "{module}");
         assert!(of.iter().all(|k| k["module"] == module.as_str()));
     }
     assert!(
-        keys(&app, &boss, "locale=ru&module=nope", 100)
+        keys(&app, &boss, "locale=uk&module=nope", 100)
             .await
             .is_empty()
     );
@@ -356,7 +356,7 @@ async fn a_site_makes_up_keys_under_custom(pool: PgPool) {
         (&json!("custom.pages.about"), &Value::Null, &json!("admin"))
     );
     // In every catalog at once, by the fallbacks.
-    for locale in ["en", "ru", "ru-RU"] {
+    for locale in ["en", "uk", "uk-UA"] {
         let catalog = app
             .get(&format!("/api/v1/i18n/{locale}"), &Auth::None)
             .await;
@@ -366,27 +366,27 @@ async fn a_site_makes_up_keys_under_custom(pool: PgPool) {
         );
     }
     // Listed with the built-in keys, under `custom`, and to be translated.
-    let listed = keys(&app, &boss, "locale=ru&module=custom", 100).await;
+    let listed = keys(&app, &boss, "locale=uk&module=custom", 100).await;
     assert_eq!(
         listed,
         [json!({
-            "locale": "ru", "key": "custom.pages.about", "module": "custom", "arguments": [],
+            "locale": "uk", "key": "custom.pages.about", "module": "custom", "arguments": [],
             "english": "About us", "builtin": null, "message": null, "source": null,
             "updated_at": null, "editable": true, "orphaned": false, "stale": false,
         })]
     );
-    assert_eq!(keys(&app, &boss, "locale=ru", 100).await.len(), total + 1);
+    assert_eq!(keys(&app, &boss, "locale=uk", 100).await.len(), total + 1);
     assert!(
-        names(&keys(&app, &boss, "locale=ru&state=missing", 100).await)
+        names(&keys(&app, &boss, "locale=uk&state=missing", 100).await)
             .contains(&"custom.pages.about")
     );
     assert_eq!(
         names(&keys(&app, &boss, "locale=en&q=about+us", 100).await),
         ["custom.pages.about"]
     );
-    set(&app, &boss, "ru", "custom.pages.about", "О нас").await;
-    // One only Russian words has no English to show.
-    set(&app, &boss, "ru", "custom.menu.promo", "Акция").await;
+    set(&app, &boss, "uk", "custom.pages.about", "Про нас").await;
+    // One only Ukrainian words has no English to show.
+    set(&app, &boss, "uk", "custom.menu.promo", "Акція").await;
     let english = keys(&app, &boss, "locale=en&module=custom", 100).await;
     assert_eq!(names(&english), ["custom.menu.promo", "custom.pages.about"]);
     assert_eq!(
@@ -401,13 +401,13 @@ async fn a_site_makes_up_keys_under_custom(pool: PgPool) {
     // English's where it has one, else another language's.
     assert_eq!(
         Value::Object(export(&app, &boss, "en", true).await),
-        json!({ "custom.menu.promo": "Акция" })
+        json!({ "custom.menu.promo": "Акція" })
     );
-    let russian = export(&app, &boss, "ru", true).await;
-    assert!(!russian.contains_key("custom.pages.about"), "worded");
+    let ukrainian = export(&app, &boss, "uk", true).await;
+    assert!(!ukrainian.contains_key("custom.pages.about"), "worded");
     set(&app, &boss, "en", "custom.pages.contact", "Contact us").await;
     assert_eq!(
-        export(&app, &boss, "ru", true).await["custom.pages.contact"],
+        export(&app, &boss, "uk", true).await["custom.pages.contact"],
         "Contact us"
     );
     assert_eq!(
@@ -429,14 +429,14 @@ async fn a_site_makes_up_keys_under_custom(pool: PgPool) {
         .get("/api/v1/admin/i18n/languages", &boss.auth)
         .await
         .body;
-    let russian = list["languages"]
+    let ukrainian = list["languages"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|l| l["locale"] == "ru")
+        .find(|l| l["locale"] == "uk")
         .unwrap();
     assert_eq!(
-        (&russian["translated"], &russian["total"]),
+        (&ukrainian["translated"], &ukrainian["total"]),
         (&json!(0), &json!(total))
     );
 
@@ -489,7 +489,7 @@ async fn a_site_makes_up_keys_under_custom(pool: PgPool) {
 
     // Deleted like any other; nothing is left behind it.
     assert_eq!(
-        app.delete(&path("ru", "custom.menu.promo"), &boss.auth)
+        app.delete(&path("uk", "custom.menu.promo"), &boss.auth)
             .await
             .status,
         StatusCode::NO_CONTENT
@@ -507,22 +507,22 @@ async fn a_modules_labels_are_listed_and_left_alone(pool: PgPool) {
     let (app, boss) = app(&pool).await;
     sqlx::query(
         "INSERT INTO i18n_messages (locale, key, message, source) VALUES
-            ('en', 'form.fields.boat', 'Boat', 'admin'), ('ru', 'list.Boats.1', 'Шлюп', 'import')",
+            ('en', 'form.fields.boat', 'Boat', 'admin'), ('uk', 'list.Boats.1', 'Шлюп', 'import')",
     )
     .execute(&pool)
     .await
     .unwrap();
     app.sync().await;
-    let boat = keys(&app, &boss, "locale=ru&q=form.fields.boat", 100).await;
+    let boat = keys(&app, &boss, "locale=uk&q=form.fields.boat", 100).await;
     assert_eq!(
         boat,
         [json!({
-            "locale": "ru", "key": "form.fields.boat", "module": "boats", "arguments": [],
+            "locale": "uk", "key": "form.fields.boat", "module": "boats", "arguments": [],
             "english": "Boat", "builtin": null, "message": null, "source": null,
             "updated_at": null, "editable": false, "orphaned": false, "stale": false,
         })]
     );
-    let sloop = keys(&app, &boss, "locale=ru&state=overridden", 100).await;
+    let sloop = keys(&app, &boss, "locale=uk&state=overridden", 100).await;
     assert_eq!(names(&sloop), ["list.Boats.1"]);
     assert_eq!(
         (
@@ -533,21 +533,21 @@ async fn a_modules_labels_are_listed_and_left_alone(pool: PgPool) {
         (&json!(false), &json!("import"), &json!(false))
     );
     assert_eq!(
-        names(&keys(&app, &boss, "locale=ru&module=boats", 100).await),
+        names(&keys(&app, &boss, "locale=uk&module=boats", 100).await),
         ["form.fields.boat", "list.Boats.1"]
     );
     // Not the translator's to word: neither missing nor in a file. Nor
     // orphans: clients are served them.
     assert!(
-        !names(&keys(&app, &boss, "locale=ru&state=missing", 100).await)
+        !names(&keys(&app, &boss, "locale=uk&state=missing", 100).await)
             .contains(&"form.fields.boat")
     );
     assert!(keys(&app, &boss, "state=orphaned", 100).await.is_empty());
     let file = app
-        .get("/api/v1/admin/i18n/languages/ru/export", &boss.auth)
+        .get("/api/v1/admin/i18n/languages/uk/export", &boss.auth)
         .await;
     assert_eq!(file.body, json!({}));
-    let catalog = app.get("/api/v1/i18n/ru", &Auth::None).await;
+    let catalog = app.get("/api/v1/i18n/uk", &Auth::None).await;
     assert_eq!(
         (
             &catalog.body["messages"]["form.fields.boat"],
@@ -557,7 +557,7 @@ async fn a_modules_labels_are_listed_and_left_alone(pool: PgPool) {
     );
 
     let before = stored(&pool).await;
-    for (locale, key) in [("en", "form.fields.boat"), ("ru", "list.Boats.1")] {
+    for (locale, key) in [("en", "form.fields.boat"), ("uk", "list.Boats.1")] {
         let set = app
             .put(
                 &path(locale, key),
@@ -606,7 +606,7 @@ async fn orphans_are_listed_left_out_of_catalogs_and_deleted(pool: PgPool) {
     sqlx::query(
         "INSERT INTO i18n_messages (locale, key, message, source) VALUES
             ('en', 'identity.email.renamed.subject', 'An old subject', 'admin'),
-            ('ru', '_bx_legacy_key', 'Старое', 'import'),
+            ('uk', '_bx_legacy_key', 'Старе', 'import'),
             ('en-zz0', $1, 'Made up on {site}', 'admin'),
             ('pt', 'custom.motto', 'Bons ventos', 'admin'),
             ('pt', 'form.fields.boat', 'Barco', 'import')",
@@ -640,7 +640,7 @@ async fn orphans_are_listed_left_out_of_catalogs_and_deleted(pool: PgPool) {
         pair("en-zz0", SUBJECT),
         pair("pt", "custom.motto"),
         pair("pt", "form.fields.boat"),
-        pair("ru", "_bx_legacy_key"),
+        pair("uk", "_bx_legacy_key"),
     ];
     assert_eq!(
         at(&keys(&app, &boss, "state=orphaned", 100).await),
@@ -677,7 +677,7 @@ async fn orphans_are_listed_left_out_of_catalogs_and_deleted(pool: PgPool) {
         ]
     );
     // Not to be translated, not in a file, not counted as custom keys.
-    for locale in ["en", "ru"] {
+    for locale in ["en", "uk"] {
         let missing = keys(&app, &boss, &format!("locale={locale}&state=missing"), 100).await;
         assert!(missing.iter().all(|k| k["orphaned"] == false));
         assert!(!names(&missing).contains(&"identity.email.renamed.subject"));
@@ -689,7 +689,7 @@ async fn orphans_are_listed_left_out_of_catalogs_and_deleted(pool: PgPool) {
     }
 
     // No catalog carries one.
-    for locale in ["en", "ru"] {
+    for locale in ["en", "uk"] {
         let catalog = app
             .get(&format!("/api/v1/i18n/{locale}"), &Auth::None)
             .await;
@@ -717,7 +717,7 @@ async fn orphans_are_listed_left_out_of_catalogs_and_deleted(pool: PgPool) {
     let before = stored(&pool).await;
     for (locale, key, code) in [
         ("en", "identity.email.renamed.subject", "unknown_key"),
-        ("ru", "_bx_legacy_key", "unknown_key"),
+        ("uk", "_bx_legacy_key", "unknown_key"),
         ("en-zz0", SUBJECT, "unserved_locale"),
         ("pt", "custom.motto", "unserved_locale"),
     ] {
@@ -747,7 +747,7 @@ async fn orphans_are_listed_left_out_of_catalogs_and_deleted(pool: PgPool) {
     // Only confirmed admins delete them, and each deletion is recorded.
     let ana = app.member("ana").await;
     assert_eq!(
-        app.delete(&path("ru", "_bx_legacy_key"), &ana.auth)
+        app.delete(&path("uk", "_bx_legacy_key"), &ana.auth)
             .await
             .code(),
         Some("permission_denied")
@@ -777,7 +777,7 @@ async fn orphans_are_listed_left_out_of_catalogs_and_deleted(pool: PgPool) {
             "en:identity.email.renamed.subject".to_owned(),
             "pt:custom.motto".to_owned(),
             "pt:form.fields.boat".to_owned(),
-            "ru:_bx_legacy_key".to_owned(),
+            "uk:_bx_legacy_key".to_owned(),
         ]
     );
 }
@@ -873,24 +873,24 @@ async fn stale_wording_is_flagged(pool: PgPool) {
     set(
         &app,
         &boss,
-        "ru",
+        "uk",
         "identity.email.reset.subject",
-        "Сброс на {site}",
+        "Скидання на {site}",
     )
     .await;
     sqlx::query(
         "INSERT INTO i18n_messages (locale, key, message, source) VALUES
-            ('ru', $1, 'Подтвердите, {name}, почту на {site}', 'admin'),
-            ('ru', 'custom.motto', 'Девиз {year}', 'admin'),
-            ('ru', 'problem.email_taken', 'Занято {', 'import')",
+            ('uk', $1, 'Підтвердіть, {name}, пошту на {site}', 'admin'),
+            ('uk', 'custom.motto', 'Девіз {year}', 'admin'),
+            ('uk', 'problem.email_taken', 'Зайнято {', 'import')",
     )
     .bind(SUBJECT)
     .execute(&pool)
     .await
     .unwrap();
     app.sync().await;
-    let russian = keys(&app, &boss, "locale=ru&state=overridden", 100).await;
-    let stale: Vec<(&str, bool)> = russian
+    let ukrainian = keys(&app, &boss, "locale=uk&state=overridden", 100).await;
+    let stale: Vec<(&str, bool)> = ukrainian
         .iter()
         .map(|k| (k["key"].as_str().unwrap(), k["stale"].as_bool().unwrap()))
         .collect();
@@ -904,8 +904,8 @@ async fn stale_wording_is_flagged(pool: PgPool) {
         ]
     );
     // Set again through the API, it is checked and no longer stale.
-    set(&app, &boss, "ru", SUBJECT, "Подтвердите почту на {site}").await;
-    let subject = keys(&app, &boss, &format!("locale=ru&q={SUBJECT}"), 100).await;
+    set(&app, &boss, "uk", SUBJECT, "Підтвердіть пошту на {site}").await;
+    let subject = keys(&app, &boss, &format!("locale=uk&q={SUBJECT}"), 100).await;
     assert_eq!(subject[0]["stale"], false);
 }
 
@@ -936,13 +936,13 @@ async fn a_translators_file_goes_out_and_comes_back(pool: PgPool) {
     let other = server(&pool).await;
     let total = total(&app, &boss).await;
 
-    // English words everything itself; Russian nothing yet.
+    // English words everything itself; Ukrainian nothing yet.
     let english = export(&app, &boss, "en", false).await;
     assert_eq!(english.len(), total);
     assert_eq!(english[SUBJECT], BUILT_IN);
     assert!(export(&app, &boss, "en", true).await.is_empty());
-    assert!(export(&app, &boss, "ru", false).await.is_empty());
-    let to_translate = export(&app, &boss, "ru", true).await;
+    assert!(export(&app, &boss, "uk", false).await.is_empty());
+    let to_translate = export(&app, &boss, "uk", true).await;
     assert_eq!(Value::Object(to_translate.clone()), Value::Object(english));
 
     // "Translated": every message keeps its arguments. With some keys of
@@ -953,17 +953,17 @@ async fn a_translators_file_goes_out_and_comes_back(pool: PgPool) {
         .map(|(key, english)| {
             (
                 key.clone(),
-                json!(format!("РУ: {}", english.as_str().unwrap())),
+                json!(format!("УК: {}", english.as_str().unwrap())),
             )
         })
         .collect();
     for n in 0..120 {
-        translated.insert(format!("custom.bulk.{n}"), json!(format!("Свой {n}")));
+        translated.insert(format!("custom.bulk.{n}"), json!(format!("Свій {n}")));
     }
     let entries = translated.len();
     assert!(entries > 200);
     let file = Value::Object(translated.clone());
-    let done = import(&app, &boss, "RU", &file).await;
+    let done = import(&app, &boss, "UK", &file).await;
     assert_eq!(done.status, StatusCode::OK, "{}", done.body);
     assert_eq!(
         done.body,
@@ -971,42 +971,42 @@ async fn a_translators_file_goes_out_and_comes_back(pool: PgPool) {
     );
     // Both servers serve it, the one that didn't take the request too.
     for server in [&app, &other] {
-        let catalog = server.get("/api/v1/i18n/ru", &Auth::None).await;
+        let catalog = server.get("/api/v1/i18n/uk", &Auth::None).await;
         assert_eq!(
             (
                 &catalog.body["messages"][SUBJECT],
                 &catalog.body["messages"]["custom.bulk.119"]
             ),
-            (&json!(format!("РУ: {BUILT_IN}")), &json!("Свой 119"))
+            (&json!(format!("УК: {BUILT_IN}")), &json!("Свій 119"))
         );
         assert_eq!(
             server
                 .state()
                 .i18n()
-                .translate("ru", SUBJECT, &[("site", "UNA")]),
-            "РУ: Confirm your email for UNA"
+                .translate("uk", SUBJECT, &[("site", "UNA")]),
+            "УК: Confirm your email for UNA"
         );
     }
     assert_eq!(
-        Value::Object(export(&app, &boss, "ru", false).await),
+        Value::Object(export(&app, &boss, "uk", false).await),
         file,
         "what went in comes out"
     );
-    assert!(export(&app, &boss, "ru", true).await.is_empty());
+    assert!(export(&app, &boss, "uk", true).await.is_empty());
     let list = app
         .get("/api/v1/admin/i18n/languages", &boss.auth)
         .await
         .body;
-    let russian = list["languages"]
+    let ukrainian = list["languages"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|l| l["locale"] == "ru")
+        .find(|l| l["locale"] == "uk")
         .unwrap();
-    assert_eq!(russian["translated"], total);
+    assert_eq!(ukrainian["translated"], total);
 
     // The same file again changes nothing.
-    let again = import(&app, &boss, "ru", &file).await;
+    let again = import(&app, &boss, "uk", &file).await;
     assert_eq!(
         again.body,
         json!({ "set": 0, "removed": 0, "unchanged": entries })
@@ -1015,12 +1015,12 @@ async fn a_translators_file_goes_out_and_comes_back(pool: PgPool) {
     let one = import(
         &app,
         &boss,
-        "ru",
-        &json!({ SUBJECT: "Подтвердите почту на {site}", "custom.motto": "Семь футов под килем" }),
+        "uk",
+        &json!({ SUBJECT: "Підтвердіть пошту на {site}", "custom.motto": "Сім футів під кілем" }),
     )
     .await;
     assert_eq!(one.body, json!({ "set": 2, "removed": 0, "unchanged": 0 }));
-    let catalog = other.get("/api/v1/i18n/ru", &Auth::None).await;
+    let catalog = other.get("/api/v1/i18n/uk", &Auth::None).await;
     assert_eq!(
         (
             &catalog.body["messages"][SUBJECT],
@@ -1028,12 +1028,12 @@ async fn a_translators_file_goes_out_and_comes_back(pool: PgPool) {
             &catalog.body["messages"]["identity.email.reset.subject"]
         ),
         (
-            &json!("Подтвердите почту на {site}"),
-            &json!("Семь футов под килем"),
-            &json!("РУ: Reset your {site} password")
+            &json!("Підтвердіть пошту на {site}"),
+            &json!("Сім футів під кілем"),
+            &json!("УК: Reset your {site} password")
         )
     );
-    assert_eq!(export(&app, &boss, "ru", false).await.len(), entries + 1);
+    assert_eq!(export(&app, &boss, "uk", false).await.len(), entries + 1);
     assert_eq!(stored(&pool).await, entries as i64 + 1);
 
     // One audit entry per file, with counts and no words.
@@ -1046,9 +1046,9 @@ async fn a_translators_file_goes_out_and_comes_back(pool: PgPool) {
     assert_eq!(
         audited,
         [
-            json!({ "locale": "ru", "entries": entries, "set": entries, "removed": 0, "unchanged": 0 }),
-            json!({ "locale": "ru", "entries": entries, "set": 0, "removed": 0, "unchanged": entries }),
-            json!({ "locale": "ru", "entries": 2, "set": 2, "removed": 0, "unchanged": 0 }),
+            json!({ "locale": "uk", "entries": entries, "set": entries, "removed": 0, "unchanged": 0 }),
+            json!({ "locale": "uk", "entries": entries, "set": 0, "removed": 0, "unchanged": entries }),
+            json!({ "locale": "uk", "entries": 2, "set": 2, "removed": 0, "unchanged": 0 }),
         ]
     );
 }
@@ -1125,37 +1125,37 @@ async fn a_file_that_says_the_built_in_message_stores_nothing(pool: PgPool) {
         StatusCode::NO_CONTENT
     );
 
-    // Russian has no built-in message: the English words are its own
+    // Ukrainian has no built-in message: the English words are its own
     // wording once a translator says so.
-    let done = import(&app, &boss, "ru", &json!({ SUBJECT: BUILT_IN })).await;
+    let done = import(&app, &boss, "uk", &json!({ SUBJECT: BUILT_IN })).await;
     assert_eq!(done.body, json!({ "set": 1, "removed": 0, "unchanged": 0 }));
     // An empty file is a file.
-    let done = import(&app, &boss, "ru", &json!({})).await;
+    let done = import(&app, &boss, "uk", &json!({})).await;
     assert_eq!(done.body, json!({ "set": 0, "removed": 0, "unchanged": 0 }));
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_file_is_stored_whole_or_not_at_all(pool: PgPool) {
     let (app, boss) = app(&pool).await;
-    set(&app, &boss, "ru", SUBJECT, "Как было на {site}").await;
+    set(&app, &boss, "uk", SUBJECT, "Як було на {site}").await;
     let before = stored(&pool).await;
 
     // Good entries among bad ones: every bad key is named, none stored.
     let file = json!({
-        SUBJECT: "Подтвердите почту на {site}",
-        "identity.email.reset.subject": "Сброс пароля на {sait}",
-        "identity.email.verify.body": "Открытая { скобка",
+        SUBJECT: "Підтвердіть пошту на {site}",
+        "identity.email.reset.subject": "Скидання пароля на {sait}",
+        "identity.email.verify.body": "Відкрита { дужка",
         "identity.email.verify.action": "   ",
         "problem.email_taken": "x".repeat(10_001),
-        "identity.no_such_key": "Ничего",
-        "custom.with.argument": "Привет, {name}",
-        "custom.bad key": "Пробел",
-        "custom.fine": "Хорошо",
-        "problem.handle_taken": "Занято\u{0}",
-        "custom.bell": "Дзынь\u{7}",
-        "custom.lines": "Одна\nдругая\tтретья",
+        "identity.no_such_key": "Нічого",
+        "custom.with.argument": "Привіт, {name}",
+        "custom.bad key": "Пробіл",
+        "custom.fine": "Добре",
+        "problem.handle_taken": "Зайнято\u{0}",
+        "custom.bell": "Дзинь\u{7}",
+        "custom.lines": "Одна\nдруга\tтретя",
     });
-    let refused = import(&app, &boss, "ru", &file).await;
+    let refused = import(&app, &boss, "uk", &file).await;
     assert_eq!(
         (refused.status, refused.code()),
         (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_input")),
@@ -1185,11 +1185,11 @@ async fn a_file_is_stored_whole_or_not_at_all(pool: PgPool) {
     // One at a time the same: a NUL is refused, not a fault of the
     // server's.
     for (key, message) in [
-        (SUBJECT, "Почта\u{0} на {site}"),
+        (SUBJECT, "Пошта\u{0} на {site}"),
         ("custom.bell", "\u{1b}[31m"),
     ] {
         let one = app
-            .put(&path("ru", key), &boss.auth, json!({ "message": message }))
+            .put(&path("uk", key), &boss.auth, json!({ "message": message }))
             .await;
         assert_eq!(one.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", one.body);
         assert_eq!(
@@ -1201,8 +1201,8 @@ async fn a_file_is_stored_whole_or_not_at_all(pool: PgPool) {
         );
     }
     assert_eq!(stored(&pool).await, before);
-    let catalog = app.get("/api/v1/i18n/ru", &Auth::None).await;
-    assert_eq!(catalog.body["messages"][SUBJECT], "Как было на {site}");
+    let catalog = app.get("/api/v1/i18n/uk", &Auth::None).await;
+    assert_eq!(catalog.body["messages"][SUBJECT], "Як було на {site}");
     assert!(catalog.body["messages"].get("custom.fine").is_none());
 
     // At most 5000 entries; a language the site serves; an object of
@@ -1210,7 +1210,7 @@ async fn a_file_is_stored_whole_or_not_at_all(pool: PgPool) {
     let big: Map<String, Value> = (0..5_001)
         .map(|n| (format!("custom.n{n}"), json!("x")))
         .collect();
-    let too_many = import(&app, &boss, "ru", &Value::Object(big)).await;
+    let too_many = import(&app, &boss, "uk", &Value::Object(big)).await;
     assert_eq!(too_many.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         (
@@ -1224,14 +1224,14 @@ async fn a_file_is_stored_whole_or_not_at_all(pool: PgPool) {
     let full: Map<String, Value> = (0..5_000)
         .map(|n| (format!("no.such.key{n}"), json!("x")))
         .collect();
-    let refused = import(&app, &boss, "ru", &Value::Object(full)).await;
+    let refused = import(&app, &boss, "uk", &Value::Object(full)).await;
     assert_eq!(refused.body["errors"].as_array().unwrap().len(), 5_000);
     assert_eq!(refused.body["errors"][0]["code"], "unknown_key");
     // More custom keys than a locale holds, in a file small enough.
     let custom: Map<String, Value> = (0..2_001)
         .map(|n| (format!("custom.n{n}"), json!("x")))
         .collect();
-    let too_many = import(&app, &boss, "ru", &Value::Object(custom)).await;
+    let too_many = import(&app, &boss, "uk", &Value::Object(custom)).await;
     assert_eq!(too_many.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         (
@@ -1241,13 +1241,13 @@ async fn a_file_is_stored_whole_or_not_at_all(pool: PgPool) {
         (&json!("custom"), &json!("too_many"))
     );
     // A language of the site's, exactly: not a region of one.
-    for locale in ["fr", "nonsense", "ru-RU", "en-GB"] {
+    for locale in ["fr", "nonsense", "uk-UA", "en-GB"] {
         let unserved = import(&app, &boss, locale, &json!({ SUBJECT: "Salut {site}" })).await;
         assert_eq!(unserved.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(unserved.body["errors"][0]["field"], "locale");
     }
     for malformed in [json!([1, 2]), json!({ SUBJECT: 5 }), json!("text")] {
-        let reply = import(&app, &boss, "ru", &malformed).await;
+        let reply = import(&app, &boss, "uk", &malformed).await;
         assert!(reply.status.is_client_error(), "{}", reply.body);
     }
     assert_eq!(stored(&pool).await, before);
@@ -1256,20 +1256,20 @@ async fn a_file_is_stored_whole_or_not_at_all(pool: PgPool) {
     let ana = app.member("ana").await;
     let fresh = app.member("fresh").await;
     app.grant(&fresh, "admin").await;
-    let file = json!({ SUBJECT: "Чужое на {site}" });
+    let file = json!({ SUBJECT: "Чуже на {site}" });
     for (who, status, code) in [
         (&Auth::None, StatusCode::UNAUTHORIZED, "unauthenticated"),
         (&ana.auth, StatusCode::FORBIDDEN, "permission_denied"),
         (&fresh.auth, StatusCode::FORBIDDEN, "confirmation_required"),
     ] {
         let reply = app
-            .put("/api/v1/admin/i18n/languages/ru/import", who, file.clone())
+            .put("/api/v1/admin/i18n/languages/uk/import", who, file.clone())
             .await;
         assert_eq!((reply.status, reply.code()), (status, Some(code)));
     }
     assert_eq!(
-        app.get("/api/v1/i18n/ru", &Auth::None).await.body["messages"][SUBJECT],
-        "Как было на {site}"
+        app.get("/api/v1/i18n/uk", &Auth::None).await.body["messages"][SUBJECT],
+        "Як було на {site}"
     );
     let audited: i64 =
         sqlx::query_scalar("SELECT count(*) FROM admin_audit WHERE action = 'i18n.import'")
@@ -1305,7 +1305,7 @@ async fn custom_keys_are_bounded(pool: PgPool) {
     );
     // One that is there is still reworded, and another locale has room.
     set(&app, &boss, "en", "custom.n7", "y").await;
-    set(&app, &boss, "ru", "custom.one_more", "x").await;
+    set(&app, &boss, "uk", "custom.one_more", "x").await;
     let reworded = import(&app, &boss, "en", &json!({ "custom.n8": "z" })).await;
     assert_eq!(reworded.body["set"], 1, "{}", reworded.body);
 }
@@ -1327,7 +1327,7 @@ async fn plurals_are_checked_and_catalogs_name_their_language(pool: PgPool) {
     };
     // Always there, and empty for a language that borrows nothing.
     assert_eq!(catalog("en").await["plurals"], json!({}));
-    assert!(catalog("ru").await["plurals"].get(SUBJECT).is_none());
+    assert!(catalog("uk").await["plurals"].get(SUBJECT).is_none());
 
     for (message, said) in [
         ("{site, plural, one {a}}", "`other`"),
@@ -1350,7 +1350,7 @@ async fn plurals_are_checked_and_catalogs_name_their_language(pool: PgPool) {
     ] {
         let refused = app
             .put(
-                &path("ru", SUBJECT),
+                &path("uk", SUBJECT),
                 &boss.auth,
                 json!({ "message": message }),
             )
@@ -1375,7 +1375,7 @@ async fn plurals_are_checked_and_catalogs_name_their_language(pool: PgPool) {
     // A plural chooses by an argument the key takes.
     let unknown = app
         .put(
-            &path("ru", SUBJECT),
+            &path("uk", SUBJECT),
             &boss.auth,
             json!({ "message": "{count, plural, other {#}}" }),
         )
@@ -1384,7 +1384,7 @@ async fn plurals_are_checked_and_catalogs_name_their_language(pool: PgPool) {
     // A key of the site's own takes no arguments, so no plural.
     let custom = app
         .put(
-            &path("ru", "custom.count"),
+            &path("uk", "custom.count"),
             &boss.auth,
             json!({ "message": "{count, plural, other {#}}" }),
         )
@@ -1392,19 +1392,19 @@ async fn plurals_are_checked_and_catalogs_name_their_language(pool: PgPool) {
     assert_eq!(custom.body["errors"][0]["code"], "invalid_placeholder");
     assert_eq!(stored(&pool).await, 0);
 
-    // English's own plural is no one's but English's; Russian borrows it
+    // English's own plural is no one's but English's; Ukrainian borrows it
     // and is told so.
     let english = "{site, plural, one {One for {site}} other {Confirm your email for {site}}}";
     set(&app, &boss, "en", SUBJECT, english).await;
     let en = catalog("en").await;
     assert_eq!(en["messages"][SUBJECT], english);
     assert_eq!(en["plurals"], json!({}));
-    let ru = catalog("ru").await;
-    assert_eq!(ru["messages"][SUBJECT], english);
-    assert_eq!(ru["plurals"][SUBJECT], "en");
-    assert_eq!(catalog("ru-RU").await["plurals"][SUBJECT], "en");
+    let uk = catalog("uk").await;
+    assert_eq!(uk["messages"][SUBJECT], english);
+    assert_eq!(uk["plurals"][SUBJECT], "en");
+    assert_eq!(catalog("uk-UA").await["plurals"][SUBJECT], "en");
 
-    // The same words stored as Russian's own are chosen by Russian's
+    // The same words stored as Ukrainian's own are chosen by Ukrainian's
     // rules: the messages are as they were, `plurals` is not, and the
     // catalog's `ETag` says so.
     let tagged = |locale: &'static str| {
@@ -1425,21 +1425,21 @@ async fn plurals_are_checked_and_catalogs_name_their_language(pool: PgPool) {
             )
         }
     };
-    let (borrowed, borrowed_tag) = tagged("ru").await;
-    set(&app, &boss, "ru", SUBJECT, english).await;
-    let (own, own_tag) = tagged("ru").await;
+    let (borrowed, borrowed_tag) = tagged("uk").await;
+    set(&app, &boss, "uk", SUBJECT, english).await;
+    let (own, own_tag) = tagged("uk").await;
     assert_eq!(own["messages"], borrowed["messages"]);
     assert!(own["plurals"].get(SUBJECT).is_none());
     assert_ne!(own_tag, borrowed_tag);
 
     // A file with a plural that lacks `other` is refused whole.
-    let russian = "{site, plural, one {Одно для {site}} few {Два для {site}} many {Много для {site}} other {Почта на {site}}}";
+    let ukrainian = "{site, plural, one {Одне для {site}} few {Два для {site}} many {Багато для {site}} other {Пошта на {site}}}";
     let refused = import(
         &app,
         &boss,
-        "ru",
+        "uk",
         &json!({
-            SUBJECT: russian,
+            SUBJECT: ukrainian,
             "identity.email.reset.subject": "{site, plural, one {a} few {b}}",
         }),
     )
@@ -1460,25 +1460,25 @@ async fn plurals_are_checked_and_catalogs_name_their_language(pool: PgPool) {
         )
     );
     assert_eq!(stored(&pool).await, 2);
-    assert_eq!(catalog("ru").await["messages"][SUBJECT], english);
+    assert_eq!(catalog("uk").await["messages"][SUBJECT], english);
 
-    // Russian's own wording is chosen by Russian's rules: not listed.
-    let taken = import(&app, &boss, "ru", &json!({ SUBJECT: russian })).await;
+    // Ukrainian's own wording is chosen by Ukrainian's rules: not listed.
+    let taken = import(&app, &boss, "uk", &json!({ SUBJECT: ukrainian })).await;
     assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
-    let ru = catalog("ru").await;
-    assert_eq!(ru["messages"][SUBJECT], russian);
-    assert!(ru["plurals"].get(SUBJECT).is_none(), "{}", ru["plurals"]);
+    let uk = catalog("uk").await;
+    assert_eq!(uk["messages"][SUBJECT], ukrainian);
+    assert!(uk["plurals"].get(SUBJECT).is_none(), "{}", uk["plurals"]);
     assert_eq!(
         app.state()
             .i18n()
-            .translate("ru", SUBJECT, &[("site", "21")]),
-        "Одно для 21"
+            .translate("uk", SUBJECT, &[("site", "21")]),
+        "Одне для 21"
     );
     assert_eq!(
         app.state()
             .i18n()
-            .translate("ru", SUBJECT, &[("site", "Кафе")]),
-        "Почта на Кафе"
+            .translate("uk", SUBJECT, &[("site", "Кафе")]),
+        "Пошта на Кафе"
     );
     // A language's row says which forms its plurals are written with, by
     // the server's rules: wherever a row is answered, whatever the
@@ -1519,7 +1519,7 @@ async fn plurals_are_checked_and_catalogs_name_their_language(pool: PgPool) {
     assert_eq!(forms(&renamed.body), json!(["one", "few", "other"]));
 
     // The key's arguments are the plural's own too.
-    let row = &keys(&app, &boss, &format!("locale=ru&q={SUBJECT}"), 10).await[0];
+    let row = &keys(&app, &boss, &format!("locale=uk&q={SUBJECT}"), 10).await[0];
     assert_eq!(row["arguments"], json!(["site"]));
     assert_eq!(row["stale"], false);
 }

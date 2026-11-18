@@ -316,17 +316,21 @@ async fn tell_granted(
     )
     .fetch_one(&mut *tx)
     .await?;
-    let until = until.map_or(String::new(), |at| {
-        format!(" until {}", at.format("%Y-%m-%d"))
-    });
+    // Two templates rather than a clause joined on in English: a
+    // language puts the date where its own sentence wants it.
+    let mut args = std::collections::BTreeMap::from([("role".to_owned(), row.title)]);
+    let template = match until {
+        Some(at) => {
+            args.insert("date".to_owned(), at.format("%Y-%m-%d").to_string());
+            "admin.email.role_granted_until"
+        }
+        None => "admin.email.role_granted",
+    };
     una_mail::SendEmail {
         to: row.email,
         locale: row.locale,
-        template: "admin.email.role_granted".into(),
-        args: std::collections::BTreeMap::from([
-            ("role".into(), row.title),
-            ("until".into(), until),
-        ]),
+        template: template.into(),
+        args,
         ..Default::default()
     }
     .queue(&mut tx, state.ids())

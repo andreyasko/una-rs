@@ -142,6 +142,8 @@ impl Job for PruneDeadJobs {
 #[serde(default)]
 pub struct SiteSettings {
     pub name: String,
+    /// The site's default language: one it serves. Naming a built-in
+    /// language nobody has switched on or off (`ru`) serves it.
     pub default_locale: String,
 }
 

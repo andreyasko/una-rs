@@ -187,6 +187,7 @@ impl Module for EventsModule {
                 .merge(attendance::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
         dashboard::install(r);
     }
 }

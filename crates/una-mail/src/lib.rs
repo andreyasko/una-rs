@@ -52,6 +52,7 @@ impl Module for MailModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.config::<MailConfig>("mail");
         r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
         r.extension(|state: AppState| async move {
             let config: MailConfig = state.config().section("mail")?;
             Mailer::new(

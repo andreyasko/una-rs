@@ -476,10 +476,38 @@ async fn roles_are_managed_and_their_holders_told(pool: PgPool) {
         .await;
     assert_eq!(given.status, StatusCode::NO_CONTENT, "{}", given.body);
     let emails = app.emails().await;
+    let told = emails
+        .iter()
+        .find(|e| e.to == "bob@example.com" && e.subject.contains("Gold tier"))
+        .expect("the holder is told");
+    // With the day it ends, in a sentence of the catalog's own.
     assert!(
-        emails
-            .iter()
-            .any(|e| e.to == "bob@example.com" && e.subject.contains("Gold tier"))
+        told.body.contains(&format!(
+            "You now have the Gold tier role on UNA until {}.",
+            &soon[..10]
+        )),
+        "{}",
+        told.body
+    );
+    // A role given for good says so by saying nothing of an end.
+    let kept = app
+        .put(
+            &format!("/api/v1/admin/accounts/{}/roles/moderator", bob.account_id),
+            &boss.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(kept.status, StatusCode::NO_CONTENT, "{}", kept.body);
+    let emails = app.emails().await;
+    let told = emails
+        .iter()
+        .rev()
+        .find(|e| e.to == "bob@example.com" && e.subject.starts_with("You're now"))
+        .expect("the holder is told");
+    assert!(
+        told.body.contains("role on UNA.\n") && !told.body.contains("until"),
+        "{}",
+        told.body
     );
     app.patch(
         "/api/v1/admin/roles/gold",

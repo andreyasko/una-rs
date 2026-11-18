@@ -146,8 +146,9 @@ What blocks a real site from cutting over, in order:
 6. **Languages.** A site adds and words its own languages (L1): languages
    as rows, every key searchable, overrides, custom keys, export and import
    of a whole language, a member's language on the account, and a
-   Languages app in Studio (L2). Messages have plural forms (L4). Only
-   English ships in the binary.
+   Languages app in Studio (L2). Messages have plural forms (L4), and
+   Russian ships in the binary beside English (L3), offered until a site
+   switches it on.
 7. **Sign-in.** None of UNA's twelve connect modules, no OIDC.
 8. **Messenger.** No reactions, search, calls or delivery of new messages by
    email or push, and no history import.
@@ -834,7 +835,29 @@ needs a polyfill before one does. A browser's plural data and the
 server's are different CLDR releases and disagree for some seventy minor
 languages, so Studio's preview says it is the browser's reading. NEO's
 page titles are still filled in without a language (the file another
-change holds). A Russian catalog (L3) is next.
+change holds).
+
+L3 (19 November) ships Russian in the binary: a `ru.json` beside each of
+the 21 English catalogs, 730 messages, every key (a test names any that
+lacks one, so a later key can't ship without its Russian). 411 are word
+for word UNA's Russian pack, 222 are new in its vocabulary, and 97 depart
+from it where a native-level edit of every message found it wrong or
+poor («Продвинутые» for Featured, «хроника» for the feed, clipped and
+inverted country names); `docs/i18n-russian.md` holds the glossary, the
+sentence patterns (no verb agrees with a person's gender or number) and
+every departure. A built-in language other than English is offered, not
+imposed: listed in Studio, served once the site switches it on or makes
+it the default (which gives it its row), so an upgrade adds nothing to a
+site's switcher; reordering takes no language, a row that says off is
+refused as the default, and a settings write without `default_locale`
+keeps the stored one. The importer switches on a built-in language UNA
+has enabled. The role email no longer builds part of its sentence in
+code. Not done: six country names are left as UNA has them for the
+owner (Белоруссия, Молдавия, Бирма, Свазиленд, Македония, Чешская
+Республика, the last three outdated in English too); role titles in
+emails are data and stay in the language they were written in; NEO's own
+client strings have their own `ru.json`, not reviewed here; nothing was
+measured for clipping in NEO or the native app.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

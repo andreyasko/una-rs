@@ -94,6 +94,7 @@ impl Module for NotifyModule {
             state.ext::<prefs::AdminDefaults>().reload(state.db()).await
         });
         r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
         r.install(|state: AppState| async move {
             email::Compose::install(&state);
             state

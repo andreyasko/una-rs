@@ -1447,44 +1447,45 @@ async fn purging_same_named_fields_removes_their_label(pool: PgPool) {
     assert_eq!(left, 0);
 }
 
-/// Labels are taken in the languages the site has: one an admin added as
-/// much as a built-in one, switched off or not, and none of any other.
+/// Labels are taken in the languages the site has taken up: one an admin
+/// added as much as a built-in one it switched on, switched off since or
+/// not, and none of any other.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn labels_follow_the_languages_the_site_has(pool: PgPool) {
     let (app, boss) = app(&pool).await;
-    let russian = json!({
+    let ukrainian = json!({
         "form": "person", "name": "harbour", "type": "text", "displays": ["edit"],
-        "labels": { "en": "Harbour", "ru": "Гавань" },
+        "labels": { "en": "Harbour", "uk": "Гавань" },
     });
     let refused = app
-        .post("/api/v1/admin/fields", &boss.auth, russian.clone())
+        .post("/api/v1/admin/fields", &boss.auth, ukrainian.clone())
         .await;
     assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         codes(&refused),
-        [("labels.ru".to_owned(), "unserved_locale".to_owned())]
+        [("labels.uk".to_owned(), "unserved_locale".to_owned())]
     );
 
-    // The site adds Russian: the same request is taken, and the label is
-    // in Russian's catalog.
+    // The site adds Ukrainian: the same request is taken, and the label is
+    // in Ukrainian's catalog.
     let added = app
         .post(
             "/api/v1/admin/i18n/languages",
             &boss.auth,
-            json!({ "locale": "ru" }),
+            json!({ "locale": "uk" }),
         )
         .await;
     assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
-    let harbour = create(&app, &boss, russian).await;
+    let harbour = create(&app, &boss, ukrainian).await;
     assert_eq!(
         harbour["labels"],
-        json!({ "en": "Harbour", "ru": "Гавань" })
+        json!({ "en": "Harbour", "uk": "Гавань" })
     );
     let list = app
         .get("/api/v1/admin/fields?form=person", &boss.auth)
         .await;
-    assert_eq!(list.body["locales"], json!(["en", "ru"]));
-    let catalog = app.get("/api/v1/i18n/ru", &Auth::None).await;
+    assert_eq!(list.body["locales"], json!(["en", "uk"]));
+    let catalog = app.get("/api/v1/i18n/uk", &Auth::None).await;
     assert_eq!(catalog.body["messages"]["form.fields.harbour"], "Гавань");
     // By its exact tag: a region isn't a language the site has.
     let id = harbour["id"].as_str().unwrap();
@@ -1492,20 +1493,20 @@ async fn labels_follow_the_languages_the_site_has(pool: PgPool) {
         .patch(
             &format!("/api/v1/admin/fields/{id}"),
             &boss.auth,
-            json!({ "labels": { "ru-RU": "Порт" } }),
+            json!({ "labels": { "uk-UA": "Порт" } }),
         )
         .await;
     assert_eq!(
         codes(&regional),
-        [("labels.ru-RU".to_owned(), "unserved_locale".to_owned())]
+        [("labels.uk-UA".to_owned(), "unserved_locale".to_owned())]
     );
 
-    // Switched off, Russian is still one of the site's languages: its
+    // Switched off, Ukrainian is still one of the site's languages: its
     // labels are kept and can be written, to be ready when it goes back
     // on. Nobody is served them meanwhile.
     let off = app
         .patch(
-            "/api/v1/admin/i18n/languages/ru",
+            "/api/v1/admin/i18n/languages/uk",
             &boss.auth,
             json!({ "enabled": false }),
         )
@@ -1515,25 +1516,25 @@ async fn labels_follow_the_languages_the_site_has(pool: PgPool) {
         .patch(
             &format!("/api/v1/admin/fields/{id}"),
             &boss.auth,
-            json!({ "labels": { "ru": "Порт", "en": "Home port" } }),
+            json!({ "labels": { "uk": "Порт", "en": "Home port" } }),
         )
         .await;
     assert_eq!(
         ok(&reworded, StatusCode::OK)["labels"],
-        json!({ "en": "Home port", "ru": "Порт" })
+        json!({ "en": "Home port", "uk": "Порт" })
     );
     let list = app
         .get("/api/v1/admin/fields?form=person", &boss.auth)
         .await;
-    assert_eq!(list.body["locales"], json!(["en", "ru"]));
+    assert_eq!(list.body["locales"], json!(["en", "uk"]));
     assert_eq!(
-        app.get("/api/v1/i18n/ru", &Auth::None).await.status,
+        app.get("/api/v1/i18n/uk", &Auth::None).await.status,
         StatusCode::NOT_FOUND
     );
     // The wording's keys list it as this module's, not theirs to set.
     let keys = app
         .get(
-            "/api/v1/admin/i18n/keys?locale=ru&q=form.fields.harbour",
+            "/api/v1/admin/i18n/keys?locale=uk&q=form.fields.harbour",
             &boss.auth,
         )
         .await;
@@ -1553,16 +1554,16 @@ async fn labels_follow_the_languages_the_site_has(pool: PgPool) {
         )
     );
     let theirs = app
-        .delete("/api/v1/admin/i18n/ru/form.fields.harbour", &boss.auth)
+        .delete("/api/v1/admin/i18n/uk/form.fields.harbour", &boss.auth)
         .await;
     assert_eq!(theirs.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     // Deleted, the language takes its labels with it and takes no more.
     let deleted = app
-        .delete("/api/v1/admin/i18n/languages/ru", &boss.auth)
+        .delete("/api/v1/admin/i18n/languages/uk", &boss.auth)
         .await;
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
-    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale = 'ru'")
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale = 'uk'")
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -1571,16 +1572,195 @@ async fn labels_follow_the_languages_the_site_has(pool: PgPool) {
         .patch(
             &format!("/api/v1/admin/fields/{id}"),
             &boss.auth,
-            json!({ "labels": { "ru": "Порт" } }),
+            json!({ "labels": { "uk": "Порт" } }),
         )
         .await;
     assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         codes(&refused),
-        [("labels.ru".to_owned(), "unserved_locale".to_owned())]
+        [("labels.uk".to_owned(), "unserved_locale".to_owned())]
     );
     let list = app
         .get("/api/v1/admin/fields?form=person", &boss.auth)
         .await;
     assert_eq!(list.body["locales"], json!(["en"]));
+
+    // Russian, which the server ships a catalog for, is offered to the
+    // site and not one of its languages until it takes it up: its fields
+    // aren't labelled in it meanwhile.
+    let offered = app
+        .patch(
+            &format!("/api/v1/admin/fields/{id}"),
+            &boss.auth,
+            json!({ "labels": { "ru": "Гавань" } }),
+        )
+        .await;
+    assert_eq!(
+        codes(&offered),
+        [("labels.ru".to_owned(), "unserved_locale".to_owned())]
+    );
+    let on = app
+        .patch(
+            "/api/v1/admin/i18n/languages/ru",
+            &boss.auth,
+            json!({ "enabled": true }),
+        )
+        .await;
+    assert_eq!(on.status, StatusCode::OK, "{}", on.body);
+    let labelled = app
+        .patch(
+            &format!("/api/v1/admin/fields/{id}"),
+            &boss.auth,
+            json!({ "labels": { "ru": "Гавань" } }),
+        )
+        .await;
+    assert_eq!(
+        ok(&labelled, StatusCode::OK)["labels"],
+        json!({ "en": "Home port", "ru": "Гавань" })
+    );
+    let list = app
+        .get("/api/v1/admin/fields?form=person", &boss.auth)
+        .await;
+    assert_eq!(list.body["locales"], json!(["en", "ru"]));
+    // The built-in fields come worded in it, from the catalog.
+    let russian = app.get("/api/v1/i18n/ru", &Auth::None).await;
+    assert_eq!(
+        (
+            &russian.body["messages"]["form.fields.harbour"],
+            &russian.body["messages"]["form.fields.birthday"],
+            &russian.body["messages"]["list.Country.FR"]
+        ),
+        (&json!("Гавань"), &json!("День рождения"), &json!("Франция"))
+    );
+    // Switched off again, it is still one the site took up.
+    let off = app
+        .patch(
+            "/api/v1/admin/i18n/languages/ru",
+            &boss.auth,
+            json!({ "enabled": false }),
+        )
+        .await;
+    assert_eq!(off.status, StatusCode::OK, "{}", off.body);
+    let list = app
+        .get("/api/v1/admin/fields?form=person", &boss.auth)
+        .await;
+    assert_eq!(list.body["locales"], json!(["en", "ru"]));
+}
+
+/// Putting the site's languages in order takes none it was only offered:
+/// after it Russian has no row, no column in the field editor, and can
+/// still become the default. Becoming the default takes it, switched on,
+/// and it stays taken when the default moves back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn ordering_takes_no_language_and_the_default_takes_its_own(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let locales = || async {
+        app.get("/api/v1/admin/fields?form=person", &boss.auth)
+            .await
+            .body["locales"]
+            .clone()
+    };
+    let russian_row = || async {
+        sqlx::query_scalar::<_, bool>("SELECT enabled FROM i18n_languages WHERE locale = 'ru'")
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+    };
+    let set_default = |locale: &'static str| {
+        let app = &app;
+        let boss = &boss;
+        async move {
+            app.put(
+                "/api/v1/admin/settings/site",
+                &boss.auth,
+                json!({ "name": "UNA", "default_locale": locale }),
+            )
+            .await
+        }
+    };
+
+    // A fresh site, and its languages put in order, Russian named.
+    let ordered = app
+        .put(
+            "/api/v1/admin/i18n/languages/order",
+            &boss.auth,
+            json!({ "locales": ["ru", "en"] }),
+        )
+        .await;
+    assert_eq!(ordered.status, StatusCode::OK, "{}", ordered.body);
+    assert_eq!(russian_row().await, None, "no row for Russian");
+    assert_eq!(locales().await, json!(["en"]), "no column for it");
+    let harbour = json!({
+        "form": "person", "name": "harbour", "type": "text", "displays": ["edit"],
+        "labels": { "en": "Harbour", "ru": "Гавань" },
+    });
+    let refused = app
+        .post("/api/v1/admin/fields", &boss.auth, harbour.clone())
+        .await;
+    assert_eq!(
+        codes(&refused),
+        [("labels.ru".to_owned(), "unserved_locale".to_owned())]
+    );
+
+    // It can still become the default, which takes it.
+    let saved = set_default("ru").await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    assert_eq!(russian_row().await, Some(true), "its row, switched on");
+    assert_eq!(locales().await, json!(["ru", "en"]));
+    let harbour = create(&app, &boss, harbour).await;
+    assert_eq!(
+        harbour["labels"],
+        json!({ "en": "Harbour", "ru": "Гавань" })
+    );
+    let ana = app.member("ana").await;
+    let chosen = app
+        .patch("/api/v1/me", &ana.auth, json!({ "locale": "ru-RU" }))
+        .await;
+    assert_eq!(chosen.body["locale"], "ru", "{}", chosen.body);
+
+    // The default moves back to English: nothing of Russian is stranded.
+    let saved = set_default("en").await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    assert_eq!(russian_row().await, Some(true));
+    assert_eq!(locales().await, json!(["en", "ru"]));
+    let listed = app
+        .get("/api/v1/admin/fields?form=person", &boss.auth)
+        .await
+        .body;
+    let field = listed["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "harbour")
+        .unwrap();
+    assert_eq!(field["labels"], json!({ "en": "Harbour", "ru": "Гавань" }));
+    let catalog = app.get("/api/v1/i18n/ru-RU", &Auth::None).await;
+    assert_eq!(catalog.status, StatusCode::OK, "{}", catalog.body);
+    assert_eq!(catalog.body["messages"]["form.fields.harbour"], "Гавань");
+    let me = app.get("/api/v1/me", &ana.auth).await;
+    assert_eq!(me.body["account"]["locale"], "ru", "still hers");
+
+    // Taken without being served, to label fields before it goes public:
+    // a change of its name, or switching it off, gives a built-in
+    // language its row.
+    sqlx::query("DELETE FROM i18n_languages")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(locales().await, json!(["en"]));
+    let taken = app
+        .patch(
+            "/api/v1/admin/i18n/languages/ru",
+            &boss.auth,
+            json!({ "enabled": false }),
+        )
+        .await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    assert_eq!(russian_row().await, Some(false));
+    assert_eq!(locales().await, json!(["en", "ru"]));
+    assert_eq!(
+        app.get("/api/v1/i18n/ru", &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
 }

@@ -131,6 +131,29 @@ impl AppState {
         self.i18n().site_default(&site.default_locale)
     }
 
+    /// Every language the site knows, served or not, in the order they
+    /// are listed, each with whether the site serves it
+    /// ([`I18n::languages`]).
+    pub fn languages(&self) -> Vec<crate::i18n::Language> {
+        let site = self.settings().get::<crate::SiteSettings>();
+        self.i18n().languages(&site.default_locale)
+    }
+
+    /// One of the site's languages by its exact tag, served or not
+    /// ([`I18n::language`]).
+    pub fn language(&self, locale: &str) -> Option<crate::i18n::Language> {
+        let site = self.settings().get::<crate::SiteSettings>();
+        self.i18n().language(locale, &site.default_locale)
+    }
+
+    /// The served language a tag is read in: itself, else its language
+    /// (`ru-RU` as `ru`); `None` when the tag is malformed or the site
+    /// serves neither ([`I18n::resolve`]).
+    pub fn resolve_locale(&self, locale: &str) -> Option<String> {
+        let site = self.settings().get::<crate::SiteSettings>();
+        self.i18n().resolve(locale, &site.default_locale)
+    }
+
     /// The language text for someone is worded in, given the tag stored
     /// for them (an account's `locale`, a push device's): the served
     /// language it resolves to, else the site's default. Everything the

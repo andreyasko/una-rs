@@ -142,6 +142,19 @@ the way modules in this repository are (AGENTS.md): routes with
   `other` in English; `one`, `few`, `many` and `other` in Russian). As
   before, a catalog in another language has only keys and arguments the
   English one has.
+- **Catalogs in other languages are offered, not served.** A language a
+  module's catalog brings (`r.translations("de", …)`) is known to the
+  site and listed in Studio → Languages as built in and off. The site
+  serves it once an admin switches it on or makes it the default
+  language; until then `GET /i18n/de` is 404 and accounts in German are
+  worded in the site's default. 0.6.0 served every catalog's language
+  at once, so a site upgrading from it with such a module switches the
+  language on once ([upgrade.md](upgrade.md), "From 0.6: catalogs in
+  other languages"). A module can't switch a language on for the site:
+  which languages a site is in is the site's decision, stored in
+  `i18n_languages`. Tests that need the language served insert its row
+  (`INSERT INTO i18n_languages (locale, title) VALUES ('de',
+  'Deutsch')`, then `app.sync()`).
 - **Migrations.** `static MIGRATIONS: Migrator = sqlx::migrate!();` over
   the crate's `migrations/` directory, returned from `Module::migrations`.
   The crate also needs a `build.rs` that prints

@@ -359,12 +359,15 @@ async fn profile_fields_map_as_una_had_them(pool: PgPool) {
     assert_eq!(values.notes.get("profile_privacy"), Some(&1));
     assert_eq!(values.notes.get("unknown_choice"), Some(&1));
     // In English and in Russian, which came with the site's languages; the
-    // one German caption is of a language UNA has switched off.
+    // one German caption is of a language UNA has switched off. Ten of the
+    // Russian ones are word for word what una-rs's Russian catalog says
+    // (it uses UNA's words), as eleven of the English ones are the
+    // English catalog's: those need no row.
     let labels = counts(&report, "field_label");
-    assert_eq!(labels.imported, 59, "{labels:?}");
+    assert_eq!(labels.imported, 49, "{labels:?}");
     assert_eq!(
         skipped(labels),
-        [("built_in", 11), ("unserved_locale", 1)],
+        [("built_in", 21), ("unserved_locale", 1)],
         "{labels:?}"
     );
 
@@ -633,9 +636,16 @@ async fn profile_fields_map_as_una_had_them(pool: PgPool) {
     assert_eq!(russian("form.fields.hobbies"), Some("Увлечения"));
     assert_eq!(russian("form.fields.hobbies.help"), Some("Выберите любые."));
     assert_eq!(russian("list.Hobbies.3"), Some("Шахматы"));
-    // English's built-in label has no Russian one beside it in the binary.
-    assert_eq!(russian("form.fields.gender"), Some("Пол"));
-    assert_eq!(russian("list.Sex.1"), Some("Мужчина"));
+    // The built-in Russian catalog words these as UNA does: no row, and
+    // the catalog answers.
+    assert_eq!(russian("form.fields.gender"), None);
+    assert_eq!(russian("list.Sex.1"), None);
+    let i18n = app.state().i18n();
+    assert_eq!(
+        i18n.message("ru", "form.fields.gender").as_deref(),
+        Some("Пол")
+    );
+    assert_eq!(i18n.message("ru", "list.Sex.1").as_deref(), Some("Мужчина"));
     let word = |key: &str| {
         words
             .iter()
@@ -2711,8 +2721,10 @@ async fn languages_snapshot(pool: &PgPool) -> String {
     .unwrap()
 }
 
-/// UNA's enabled languages that una-rs doesn't have come as the site's
-/// own, before the accounts and labels that are in them.
+/// UNA's enabled languages that una-rs doesn't serve come as the site's
+/// own, before the accounts and labels that are in them: Hebrew, which
+/// una-rs has no catalog for, and Russian, which it ships one for and
+/// offers; the row switches it on, as UNA had it.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_sites_languages_come_with_it(pool: PgPool) {
     let Some(source) = fixture() else {
@@ -2766,13 +2778,15 @@ async fn the_sites_languages_come_with_it(pool: PgPool) {
     // languages were imported skipped them all as `unserved_locale`.
     let labels = counts(&report, "field_label");
     assert_eq!(labels.skipped.get("unserved_locale"), Some(&1), "German's");
+    // The site's own wording is stored; what UNA says as the built-in
+    // Russian catalog does needs no row.
     let in_russian: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM i18n_messages WHERE locale = 'ru' AND source = 'import'",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(in_russian, 35);
+    assert_eq!(in_russian, 25);
     let catalog = app.get("/api/v1/i18n/ru-RU", &Auth::None).await.body;
     assert_eq!(
         (
@@ -2786,6 +2800,43 @@ async fn the_sites_languages_come_with_it(pool: PgPool) {
             &serde_json::json!("ltr")
         )
     );
+    // Under the site's labels is the catalog una-rs ships: the rest of
+    // the site reads in Russian too, with nothing borrowed from English.
+    assert_eq!(
+        (
+            &catalog["locale"],
+            &catalog["messages"]["form.fields.birthday"],
+            &catalog["messages"]["menu.settings"],
+            &catalog["messages"]["problem.unauthenticated"],
+            &catalog["plurals"],
+        ),
+        (
+            &serde_json::json!("ru"),
+            &serde_json::json!("День рождения"),
+            &serde_json::json!("Настройки"),
+            &serde_json::json!("Войдите, чтобы продолжить."),
+            &serde_json::json!({}),
+        )
+    );
+    // And a label the site worded its own way wins over the catalog's.
+    let (ours, theirs): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT (SELECT message FROM i18n_messages WHERE locale = 'ru' AND key = 'form.fields.gender'),
+                (SELECT message FROM i18n_messages WHERE locale = 'ru' AND key = 'form.fields.hobbies')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ours, None, "as the catalog words it: no row");
+    assert_eq!(theirs.as_deref(), Some("Увлечения"));
+    sqlx::query(
+        "UPDATE i18n_messages SET message = 'Занятия' WHERE locale = 'ru' AND key = 'form.fields.hobbies'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let catalog = app.get("/api/v1/i18n/ru", &Auth::None).await.body;
+    assert_eq!(catalog["messages"]["form.fields.hobbies"], "Занятия");
     let german: i64 =
         sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale NOT IN ('en', 'ru')")
             .fetch_one(&pool)
@@ -3015,13 +3066,14 @@ async fn languages_una_rs_has_are_left_alone(pool: PgPool) {
     assert_eq!(locale_of(&pool, "brook@example.test").await, "en");
     assert_eq!(locale_of(&pool, "eli@example.test").await, "he");
     // Russian is one of the site's languages all the same, and its
-    // labels come, for when it is switched on.
+    // labels come, for when it is switched on: those the built-in
+    // catalog doesn't word the same way.
     let in_russian: i64 =
         sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale = 'ru'")
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(in_russian, 35);
+    assert_eq!(in_russian, 25);
 
     // The admin deletes both. They were met as una-rs's own, so no later
     // run brings UNA's in their place.
@@ -3042,6 +3094,132 @@ async fn languages_una_rs_has_are_left_alone(pool: PgPool) {
         assert_eq!((found.source_total, found.imported_total), (4, 0));
         assert!(languages(&pool).await.is_empty(), "full: {full}");
     }
+}
+
+/// Putting the site's languages in order before an import takes nothing:
+/// Russian, which the list named, has no row and is still the importer's
+/// to bring switched on, not one "switched off in una-rs".
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reorder_leaves_russian_for_the_import(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_admin::AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    let boss = app.member("boss").await;
+    app.grant(&boss, "admin").await;
+    app.confirm(&boss).await;
+    let ordered = app
+        .put(
+            "/api/v1/admin/i18n/languages/order",
+            &boss.auth,
+            serde_json::json!({ "locales": ["ru", "en"] }),
+        )
+        .await;
+    assert_eq!(ordered.status, StatusCode::OK, "{}", ordered.body);
+    let row = |l: &str, t: &str, d: &str| (l.to_owned(), t.to_owned(), d.to_owned(), true);
+    assert_eq!(languages(&pool).await, [row("en", "English", "ltr")]);
+
+    let report = import(&app, &source, false).await;
+    let found = counts(&report, "language");
+    assert_eq!((found.read, found.imported), (4, 2), "{found:?}");
+    assert_eq!(skipped(found), [("disabled", 1), ("served", 1)]);
+    assert_eq!(
+        languages(&pool).await,
+        [
+            row("en", "English", "ltr"),
+            row("ru", "Русский", "ltr"),
+            row("he", "עברית", "rtl")
+        ]
+    );
+    assert_eq!(locale_of(&pool, "brook@example.test").await, "ru");
+}
+
+/// The messages module with a German catalog beside its own: a language
+/// the server ships and the site is only offered.
+struct GermanMessages;
+
+impl una_kernel::Module for GermanMessages {
+    fn manifest(&self) -> una_kernel::Manifest {
+        una_messages::MessagesModule.manifest()
+    }
+
+    fn register(&self, r: &mut una_kernel::Registrar<'_>) {
+        una_messages::MessagesModule.register(r);
+        r.translations(
+            "de",
+            r#"{"messages.notification.message.label": "Jemand schreibt dir"}"#,
+        );
+    }
+}
+
+/// A default language that is a built-in one without a row (the setting
+/// was written past the API) is served only while it is the default. An
+/// import gives it its row, switched on, whatever UNA says of that
+/// language, so that it stays when the default moves.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_default_without_a_row_is_given_one(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app_with(&pool, Arc::new(GermanMessages)).await;
+    let set_default = |locale: &'static str| {
+        let app = &app;
+        async move {
+            app.state()
+                .settings()
+                .update(
+                    app.state().db(),
+                    una_kernel::SiteSettings {
+                        name: "UNA".into(),
+                        default_locale: locale.into(),
+                    },
+                )
+                .await
+                .unwrap();
+            app.sync().await;
+        }
+    };
+    set_default("de").await;
+    assert_eq!(app.state().i18n().locales("de"), ["de", "en"]);
+    assert!(languages(&pool).await.is_empty());
+
+    // German is switched off in UNA: the importer brings no German of
+    // UNA's, and gives the site's default its row.
+    let report = import(&app, &source, false).await;
+    let found = counts(&report, "language");
+    assert_eq!((found.read, found.imported), (4, 2), "{found:?}");
+    assert_eq!(skipped(found), [("disabled", 1), ("served", 1)]);
+    assert_eq!(found.notes.get("default_given_its_row"), Some(&1));
+    let german: (String, bool) =
+        sqlx::query_as("SELECT title, enabled FROM i18n_languages WHERE locale = 'de'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(german, ("Deutsch".to_owned(), true));
+    assert_eq!(languages(&pool).await.len(), 3, "Russian, Hebrew, German");
+    // Once: a second run finds the row and writes nothing.
+    let first = languages_snapshot(&pool).await;
+    let again = import(&app, &source, false).await;
+    assert_eq!(
+        counts(&again, "language")
+            .notes
+            .get("default_given_its_row"),
+        None
+    );
+    assert_eq!(languages_snapshot(&pool).await, first);
+    // The default moves: German was taken, and is still served.
+    set_default("en").await;
+    assert_eq!(app.state().i18n().locales("en"), ["en", "ru", "he", "de"]);
 }
 
 /// `una import` runs in a process without the change listener: nothing
@@ -3078,7 +3256,7 @@ async fn the_command_serves_the_languages_it_just_imported(pool: PgPool) {
     let labels = counts(&report, "field_label");
     assert_eq!(
         skipped(labels),
-        [("built_in", 11), ("unserved_locale", 1)],
+        [("built_in", 21), ("unserved_locale", 1)],
         "{labels:?}"
     );
     let in_russian: i64 =
@@ -3086,7 +3264,7 @@ async fn the_command_serves_the_languages_it_just_imported(pool: PgPool) {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(in_russian, 35);
+    assert_eq!(in_russian, 25);
 }
 
 /// An account whose UNA language una-rs doesn't serve, or that has none,
@@ -3132,19 +3310,20 @@ async fn accounts_without_a_served_language_get_the_sites_default(pool: PgPool) 
     }
 }
 
-/// A site holds 50 stored languages: an import brings what fits, counts
-/// the rest, and brings them once there is room.
+/// A site holds 50 languages of its own: an import brings what fits,
+/// counts the rest, and brings them once there is room. Russian, which
+/// una-rs ships a catalog for, takes none of it.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn an_import_keeps_to_the_languages_a_site_holds(pool: PgPool) {
     let Some(source) = fixture() else {
         return;
     };
     let app = app(&pool).await;
-    // 49 of the site's own, `aa` to `bw`: room for one.
+    // 50 of the site's own, `aa` to `bx`: no room for another.
     sqlx::query(
         "INSERT INTO i18n_languages (locale, title, position)
          SELECT chr(97 + n / 26) || chr(97 + n % 26), 'Language ' || n, n + 1
-         FROM generate_series(0, 48) n",
+         FROM generate_series(0, 49) n",
     )
     .execute(&pool)
     .await
@@ -3165,14 +3344,14 @@ async fn an_import_keeps_to_the_languages_a_site_holds(pool: PgPool) {
             "full: {full}: {found:?}"
         );
         assert_eq!((found.source_total, found.imported_total), (4, 1));
-        assert_eq!(stored().await, 50, "full: {full}");
+        assert_eq!(stored().await, 51, "full: {full}");
     }
     let held: Vec<String> =
         sqlx::query_scalar("SELECT locale FROM i18n_languages WHERE locale IN ('ru', 'he')")
             .fetch_all(&pool)
             .await
             .unwrap();
-    assert_eq!(held, ["ru"], "UNA's first");
+    assert_eq!(held, ["ru"], "built in: its row isn't one the site added");
     assert_eq!(locale_of(&pool, "eli@example.test").await, "en");
     // Room is made: Hebrew comes.
     sqlx::query("DELETE FROM i18n_languages WHERE locale = 'aa'")
@@ -3182,7 +3361,7 @@ async fn an_import_keeps_to_the_languages_a_site_holds(pool: PgPool) {
     app.sync().await;
     let report = import(&app, &source, false).await;
     assert_eq!(counts(&report, "language").imported, 1);
-    assert_eq!(stored().await, 50);
+    assert_eq!(stored().await, 51);
     assert_eq!(languages(&pool).await.last().unwrap().0, "he");
 }
 

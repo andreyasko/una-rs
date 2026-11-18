@@ -120,8 +120,10 @@ pub struct AdminField {
 /// A kind of profile's fields, with the languages they may be worded in.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AdminFields {
-    /// The languages the site has, served or switched off, its default
-    /// first: those `labels` and `help` may be written in.
+    /// The languages the site has taken up, its default first: those it
+    /// serves and those with a row that is switched off. `labels` and
+    /// `help` may be written in these. A built-in language the site never
+    /// switched on isn't one of them.
     pub locales: Vec<String>,
     /// In display order, at most 100.
     pub fields: Vec<AdminField>,
@@ -209,7 +211,7 @@ impl<'a> Words<'a> {
     fn new(state: &'a AppState) -> Self {
         Self {
             state,
-            locales: known_locales(state),
+            locales: adopted_locales(state),
             written: BTreeMap::new(),
         }
     }
@@ -255,7 +257,7 @@ fn check_labels(
     // `en`, so a request can't spread one label over made-up tags, and it
     // writes at most one entry per language. One that is switched off
     // takes labels too: it is worded before it goes public.
-    let served = known_locales(state);
+    let served = adopted_locales(state);
     let mut seen = HashSet::new();
     for (locale, text) in labels {
         let at = format!("{path}.{locale}");
@@ -282,10 +284,13 @@ fn check_labels(
     }
 }
 
-/// The languages the site has, served or not, its default first.
-fn known_locales(state: &AppState) -> Vec<String> {
+/// The languages the site has taken up, served or switched off, its
+/// default first: the ones fields are labelled in. A language the server
+/// only ships a catalog for, which the site never switched on, isn't one
+/// of them.
+fn adopted_locales(state: &AppState) -> Vec<String> {
     let site = state.settings().get::<SiteSettings>();
-    state.i18n().known_locales(&site.default_locale)
+    state.i18n().adopted_locales(&site.default_locale)
 }
 
 /// Stores checked label changes in the caller's transaction, and keeps
@@ -1268,8 +1273,8 @@ pub struct AdminList {
 /// The site's lists, with the languages they may be worded in.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AdminLists {
-    /// The languages the site has, served or switched off, its default
-    /// first.
+    /// The languages the site has taken up, its default first: those it
+    /// serves and those with a row that is switched off.
     pub locales: Vec<String>,
     /// By key, at most 200.
     pub lists: Vec<AdminList>,

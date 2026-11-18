@@ -1,0 +1,10 @@
+{
+  "form.files.media_ids": "Файлы",
+  "form.files.text_html": "Описание",
+  "menu.files": "Файлы",
+  "menu.new_file": "Добавить файлы",
+  "page.edit_file": "Редактировать файл",
+  "page.file": "Файл",
+  "page.files": "Файлы",
+  "page.new_file": "Загрузить файлы"
+}

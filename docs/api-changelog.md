@@ -15,6 +15,67 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: a Russian catalog ships with the server, beside the English one:
+  every built-in key has a Russian message, with the plural forms
+  Russian has. A site is offered it, not given it: Russian is *offered
+  until the site takes it*, and it takes it by switching it on,
+  changing its name or direction, switching it off, or making it the
+  default language. `GET /admin/i18n/languages` always lists `ru`
+  (`builtin: true`, `translated` equal to `total`); until the site takes
+  it, with `enabled: false` and `taken: false`, after the site's own
+  languages. `PATCH /admin/i18n/languages/ru` with `enabled: true`
+  serves it. Until it is served `GET /i18n` doesn't list it, `GET
+  /i18n/ru` is `404`, `PATCH /me` refuses it (`locale_not_served`) and
+  nobody is written to in it. `POST /admin/i18n/languages` with
+  `locale: "ru"` answers `409 language_exists`, and `DELETE
+  /admin/i18n/languages/ru` `409 language_builtin`: it is switched off
+  instead.
+- New: `AdminLanguage.taken`, always sent: whether the site has taken
+  the language up (it serves it, or its row says something of it).
+  `false` only for a built-in language the site is offered and hasn't
+  touched. *Switched off* means a row that says off (`taken: true`,
+  `enabled: false`): a decision, which neither the default language nor
+  an import undoes.
+- Changed: `PUT /admin/i18n/languages/order` places the languages the
+  site has taken up. A built-in language it hasn't taken may be named
+  in `locales`, anywhere, or left out: it gets no place and no row, and
+  stays listed after the others. `PATCH /admin/i18n/languages/{locale}`
+  with `position` alone doesn't take such a language either.
+- Changed: `PUT /admin/settings/site` and `default_locale`.
+  - Left out, it stays as it is stored; it was reset to `en`. Saving
+    the site's name no longer changes the site's language.
+  - Given, it is a language whose row is switched on, English without
+    a row, or a built-in language the site hasn't taken, which this
+    takes: the language is switched on in the same write and stays on
+    when the default moves elsewhere.
+  - A language that is switched off is refused with
+    `locale_not_served`, English too. English switched off was
+    accepted where it was the only language the site could fall back
+    to.
+- Changed: the admin's field and list editors (`AdminFields.locales`,
+  `AdminLists.locales`, and the `labels` and `help` they take) are in the
+  languages the site has taken up: the ones it serves and the ones
+  switched off. A built-in language the site hasn't taken isn't among
+  them (`unserved_locale`). To label fields in Russian before anyone is
+  served it, take it switched off (`PATCH /admin/i18n/languages/ru` with
+  `enabled: false`), label them, then switch it on. Its catalog can be
+  reworded at any time (`PUT /admin/i18n/ru/{key}`).
+- Changed: which catalogs a site serves. 0.6.0 served every language a
+  compiled-in module shipped a catalog for; the platform shipped
+  English alone, so this showed only on a site built with modules of
+  its own ([modules-outside-the-tree.md](modules-outside-the-tree.md)).
+  From this release English is served, and a catalog in another
+  language is offered, as Russian is: until an admin switches the
+  language on or makes it the default, `GET /i18n/{locale}` for it is
+  `404` and accounts in it are worded in the site's default language
+  ([upgrade.md](upgrade.md), "From 0.6: catalogs in other languages").
+- Changed: the email that tells an account of a role with an end date is
+  worded by its own messages, `admin.email.role_granted_until.subject`
+  and `.body`, which take `{role}`, `{site}` and `{date}`;
+  `admin.email.role_granted.body` no longer takes `{until}`, which was
+  an English clause joined on. A site's own wording of that message that
+  names `{until}` is listed as stale (`GET /admin/i18n/keys`).
+
 - New: plural forms in messages. A message chooses words by a number
   with `{name, plural, one {# item} other {# items}}`: selectors `=N`
   and `zero`, `one`, `two`, `few`, `many`, `other` (required), `#` for

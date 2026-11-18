@@ -9,7 +9,7 @@ use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem};
 use una_kernel::i18n::Direction;
 use una_kernel::{
     AppState, Manifest, Module, PushInfo, PushService, RealtimeInfo, RealtimeLimits, Registrar,
-    SettingsGroup,
+    SettingsGroup, SiteSettings,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -39,6 +39,7 @@ impl Module for SystemModule {
         );
         r.settings::<ClientSettings>();
         r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
     }
 }
 
@@ -272,13 +273,17 @@ pub struct SiteLanguages {
     /// shown until they choose.
     pub default: String,
     /// The languages the site serves, the default first; never empty. At
-    /// most 50 and the catalogs built in.
+    /// most 50 and the built-in ones the site switched on.
     pub languages: Vec<SiteLanguage>,
 }
 
 /// The languages the site serves, for a language switcher and for
-/// choosing the catalog to ask for. A signed-in member's own choice is
-/// their account's `locale` (`PATCH /me`).
+/// choosing the catalog to ask for. English is served unless it is
+/// switched off; a language the site added is, unless switched off; any
+/// other language the server ships a catalog for (Russian) is served
+/// once an admin switches it on or makes it the site's default, so a new
+/// release adds no language to a site by itself. A signed-in member's own
+/// choice is their account's `locale` (`PATCH /me`).
 #[utoipa::path(
     get,
     path = "/i18n",
@@ -287,10 +292,14 @@ pub struct SiteLanguages {
     responses((status = 200, body = SiteLanguages)),
 )]
 async fn languages(State(state): State<AppState>) -> Json<SiteLanguages> {
-    let default = state.site_locale();
-    let served = state.i18n().served(&default);
+    let configured = state
+        .settings()
+        .get::<SiteSettings>()
+        .default_locale
+        .clone();
+    let served = state.i18n().served(&configured);
     Json(SiteLanguages {
-        default,
+        default: state.site_locale(),
         languages: served
             .into_iter()
             .map(|l| SiteLanguage {
@@ -346,7 +355,7 @@ async fn catalog(
     Path(locale): Path<String>,
 ) -> ApiResult<Json<MessageCatalog>> {
     let i18n = state.i18n();
-    let Some(served) = i18n.resolve(&locale) else {
+    let Some(served) = state.resolve_locale(&locale) else {
         return Err(ApiError::not_found().with_detail("No messages for that locale."));
     };
     let (messages, plurals) = i18n.catalog_with_plurals(&served);

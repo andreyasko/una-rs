@@ -66,6 +66,7 @@ impl Module for AdminModule {
         r.background("admin.live_dashboard", studio::live_dashboard);
         r.settings::<RoleSettings>();
         r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
         r.job::<role_admin::RemindExpiring>();
         r.cron(
             "admin.remind_role_expiry",
@@ -278,9 +279,14 @@ async fn list_settings(
 }
 
 /// Replaces a settings group. Omitted fields take their defaults; the
-/// stored value is returned. `site`'s `default_locale` is one of the
-/// languages the site serves (`locale_not_served` under `errors`
-/// otherwise), stored in lower case.
+/// stored value is returned. `site`'s `default_locale` is the exception:
+/// left out, it stays as it is stored. Given, it is a language the site
+/// serves by its own row, English, or a built-in language the site
+/// hasn't taken yet (`GET /admin/i18n/languages` lists it with `enabled:
+/// false` and no row behind it), which this takes: the language is
+/// switched on with the setting, and stays on when the default moves
+/// elsewhere. A language that is switched off is refused, English too
+/// (`locale_not_served` under `errors`). It is stored in lower case.
 #[utoipa::path(
     put, path = "/admin/settings/{key}", tag = "admin", operation_id = "updateSettings",
     params(("key" = String, Path)), request_body = Object,
@@ -298,11 +304,19 @@ async fn update_settings(
     Json(value): Json<Value>,
 ) -> ApiResult<Json<SettingsGroupInfo>> {
     let account = require_admin_change(&state, &viewer).await?;
-    let value = i18n::check_site_settings(&state, &key, value)?;
-    let stored = state
-        .settings()
-        .update_json(state.db(), &key, value)
-        .await?;
+    let (value, taken) = i18n::check_site_settings(&state, &key, value)?;
+    // One transaction: a default language is never stored without the
+    // row that makes the site serve it.
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    let written = state.settings().write_json(&mut tx, &key, value).await?;
+    if let Some(language) = &taken {
+        i18n::take_language(&mut tx, &state, account, ip, language).await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    let stored = written.committed();
+    if taken.is_some() {
+        i18n::reread_languages(&state).await;
+    }
     audit(
         &state,
         account,

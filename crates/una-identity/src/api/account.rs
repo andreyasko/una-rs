@@ -140,7 +140,7 @@ pub(crate) async fn update_me(
         Some(locale) => Some(
             service::validate_locale(locale)
                 .ok()
-                .and_then(|locale| state.i18n().resolve(&locale))
+                .and_then(|locale| state.resolve_locale(&locale))
                 .ok_or_else(|| {
                     ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "locale_not_served")
                         .with_detail("The site doesn't serve that language.")

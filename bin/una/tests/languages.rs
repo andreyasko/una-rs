@@ -38,7 +38,7 @@ async fn every_modules_catalog_is_translated_with_one_file(pool: PgPool) {
         .post(
             "/api/v1/admin/i18n/languages",
             &boss.auth,
-            json!({ "locale": "ru" }),
+            json!({ "locale": "uk" }),
         )
         .await;
     assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
@@ -47,7 +47,7 @@ async fn every_modules_catalog_is_translated_with_one_file(pool: PgPool) {
 
     let file = app
         .get(
-            "/api/v1/admin/i18n/languages/ru/export?missing=true",
+            "/api/v1/admin/i18n/languages/uk/export?missing=true",
             &boss.auth,
         )
         .await;
@@ -71,7 +71,7 @@ async fn every_modules_catalog_is_translated_with_one_file(pool: PgPool) {
     );
     let done = app
         .put(
-            "/api/v1/admin/i18n/languages/ru/import",
+            "/api/v1/admin/i18n/languages/uk/import",
             &boss.auth,
             file.clone(),
         )
@@ -85,23 +85,23 @@ async fn every_modules_catalog_is_translated_with_one_file(pool: PgPool) {
     // Nothing is left to translate, and it comes out as it went in.
     let left = app
         .get(
-            "/api/v1/admin/i18n/keys?locale=ru&state=missing",
+            "/api/v1/admin/i18n/keys?locale=uk&state=missing",
             &boss.auth,
         )
         .await;
     assert_eq!(left.body["items"], json!([]));
     let out = app
-        .get("/api/v1/admin/i18n/languages/ru/export", &boss.auth)
+        .get("/api/v1/admin/i18n/languages/uk/export", &boss.auth)
         .await;
     assert_eq!(out.body, file);
     let list = app.get("/api/v1/admin/i18n/languages", &boss.auth).await;
-    let russian = list.body["languages"]
+    let ukrainian = list.body["languages"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|l| l["locale"] == "ru")
+        .find(|l| l["locale"] == "uk")
         .unwrap();
-    assert_eq!(russian["translated"], total);
+    assert_eq!(ukrainian["translated"], total);
     // Every module with a catalog is one to narrow the keys by.
     let modules = app.get("/api/v1/admin/i18n/modules", &boss.auth).await;
     let counted: u64 = modules
@@ -184,7 +184,7 @@ async fn the_server_that_takes_a_change_has_it_at_once(pool: PgPool) {
         None,
         "the listener is stopped"
     );
-    let subject = || i18n.message("ru", SUBJECT);
+    let subject = || i18n.message("uk", SUBJECT);
     let admin = |method: Method, uri: &'static str, body: Option<Value>| {
         direct(&app, method, uri, &boss.auth, body)
     };
@@ -193,25 +193,25 @@ async fn the_server_that_takes_a_change_has_it_at_once(pool: PgPool) {
     let (status, added) = admin(
         Method::POST,
         "/api/v1/admin/i18n/languages",
-        Some(json!({ "locale": "ru" })),
+        Some(json!({ "locale": "uk" })),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{added}");
-    assert!(i18n.serves("ru"));
+    assert!(i18n.serves("uk", "en"));
 
     // One message: set, set to what is built in, deleted.
-    let key = "/api/v1/admin/i18n/ru/identity.email.verify.subject";
+    let key = "/api/v1/admin/i18n/uk/identity.email.verify.subject";
     let (status, set) = admin(
         Method::PUT,
         key,
-        Some(json!({ "message": "Подтвердите почту на {site}" })),
+        Some(json!({ "message": "Підтвердіть пошту на {site}" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{set}");
-    assert_eq!(subject().as_deref(), Some("Подтвердите почту на {site}"));
+    assert_eq!(subject().as_deref(), Some("Підтвердіть пошту на {site}"));
     let (_, keys) = admin(
         Method::GET,
-        "/api/v1/admin/i18n/keys?locale=ru&state=overridden",
+        "/api/v1/admin/i18n/keys?locale=uk&state=overridden",
         None,
     )
     .await;
@@ -235,7 +235,7 @@ async fn the_server_that_takes_a_change_has_it_at_once(pool: PgPool) {
     // A file: every message of it, and the count that follows.
     let (_, missing) = admin(
         Method::GET,
-        "/api/v1/admin/i18n/languages/ru/export?missing=true",
+        "/api/v1/admin/i18n/languages/uk/export?missing=true",
         None,
     )
     .await;
@@ -246,7 +246,7 @@ async fn the_server_that_takes_a_change_has_it_at_once(pool: PgPool) {
         .map(|(key, text)| {
             (
                 key.clone(),
-                json!(format!("РУ: {}", text.as_str().unwrap())),
+                json!(format!("УК: {}", text.as_str().unwrap())),
             )
         })
         .collect();
@@ -254,22 +254,22 @@ async fn the_server_that_takes_a_change_has_it_at_once(pool: PgPool) {
     assert!(total > 500);
     let (status, done) = admin(
         Method::PUT,
-        "/api/v1/admin/i18n/languages/ru/import",
+        "/api/v1/admin/i18n/languages/uk/import",
         Some(Value::Object(file)),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{done}");
     assert_eq!(done["set"], total);
-    assert_eq!(subject(), Some(format!("РУ: {BUILT_IN}")));
-    assert_eq!(i18n.coverage("ru"), (total, total));
+    assert_eq!(subject(), Some(format!("УК: {BUILT_IN}")));
+    assert_eq!(i18n.coverage("uk"), (total, total));
     let (_, left) = admin(
         Method::GET,
-        "/api/v1/admin/i18n/keys?locale=ru&state=missing",
+        "/api/v1/admin/i18n/keys?locale=uk&state=missing",
         None,
     )
     .await;
     // It read the table again, so it has the probe as well: the one key
-    // Russian still lacks.
+    // Ukrainian still lacks.
     assert_eq!(i18n.message("en", "custom.probe").as_deref(), Some("Probe"));
     let lacking: Vec<&str> = left["items"]
         .as_array()
@@ -283,12 +283,18 @@ async fn the_server_that_takes_a_change_has_it_at_once(pool: PgPool) {
     let (status, ordered) = admin(
         Method::PUT,
         "/api/v1/admin/i18n/languages/order",
-        Some(json!({ "locales": ["ru", "en"] })),
+        Some(json!({ "locales": ["uk", "en", "ru"] })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{ordered}");
-    let order: Vec<String> = i18n.languages().iter().map(|l| l.locale.clone()).collect();
-    assert_eq!(order, ["ru", "en"]);
+    let order = || -> Vec<String> {
+        app.state()
+            .languages()
+            .into_iter()
+            .map(|l| l.locale)
+            .collect()
+    };
+    assert_eq!(order(), ["uk", "en", "ru"]);
     // A language this server hasn't heard of is one the list leaves out:
     // the order is checked against the table too.
     sqlx::query(
@@ -300,7 +306,7 @@ async fn the_server_that_takes_a_change_has_it_at_once(pool: PgPool) {
     let (status, refused) = admin(
         Method::PUT,
         "/api/v1/admin/i18n/languages/order",
-        Some(json!({ "locales": ["en", "ru"] })),
+        Some(json!({ "locales": ["en", "uk", "ru"] })),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
@@ -318,12 +324,11 @@ async fn the_server_that_takes_a_change_has_it_at_once(pool: PgPool) {
             .contains("`fr`"),
         "{refused}"
     );
-    let order: Vec<String> = i18n.languages().iter().map(|l| l.locale.clone()).collect();
-    assert_eq!(order, ["ru", "en"], "as it was");
+    assert_eq!(order(), ["uk", "en", "ru"], "as it was");
 }
 
 /// The English messages that carry a count read right for one and for
-/// more, and Russian borrows them with English's forms.
+/// more, and Ukrainian borrows them with English's forms.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn english_counts_read_right_for_one_and_for_more(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
@@ -403,8 +408,8 @@ async fn english_counts_read_right_for_one_and_for_more(pool: PgPool) {
         };
         assert_eq!(i18n.translate("en", key, &with("1")), one, "{key}");
         assert_eq!(i18n.translate("en", key, &with("2")), two, "{key}");
-        // 21 is "one" in Russian; the English message keeps English's.
-        let many = i18n.translate("ru", key, &with("21"));
+        // 21 is "one" in Ukrainian; the English message keeps English's.
+        let many = i18n.translate("uk", key, &with("21"));
         assert_eq!(many, two.replace('2', "21"), "{key}");
     }
     // English borrows nothing, so no plural of its catalog is another

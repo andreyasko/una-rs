@@ -1,0 +1,9 @@
+{
+  "mail.action.fallback": "Если кнопка не работает, откройте эту ссылку:",
+  "mail.action.open": "Открыть",
+  "mail.footer.news": "Вы получили это письмо, потому что подписаны на новости сайта {site}.",
+  "mail.footer.notification": "Вы получили это письмо, потому что в вашем аккаунте на сайте {site} включены уведомления по email.",
+  "mail.footer.settings": "Настройки уведомлений",
+  "mail.footer.system": "Это письмо отправлено с сайта {site}.",
+  "mail.footer.unsubscribe": "Отписаться"
+}

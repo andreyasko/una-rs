@@ -352,6 +352,7 @@ impl Module for PhotosModule {
             ],
         );
         r.translations("en", include_str!("../i18n/photos.en.json"));
+        r.translations("ru", include_str!("../i18n/photos.ru.json"));
     }
 }
 
@@ -393,6 +394,7 @@ impl Module for VideosModule {
             },
         );
         r.translations("en", include_str!("../i18n/videos.en.json"));
+        r.translations("ru", include_str!("../i18n/videos.ru.json"));
     }
 }
 
@@ -427,6 +429,7 @@ impl Module for FilesModule {
             ],
         );
         r.translations("en", include_str!("../i18n/files.en.json"));
+        r.translations("ru", include_str!("../i18n/files.ru.json"));
     }
 }
 

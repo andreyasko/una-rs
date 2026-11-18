@@ -53,7 +53,10 @@ enum Tools {
         #[arg(long)]
         full: bool,
         /// UNA's `storage/` directory, for the files of photos, videos,
-        /// files and albums.
+        /// files and albums, and the pictures, covers and attachments of
+        /// profiles, posts, discussions and timeline posts. A run without
+        /// it leaves them out; a later run with it brings them. A path
+        /// that isn't that directory stops the run.
         #[arg(long, env = "UNA_IMPORT_FILES")]
         files: Option<std::path::PathBuf>,
         /// Print the report as JSON.

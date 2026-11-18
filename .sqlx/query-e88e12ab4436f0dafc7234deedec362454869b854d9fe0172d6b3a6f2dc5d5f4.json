@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id AS \"id: Id\", m.content_id AS \"content_id: Id\", m.original_name,\n                      i.legacy_id AS \"key?\", i.written->>'storage' AS \"storage?\",\n                      (i.written->>'file')::bigint AS \"file?\"\n               FROM media m LEFT JOIN import_ids i ON i.entity = $2 AND i.id = m.id\n               WHERE m.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "content_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "content_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "original_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "original_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "key?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "import_ids",
+            "name": "legacy_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "storage?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "file?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "e88e12ab4436f0dafc7234deedec362454869b854d9fe0172d6b3a6f2dc5d5f4"
+}

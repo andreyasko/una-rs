@@ -136,9 +136,10 @@ What blocks a real site from cutting over, in order:
    settings (N8); client registration is not.
 3. **Payments and paid levels.** Roles, quotas and expiry exist; purchase does
    not. There is no payment code at all.
-4. **Importer holes.** Feed-post comments, reactions and media, post covers,
-   avatars, blocks, votes, favorites, events, messages, settings, pages, menus
-   and language strings are not imported. Custom privacy becomes private.
+4. **Importer holes.** The files of profiles and posts come over (I1).
+   Feed-post comments and reactions, blocks, votes, favorites, events,
+   messages, pages, menus and edited language strings are not imported.
+   Custom privacy becomes private.
 5. **Privacy.** Six audiences, and a person's or organization's profile has
    its own (`visible_to`, `contactable_by`; P1). No per-item lists of
    selected friends, no relations or level lists, and no posting on another
@@ -858,6 +859,32 @@ owner (Белоруссия, Молдавия, Бирма, Свазиленд, �
 emails are data and stay in the language they were written in; NEO's own
 client strings have their own `ru.json`, not reviewed here; nothing was
 measured for clipping in NEO or the native app.
+
+I1 (19 November) is the first of the importer's holes: the files of profiles
+and posts. With UNA's `storage/` directory given, `una import` brings
+profile pictures and covers (persons, organizations, groups), post
+covers and attachments, discussion covers and attachments (a discussion
+answers them as `media`, read-only for now), the photos, videos and
+files of timeline posts, and the pictures UNA's editor embedded in a
+text, which become attachments since una-rs's rich text holds no
+images. A file is brought once and recorded with the item or profile it
+was brought for, in the transaction that writes it; it follows UNA
+until someone changes it in una-rs, and `--full` removes what UNA
+dropped. Nothing gets wider: an attachment is seen with its item, a
+file is taken only from the item's owner as UNA lists them (a ghost
+another member planted on an item isn't), and an editor picture only
+for the member who uploaded it, since UNA serves those through signed
+links and an id in a text proves nothing. A `--files` that isn't UNA's
+storage, or lacks the directory of a local storage that has files, is
+refused before anything is read; files in a storage kept elsewhere (S3)
+are counted. Files are read and stored outside the database
+transaction. An item deleted in una-rs stays deleted on later runs,
+which until now a full run undid. Not done: comments' files, link
+previews' pictures, S3-backed storages, members attaching to or
+removing from a discussion, NEO showing a discussion's files, and a run
+against a real UNA site (only the fixture). The 32 node ids imports
+have are used up; the next kinds of row share the last one by parts, as
+the kinds of file do.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

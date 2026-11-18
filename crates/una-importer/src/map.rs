@@ -40,11 +40,18 @@ pub enum Entity {
     VideoActivity,
     FileActivity,
     AlbumActivity,
+    /// A file of a profile or an item: a picture, a cover or an attachment
+    /// (see `attachments`, whose kinds of file share this entity). The
+    /// last node id imports have is its.
+    Upload,
 }
 
 impl Entity {
-    // New entities go last: an entity's place is its node id.
-    pub const ALL: [Self; 31] = [
+    // New entities go last: an entity's place is its node id. With `Upload`
+    // every node id imports have (480 to 511) is taken: a further kind of
+    // row is kept under an entity that exists, told apart by its keys as
+    // the kinds of file are (`attachments::Kind`), or needs a wider id.
+    pub const ALL: [Self; 32] = [
         Self::Account,
         Self::Profile,
         Self::PostCategory,
@@ -76,6 +83,7 @@ impl Entity {
         Self::VideoActivity,
         Self::FileActivity,
         Self::AlbumActivity,
+        Self::Upload,
     ];
 
     pub fn name(self) -> &'static str {
@@ -111,6 +119,7 @@ impl Entity {
             Self::VideoActivity => "video_activity",
             Self::FileActivity => "file_activity",
             Self::AlbumActivity => "album_activity",
+            Self::Upload => "upload",
         }
     }
 
@@ -125,6 +134,21 @@ impl Entity {
         // same second; the low bits of the legacy id fill the sequence.
         let ms = unix_secs.max(0) * 1000 + (legacy.rem_euclid(1000));
         Id::compose(ms, self.node(), (legacy.rem_euclid(4096)) as u16)
+    }
+
+    /// The una-rs id of a file an entity reads from one of several UNA
+    /// storage tables, whose ids overlap: `part` (under 64) says which. A
+    /// second's milliseconds and sequences are shared out among the parts,
+    /// 64,000 ids each, so two parts never make the same id, and two files
+    /// of one part only if they were stored in the same second with ids
+    /// 64,000 apart.
+    pub fn id_in(self, part: u8, legacy: i64, unix_secs: i64) -> Id {
+        const PARTS: i64 = 64;
+        const SEQUENCES: i64 = 4096;
+        const PER_PART: i64 = 1000 * SEQUENCES / PARTS;
+        let slot = i64::from(part) % PARTS * PER_PART + legacy.rem_euclid(PER_PART);
+        let ms = unix_secs.max(0) * 1000 + slot / SEQUENCES;
+        Id::compose(ms, self.node(), (slot % SEQUENCES) as u16)
     }
 }
 
@@ -350,6 +374,26 @@ mod tests {
         // Created at time `t`, the id sorts within that second.
         let ms = a.timestamp_ms();
         assert!((1_789_000_000_000..1_789_000_001_000).contains(&ms));
+    }
+
+    /// Files of an entity's several storage tables: the part tells two with
+    /// one id and one time apart, and the id is the same on every run.
+    #[test]
+    fn files_of_two_storages_never_share_an_id() {
+        let at = 1_789_000_000;
+        let photo = Entity::Upload.id_in(0, 5, at);
+        assert_eq!(photo, Entity::Upload.id_in(0, 5, at));
+        let mut ids = std::collections::HashSet::new();
+        for part in 0..64 {
+            for legacy in [0, 5, 130, 1_005, 4_101, 9_999, 63_999] {
+                let id = Entity::Upload.id_in(part, legacy, at);
+                assert!(ids.insert(id), "part {part}, file {legacy}");
+                // Within the second it was stored in, like any imported id.
+                assert!((at * 1000..(at + 1) * 1000).contains(&id.timestamp_ms()));
+                assert_eq!(id.node(), una_core::id::MAX_NODE);
+            }
+        }
+        assert_ne!(photo, Entity::Upload.id_in(0, 5, at + 1));
     }
 
     #[test]

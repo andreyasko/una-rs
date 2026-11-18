@@ -3,8 +3,14 @@
 //! - Files are read from UNA's storage directory (`<dir>/<storage>/<path>`)
 //!   and stored like uploads: the type is sniffed again, images get their
 //!   copies and videos their MP4 in the worker. Without the directory, or
-//!   when a file can't be read or isn't a type uploads accept, the item is
-//!   skipped and counted.
+//!   when a file can't be read, is larger than an upload may be
+//!   (`[media] max_upload_mb`) or isn't a type uploads accept, the item is
+//!   skipped and counted. A path that would leave the directory is refused.
+//!   A storage UNA keeps elsewhere (S3 and the like, by its engine in
+//!   `sys_objects_storage`) isn't read: its files are counted
+//!   `not_local_storage`.
+//!   The files of profiles, posts, discussions and feed posts are read the
+//!   same way (see `attachments`).
 //! - An imported upload takes its item's id; media and content are
 //!   separate tables, so the two never meet.
 //! - Album media (`bx_albums_files2albums`) become photos and videos in
@@ -21,7 +27,7 @@ use una_content::{Audience, ContentState, Moderation};
 use una_core::Id;
 use una_media::{ImportedFile, MediaKind};
 
-use crate::content::{Item, placement, remove_missing, upsert_item};
+use crate::content::{Item, deleted_here, placement, remove_missing, upsert_item};
 use crate::map::{self, Entity};
 use crate::source::{clip, int, text, time};
 use crate::{BATCH, Import};
@@ -35,6 +41,15 @@ struct Source {
     storage: &'static str,
     count: &'static str,
 }
+
+/// The storage directories the files of photos, videos, files and album
+/// media are read from.
+pub(crate) const STORAGES: [&str; 4] = [
+    "bx_photos_photos",
+    "bx_videos_videos",
+    "bx_files_files",
+    "bx_albums_files",
+];
 
 const SOURCES: [Source; 3] = [
     Source {
@@ -67,7 +82,7 @@ const SOURCES: [Source; 3] = [
     },
 ];
 
-async fn table_exists(import: &Import<'_>, table: &str) -> anyhow::Result<bool> {
+pub(crate) async fn table_exists(import: &Import<'_>, table: &str) -> anyhow::Result<bool> {
     let n: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?",
     )
@@ -78,51 +93,62 @@ async fn table_exists(import: &Import<'_>, table: &str) -> anyhow::Result<bool> 
 }
 
 /// A stored file's row in one of UNA's storage tables.
-struct Stored {
-    path: String,
-    name: String,
+pub(crate) struct Stored {
+    pub(crate) path: String,
+    pub(crate) name: String,
+    /// When it was uploaded.
+    pub(crate) added: i64,
+    /// The profile that uploaded it.
+    pub(crate) profile: i64,
 }
 
-/// Storage rows for `ids` in `storage`, a table name from this file.
-async fn stored(
+/// Ids per source query: a statement takes 65,535 values at most.
+const IDS: usize = 5_000;
+
+/// Storage rows for `ids` in `storage`, a table name from this crate.
+pub(crate) async fn stored(
     import: &Import<'_>,
     storage: &str,
     ids: &[i64],
 ) -> anyhow::Result<HashMap<i64, Stored>> {
-    if ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let placeholders = vec!["?"; ids.len()].join(", ");
-    // `storage` comes from this file; the ids are bound.
-    let sql = format!("SELECT id, path, file_name FROM {storage} WHERE id IN ({placeholders})");
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-    for id in ids {
-        query = query.bind(id);
-    }
-    Ok(query
-        .fetch_all(&import.source)
-        .await?
-        .iter()
-        .map(|r| {
+    let mut rows = HashMap::new();
+    for ids in ids.chunks(IDS) {
+        let placeholders = vec!["?"; ids.len()].join(", ");
+        // `storage` comes from this crate; the ids are bound.
+        let sql = format!(
+            "SELECT id, path, file_name, added, profile_id FROM {storage} WHERE id IN ({placeholders})"
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for id in ids {
+            query = query.bind(id);
+        }
+        rows.extend(query.fetch_all(&import.source).await?.iter().map(|r| {
             (
                 int(r, "id"),
                 Stored {
                     path: text(r, "path"),
                     name: text(r, "file_name"),
+                    added: int(r, "added"),
+                    profile: int(r, "profile_id"),
                 },
             )
-        })
-        .collect())
+        }));
+    }
+    Ok(rows)
 }
 
 /// A stored file's bytes, or the reason it can't be had. Paths stay inside
-/// the storage directory.
-async fn read(
-    dir: Option<&Path>,
+/// the storage directory, and a file larger than an upload may be isn't
+/// read.
+pub(crate) async fn read(
+    import: &Import<'_>,
     storage: &str,
     file: Option<&Stored>,
 ) -> Result<Vec<u8>, &'static str> {
-    let dir = dir.ok_or("no_files_dir")?;
+    let dir: &Path = import.files.as_deref().ok_or("no_files_dir")?;
+    if import.remote_storages.contains(storage) {
+        return Err("not_local_storage");
+    }
     let file = file.ok_or("no_stored_file")?;
     if file
         .path
@@ -131,9 +157,18 @@ async fn read(
     {
         return Err("invalid_path");
     }
-    let bytes = tokio::fs::read(dir.join(storage).join(&file.path))
+    let path = dir.join(storage).join(&file.path);
+    let size = tokio::fs::metadata(&path)
         .await
-        .map_err(|_| "file_missing")?;
+        .map_err(|_| "file_missing")?
+        .len();
+    if size == 0 {
+        return Err("file_missing");
+    }
+    if size > import.max_file_bytes {
+        return Err("too_large");
+    }
+    let bytes = tokio::fs::read(&path).await.map_err(|_| "file_missing")?;
     if bytes.is_empty() {
         return Err("file_missing");
     }
@@ -141,7 +176,7 @@ async fn read(
 }
 
 /// The una-rs account that owns a legacy profile's uploads.
-fn account_of(import: &Import<'_>, legacy_profile: i64) -> Option<Id> {
+pub(crate) fn account_of(import: &Import<'_>, legacy_profile: i64) -> Option<Id> {
     let account = import.profile_accounts.get(&legacy_profile.abs())?;
     import.id(Entity::Account, *account)
 }
@@ -228,10 +263,18 @@ pub(crate) async fn items(import: &mut Import<'_>) -> anyhow::Result<()> {
                 .filter(|f| *f > 0)
                 .collect();
             let files = stored(import, source.storage, &file_ids).await?;
+            let id_of = |r: &MySqlRow| source.entity.id(int(r, "id"), int(r, "added"));
+            let ids = rows.iter().map(|r| (int(r, "id"), id_of(r)));
+            let deleted = deleted_here(import, source.entity, ids).await?;
             let mut tx = import.state.db().rw().begin().await?;
             for row in &rows {
                 import.report.counts(name).read += 1;
                 newest = newest.max(int(row, "changed"));
+                // Deleted in una-rs: it stays so, and its file isn't read.
+                if deleted.contains(&id_of(row)) {
+                    import.report.skip(name, "deleted_in_una_rs");
+                    continue;
+                }
                 item(import, &mut tx, source, row, &files).await?;
             }
             tx.commit().await?;
@@ -275,7 +318,7 @@ async fn item(
         }
         None
     } else {
-        match read(import.files.as_deref(), source.storage, stored_file).await {
+        match read(import, source.storage, stored_file).await {
             Ok(bytes) => Some(bytes),
             Err(reason) => {
                 import.report.skip(name, reason);
@@ -322,13 +365,13 @@ async fn item(
     upsert_item(&mut *tx, &item).await?;
     let file_name = stored_file.map(|f| f.name.clone()).unwrap_or_default();
     let mut media = None;
-    if let Some(bytes) = &bytes {
+    if let Some(bytes) = bytes {
         let file = ImportedFile {
             id: item.id,
             account_id: account,
             owner_id: author,
             original_name: &file_name,
-            content_id: item.id,
+            content_id: Some(item.id),
             position: 0,
             created_at: time(added),
         };
@@ -393,11 +436,22 @@ pub(crate) async fn albums(import: &mut Import<'_>) -> anyhow::Result<()> {
             break;
         };
         after = last;
+        let ids = rows.iter().map(|r| {
+            (
+                int(r, "id"),
+                Entity::Album.id(int(r, "id"), int(r, "added")),
+            )
+        });
+        let deleted = deleted_here(import, Entity::Album, ids).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
             import.report.counts(name).read += 1;
             let legacy = int(row, "id");
             newest = newest.max(int(row, "changed"));
+            if deleted.contains(&Entity::Album.id(legacy, int(row, "added"))) {
+                import.report.skip(name, "deleted_in_una_rs");
+                continue;
+            }
             let Some((author, _, context, audience)) = placement(
                 import,
                 name,
@@ -526,10 +580,21 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
         .into_iter()
         .map(|a| (a.id, a))
         .collect();
+        let ids = rows.iter().map(|r| {
+            (
+                int(r, "id"),
+                Entity::AlbumMedia.id(int(r, "id"), int(r, "added")),
+            )
+        });
+        let deleted = deleted_here(import, Entity::AlbumMedia, ids).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
             import.report.counts(name).read += 1;
             let legacy = int(row, "id");
+            if deleted.contains(&Entity::AlbumMedia.id(legacy, int(row, "added"))) {
+                import.report.skip(name, "deleted_in_una_rs");
+                continue;
+            }
             let Some(album) = import
                 .id(Entity::Album, int(row, "content_id"))
                 .and_then(|id| albums.get(&id))
@@ -550,15 +615,11 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
             let file = Stored {
                 path: text(row, "path"),
                 name: text(row, "file_name"),
+                added: int(row, "added"),
+                profile: 0,
             };
             let present = !file.path.is_empty();
-            let bytes = match read(
-                import.files.as_deref(),
-                "bx_albums_files",
-                present.then_some(&file),
-            )
-            .await
-            {
+            let bytes = match read(import, "bx_albums_files", present.then_some(&file)).await {
                 Ok(bytes) => bytes,
                 Err(reason) => {
                     import.report.skip(name, reason);
@@ -601,11 +662,11 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
                 account_id: account,
                 owner_id: album.author_id,
                 original_name: &file.name,
-                content_id: item.id,
+                content_id: Some(item.id),
                 position: 0,
                 created_at: time(added),
             };
-            una_media::import_file(&mut tx, import.state, &imported, &bytes).await?;
+            una_media::import_file(&mut tx, import.state, &imported, bytes).await?;
             let title = title_or_name(&text(row, "title"), &file.name);
             upsert_file_item(
                 &mut tx,

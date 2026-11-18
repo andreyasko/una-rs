@@ -1,6 +1,6 @@
 # UNA fixture for the importer tests
 
-A small UNA MariaDB database for `tests/import.rs`: `schema.sql` has the tables the importer reads, `seed.sql` has synthetic rows (invented people, text and files, nothing from a real site) for every kind of row it imports, plus some it should skip and explain, and `storage/` has the files of its photos, files and album media.
+A small UNA MariaDB database for `tests/import.rs`: `schema.sql` has the tables the importer reads, `seed.sql` has synthetic rows (invented people, text and files, nothing from a real site) for every kind of row it imports, plus some it should skip and explain, and `storage/` has the files of its photos, files and album media, and of its profiles, posts, discussions and timeline posts.
 
 Load it into the compose file's MariaDB (`docker compose up -d --wait`) and point the tests at it. Loading again starts it over.
 
@@ -55,3 +55,24 @@ Only `3` is public. A value that is NULL, empty or of a type the importer can't 
 Organization 12's row has `changed = 0`, as rows UNA never edited have, so that a second run is shown not to rewrite it for the time it was imported at.
 
 Organizations 11 and 12 are Brook's and exist for this alone; their privacy also keeps their one field value (asking to approve members) out of the fields import. `allow_post_to` ("Who can post to my profile") is in the schema and isn't read: una-rs has no posting on someone else's timeline. Groups' `allow_view_to` is their `visibility`, as before.
+
+## Files of profiles, posts, discussions and timeline posts
+
+`sys_objects_storage` says every storage keeps its files locally, so each one that has files has its directory in `storage/`: `bx_posts_videos` and `bx_videos_videos` hold nothing but a placeholder, the one video of each being a file that is missing on purpose.
+
+`storage/<storage table>/<path>` holds small real files (PNGs a few pixels wide, a PDF, an MP3 and an MP4 of under two kilobytes); several storage rows may name one file. UNA's own paths have three levels and no extension; the fixture's are `a/b/<name>`, which reads the same way.
+
+| What | Rows | Imported as |
+|---|---|---|
+| Pictures and covers | `picture` and `cover` of the data tables, files of `bx_persons_pictures`, `bx_organizations_pics`, `bx_groups_pics` | Ada, Brook and Quill & Co have both, the walkers a picture, the bakers a cover. Skipped: Cyrus's file isn't in `storage/` (`file_missing`), Dana's is a PDF (`not_an_image`), Eli's path leaves the directory for a picture that exists (`invalid_path`), Ghost isn't imported (`no_profile`), Flo's has no storage row (`no_stored_file`) |
+| Post 1 | `thumb` 1 (`bx_posts_covers`); ghosts of two photos, a video, a sound, a PDF and a text file | cover and attachments in UNA's order: the photo uploaded later first, then the sound and the PDF. The video's file is missing and a text file is no upload |
+| Posts 2, 3, 7 | a photo; a cover; a cover and a photo | post 2 is for members and post 3 in the closed group, so their files are too; post 7 isn't imported (`no_item`) |
+| Posts 4, 6 | a photo each | post 4 waits for a moderator, and so does its photo; post 6 was left without a name (`author` -3) and its owner is still Cyrus, whose ghost it is |
+| An upload that names someone else's post | photo 8, Cyrus's, with `content_id` 1 (Ada's post) | nothing: UNA lists a post's files of its owner alone, and the totals don't count it |
+| An upload never saved | photo 5, whose ghost has `content_id` 0 | nothing: UNA shows it nowhere |
+| Discussion 1, 3, 4 | `thumb` (`bx_forum_covers`) and ghosts of a photo and a PDF; a photo; a cover | attachments, the cover first; discussion 3 is in the closed group; discussion 4 isn't imported. Forum file 2 is a reply's (`bx_forum_files_cmts` shares the table) and isn't read |
+| Timeline post 4, 9 | two photos, a video, a PDF (`bx_timeline_*2events`); a photo | attachments; post 9 is in the closed group |
+| Timeline posts 20, 21 | a photo and no text; a video and no text, the file missing | post 20 is a post without text; post 21 has nothing to show (`empty`) |
+| Pictures in a text | `<img>` with the editor's transcoder link (`h` is the file's id in `sys_images_editor`) or the stored file's address: file 1 in Ada's post 1 (beside a photo of the post itself and another site's picture) and again in her timeline post 4; file 2 in Brook's discussion 2; file 3 in Cyrus's timeline post 22; file 4, uploaded as Ada's organization, in Ada's discussion 1; file 5 in Brook's post 9 for friends (its `alt` holds a `>`), and named by Cyrus's public post 22 without a signature | an attachment each of post 1, discussions 1 and 2, post 9 and post 22. The photo is one already, the other site's is `not_una_storage`, the one Ada shows twice stays post 1's (`in_another_item`), and Brook's picture isn't brought for Cyrus (`other_member`) |
+
+The tests change a copy of the fixture for what it can't hold at once: a member's own picture and edited post, new files and dropped ones in UNA, a run without the directory or with a wrong one, a file that turns up later, a lower limit of attachments, paths out of the storage, a file over the upload size, two files that would get one id, the state an aborted run or an earlier version left, and timeline posts of a poll or a link alone.

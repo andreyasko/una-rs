@@ -9,6 +9,7 @@ use una_content::{Audience, ViewerCtx};
 use una_core::{Id, Result};
 use una_identity::Profile;
 use una_kernel::AppState;
+use una_media::Media;
 use una_social::ItemViewer;
 use una_social::kind::{self, Needs, Subject};
 use utoipa::ToSchema;
@@ -77,6 +78,9 @@ pub struct Discussion {
     pub poll: Option<una_social::Poll>,
     /// Previews of links in the text.
     pub links: Vec<una_social::LinkPreview>,
+    /// Files attached to it, in order: the ones an imported discussion
+    /// came with. Only on single-discussion responses; empty in lists.
+    pub media: Vec<Media>,
     pub last_reply: Option<LastReply>,
     /// When it was started, or last replied to.
     pub last_activity_at: DateTime<Utc>,
@@ -198,9 +202,9 @@ pub(crate) async fn hydrate(
     let subjects: Vec<Subject> = rows.iter().map(Row::subject).collect();
     let repliers: Vec<Id> = rows.iter().filter_map(|r| r.last_reply_by).collect();
     let needs = Needs {
+        media: with_body,
         polls: true,
         links: true,
-        ..Needs::default()
     };
     let mut loaded = kind::load(state, ctx, &subjects, &repliers, needs).await?;
     let mut conn = state.db().ro().acquire().await?;
@@ -258,6 +262,7 @@ pub(crate) async fn hydrate(
                 },
                 poll: loaded.poll(r.id),
                 links: loaded.links(r.id),
+                media: loaded.media(r.id),
                 last_reply: r.last_reply_id.map(|id| LastReply {
                     id,
                     author: r.last_reply_by.and_then(|p| loaded.profile(p)),

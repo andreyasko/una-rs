@@ -271,7 +271,7 @@ Each module crate implements `trait Module`, which declares:
   3. profiles, then their fields: the person and organization forms' inputs as definitions (standard ones onto the seeded fields), pre-lists, captions as labels, values and per-value privacy
   4. roles and memberships
   5. follows, friends and blocks
-  6. media (storage keys reused, so files aren't copied when the bucket is shared)
+  6. media (storage keys reused, so files aren't copied when the bucket is shared). As built: files are read from UNA's `storage/` directory and stored as uploads, for photos, videos, files and albums (`media`) and for the pictures, covers and attachments of profiles, posts, discussions and timeline posts (`attachments`); see [parity/EXPECTED_DIFFS.md](../parity/EXPECTED_DIFFS.md#files)
   7. groups, members, roles and invites
   8. posts
   9. discussions and categories

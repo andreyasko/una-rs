@@ -658,15 +658,86 @@ pub fn sniff(bytes: &[u8]) -> Option<(MediaKind, &'static str)> {
 }
 
 /// A file brought over from another site by the importer, already
-/// belonging to an item.
+/// belonging to an item, or to a profile as its picture.
 pub struct ImportedFile<'a> {
     pub id: Id,
     pub account_id: Id,
     pub owner_id: Id,
     pub original_name: &'a str,
-    pub content_id: Id,
+    /// The item it is attached to. `None` for a profile's avatar or cover,
+    /// which the caller sets on the profile in the same transaction: such
+    /// a file is kept, as one a profile claimed is.
+    pub content_id: Option<Id>,
     pub position: i16,
     pub created_at: Option<chrono::DateTime<Utc>>,
+}
+
+/// An imported file's bytes in the store, before its row is written.
+pub struct ImportedObject {
+    pub kind: MediaKind,
+    mime: &'static str,
+    size: i64,
+    key: String,
+}
+
+/// Puts an imported file's bytes in the store, under the key its id gives
+/// it, without a transaction: the row is written afterwards with
+/// [`record_imported`]. The type is sniffed like an upload's; `None` when
+/// it isn't one uploads accept, and nothing is stored. An object whose row
+/// is never written (the run failed in between) is overwritten by the next
+/// run, which derives the same id.
+pub async fn store_imported(
+    state: &AppState,
+    id: Id,
+    bytes: Vec<u8>,
+) -> Result<Option<ImportedObject>> {
+    let Some((kind, mime)) = sniff(&bytes) else {
+        return Ok(None);
+    };
+    let key = storage_key(id);
+    let size = bytes.len() as i64;
+    put_object(state, &key, bytes).await?;
+    Ok(Some(ImportedObject {
+        kind,
+        mime,
+        size,
+        key,
+    }))
+}
+
+/// Writes the row of a file stored with [`store_imported`] and queues its
+/// processing, in the importer's transaction.
+pub async fn record_imported(
+    conn: &mut PgConnection,
+    state: &AppState,
+    file: &ImportedFile<'_>,
+    object: &ImportedObject,
+) -> Result<()> {
+    let name = file_name(file.original_name);
+    record(
+        conn,
+        state,
+        &NewMedia {
+            id: file.id,
+            account_id: file.account_id,
+            owner_id: file.owner_id,
+            kind: object.kind,
+            mime: object.mime,
+            size: object.size,
+            original_name: &name,
+            storage_key: &object.key,
+            content_id: file.content_id,
+            position: file.position,
+            created_at: file.created_at,
+            expires_in_hours: None,
+        },
+    )
+    .await
+}
+
+/// A file's name as an imported file's row keeps it.
+pub fn imported_name(name: &str) -> String {
+    file_name(name)
 }
 
 /// Stores an imported file and queues its processing, in the importer's
@@ -677,12 +748,12 @@ pub async fn import_file(
     conn: &mut PgConnection,
     state: &AppState,
     file: &ImportedFile<'_>,
-    bytes: &[u8],
+    bytes: Vec<u8>,
 ) -> Result<Option<MediaKind>> {
     let existing = sqlx::query_scalar!(
         r#"UPDATE media SET content_id = $2, position = $3 WHERE id = $1 RETURNING kind AS "kind: MediaKind""#,
         file.id.get(),
-        file.content_id.get(),
+        file.content_id.map(Id::get),
         file.position,
     )
     .fetch_optional(&mut *conn)
@@ -690,32 +761,11 @@ pub async fn import_file(
     if existing.is_some() {
         return Ok(existing);
     }
-    let Some((kind, mime)) = sniff(bytes) else {
+    let Some(object) = store_imported(state, file.id, bytes).await? else {
         return Ok(None);
     };
-    let key = storage_key(file.id);
-    put_object(state, &key, bytes.to_vec()).await?;
-    let name = file_name(file.original_name);
-    record(
-        conn,
-        state,
-        &NewMedia {
-            id: file.id,
-            account_id: file.account_id,
-            owner_id: file.owner_id,
-            kind,
-            mime,
-            size: bytes.len() as i64,
-            original_name: &name,
-            storage_key: &key,
-            content_id: Some(file.content_id),
-            position: file.position,
-            created_at: file.created_at,
-            expires_in_hours: None,
-        },
-    )
-    .await?;
-    Ok(Some(kind))
+    record_imported(conn, state, file, &object).await?;
+    Ok(Some(object.kind))
 }
 
 /// Where a media item's original is stored.

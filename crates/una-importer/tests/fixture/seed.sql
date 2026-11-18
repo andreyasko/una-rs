@@ -397,6 +397,219 @@ INSERT INTO bx_timeline_links (id, profile_id, media_id, url, title, text, added
 INSERT INTO bx_timeline_links2events (id, event_id, link_id) VALUES
   (1, 4, 1);
 
+-- UNA's storages, each with the engine that keeps its files: all of them
+-- in `storage/`, as a stock install has them. A reply's files are a
+-- storage of their own in the discussions' table.
+INSERT INTO sys_objects_storage (object, engine, params, token_life, cache_control, levels, table_files, ext_mode, ext_allow, ext_deny, quota_size, current_size, quota_number, current_number, max_file_size, ts) VALUES
+  ('bx_photos_photos', 'Local', '', 360, 2592000, 3, 'bx_photos_photos', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_videos_videos', 'Local', '', 360, 2592000, 3, 'bx_videos_videos', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_files_files', 'Local', '', 360, 2592000, 3, 'bx_files_files', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_albums_files', 'Local', '', 360, 2592000, 3, 'bx_albums_files', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_persons_pictures', 'Local', '', 360, 2592000, 3, 'bx_persons_pictures', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_organizations_pics', 'Local', '', 360, 2592000, 3, 'bx_organizations_pics', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_groups_pics', 'Local', '', 360, 2592000, 3, 'bx_groups_pics', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_posts_covers', 'Local', '', 360, 2592000, 3, 'bx_posts_covers', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_posts_photos', 'Local', '', 360, 2592000, 3, 'bx_posts_photos', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_posts_videos', 'Local', '', 360, 2592000, 3, 'bx_posts_videos', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_posts_sounds', 'Local', '', 360, 2592000, 3, 'bx_posts_sounds', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_posts_files', 'Local', '', 360, 2592000, 3, 'bx_posts_files', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_forum_covers', 'Local', '', 360, 2592000, 3, 'bx_forum_covers', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_forum_photos', 'Local', '', 360, 2592000, 3, 'bx_forum_photos', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_forum_videos', 'Local', '', 360, 2592000, 3, 'bx_forum_videos', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_forum_files', 'Local', '', 360, 2592000, 3, 'bx_forum_files', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_forum_files_cmts', 'Local', '', 360, 2592000, 3, 'bx_forum_files', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_timeline_photos', 'Local', '', 360, 2592000, 3, 'bx_timeline_photos', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_timeline_videos', 'Local', '', 360, 2592000, 3, 'bx_timeline_videos', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_timeline_files', 'Local', '', 360, 2592000, 3, 'bx_timeline_files', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('sys_images_editor', 'Local', '', 360, 2592000, 3, 'sys_images_editor', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0);
+
+-- The files of profiles, posts, discussions and timeline posts. Their
+-- storage rows name files in storage/, at <storage table>/<path>; the ones
+-- that are there to be skipped say why.
+
+-- Pictures and covers. A person's, an organization's and a group's are
+-- files of one storage each, the picture and the cover alike. Ada and
+-- Brook have both, Quill & Co too, the walkers a picture and the bakers a
+-- cover. Skipped: Cyrus's file isn't in storage, Dana's is a PDF, Eli's
+-- path leaves the storage directory (for a picture that exists), Ghost
+-- isn't imported, and Flo's picture has no storage row.
+INSERT INTO bx_persons_pictures (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'personpic0001', 'a/b/ada-picture.png', 'ada.jpg', 'image/jpeg', 'jpg', 92, '20x20', 1750000010, 1750000010, 0),
+  (2, 1, 'personpic0002', 'a/b/ada-cover.png', 'pier-at-dawn.jpg', 'image/jpeg', 'jpg', 96, '48x16', 1750000020, 1750000020, 0),
+  (3, 2, 'personpic0003', 'a/b/brook-picture.png', 'brook.jpg', 'image/jpeg', 'jpg', 92, '20x20', 1750000210, 1750000210, 0),
+  (4, 2, 'personpic0004', 'a/b/brook-cover.png', 'oven.jpg', 'image/jpeg', 'jpg', 96, '48x16', 1750000220, 1750000220, 0),
+  (5, 6, 'personpic0005', 'a/b/brook-picture.png', 'ghost.jpg', 'image/jpeg', 'jpg', 92, '20x20', 1750000610, 1750000610, 0),
+  (6, 3, 'personpic0006', 'a/b/cyrus-picture.png', 'cyrus.jpg', 'image/jpeg', 'jpg', 92, '20x20', 1750000310, 1750000310, 0),
+  (7, 4, 'personpic0007', 'a/b/dana-scan.pdf', 'dana.jpg', 'image/jpeg', 'jpg', 125, '', 1750000410, 1750000410, 0),
+  (8, 5, 'personpic0008', '../bx_photos_photos/a/b/lighthouse.png', 'eli.jpg', 'image/jpeg', 'jpg', 78, '16x12', 1750000510, 1750000510, 0);
+
+UPDATE bx_persons_data SET picture = 1, cover = 2 WHERE id = 1;
+UPDATE bx_persons_data SET picture = 3, cover = 4 WHERE id = 2;
+UPDATE bx_persons_data SET picture = 6 WHERE id = 3;
+UPDATE bx_persons_data SET picture = 7 WHERE id = 4;
+UPDATE bx_persons_data SET picture = 8 WHERE id = 5;
+UPDATE bx_persons_data SET picture = 5 WHERE id = 6;
+UPDATE bx_persons_data SET picture = 9 WHERE id = 7;
+
+INSERT INTO bx_organizations_pics (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 7, 'orgpic0001', 'a/b/quill-picture.png', 'quill.jpg', 'image/jpeg', 'jpg', 92, '20x20', 1750001010, 1750001010, 0),
+  (2, 7, 'orgpic0002', 'a/b/quill-cover.png', 'charts.jpg', 'image/jpeg', 'jpg', 96, '48x16', 1750001020, 1750001020, 0);
+
+UPDATE bx_organizations_data SET picture = 1, cover = 2 WHERE id = 1;
+
+INSERT INTO bx_groups_pics (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'grouppic0001', 'a/b/walkers-picture.png', 'walkers.jpg', 'image/jpeg', 'jpg', 92, '20x20', 1750002010, 1750002010, 0),
+  (2, 2, 'grouppic0002', 'a/b/bakers-cover.png', 'loaves.jpg', 'image/jpeg', 'jpg', 96, '48x16', 1750002110, 1750002110, 0);
+
+UPDATE bx_groups_data SET picture = 1 WHERE id = 1;
+UPDATE bx_groups_data SET cover = 2 WHERE id = 2;
+
+-- Posts. Post 1 has a cover, two photos (the second uploaded later, so UNA
+-- lists it first), a video whose file isn't in storage, a sound, a PDF and
+-- a text file, which isn't a type uploads take. Post 2, for members, has a
+-- photo; post 3, in the closed group, a cover. Post 7 isn't imported, so
+-- neither are its cover and photo. Photo 5 was uploaded and never saved
+-- with a post (`content_id` 0): UNA shows it nowhere. Photo 8 is Cyrus's
+-- upload naming Ada's post 1, which anyone can make: UNA lists a post's
+-- files of its owner alone, and so it is nobody's. Photo 9 is on post 6,
+-- which Cyrus left without his name (`author` -3): its owner is still he.
+-- Photo 10 is on post 4, which waits for a moderator.
+INSERT INTO bx_posts_covers (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'postcover0001', 'a/b/pier-cover.png', 'north-pier.png', 'image/png', 'png', 100, '32x18', 1750010001, 1750010001, 0),
+  (2, 1, 'postcover0002', 'a/b/starter-cover.png', 'starter.png', 'image/png', 'png', 100, '32x18', 1750030001, 1750030001, 0),
+  (3, 6, 'postcover0003', 'a/b/pier-cover.png', 'ghost.png', 'image/png', 'png', 100, '32x18', 1750070001, 1750070001, 0);
+
+UPDATE bx_posts_posts SET thumb = 1 WHERE id = 1;
+UPDATE bx_posts_posts SET thumb = 2 WHERE id = 3;
+UPDATE bx_posts_posts SET thumb = 3 WHERE id = 7;
+
+INSERT INTO bx_posts_photos (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'postphoto0001', 'a/b/planks.png', 'planks.png', 'image/png', 'png', 90, '14x10', 1750010010, 1750010010, 0),
+  (2, 1, 'postphoto0002', 'a/b/lighthouse-door.png', 'lighthouse-door.png', 'image/png', 'png', 90, '10x14', 1750010020, 1750010020, 0),
+  (3, 2, 'postphoto0003', 'a/b/rye.png', 'rye.png', 'image/png', 'png', 90, '12x12', 1750020010, 1750020010, 0),
+  (4, 6, 'postphoto0004', 'a/b/rye.png', 'ghost.png', 'image/png', 'png', 90, '12x12', 1750070010, 1750070010, 0),
+  (5, 1, 'postphoto0005', 'a/b/rye.png', 'unsaved.png', 'image/png', 'png', 90, '12x12', 1750080010, 1750080010, 0),
+  (8, 3, 'postphoto0008', 'a/b/rye.png', 'intruder.png', 'image/png', 'png', 90, '12x12', 1750010070, 1750010070, 0),
+  (9, 3, 'postphoto0009', 'a/b/planks.png', 'shells-on-the-bench.png', 'image/png', 'png', 90, '14x10', 1750060010, 1750060010, 0),
+  (10, 3, 'postphoto0010', 'a/b/rye.png', 'pending.png', 'image/png', 'png', 90, '12x12', 1750040010, 1750040010, 0);
+
+INSERT INTO bx_posts_videos (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'postvideo0001', 'a/b/pier-walk.mp4', 'pier-walk.mp4', 'video/mp4', 'mp4', 1000, '640x360', 1750010030, 1750010030, 0);
+
+INSERT INTO bx_posts_sounds (id, profile_id, remote_id, path, file_name, mime_type, ext, size, added, modified, private) VALUES
+  (1, 1, 'postsound0001', 'a/b/gulls.mp3', 'gulls.mp3', 'audio/mpeg', 'mp3', 1323, 1750010040, 1750010040, 0);
+
+INSERT INTO bx_posts_files (id, profile_id, remote_id, path, file_name, mime_type, ext, size, added, modified, private) VALUES
+  (1, 1, 'postfile0001', 'a/b/timetable.pdf', 'ferry-timetable.pdf', 'application/pdf', 'pdf', 125, 1750010050, 1750010050, 0),
+  (2, 1, 'postfile0002', 'a/b/notes.txt', 'notes.txt', 'text/plain', 'txt', 17, 1750010060, 1750010060, 0);
+
+-- Discussions. Discussion 1 has a cover, which una-rs's discussions don't
+-- have and so comes first among its attachments, a photo and a PDF;
+-- discussion 3, in the closed group, a photo. Discussion 4 isn't imported.
+-- File 2 belongs to a reply: comments' files share the table and are told
+-- apart by the ghost's `object`.
+INSERT INTO bx_forum_covers (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'forumcover0001', 'a/b/cafe.png', 'harbour-cafe.png', 'image/png', 'png', 100, '32x18', 1750200001, 1750200001, 0),
+  (2, 6, 'forumcover0002', 'a/b/cafe.png', 'ghost.png', 'image/png', 'png', 100, '32x18', 1750230001, 1750230001, 0);
+
+UPDATE bx_forum_discussions SET thumb = 1 WHERE id = 1;
+UPDATE bx_forum_discussions SET thumb = 2 WHERE id = 4;
+
+INSERT INTO bx_forum_photos (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'forumphoto0001', 'a/b/map.png', 'map.png', 'image/png', 'png', 90, '16x16', 1750200010, 1750200010, 0),
+  (2, 3, 'forumphoto0002', 'a/b/flour.png', 'flour.png', 'image/png', 'png', 90, '16x16', 1750220010, 1750220010, 0);
+
+INSERT INTO bx_forum_files (id, profile_id, remote_id, path, file_name, mime_type, ext, size, added, modified, private) VALUES
+  (1, 1, 'forumfile0001', 'a/b/rota.pdf', 'meeting-points.pdf', 'application/pdf', 'pdf', 125, 1750200020, 1750200020, 0),
+  (2, 2, 'forumfile0002', 'a/b/reply-scan.pdf', 'reply-scan.pdf', 'application/pdf', 'pdf', 125, 1750201010, 1750201010, 0);
+
+-- What ties uploads to the posts and discussions they were saved with.
+INSERT INTO sys_storage_ghosts (id, profile_id, object, content_id, created, `order`) VALUES
+  (1, 1, 'bx_posts_photos', 1, 1750010010, 0),
+  (2, 1, 'bx_posts_photos', 1, 1750010020, 0),
+  (3, 2, 'bx_posts_photos', 2, 1750020010, 0),
+  (4, 66, 'bx_posts_photos', 7, 1750070010, 0),
+  (5, 1, 'bx_posts_photos', 0, 1750080010, 0),
+  (8, 3, 'bx_posts_photos', 1, 1750010070, 0),
+  (9, 3, 'bx_posts_photos', 6, 1750060010, 0),
+  (10, 3, 'bx_posts_photos', 4, 1750040010, 0),
+  (1, 1, 'bx_posts_videos', 1, 1750010030, 0),
+  (1, 1, 'bx_posts_sounds', 1, 1750010040, 0),
+  (1, 1, 'bx_posts_files', 1, 1750010050, 0),
+  (2, 1, 'bx_posts_files', 1, 1750010060, 0),
+  (1, 1, 'bx_posts_covers', 1, 1750010001, 0),
+  (1, 1, 'bx_forum_photos', 1, 1750200010, 0),
+  (2, 3, 'bx_forum_photos', 3, 1750220010, 0),
+  (1, 1, 'bx_forum_files', 1, 1750200020, 0),
+  (2, 2, 'bx_forum_files_cmts', 1, 1750201010, 0);
+
+-- Timeline posts. Post 4 has two photos, a video and a PDF; post 9, in the
+-- closed group, a photo. Post 20 is a photo and no text; post 21 a video
+-- and no text, and the video's file isn't in storage, so nothing of it can
+-- be shown. Post 10 isn't imported.
+INSERT INTO bx_timeline_photos (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'feedphoto0001', 'a/b/fog-1.png', 'fog-1.png', 'image/png', 'png', 90, '18x12', 1750400001, 1750400001, 0),
+  (2, 1, 'feedphoto0002', 'a/b/fog-2.png', 'fog-2.png', 'image/png', 'png', 90, '18x12', 1750400002, 1750400002, 0),
+  (3, 2, 'feedphoto0003', 'a/b/dough.png', 'dough.png', 'image/png', 'png', 90, '12x18', 1750450001, 1750450001, 0),
+  (4, 1, 'feedphoto0004', 'a/b/shells.png', 'shells.png', 'image/png', 'png', 90, '15x15', 1750510001, 1750510001, 0),
+  (5, 6, 'feedphoto0005', 'a/b/shells.png', 'ghost.png', 'image/png', 'png', 90, '15x15', 1750460001, 1750460001, 0);
+
+INSERT INTO bx_timeline_photos2events (id, event_id, media_id) VALUES
+  (1, 4, 1),
+  (2, 4, 2),
+  (3, 9, 3),
+  (4, 20, 4),
+  (5, 10, 5);
+
+INSERT INTO bx_timeline_videos (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'feedvideo0001', 'a/b/tide.mp4', 'tide.mp4', 'video/mp4', 'mp4', 1858, '64x48', 1750400003, 1750400003, 0),
+  (2, 3, 'feedvideo0002', 'a/b/swell.mp4', 'swell.mp4', 'video/mp4', 'mp4', 1000, '640x360', 1750515001, 1750515001, 0);
+
+INSERT INTO bx_timeline_videos2events (id, event_id, media_id) VALUES
+  (1, 4, 1),
+  (2, 21, 2);
+
+INSERT INTO bx_timeline_files (id, profile_id, remote_id, path, file_name, mime_type, ext, size, added, modified, private) VALUES
+  (1, 1, 'feedfile0001', 'a/b/fog-report.pdf', 'fog-report.pdf', 'application/pdf', 'pdf', 125, 1750400004, 1750400004, 0);
+
+INSERT INTO bx_timeline_files2events (id, event_id, media_id) VALUES
+  (1, 4, 1);
+
+-- Pictures uploaded in UNA's editor, which writes each into the text as a
+-- link to its image transcoder with the file's id (`h`) and a signature
+-- UNA checks. una-rs's text has no pictures, so they become attachments,
+-- each of an item of the member who uploaded it:
+--   1 Ada's, in her post 1 (with a photo of the post itself, which is an
+--     attachment already, and a picture from another site, which is left
+--     out) and again in her timeline post 4: a file is one item's;
+--   2 Brook's, in his discussion 2, by the stored file's own address;
+--   3 Cyrus's, in his timeline post 22;
+--   4 uploaded as Quill & Co, Ada's organization, in Ada's discussion 1:
+--     two profiles of one account are one member;
+--   5 Brook's, in his post 9, which only his friends see. Cyrus's public
+--     post 22 names it too, by its id and without a signature, as anyone
+--     can write: it isn't his, and isn't brought for him.
+INSERT INTO sys_images_editor (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'editorimg0001', 'a/b/sketch.png', 'sketch.png', 'image/png', 'png', 90, '24x16', 1750010100, 1750010100, 0),
+  (2, 2, 'editorimg0002', 'a/b/chalkboard.png', 'chalkboard.png', 'image/png', 'png', 90, '24x16', 1750210100, 1750210100, 0),
+  (3, 3, 'editorimg0003', 'a/b/knot.png', 'knot.png', 'image/png', 'png', 90, '16x24', 1750520000, 1750520000, 0),
+  (4, 7, 'editorimg0004', 'a/b/sketch.png', 'compass.png', 'image/png', 'png', 90, '24x16', 1750200100, 1750200100, 0),
+  (5, 2, 'editorimg0005', 'a/b/knot.png', 'kitchen-plan.png', 'image/png', 'png', 90, '16x24', 1750090100, 1750090100, 0);
+
+UPDATE bx_posts_posts SET text = CONCAT(text,
+  '<p><img src="https://una.example.test/image_transcoder.php?o=sys_images_editor&amp;h=1&amp;dpx=2&amp;t=1750010100&amp;s=5f0c"></p>',
+  '<p><img src="https://una.example.test/s/bx_posts_photos/postphoto0001.png"><img src="https://elsewhere.example.test/cat.gif"></p>')
+  WHERE id = 1;
+UPDATE bx_posts_posts SET text = CONCAT(text, '<p><img alt="plan > sketch" src="https://una.example.test/image_transcoder.php?o=sys_images_editor&amp;h=5&amp;dpx=1&amp;t=1750090100&amp;s=c41d"></p>') WHERE id = 9;
+UPDATE bx_forum_discussions SET text = CONCAT(text, '<p><img src="https://una.example.test/image_transcoder.php?o=sys_images_editor&amp;h=4&amp;dpx=1&amp;t=1750200100&amp;s=0b7e"></p>') WHERE id = 1;
+UPDATE bx_forum_discussions SET text = CONCAT(text, '<p><img src="https://una.example.test/s/sys_images_editor/editorimg0002.png"></p>') WHERE id = 2;
+UPDATE bx_timeline_events SET content = 'a:1:{s:4:"text";s:152:"Morning fog over the harbour.<img src="https://una.example.test/image_transcoder.php?o=sys_images_editor&amp;h=1&amp;dpx=1&amp;t=1750400000&amp;s=5f0c">";}' WHERE id = 4;
+
+INSERT INTO bx_timeline_events (id, owner_id, `system`, type, action, object_id, object_owner_id, object_privacy_view, content, title, description, date, published, reacted, status, status_admin, pinned, sticked, promoted) VALUES
+  (20, 1, 0, 'timeline_common_post', '', 1, 1, '3', 'a:1:{s:4:"text";s:0:"";}', '', '{profile_name} added a post', 1750510000, 1750510000, 1750510000, 'active', 'active', 0, 0, 0),
+  (21, 3, 0, 'timeline_common_post', '', 3, 3, '3', 'a:1:{s:4:"text";s:0:"";}', '', '{profile_name} added a post', 1750515000, 1750515000, 1750515000, 'active', 'active', 0, 0, 0),
+  (22, 3, 0, 'timeline_common_post', '', 3, 3, '3', 'a:1:{s:4:"text";s:261:"<p>Low tide at six.</p><img src="https://una.example.test/image_transcoder.php?o=sys_images_editor&amp;h=3&amp;dpx=1&amp;t=1750520000&amp;s=9a1e"><img src="https://una.example.test/image_transcoder.php?o=sys_images_editor&amp;h=5@2x&amp;dpx=2&amp;t=1750520000">";}', 'Low tide at six.', '{profile_name} added a post', 1750520000, 1750520000, 1750520000, 'active', 'active', 0, 0, 0);
+
 -- Profile fields: the person and organization forms as UNA's install
 -- makes them (a few of their own inputs, the standard fields), plus the
 -- site's own fields from Studio (`module = 'custom'`), their pre-lists,

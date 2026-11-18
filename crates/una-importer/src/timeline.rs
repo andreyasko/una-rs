@@ -1,8 +1,21 @@
 //! Timeline activities: one `posted` per imported post and discussion,
 //! UNA's own timeline posts, and reposts. Events of modules una-rs doesn't
 //! have are counted, not imported.
+//!
+//! A timeline post brings its photos, videos and files (see
+//! `attachments`), and one that is only those, or only a poll, is a post
+//! without text, as it was in UNA. Events are read once, by id, so the
+//! posts read before their files could be brought (by a version that
+//! didn't bring them, or a run without the files directory) are gone over
+//! again by the first run that has it.
+//!
+//! UNA's `description` of a timeline post is a sentence of its own making
+//! ("{profile_name} added a post"), never the member's words. It is the
+//! text only of a post that has nothing else here: no text, file or poll,
+//! which is one whose only content is a link. una-rs has no post of a
+//! link alone, so that one keeps the sentence.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use una_content::html::sanitize;
 use una_content::{ContentState, Moderation};
@@ -11,14 +24,83 @@ use una_kernel::publish;
 use una_timeline::TimelineSettings;
 use una_timeline::events::ActivityCreated;
 
-use crate::content::{Item, placement, upsert_item};
+use crate::attachments::{self, Held, Refs, Target};
+use crate::content::{Item, deleted_here, placement, upsert_item};
 use crate::map::{self, Entity};
+use crate::media::account_of;
 use crate::php;
 use crate::source::{clip, int, text, time};
 use crate::{BATCH, Import};
 
 const POST: &str = "timeline_common_post";
 const REPOST: &str = "timeline_common_repost";
+/// The last event whose post had its files looked for.
+const FILES_MARK: &str = "feed_post_files:id";
+const EVENT_COLUMNS: &str =
+    "id, owner_id, type, action, object_id, object_privacy_view, content, title, description,
+                             date, status, status_admin, pinned, sticked, promoted";
+
+/// The text of a timeline post as UNA stored it, empty when it has none.
+fn post_text(row: &sqlx::mysql::MySqlRow) -> String {
+    php::unserialize(text(row, "content").as_bytes())
+        .ok()
+        .as_ref()
+        .and_then(|c| c.get("text"))
+        .and_then(php::Value::as_str)
+        .unwrap_or_default()
+}
+
+/// What a batch of timeline posts has besides its text.
+struct Extras {
+    refs: Refs,
+    held: Held,
+    /// The posts that carry a poll.
+    polls: HashSet<i64>,
+    /// The posts someone deleted in una-rs.
+    deleted: HashSet<Id>,
+}
+
+/// What the timeline posts among `rows` refer to, and what una-rs holds of
+/// it, read for the batch.
+async fn post_extras(
+    import: &mut Import<'_>,
+    rows: &[sqlx::mysql::MySqlRow],
+) -> anyhow::Result<Extras> {
+    let posts: Vec<&sqlx::mysql::MySqlRow> =
+        rows.iter().filter(|r| text(r, "type") == POST).collect();
+    let texts: Vec<(i64, String)> = posts.iter().map(|r| (int(r, "id"), post_text(r))).collect();
+    let refs = attachments::feed_refs(import, &texts).await?;
+    let ids: Vec<Id> = posts
+        .iter()
+        .map(|r| Entity::FeedPost.id(int(r, "id"), int(r, "date")))
+        .collect();
+    let held = Held::load(import, &ids, &refs).await?;
+    let known = posts.iter().map(|r| int(r, "id")).zip(ids.iter().copied());
+    let deleted = deleted_here(import, Entity::FeedPost, known).await?;
+    let mut polls = HashSet::new();
+    if !posts.is_empty() {
+        let sql = format!(
+            "SELECT CAST(content_id AS SIGNED) FROM bx_timeline_polls WHERE content_id IN ({})",
+            vec!["?"; posts.len()].join(", ")
+        );
+        // Only placeholders are interpolated; the ids are bound.
+        let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
+        for (id, _) in &texts {
+            query = query.bind(id);
+        }
+        match query.fetch_all(&import.source).await {
+            Ok(with) => polls.extend(with),
+            Err(e) if crate::source::missing_table(&e) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(Extras {
+        refs,
+        held,
+        polls,
+        deleted,
+    })
+}
 
 /// Pinned, sticky and promoted times of an event.
 struct Marks {
@@ -109,24 +191,27 @@ pub(crate) async fn activities(import: &mut Import<'_>) -> anyhow::Result<()> {
 /// UNA's own timeline posts and reposts; other events are counted.
 async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut after = import.mark("timeline_event:id").await?;
+    if import.files.is_some() {
+        earlier_posts_files(import, after).await?;
+    }
+    // The columns are this file's; the values are bound.
+    let sql =
+        format!("SELECT {EVENT_COLUMNS} FROM bx_timeline_events WHERE id > ? ORDER BY id LIMIT ?");
     loop {
-        let rows = sqlx::query(
-            "SELECT id, owner_id, type, action, object_id, object_privacy_view, content, title, description,
-                    date, status, status_admin, pinned, sticked, promoted
-             FROM bx_timeline_events WHERE id > ? ORDER BY id LIMIT ?",
-        )
-        .bind(after)
-        .bind(BATCH)
-        .fetch_all(&import.source)
-        .await?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(after)
+            .bind(BATCH)
+            .fetch_all(&import.source)
+            .await?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
         after = last;
+        let mut extras = post_extras(import, &rows).await?;
         for row in &rows {
             let kind = text(row, "type");
             match kind.as_str() {
-                POST => feed_post(import, row).await?,
+                POST => feed_post(import, row, &mut extras).await?,
                 REPOST => repost(import, row).await?,
                 // These items came with their own rows.
                 "bx_posts" | "bx_forum" | "bx_photos" | "bx_videos" | "bx_files" | "bx_albums" => {}
@@ -141,13 +226,135 @@ async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
         }
         import.flush().await?;
     }
-    import.set_mark("timeline_event:id", after).await
+    import.set_mark("timeline_event:id", after).await?;
+    if import.files.is_some() {
+        import.set_mark(FILES_MARK, after).await?;
+    }
+    Ok(())
 }
 
-async fn feed_post(import: &mut Import<'_>, row: &sqlx::mysql::MySqlRow) -> anyhow::Result<()> {
+/// The files of timeline posts read by earlier runs that couldn't bring
+/// them: events up to `upto` and past the last one a run with the files
+/// directory got to. A post imported then gets its files, unless it was
+/// deleted here since. One that was only files was imported by an earlier
+/// version with UNA's description of it for a text, and left out by this
+/// one while the files couldn't be read: the first loses that text if it
+/// still has it, the second is imported now.
+async fn earlier_posts_files(import: &mut Import<'_>, upto: i64) -> anyhow::Result<()> {
+    let state = import.state;
+    let pool = state.db().rw();
+    let mut after = import.mark(FILES_MARK).await?;
+    // The columns are this file's; the values are bound.
+    let sql = format!(
+        "SELECT {EVENT_COLUMNS} FROM bx_timeline_events
+         WHERE type = '{POST}' AND id > ? AND id <= ? ORDER BY id LIMIT ?"
+    );
+    while after < upto {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(after)
+            .bind(upto)
+            .bind(BATCH)
+            .fetch_all(&import.source)
+            .await?;
+        let Some(last) = rows.last().map(|r| int(r, "id")) else {
+            break;
+        };
+        after = last;
+        let mut extras = post_extras(import, &rows).await?;
+        if extras.refs.is_empty() {
+            continue;
+        }
+        let ids: Vec<Id> = rows
+            .iter()
+            .filter_map(|r| import.id(Entity::FeedPost, int(r, "id")))
+            .collect();
+        let items = attachments::items(import, &ids).await?;
+        // The texts of the posts UNA has none for, as they are here.
+        let wordless: Vec<i64> = rows
+            .iter()
+            .filter(|r| sanitize(&post_text(r)).text.is_empty())
+            .filter_map(|r| import.id(Entity::FeedPost, int(r, "id")))
+            .map(Id::get)
+            .collect();
+        let texts: HashMap<Id, String> = sqlx::query!(
+            r#"SELECT id AS "id: Id", body_text FROM feed_posts WHERE id = ANY($1)"#,
+            &wordless,
+        )
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(|r| (r.id, r.body_text))
+        .collect();
+        for row in &rows {
+            let legacy = int(row, "id");
+            if !extras.refs.has(legacy) {
+                continue;
+            }
+            let Some(id) = import.id(Entity::FeedPost, legacy) else {
+                feed_post(import, row, &mut extras).await?;
+                continue;
+            };
+            // Deleted in una-rs: its files stay as they are.
+            let Some(item) = items.get(&id) else {
+                extras.refs.keep(import, legacy, id);
+                extras.refs.skip_item(import, legacy, "deleted_in_una_rs");
+                continue;
+            };
+            let target = Target {
+                legacy,
+                id,
+                account: item.account,
+                owner: item.owner,
+                author: int(row, "object_id").abs(),
+                max: una_timeline::MAX_MEDIA,
+            };
+            let plan =
+                attachments::prepare(import, &target, &extras.refs, &mut extras.held).await?;
+            // UNA's sentence about a post of files, where it still is the
+            // text and the post now shows its files.
+            let placeholder = clip(&sanitize(&text(row, "description")).text, 10_000);
+            let clear = plan.holds > 0
+                && !placeholder.is_empty()
+                && texts.get(&id).is_some_and(|text| *text == placeholder);
+            if plan.is_empty() && !clear {
+                continue;
+            }
+            let mut tx = pool.begin().await?;
+            attachments::record(import, &mut tx, &target, &plan).await?;
+            if clear {
+                sqlx::query!(
+                    "UPDATE feed_posts SET body_html = '', body_text = '' WHERE id = $1",
+                    id.get(),
+                )
+                .execute(&mut *tx)
+                .await?;
+                una_social::index_imported_text(&mut tx, state, id, "").await?;
+            }
+            tx.commit().await?;
+        }
+        import.flush().await?;
+    }
+    Ok(())
+}
+
+async fn feed_post(
+    import: &mut Import<'_>,
+    row: &sqlx::mysql::MySqlRow,
+    extras: &mut Extras,
+) -> anyhow::Result<()> {
+    let pool = import.state.db().rw();
     let name = Entity::FeedPost.name();
     import.report.counts(name).read += 1;
     let legacy = int(row, "id");
+    let at = int(row, "date");
+    let id = Entity::FeedPost.id(legacy, at);
+    // Deleted in una-rs: it stays so, with its files as they are.
+    if extras.deleted.contains(&id) {
+        import.report.skip(name, "deleted_in_una_rs");
+        extras.refs.keep(import, legacy, id);
+        extras.refs.skip_item(import, legacy, "deleted_in_una_rs");
+        return Ok(());
+    }
     let author = int(row, "object_id");
     let owner = int(row, "owner_id");
     let mut privacy = text(row, "object_privacy_view");
@@ -158,25 +365,26 @@ async fn feed_post(import: &mut Import<'_>, row: &sqlx::mysql::MySqlRow) -> anyh
         import.report.note(name, "other_timeline_moved_to_author");
     }
     let Some((author_id, _, context, audience)) = placement(import, name, author, &privacy) else {
+        extras.refs.keep(import, legacy, id);
+        extras.refs.skip_item(import, legacy, "no_item");
         return Ok(());
     };
-    let content = php::unserialize(text(row, "content").as_bytes()).ok();
-    let body = content
-        .as_ref()
-        .and_then(|c| c.get("text"))
-        .and_then(php::Value::as_str)
-        .filter(|t| !t.trim().is_empty())
+    // A post of files or of a poll has no text. One of neither (a link
+    // alone) keeps UNA's description of it, having nothing else to show.
+    let has_files = extras.refs.has(legacy);
+    let has_poll = extras.polls.contains(&legacy);
+    let body = Some(post_text(row))
+        .filter(|t| has_files || has_poll || !t.trim().is_empty())
         .unwrap_or_else(|| text(row, "description"));
     let body = sanitize(&body);
-    if body.text.is_empty() {
+    if body.text.is_empty() && !has_files && !has_poll {
         import.report.skip(name, "empty");
         return Ok(());
     }
-    let at = int(row, "date");
     let (state, _) = map::content_state(&text(row, "status"), at, import.now);
     let moderation = map::moderation(&text(row, "status_admin"));
     let item = Item {
-        id: Entity::FeedPost.id(legacy, at),
+        id,
         kind: "feed_post",
         author: author_id,
         anonymous: false,
@@ -192,7 +400,31 @@ async fn feed_post(import: &mut Import<'_>, row: &sqlx::mysql::MySqlRow) -> anyh
         changed: at,
         allowed_roles: None,
     };
-    let mut tx = import.state.db().rw().begin().await?;
+    // Its files are read and stored before the transaction, which is the
+    // rows'.
+    let target = account_of(import, author).map(|account| Target {
+        legacy,
+        id: item.id,
+        account,
+        owner: author_id,
+        author: author.abs(),
+        max: una_timeline::MAX_MEDIA,
+    });
+    let plan = match &target {
+        Some(target) => {
+            attachments::prepare(import, target, &extras.refs, &mut extras.held).await?
+        }
+        None => {
+            extras.refs.skip_item(import, legacy, "no_account");
+            attachments::Plan::default()
+        }
+    };
+    // Its files couldn't be brought and it has no text: nothing to show.
+    if body.text.is_empty() && plan.holds == 0 && !has_poll {
+        import.report.skip(name, "empty");
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
     upsert_item(&mut tx, &item).await?;
     sqlx::query!(
         "INSERT INTO feed_posts (id, body_html, body_text) VALUES ($1, $2, $3)
@@ -203,6 +435,9 @@ async fn feed_post(import: &mut Import<'_>, row: &sqlx::mysql::MySqlRow) -> anyh
     )
     .execute(&mut *tx)
     .await?;
+    if let Some(target) = &target {
+        attachments::record(import, &mut tx, target, &plan).await?;
+    }
     una_social::index_imported_text(&mut tx, import.state, item.id, &body.text).await?;
     if state == ContentState::Published && moderation == Moderation::Approved {
         let activity = Entity::FeedPostActivity.id(legacy, at);

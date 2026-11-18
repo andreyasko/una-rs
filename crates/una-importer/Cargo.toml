@@ -11,10 +11,12 @@ publish.workspace = true
 una-content = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
+una-discussions = { workspace = true }
 una-fields = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
 una-media = { workspace = true }
+una-posts = { workspace = true }
 una-social = { workspace = true }
 una-timeline = { workspace = true }
 
@@ -31,18 +33,17 @@ tracing = { workspace = true }
 una-albums = { workspace = true }
 una-files = { workspace = true }
 axum = { workspace = true }
-una-discussions = { workspace = true }
 una-graph = { workspace = true }
 una-groups = { workspace = true }
 una-layout = { workspace = true }
 una-admin = { workspace = true }
 una-messages = { workspace = true }
 una-notify = { workspace = true }
-una-posts = { workspace = true }
 una-realtime = { workspace = true }
 una-search = { workspace = true }
 una-server = { workspace = true }
 una-testkit = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

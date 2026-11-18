@@ -4,7 +4,8 @@
 //!   creation time, and every write is an upsert, so running again updates
 //!   rather than duplicates. Later runs read only rows added or changed
 //!   since the last one; `--full` reads everything and also removes what
-//!   the source no longer has.
+//!   the source no longer has. What someone deleted in una-rs stays
+//!   deleted, whatever the source does with its copy.
 //! - **Faithful, or narrower.** Privacy settings una-rs can't express
 //!   (selected friends, custom lists) import as private to the author, and
 //!   the report counts them; nothing becomes more visible than it was.
@@ -21,21 +22,28 @@
 //! Profile fields come right after profiles: UNA's person and organization
 //! form inputs, their pre-lists, labels and values, with each owner's
 //! choice of who sees a value (see `fields`). Polls, link previews and
-//! invitations come after the items they belong to (see `extras`). Photos, videos, files and albums bring their files
-//! from UNA's storage directory (see `media`). Notification settings come
+//! invitations come after the items they belong to (see `extras`). Photos,
+//! videos, files and albums bring their files from UNA's storage directory
+//! (see `media`), and so do profiles (picture and cover), posts (cover and
+//! attachments), discussions and timeline posts (attachments), with the
+//! pictures UNA's editor put into their text, which become attachments
+//! (see `attachments`). Each file is stored once; a picture or an
+//! attachment someone changed or removed in una-rs stays as they left it.
+//! Notification settings come
 //! after profiles too: the site's defaults and each member's choices per
 //! kind and channel (see `notify`), and with the accounts their switches
 //! for notification emails and news; each follows UNA on later runs only
-//! until someone changes it in una-rs. Not imported yet: the files
-//! of posts and profiles, the notifications themselves (the list starts
-//! empty) and the wording of emails (edited templates are counted), pages
-//! and menus (the starting site stays), votes and favorites. Sessions never are: people
-//! sign in again, and their UNA password still works once; push devices
-//! neither, which UNA doesn't keep.
+//! until someone changes it in una-rs. Not imported yet: the files of
+//! comments and of link previews, the notifications themselves (the list
+//! starts empty) and the wording of emails (edited templates are counted),
+//! pages and menus (the starting site stays), votes and favorites. Sessions
+//! never are: people sign in again, and their UNA password still works
+//! once; push devices neither, which UNA doesn't keep.
 //!
 //! The source side uses runtime queries: the UNA schema isn't available to
 //! check them at compile time. Writes to una-rs are checked as usual.
 
+mod attachments;
 mod content;
 mod extras;
 mod fields;
@@ -48,7 +56,7 @@ pub mod php;
 mod source;
 mod timeline;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use serde::Serialize;
@@ -65,7 +73,10 @@ pub struct Options {
     /// Read every row, and remove what the source no longer has.
     pub full: bool,
     /// UNA's `storage/` directory, for the files of photos, videos, files
-    /// and albums. Without it those items are skipped.
+    /// and albums, and of profiles, posts, discussions and timeline posts.
+    /// Without it the first are skipped and the rest come without their
+    /// files, which a later run with it brings. A path that isn't a
+    /// directory with UNA's storages in it is refused.
     pub files: Option<std::path::PathBuf>,
 }
 
@@ -180,6 +191,18 @@ impl fmt::Display for Report {
                 skipped.join(", ")
             )?;
         }
+        // Files left out for a reason that may pass.
+        let retried = ["file_missing", "too_large", "over_limit"];
+        if self
+            .entities
+            .values()
+            .any(|c| retried.iter().any(|r| c.skipped.contains_key(r)))
+        {
+            writeln!(
+                f,
+                "file_missing, too_large, over_limit: read again by a run with --full, or when UNA changes the item"
+            )?;
+        }
         if !self.skipped_events.is_empty() {
             let events: Vec<String> = self
                 .skipped_events
@@ -256,6 +279,9 @@ pub(crate) struct Import<'a> {
     pub(crate) source: MySqlPool,
     pub(crate) full: bool,
     pub(crate) files: Option<std::path::PathBuf>,
+    /// A larger file isn't read: no upload may be larger
+    /// (`[media] max_upload_mb`).
+    pub(crate) max_file_bytes: u64,
     pub(crate) now: i64,
     ids: HashMap<(Entity, i64), Id>,
     fresh: Vec<(Entity, i64, Id)>,
@@ -266,6 +292,18 @@ pub(crate) struct Import<'a> {
     pub(crate) profile_accounts: HashMap<i64, i64>,
     /// Activities written this run, for fan-out.
     pub(crate) new_activities: Vec<Id>,
+    /// The files of profiles and items brought so far, by the key each is
+    /// remembered by, with what holds each (`attachments`).
+    pub(crate) uploads: HashMap<i64, attachments::Brought>,
+    /// On a full run: the files of profiles and items UNA still has, by
+    /// key. What was brought and isn't among them is removed at the end.
+    pub(crate) seen: HashSet<i64>,
+    /// How UNA's `sys_storage_ghosts` orders an item's files, once it was
+    /// looked up.
+    pub(crate) ghost_order: Option<String>,
+    /// UNA's storages that don't keep their files in its `storage/`
+    /// directory (S3 and the like): their files aren't read.
+    pub(crate) remote_storages: HashSet<&'static str>,
 }
 
 impl Import<'_> {
@@ -352,15 +390,24 @@ impl Import<'_> {
 /// Runs an import and records its report.
 pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> {
     let started = chrono::Utc::now();
+    if let Some(files) = &options.files {
+        storage_directory(files)?;
+    }
     let source = MySqlPoolOptions::new()
         .max_connections(4)
         .connect(&options.source)
         .await?;
+    let remote_storages = match &options.files {
+        Some(files) => storages(&source, files).await?,
+        None => HashSet::new(),
+    };
     // The ids steps refer to by entity. Rows of other kinds (profile field
     // values' bookkeeping, a row per notification choice) are read by the
     // steps that keep them, a batch at a time.
-    let by_name: HashMap<&str, Entity> = Entity::ALL.iter().map(|e| (e.name(), *e)).collect();
-    let names: Vec<String> = Entity::ALL.iter().map(|e| e.name().to_owned()).collect();
+    // The files of profiles and items are kept apart, with what holds each.
+    let entities = || Entity::ALL.iter().filter(|e| **e != Entity::Upload);
+    let by_name: HashMap<&str, Entity> = entities().map(|e| (e.name(), *e)).collect();
+    let names: Vec<String> = entities().map(|e| e.name().to_owned()).collect();
     let rows = sqlx::query!(
         "SELECT entity, legacy_id, id FROM import_ids WHERE entity = ANY($1)",
         &names
@@ -374,11 +421,34 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
             Some(((entity, r.legacy_id), Id::from_raw(r.id)))
         })
         .collect();
+    let uploads = sqlx::query!(
+        "SELECT legacy_id, id, written->>'holder' AS holder FROM import_ids WHERE entity = $1",
+        Entity::Upload.name(),
+    )
+    .fetch_all(state.db().rw())
+    .await?
+    .into_iter()
+    // Every row says what holds its file. One that didn't would be no
+    // record: its file is taken up again as one no run recorded.
+    .filter_map(|r| {
+        let holder = Id::from_raw(r.holder?.parse().ok()?);
+        let brought = attachments::Brought {
+            media: Id::from_raw(r.id),
+            holder,
+        };
+        Some((r.legacy_id, brought))
+    })
+    .collect();
     let mut import = Import {
         state,
         source,
         full: options.full,
         files: options.files.clone(),
+        max_file_bytes: state
+            .config()
+            .section::<una_media::MediaConfig>("media")?
+            .max_upload_mb
+            .saturating_mul(1024 * 1024),
         now: started.timestamp(),
         ids,
         fresh: Vec::new(),
@@ -389,11 +459,16 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
         groups: HashMap::new(),
         profile_accounts: HashMap::new(),
         new_activities: Vec::new(),
+        uploads,
+        seen: HashSet::new(),
+        ghost_order: None,
+        remote_storages,
     };
 
     languages::languages(&mut import).await?;
     people::accounts(&mut import).await?;
     people::profiles(&mut import).await?;
+    attachments::profile_pictures(&mut import).await?;
     fields::fields(&mut import).await?;
     notify::settings(&mut import).await?;
     people::roles(&mut import).await?;
@@ -402,12 +477,14 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     content::categories(&mut import).await?;
     content::posts(&mut import).await?;
     content::discussions(&mut import).await?;
+    attachments::item_files(&mut import).await?;
     media::items(&mut import).await?;
     media::albums(&mut import).await?;
     content::comments(&mut import).await?;
     content::reactions(&mut import).await?;
     content::recount(&mut import).await?;
     timeline::activities(&mut import).await?;
+    attachments::remove_dropped(&mut import).await?;
     extras::polls(&mut import).await?;
     extras::links(&mut import).await?;
     extras::invites(&mut import).await?;
@@ -428,6 +505,86 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     .await?;
     tx.commit().await?;
     Ok(report)
+}
+
+/// Refuses a `--files` that isn't UNA's storage directory, before anything
+/// is imported: a run that read no file from a wrong place would count
+/// every one as missing and not look at them again until a full run.
+fn storage_directory(files: &std::path::Path) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        files.is_dir(),
+        "--files {}: not a directory",
+        files.display()
+    );
+    let known = media::STORAGES.iter().chain(&attachments::STORAGES);
+    anyhow::ensure!(
+        known.clone().any(|storage| files.join(storage).is_dir()),
+        "--files {}: none of UNA's storage directories is in it ({}, …); give UNA's `storage/` directory",
+        files.display(),
+        known.take(3).copied().collect::<Vec<_>>().join(", "),
+    );
+    Ok(())
+}
+
+/// Goes through UNA's storages the importer reads files of, before
+/// anything is imported. One that keeps its files locally and has any must
+/// have its directory under `--files`: a tree that lacks it is not UNA's
+/// whole `storage/`, and every file of it would be counted missing and not
+/// looked at again until a full run. One with another engine (S3 and the
+/// like) has no directory to look for; its files are counted
+/// `not_local_storage`. Returns those.
+async fn storages(
+    source: &MySqlPool,
+    files: &std::path::Path,
+) -> anyhow::Result<HashSet<&'static str>> {
+    let engines: HashMap<String, String> =
+        match sqlx::query("SELECT object, engine FROM sys_objects_storage")
+            .fetch_all(source)
+            .await
+        {
+            Ok(rows) => rows
+                .iter()
+                .map(|r| (source::text(r, "object"), source::text(r, "engine")))
+                .collect(),
+            // Without the table every storage is taken for a local one.
+            Err(e) if source::missing_table(&e) => HashMap::new(),
+            Err(e) => return Err(e.into()),
+        };
+    let mut remote = HashSet::new();
+    let mut missing: Vec<String> = Vec::new();
+    for storage in media::STORAGES.into_iter().chain(attachments::STORAGES) {
+        let local = engines
+            .get(storage)
+            .is_none_or(|engine| engine.eq_ignore_ascii_case("Local"));
+        if !local {
+            remote.insert(storage);
+            continue;
+        }
+        if files.join(storage).is_dir() {
+            continue;
+        }
+        // `storage` comes from this crate. A site without the module has
+        // no such table, and no files of it.
+        let sql = format!("SELECT 1 FROM {storage} LIMIT 1");
+        let has_files = match sqlx::query(sqlx::AssertSqlSafe(sql))
+            .fetch_optional(source)
+            .await
+        {
+            Ok(row) => row.is_some(),
+            Err(e) if source::missing_table(&e) => false,
+            Err(e) => return Err(e.into()),
+        };
+        if has_files {
+            missing.push(format!("{storage} ({})", files.join(storage).display()));
+        }
+    }
+    anyhow::ensure!(
+        missing.is_empty(),
+        "--files {}: UNA has files in storages whose directories aren't there: {}; give UNA's whole `storage/` directory",
+        files.display(),
+        missing.join(", "),
+    );
+    Ok(remote)
 }
 
 /// The source address without its password, for the run log.
@@ -506,7 +663,9 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         (Entity::Invite, "SELECT COUNT(*) FROM bx_inv_invites"),
         (Entity::InviteRequest, "SELECT COUNT(*) FROM bx_inv_requests"),
     ];
-    for entity in Entity::ALL {
+    // The files of profiles and items are one entity's rows, and each of
+    // their kinds has its totals.
+    for entity in Entity::ALL.into_iter().filter(|e| *e != Entity::Upload) {
         let sql = counts
             .iter()
             .find(|(e, _)| *e == entity)
@@ -528,7 +687,7 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         counts.source_total = source;
         counts.imported_total = imported;
     }
-    Ok(())
+    attachments::totals(import).await
 }
 
 #[cfg(test)]

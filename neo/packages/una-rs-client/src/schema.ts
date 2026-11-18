@@ -5312,6 +5312,11 @@ export interface components {
             poll: components["schemas"]["Poll"] | null;
             /** @description Previews of links in the text. */
             links: components["schemas"]["LinkPreview"][];
+            /**
+             * @description Files attached to it, in order: the ones an imported discussion
+             *     came with. Only on single-discussion responses; empty in lists.
+             */
+            media: components["schemas"]["Media"][];
             last_reply: components["schemas"]["LastReply"] | null;
             /**
              * Format: date-time

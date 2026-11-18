@@ -16,7 +16,8 @@ use crate::events::{ActivityCreated, Reposted};
 use crate::view::{self, Activity};
 use crate::{KIND, Posted, TimelineSettings, permissions, record_posted};
 
-const MAX_MEDIA: usize = 10;
+/// The most uploads a feed post holds.
+pub const MAX_MEDIA: usize = 10;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()

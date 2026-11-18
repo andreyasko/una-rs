@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE media m SET content_id = NULL, expires_at = now() + interval '1 hour'\n                 FROM UNNEST($1::bigint[], $2::bigint[]) AS u (media, item)\n                 WHERE m.id = u.media AND m.content_id = u.item",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "758a70e886548b4e8842f98d9d478ba41f87f7ddf763a1a472e977d0f3af25ea"
+}

@@ -168,6 +168,34 @@ pub(crate) fn placement(
     Some((author_id, author < 0, context, audience))
 }
 
+/// The items among `ids` that someone deleted in una-rs: imported, still
+/// remembered, and in state `deleted`. No status of UNA's becomes that
+/// state, and what a full run removes because UNA no longer has it is
+/// forgotten as it is removed, so such a row was deleted here, by its
+/// member or a moderator. It stays deleted: an import that wrote UNA's
+/// state over it would bring back what someone took down.
+pub(crate) async fn deleted_here(
+    import: &Import<'_>,
+    entity: Entity,
+    rows: impl Iterator<Item = (i64, Id)>,
+) -> anyhow::Result<HashSet<Id>> {
+    let ids: Vec<i64> = rows
+        .filter(|(legacy, id)| import.id(entity, *legacy) == Some(*id))
+        .map(|(_, id)| id.get())
+        .collect();
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM content WHERE id = ANY($1) AND state = 'deleted'"#,
+        &ids,
+    )
+    .fetch_all(import.state.db().rw())
+    .await?
+    .into_iter()
+    .collect())
+}
+
 pub(crate) async fn upsert_item(conn: &mut PgConnection, item: &Item) -> anyhow::Result<()> {
     sqlx::query!(
         "INSERT INTO content (id, kind, author_id, anonymous, context_id, audience, state, moderation, publish_at,
@@ -228,11 +256,19 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
             break;
         };
         after = last;
+        let ids = rows
+            .iter()
+            .map(|r| (int(r, "id"), Entity::Post.id(int(r, "id"), int(r, "added"))));
+        let deleted = deleted_here(import, Entity::Post, ids).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
             import.report.counts(name).read += 1;
             let legacy = int(row, "id");
             newest = newest.max(int(row, "changed"));
+            if deleted.contains(&Entity::Post.id(legacy, int(row, "added"))) {
+                import.report.skip(name, "deleted_in_una_rs");
+                continue;
+            }
             let Some((author, anonymous, context, audience)) = placement(
                 import,
                 name,
@@ -351,11 +387,22 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
             break;
         };
         after = last;
+        let ids = rows.iter().map(|r| {
+            (
+                int(r, "id"),
+                Entity::Discussion.id(int(r, "id"), int(r, "added")),
+            )
+        });
+        let deleted = deleted_here(import, Entity::Discussion, ids).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
             import.report.counts(name).read += 1;
             let legacy = int(row, "id");
             newest = newest.max(int(row, "changed"));
+            if deleted.contains(&Entity::Discussion.id(legacy, int(row, "added"))) {
+                import.report.skip(name, "deleted_in_una_rs");
+                continue;
+            }
             let Some((author, _, context, audience)) = placement(
                 import,
                 name,

@@ -15,6 +15,13 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `Discussion.media`, always sent: the files attached to a
+  discussion, in order, each a `Media` as on posts. Only
+  `GET /discussions/{id}` and the other single-discussion answers fill
+  it; in lists it is empty. Discussions started through the API have
+  none yet (`POST /discussions` takes no uploads): the list holds what
+  `una import` brought of a UNA discussion's cover, photos, videos and
+  files.
 - New: a Russian catalog ships with the server, beside the English one:
   every built-in key has a Russian message, with the plural forms
   Russian has. A site is offered it, not given it: Russian is *offered

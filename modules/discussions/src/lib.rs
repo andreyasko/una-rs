@@ -42,6 +42,10 @@ use utoipa_axum::router::OpenApiRouter;
 
 pub const KIND: &str = "discussion";
 
+/// The most files a discussion holds. Discussions started here take none
+/// yet; `una import` brings up to this many of a UNA discussion's.
+pub const MAX_ATTACHMENTS: usize = 20;
+
 /// Subscribers notified per query while fanning out a reply.
 const FAN_OUT_BATCH: i64 = 500;
 

@@ -45,6 +45,7 @@ use utoipa_axum::router::OpenApiRouter;
 
 use crate::events::{ActivityCreated, Reposted};
 
+pub use api::MAX_MEDIA;
 pub use view::Activity;
 
 pub const KIND: &str = "feed_post";

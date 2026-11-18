@@ -3,9 +3,12 @@ import { create } from 'zustand';
 import { useCallback, useEffect } from 'react';
 import { persistedGet, persistedSet } from 'app/lib/util/storage';
 import { appSetting } from 'app/lib/util'
+import { NEO_BACKEND } from 'app/config'
 import { Appearance, Platform } from 'react-native'
 import * as RNLocalize from "react-native-localize";
 import { fetcher } from 'app/lib/fetcher'
+import { rs } from 'app/lib/una-rs/client'
+import { mayHaveSession } from 'app/lib/una-rs/session'
 import { changeI18nLanguage } from 'app/lib/i18n-resources'
 import emitter, { EVENTS } from 'app/context/emitter';
 import { clearAllPageCache } from 'app/lib/cache/clear-page-cache';
@@ -108,7 +111,48 @@ const syncLanguageCookies = (mode: string | undefined, langCode: string) => {
     setCookieValue(LANG_CODE_COOKIE, langCode);
 };
 
+/** How long the page waits for una-rs to take the member's language before it goes on switching. */
+const ACCOUNT_LANG_TIMEOUT_MS = 3000;
+
+/**
+ * Saves the language on the member's una-rs account. The switch that
+ * follows (a reload on web) waits on this, but only for a moment: a request
+ * that never settles would leave the page in the new language's words with
+ * the old language's pages. The request isn't called off when the wait
+ * ends, and is marked to outlive the page, so a slow answer still saves the
+ * choice. Whatever una-rs answers, or doesn't, the language is already
+ * chosen on this device.
+ */
+const saveAccountLang = async (langCode: string) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waitedEnough = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ACCOUNT_LANG_TIMEOUT_MS);
+    });
+    const saved = rs()
+        .PATCH('/api/v1/me', { body: { locale: langCode }, keepalive: true })
+        .then(
+            () => undefined,
+            (e: unknown) => console.warn('Failed to update remote language:', e),
+        );
+    try {
+        await Promise.race([saved, waitedEnough]);
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
+/**
+ * Tells the server the language just chosen. On una-rs it goes on the
+ * member's account, which words their emails and pushes; a guest has no
+ * account, and the cookies carry their choice. A language the site doesn't
+ * serve is refused there (`locale_not_served`) and nothing is made of it:
+ * the app stays in the member's choice on this device.
+ */
 const syncRemoteLang = async (langCode: string) => {
+    if (NEO_BACKEND === 'una-rs') {
+        if (await mayHaveSession()) await saveAccountLang(langCode);
+        return;
+    }
     await fetcher(
         '/api.php?r=system/get_page_by_request/TemplServicePages&params[]=home&lang=' +
         encodeURIComponent(langCode)

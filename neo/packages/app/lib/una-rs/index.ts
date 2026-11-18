@@ -16,7 +16,7 @@ import type { Schema } from 'una-rs-client';
 import { Platform } from 'react-native';
 import { unaRsRequest } from './http';
 import i18n from 'i18next';
-import { catalog, seedCatalog } from './i18n';
+import { catalog, plainCatalog, seedCatalog } from './i18n';
 import { seededForms } from './seed';
 import { askViewer, menuContent, noteViewer, storedViewer, toUser, unaRsPage, unreachable, type PageSeed } from './page';
 import * as store from './store';
@@ -59,7 +59,8 @@ async function fetchMenu(url: string) {
     const name = MENUS[object];
     if (!name) return { status: 200, data: { items: [] } };
     const [items, messages] = await Promise.all([menuItems(name), catalog(i18n.language || 'en')]);
-    const content = menuContent(items, messages);
+    // Labels are read straight from the catalog, so from the one where `{{` is already a brace.
+    const content = menuContent(items, plainCatalog(messages));
     // UNA's account menu starts with the profile switcher, which NEO draws from this item.
     if (object === 'sys_account_notifications') {
         content.items.unshift({ id: 'switch-profile', name: 'switch-profile', title: '', link: '{switch_profile}', icon: '', subitems: [] } as (typeof content.items)[number]);

@@ -1,4 +1,4 @@
-import { describe, problemOf, type Schema } from './api';
+import { worded, type Schema } from './api';
 
 export type FieldForm = Schema<'FieldForm'>;
 export type FieldType = Schema<'FieldType'>;
@@ -105,6 +105,5 @@ export const PROBLEMS: Record<string, string> = {
 
 /** One sentence for a refused change: Studio's words for the codes above. */
 export function problemText(error: unknown): string {
-    const code = problemOf(error)?.code;
-    return (code && PROBLEMS[code]) || describe(error);
+    return worded(error, PROBLEMS);
 }

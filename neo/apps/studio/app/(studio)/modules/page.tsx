@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
-import { Loading, Notice, PageHeader, Switch } from '@/components/ui';
+import { Badge, Loading, Notice, PageHeader, Switch } from '@/components/ui';
 import { api, describe } from '@/lib/api';
 import { useConfirmed } from '@/lib/confirm';
 import { useLoad } from '@/lib/use-load';
@@ -47,7 +47,7 @@ export default function ModulesPage() {
                                         </Link>
                                     )}
                                     <span className="text-xs text-muted">{module.version}</span>
-                                    {module.core && <span className="rounded bg-bg px-1.5 py-0.5 text-xs text-muted">core</span>}
+                                    {module.core && <Badge>core</Badge>}
                                 </div>
                                 {module.depends_on.length > 0 && <div className="text-xs text-muted">Needs {module.depends_on.join(', ')}</div>}
                             </div>

@@ -33,6 +33,7 @@ Sign in to Studio and turn on two-factor authentication under Security: una-rs r
 - `proxy.ts` sets a nonce-based Content Security Policy and refuses framing. Nothing else runs on the server.
 - Admin changes go through `useConfirmed()` (`lib/confirm.tsx`). When una-rs answers `confirmation_required`, it asks for the password (and a code with two-factor on), calls `POST /me/confirm` and retries once. A confirmation lasts ten minutes.
 - Settings and block parameters render from the JSON Schema una-rs serves (`components/schema-form.tsx`). Shapes the form doesn't know get a JSON editor, so new module settings need no Studio change.
+- Languages (`app/(studio)/languages`) lists the site's languages and, for each, its messages a page at a time. A row changes in place when it's saved, so a long list doesn't load again. What is typed and not saved is kept by the page, by key, so it outlives a search, another tab or an import; rows whose unsaved text the list no longer shows stay in an "Unsaved" group, and leaving the page asks first (`lib/unsaved.ts`). The rules for rows and drafts are in `lib/key-rows.ts`. What Studio checks about tags and arguments before una-rs does is in `lib/messages.ts`, by una-rs's rules, with tests beside it.
 - Errors arrive as problem documents. Field errors show next to their field by path (`blocks[0].params.limit`); Studio shows its own English text by `code` rather than server prose.
 
 ## Checks

@@ -754,14 +754,44 @@ async fn a_site_holds_fifty_languages(pool: PgPool) {
         (full.status, full.code()),
         (StatusCode::CONFLICT, Some("language_limit"))
     );
-    // Changing a built-in language needs a row as well.
+    // A built-in language isn't one the site added: changing it makes a
+    // row all the same, and so does putting the lot in order.
     let changed = app
         .patch(&language("en"), &boss.auth, json!({ "title": "British" }))
         .await;
-    assert_eq!(
-        (changed.status, changed.code()),
-        (StatusCode::CONFLICT, Some("language_limit"))
-    );
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    sqlx::query("DELETE FROM i18n_languages WHERE locale = 'en'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let mut all: Vec<String> = app.get(LANGUAGES, &boss.auth).await.body["languages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["locale"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(all.len(), 51);
+    all.reverse();
+    let ordered = app
+        .put(
+            &format!("{LANGUAGES}/order"),
+            &boss.auth,
+            json!({ "locales": all }),
+        )
+        .await;
+    assert_eq!(ordered.status, StatusCode::OK, "{}", ordered.body);
+    assert_eq!(ordered.body["languages"][50]["locale"], "en");
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM i18n_languages")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 51, "English's row beside the fifty");
+    // The bound on what a site adds holds as before.
+    let full = app
+        .post(LANGUAGES, &boss.auth, json!({ "locale": "zh" }))
+        .await;
+    assert_eq!(full.code(), Some("language_limit"));
     // One that has its row is changed as before, and deleting makes room.
     let renamed = app
         .patch(&language("zu"), &boss.auth, json!({ "title": "isiZulu" }))
@@ -1178,7 +1208,7 @@ async fn a_language_is_worded_before_it_goes_public(pool: PgPool) {
     assert_eq!(worded.status, StatusCode::OK, "{}", worded.body);
     let file = app
         .put(
-            "/api/v1/admin/i18n/ru/import",
+            "/api/v1/admin/i18n/languages/ru/import",
             &boss.auth,
             json!({
                 "identity.email.reset.subject": "Сброс пароля на {site}",
@@ -1195,7 +1225,9 @@ async fn a_language_is_worded_before_it_goes_public(pool: PgPool) {
         )
         .await;
     assert_eq!(keys.body["items"].as_array().unwrap().len(), 3);
-    let out = app.get("/api/v1/admin/i18n/ru/export", &boss.auth).await;
+    let out = app
+        .get("/api/v1/admin/i18n/languages/ru/export", &boss.auth)
+        .await;
     assert_eq!(out.body.as_object().unwrap().len(), 3);
     assert_eq!(listed(&app, &boss, "ru").await.unwrap()["translated"], 2);
     // Nobody is shown it or written to in it yet.
@@ -1451,4 +1483,223 @@ async fn a_server_reads_the_languages_again_when_its_listener_is_back(pool: PgPo
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert_eq!(served_locales(&app).await, ["en", "ru"]);
+}
+
+/// The admin list's locales, in its order.
+async fn listed_order(app: &TestApp, boss: &Member) -> Vec<String> {
+    app.get(LANGUAGES, &boss.auth).await.body["languages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["locale"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The languages are put in order with one request: every one named
+/// once, one transaction, one audit entry, on every server.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn languages_are_put_in_order_at_once(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let other = server(&pool).await;
+    for locale in ["ru", "he", "de"] {
+        add(&app, &boss, json!({ "locale": locale })).await;
+    }
+    let off = app
+        .patch(&language("de"), &boss.auth, json!({ "enabled": false }))
+        .await;
+    assert_eq!(off.status, StatusCode::OK);
+    assert_eq!(listed_order(&app, &boss).await, ["en", "ru", "he", "de"]);
+    let order = format!("{LANGUAGES}/order");
+
+    // Switched-off ones too, in whatever case the tags come.
+    let done = app
+        .put(
+            &order,
+            &boss.auth,
+            json!({ "locales": ["he", "DE", "en", "ru"] }),
+        )
+        .await;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.body);
+    let answered: Vec<(&str, i64, bool)> = done.body["languages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["locale"].as_str().unwrap(),
+                l["position"].as_i64().unwrap(),
+                l["enabled"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        answered,
+        [
+            ("he", 0, true),
+            ("de", 1, false),
+            ("en", 2, true),
+            ("ru", 3, true)
+        ]
+    );
+    assert_eq!(
+        (&done.body["default"], &done.body["configured_default"]),
+        (&json!("en"), &json!("en"))
+    );
+    assert_eq!(listed_order(&app, &boss).await, ["he", "de", "en", "ru"]);
+    // Members are listed the default first, then the order.
+    assert_eq!(served_locales(&app).await, ["en", "he", "ru"]);
+    // The other server lists them the same way.
+    assert_eq!(listed_order(&other, &boss).await, ["he", "de", "en", "ru"]);
+    assert_eq!(served_locales(&other).await, ["en", "he", "ru"]);
+    // English, built in, has its place in a row now; the rest of it is as
+    // the server describes it.
+    let english: (String, String, bool, i32) = sqlx::query_as(
+        "SELECT title, direction, enabled, position FROM i18n_languages WHERE locale = 'en'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(english, ("English".into(), "ltr".into(), true, 2));
+    let russian = listed(&app, &boss, "ru").await.unwrap();
+    assert_eq!(
+        (&russian["title"], &russian["position"]),
+        (&json!("Русский"), &json!(3))
+    );
+
+    // One audit entry for the lot.
+    let audited: Vec<(String, Value)> = sqlx::query_as(
+        "SELECT target, details FROM admin_audit WHERE action = 'i18n.language_order'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited,
+        [(
+            "languages".to_owned(),
+            json!({ "locales": ["he", "de", "en", "ru"] })
+        )]
+    );
+    let updates: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit WHERE action = 'i18n.language_update'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(updates, 1, "German switched off, and no more");
+
+    // A list that isn't every language once changes nothing.
+    let refused = |locales: Value| {
+        let app = &app;
+        let boss = &boss;
+        let order = &order;
+        async move {
+            let reply = app
+                .put(order, &boss.auth, json!({ "locales": locales }))
+                .await;
+            assert_eq!(
+                (reply.status, reply.code()),
+                (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_input")),
+                "{}",
+                reply.body
+            );
+            reply.body["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    (
+                        e["field"].as_str().unwrap().to_owned(),
+                        e["code"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    let pair = |f: &str, c: &str| (f.to_owned(), c.to_owned());
+    assert_eq!(
+        refused(json!(["ru", "en", "he"])).await,
+        [pair("locales", "incomplete")],
+        "German is left out"
+    );
+    assert_eq!(refused(json!([])).await, [pair("locales", "incomplete")]);
+    assert_eq!(
+        refused(json!(["ru", "en", "ru", "he", "de"])).await,
+        [pair("locales.2", "duplicate")]
+    );
+    assert_eq!(
+        refused(json!(["ru", "en", "RU", "he"])).await,
+        [
+            pair("locales.2", "duplicate"),
+            pair("locales", "incomplete")
+        ]
+    );
+    assert_eq!(
+        refused(json!(["ru", "en", "fr", "he", "de"])).await,
+        [pair("locales.2", "unserved_locale")]
+    );
+    assert_eq!(
+        refused(json!(["ru", "en-GB", "en", "he", "de"])).await,
+        [pair("locales.1", "unserved_locale")],
+        "a region isn't a language"
+    );
+    assert_eq!(
+        refused(json!(["ru", "english", "en", "he", "de"])).await,
+        [pair("locales.1", "invalid_locale")]
+    );
+    // However long the list, no more names are read than could be right.
+    let long: Vec<&str> = std::iter::repeat_n("ru", 10_000).collect();
+    assert_eq!(refused(json!(long)).await.len(), 5);
+    assert_eq!(listed_order(&app, &boss).await, ["he", "de", "en", "ru"]);
+
+    // Only confirmed admins.
+    let ana = app.member("ana").await;
+    let fresh = app.member("fresh").await;
+    app.grant(&fresh, "admin").await;
+    let body = json!({ "locales": ["ru", "en", "he", "de"] });
+    for (who, status, code) in [
+        (&Auth::None, StatusCode::UNAUTHORIZED, "unauthenticated"),
+        (&ana.auth, StatusCode::FORBIDDEN, "permission_denied"),
+        (&fresh.auth, StatusCode::FORBIDDEN, "confirmation_required"),
+    ] {
+        let reply = app.put(&order, who, body.clone()).await;
+        assert_eq!((reply.status, reply.code()), (status, Some(code)));
+    }
+    assert_eq!(listed_order(&app, &boss).await, ["he", "de", "en", "ru"]);
+    // `order` is a route of its own, not a language to change or delete.
+    assert_ne!(
+        app.patch(&order, &boss.auth, json!({ "title": "Order" }))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_ne!(
+        app.delete(&order, &boss.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+
+    // The same order again writes no row, and is recorded as asked.
+    let before: Vec<(String, String)> =
+        sqlx::query_as("SELECT locale, xmin::text FROM i18n_languages ORDER BY locale")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let again = app
+        .put(
+            &order,
+            &boss.auth,
+            json!({ "locales": ["he", "de", "en", "ru"] }),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::OK);
+    let after: Vec<(String, String)> =
+        sqlx::query_as("SELECT locale, xmin::text FROM i18n_languages ORDER BY locale")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(after, before);
+    // And another order is another.
+    let moved = app.put(&order, &boss.auth, body).await;
+    assert_eq!(moved.status, StatusCode::OK);
+    assert_eq!(listed_order(&other, &boss).await, ["ru", "en", "he", "de"]);
 }

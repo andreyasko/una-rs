@@ -73,14 +73,29 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
     );
 }
 
-/** UNA's switch: 24×44 with a ring; on, a white track with a green knob. Ring and knob hold 3:1. */
-export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }) {
+/**
+ * UNA's switch: 24×44 with a ring; on, a white track with a green knob. Ring and knob hold 3:1.
+ * It is named by `label`, or by the visible text `labelledBy` points to; `describedBy` points
+ * to a line about it, such as why it can't be changed.
+ */
+export function Switch({ checked, onChange, label, labelledBy, describedBy, id, disabled }: {
+    checked: boolean;
+    onChange: (on: boolean) => void;
+    label?: string;
+    labelledBy?: string;
+    describedBy?: string;
+    id?: string;
+    disabled?: boolean;
+}) {
     return (
         <button
             type="button"
             role="switch"
+            id={id}
             aria-checked={checked}
-            aria-label={label}
+            aria-label={labelledBy ? undefined : label}
+            aria-labelledby={labelledBy}
+            aria-describedby={describedBy}
             disabled={disabled}
             onClick={() => onChange(!checked)}
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent ring-1 ring-gray-500 transition-colors duration-200 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 dark:ring-white/30 ${checked ? 'bg-white dark:bg-white/10' : 'bg-black/10 dark:bg-white/10'}`}
@@ -97,11 +112,12 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
     return <section className={`glass rounded-3xl p-4 ${className}`}>{children}</section>;
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+/** `titleLang` is the title's language when it isn't Studio's, such as a language's own name. */
+export function PageHeader({ title, titleLang, description, actions }: { title: string; titleLang?: string; description?: string; actions?: ReactNode }) {
     return (
         <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
             <div>
-                <h1 className="text-xl font-semibold text-balance">{title}</h1>
+                <h1 lang={titleLang} className="text-xl font-semibold text-balance">{title}</h1>
                 {description && <p className="mt-1 max-w-2xl text-sm text-muted text-pretty">{description}</p>}
             </div>
             {actions && <div className="flex gap-2">{actions}</div>}
@@ -117,6 +133,12 @@ export function Notice({ tone = 'info', children }: { tone?: 'info' | 'error' | 
         ok: 'bg-green-50 text-green-800 ring-green-200 dark:bg-green-500/10 dark:text-green-200 dark:ring-green-500/20',
     };
     return <div role={tone === 'error' ? 'alert' : 'status'} className={`rounded-2xl px-3 py-2.5 text-sm ring-1 ring-inset ${tones[tone]}`}>{children}</div>;
+}
+
+/** A word or two beside a name, saying what it is: "Default", "Built in". `warn` for one that needs attention. */
+export function Badge({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'warn' }) {
+    const tones = { plain: 'bg-bg text-muted', warn: 'bg-red-50 text-red-800 dark:bg-red-500/10 dark:text-red-200' };
+    return <span className={`rounded px-1.5 py-0.5 text-xs ${tones[tone]}`}>{children}</span>;
 }
 
 export function Loading() {

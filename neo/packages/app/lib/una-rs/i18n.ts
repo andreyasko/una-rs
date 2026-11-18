@@ -43,7 +43,5 @@ export function seedCatalog(locale: string, messages: Messages) {
     if (!cache.has(key)) cache.set(key, { at: Date.now(), messages: Promise.resolve(messages) });
 }
 
-/** A message with its `{name}` arguments filled in. */
-export function format(message: string, args: Record<string, string | number> = {}): string {
-    return message.replace(/\{(\w+)\}/g, (all, name: string) => (name in args ? String(args[name]) : all));
-}
+/** A message with its `{name}` arguments filled in; `{{` is a brace itself. */
+export { format, plain, plainCatalog } from './format';

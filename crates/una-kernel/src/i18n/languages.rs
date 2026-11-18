@@ -14,7 +14,9 @@ use una_db::Db;
 
 use super::{I18n, normalize};
 
-/// Rows `i18n_languages` may hold.
+/// Languages a site may add to the built-in ones. A row that renames,
+/// moves or switches off a built-in language isn't one an admin added,
+/// and doesn't count.
 pub const MAX_LANGUAGES: i64 = 50;
 /// Longest title of a language, in characters.
 pub const MAX_TITLE_CHARS: usize = 60;
@@ -372,6 +374,36 @@ pub async fn save_language(
         change.direction.map(Direction::as_str),
         change.enabled,
         change.position,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Puts the languages in the order given, in the caller's transaction:
+/// each gets its place in `ordered` as its position, in one statement. A
+/// language without a row (a built-in one as the binary describes it)
+/// gets one, with the rest as it is.
+pub async fn order_languages(conn: &mut PgConnection, ordered: &[Language]) -> sqlx::Result<()> {
+    let locales: Vec<String> = ordered.iter().map(|l| l.locale.clone()).collect();
+    let titles: Vec<String> = ordered.iter().map(|l| l.title.clone()).collect();
+    let directions: Vec<String> = ordered
+        .iter()
+        .map(|l| l.direction.as_str().to_owned())
+        .collect();
+    let enabled: Vec<bool> = ordered.iter().map(|l| l.enabled).collect();
+    let positions: Vec<i32> = (0..ordered.len() as i32).collect();
+    sqlx::query!(
+        "INSERT INTO i18n_languages (locale, title, direction, enabled, position)
+         SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::boolean[], $5::integer[])
+         ON CONFLICT (locale) DO UPDATE
+             SET position = EXCLUDED.position, updated_at = now()
+             WHERE i18n_languages.position <> EXCLUDED.position",
+        &locales,
+        &titles,
+        &directions,
+        &enabled,
+        &positions,
     )
     .execute(conn)
     .await?;

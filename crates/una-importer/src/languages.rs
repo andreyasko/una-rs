@@ -14,8 +14,8 @@
 //!   una-rs had already when the importer first met it is remembered as
 //!   not the importer's (an `import_ids` row with nothing `written`), so
 //!   that it isn't imported after an admin deletes it.
-//! - **Bounded and tolerant.** A site holds 50 stored languages; the rest
-//!   are counted. Two of UNA's names that are one tag here (`pt_BR` and
+//! - **Bounded and tolerant.** A site holds 50 languages besides the
+//!   built-in ones; the rest are counted. Two of UNA's names that are one tag here (`pt_BR` and
 //!   `pt-br`) are one language, the first; a direction UNA doesn't name
 //!   is the tag's.
 //! - **Nothing is taken away.** A language UNA switched off or dropped
@@ -81,7 +81,11 @@ pub(crate) async fn languages(import: &mut Import<'_>) -> anyhow::Result<()> {
             .into_iter()
             .map(|r| (r.locale, (r.title, r.direction, r.enabled)))
             .collect();
-    let mut rows_held = stored.len() as i64;
+    // The languages the site added: rows of built-in ones don't count.
+    let mut rows_held = stored
+        .keys()
+        .filter(|locale| !i18n.language(locale).is_some_and(|l| l.builtin))
+        .count() as i64;
     let mut last = i18n
         .languages()
         .iter()

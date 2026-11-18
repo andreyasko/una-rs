@@ -28,6 +28,7 @@ export const SYSTEM_APPS: App[] = [
     { id: 'dashboard', title: 'Dashboard', description: 'The site at a glance: people, content, storage and queues.', href: '/dashboard', icon: 'dashboard', group: 'oversight', needs: ADMIN },
     { id: 'designer', title: 'Designer', description: 'Logos, icon, default cover, the guests’ splash and the installed app.', href: '/designer', icon: 'designer', group: 'configuration', needs: ADMIN },
     { id: 'settings', title: 'Settings', description: 'Site-wide settings of the core modules.', href: '/settings', icon: 'settings', group: 'configuration', needs: ADMIN },
+    { id: 'languages', title: 'Languages', description: 'The languages the site is offered in, and its wording in each.', href: '/languages', icon: 'module', group: 'configuration', needs: ADMIN },
     { id: 'modules', title: 'Modules', description: 'Turn optional modules on and off.', href: '/modules', icon: 'modules', group: 'configuration', needs: ADMIN },
     { id: 'permissions', title: 'Permissions', description: 'What each role may do, and quotas.', href: '/permissions', icon: 'permissions', group: 'configuration', needs: ADMIN },
     { id: 'security', title: 'Security', description: 'Two-factor authentication for your account.', href: '/security', icon: 'security', group: 'configuration', needs: null },

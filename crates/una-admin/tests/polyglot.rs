@@ -291,7 +291,7 @@ async fn keys_are_for_admins_and_languages_the_site_has(pool: PgPool) {
     for uri in [
         format!("{KEYS}?locale=en"),
         "/api/v1/admin/i18n/modules".to_owned(),
-        "/api/v1/admin/i18n/en/export".to_owned(),
+        "/api/v1/admin/i18n/languages/en/export".to_owned(),
     ] {
         assert_eq!(
             app.get(&uri, &Auth::None).await.status,
@@ -332,7 +332,7 @@ async fn keys_are_for_admins_and_languages_the_site_has(pool: PgPool) {
         "too_long"
     );
     assert_eq!(
-        refused("/api/v1/admin/i18n/fr/export".into()).await,
+        refused("/api/v1/admin/i18n/languages/fr/export".into()).await,
         "unserved_locale"
     );
     // No locale, or a state that isn't one, isn't a query.
@@ -543,7 +543,9 @@ async fn a_modules_labels_are_listed_and_left_alone(pool: PgPool) {
             .contains(&"form.fields.boat")
     );
     assert!(keys(&app, &boss, "state=orphaned", 100).await.is_empty());
-    let file = app.get("/api/v1/admin/i18n/ru/export", &boss.auth).await;
+    let file = app
+        .get("/api/v1/admin/i18n/languages/ru/export", &boss.auth)
+        .await;
     assert_eq!(file.body, json!({}));
     let catalog = app.get("/api/v1/i18n/ru", &Auth::None).await;
     assert_eq!(
@@ -570,7 +572,7 @@ async fn a_modules_labels_are_listed_and_left_alone(pool: PgPool) {
         assert_eq!(deleted.body["errors"][0]["code"], "unknown_key");
         let imported = app
             .put(
-                &format!("/api/v1/admin/i18n/{locale}/import"),
+                &format!("/api/v1/admin/i18n/languages/{locale}/import"),
                 &boss.auth,
                 json!({ key: "Ours now" }),
             )
@@ -780,6 +782,88 @@ async fn orphans_are_listed_left_out_of_catalogs_and_deleted(pool: PgPool) {
     );
 }
 
+/// Every orphan can be deleted, whatever its key: `export` and `import`,
+/// which were routes once, and `.` and `..`, which a URL's path can't
+/// carry, by the key in the query.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn orphans_with_awkward_keys_are_deleted_too(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    sqlx::query(
+        "INSERT INTO i18n_messages (locale, key, message, source) VALUES
+            ('en', 'export', 'Export', 'import'), ('en', 'import', 'Import', 'import'),
+            ('en', '.', 'A dot', 'import'), ('en', '..', 'Two dots', 'import'),
+            ('en', 'form.fields.boat', 'Boat', 'admin')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    assert_eq!(
+        names(&keys(&app, &boss, "state=orphaned", 100).await),
+        [".", "..", "export", "import"]
+    );
+    // By the path where a path can say it.
+    for key in ["export", "import"] {
+        let deleted = app.delete(&path("en", key), &boss.auth).await;
+        assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{key}");
+    }
+    // By the query where it can't. Only confirmed admins, as by the path.
+    let ana = app.member("ana").await;
+    let fresh = app.member("fresh").await;
+    app.grant(&fresh, "admin").await;
+    let by_key = |key: &str| format!("/api/v1/admin/i18n/en?key={}", encoded(key));
+    for (who, status, code) in [
+        (&Auth::None, StatusCode::UNAUTHORIZED, "unauthenticated"),
+        (&ana.auth, StatusCode::FORBIDDEN, "permission_denied"),
+        (&fresh.auth, StatusCode::FORBIDDEN, "confirmation_required"),
+    ] {
+        let reply = app.delete(&by_key("."), who).await;
+        assert_eq!((reply.status, reply.code()), (status, Some(code)));
+    }
+    assert_eq!(stored(&pool).await, 3);
+    for key in [".", ".."] {
+        let deleted = app.delete(&by_key(key), &boss.auth).await;
+        assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{key}");
+    }
+    assert!(keys(&app, &boss, "state=orphaned", 100).await.is_empty());
+    // The same rules as by the path: a module's label stays its module's,
+    // a key is needed, and any other key works.
+    let label = app.delete(&by_key("form.fields.boat"), &boss.auth).await;
+    assert_eq!(label.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(label.body["errors"][0]["code"], "unknown_key");
+    assert!(
+        app.delete("/api/v1/admin/i18n/en", &boss.auth)
+            .await
+            .status
+            .is_client_error()
+    );
+    set(&app, &boss, "en", SUBJECT, "Nearly there on {site}").await;
+    assert_eq!(
+        app.delete(&by_key(SUBJECT), &boss.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(stored(&pool).await, 1, "the label");
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT target FROM admin_audit WHERE action = 'i18n.delete' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited,
+        [
+            "en:export".to_owned(),
+            "en:import".to_owned(),
+            "en:.".to_owned(),
+            "en:..".to_owned(),
+            format!("en:{SUBJECT}"),
+        ]
+    );
+    // The file routes are where the languages are.
+    let moved = app.get("/api/v1/admin/i18n/en/export", &boss.auth).await;
+    assert_ne!(moved.status, StatusCode::OK);
+}
+
 /// A stored message that names an argument its key doesn't take (a
 /// release changed the built-in message under it) is flagged: nothing
 /// checks stored rows again.
@@ -827,7 +911,7 @@ async fn stale_wording_is_flagged(pool: PgPool) {
 
 async fn export(app: &TestApp, boss: &Member, locale: &str, missing: bool) -> Map<String, Value> {
     let uri = format!(
-        "/api/v1/admin/i18n/{locale}/export{}",
+        "/api/v1/admin/i18n/languages/{locale}/export{}",
         if missing { "?missing=true" } else { "" }
     );
     let reply = app.get(&uri, &boss.auth).await;
@@ -837,7 +921,7 @@ async fn export(app: &TestApp, boss: &Member, locale: &str, missing: bool) -> Ma
 
 async fn import(app: &TestApp, boss: &Member, locale: &str, file: &Value) -> una_testkit::Reply {
     app.put(
-        &format!("/api/v1/admin/i18n/{locale}/import"),
+        &format!("/api/v1/admin/i18n/languages/{locale}/import"),
         &boss.auth,
         file.clone(),
     )
@@ -1179,7 +1263,7 @@ async fn a_file_is_stored_whole_or_not_at_all(pool: PgPool) {
         (&fresh.auth, StatusCode::FORBIDDEN, "confirmation_required"),
     ] {
         let reply = app
-            .put("/api/v1/admin/i18n/ru/import", who, file.clone())
+            .put("/api/v1/admin/i18n/languages/ru/import", who, file.clone())
             .await;
         assert_eq!((reply.status, reply.code()), (status, Some(code)));
     }

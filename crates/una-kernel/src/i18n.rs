@@ -49,7 +49,8 @@ pub use keys::{
 };
 pub use languages::{
     Direction, Language, LanguageChange, MAX_LANGUAGES, MAX_POSITION, MAX_TITLE_CHARS,
-    add_language, check_title, default_direction, default_title, remove_language, save_language,
+    add_language, check_title, default_direction, default_title, order_languages, remove_language,
+    save_language,
 };
 
 pub const DEFAULT_LOCALE: &str = "en";
@@ -531,8 +532,11 @@ impl I18n {
         errors
     }
 
-    /// Replaces the overrides with what `i18n_messages` holds.
-    pub(crate) async fn reload_all(&self, db: &Db) -> anyhow::Result<()> {
+    /// Replaces the overrides with what `i18n_messages` holds. Servers do
+    /// when the table's triggers say many rows changed, and when their
+    /// listener is back; the server that stored a translator's file does
+    /// once it has, so that its next answer has it.
+    pub async fn reload_all(&self, db: &Db) -> anyhow::Result<()> {
         let _held = self.reloading.lock().await;
         // From the primary: a replica may not have the change announced.
         let rows =
@@ -558,8 +562,9 @@ impl I18n {
         Ok(())
     }
 
-    /// Reads one override again, after a change to it was announced.
-    pub(crate) async fn reload_one(&self, db: &Db, locale: &str, key: &str) -> anyhow::Result<()> {
+    /// Reads one override again, after a change to it was announced, or
+    /// on the server that made the change, once it is committed.
+    pub async fn reload_one(&self, db: &Db, locale: &str, key: &str) -> anyhow::Result<()> {
         let _held = self.reloading.lock().await;
         let stored = sqlx::query!(
             "SELECT message, source, updated_at FROM i18n_messages WHERE locale = $1 AND key = $2",

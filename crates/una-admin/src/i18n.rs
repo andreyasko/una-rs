@@ -40,11 +40,13 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_overrides))
         .routes(routes!(list_languages, add_language))
+        .routes(routes!(order_languages))
         .routes(routes!(update_language, delete_language))
         .routes(routes!(list_keys))
         .routes(routes!(list_key_modules))
         .routes(routes!(export_messages))
         .routes(routes!(import_messages))
+        .routes(routes!(delete_override_by_key))
         .routes(routes!(set_override, delete_override))
 }
 
@@ -154,23 +156,27 @@ async fn list_languages(
     viewer: Viewer,
 ) -> ApiResult<Json<AdminLanguages>> {
     require_admin(&state, &viewer).await?;
-    let default = site_default(&state);
-    let languages = state
-        .i18n()
-        .languages()
-        .iter()
-        .cloned()
-        .map(|l| AdminLanguage::of(&state, l, &default))
-        .collect();
-    Ok(Json(AdminLanguages {
+    Ok(Json(admin_languages(
+        &state,
+        state.i18n().languages().to_vec(),
+    )))
+}
+
+/// `languages`, in their order, as the admin list answers them.
+fn admin_languages(state: &AppState, languages: Vec<Language>) -> AdminLanguages {
+    let default = site_default(state);
+    AdminLanguages {
         configured_default: state
             .settings()
             .get::<SiteSettings>()
             .default_locale
             .clone(),
+        languages: languages
+            .into_iter()
+            .map(|l| AdminLanguage::of(state, l, &default))
+            .collect(),
         default,
-        languages,
-    }))
+    }
 }
 
 /// A language's title as it is stored (`i18n::check_title`).
@@ -193,18 +199,51 @@ async fn reread_languages(state: &AppState) {
     }
 }
 
-/// Holds the right to add a row until the caller's transaction ends, and
-/// refuses one more than the table may hold.
-async fn room_for_a_language(conn: &mut sqlx::PgConnection) -> Result<(), Error> {
+/// The same for one message this server just wrote or removed: its next
+/// answer (the keys, a catalog, a count) has the change, whenever the
+/// announcement arrives.
+async fn reread_message(state: &AppState, locale: &str, key: &str) {
+    if let Err(e) = state.i18n().reload_one(state.db(), locale, key).await {
+        tracing::warn!(error = %e, "failed to re-read a message after changing it");
+    }
+}
+
+/// And for a translator's file, which may have changed any of them.
+async fn reread_messages(state: &AppState) {
+    if let Err(e) = state.i18n().reload_all(state.db()).await {
+        tracing::warn!(error = %e, "failed to re-read the messages after storing a file");
+    }
+}
+
+/// One change to the languages at a time, until the caller's transaction
+/// ends: a count or a list read under it holds.
+async fn hold_languages(conn: &mut sqlx::PgConnection) -> Result<(), Error> {
     sqlx::query_scalar!(
         r#"SELECT true AS "locked!" FROM pg_advisory_xact_lock(hashtextextended('i18n_languages', 0))"#,
     )
-    .fetch_one(&mut *conn)
+    .fetch_one(conn)
     .await?;
-    let stored = sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM i18n_languages"#)
-        .fetch_one(conn)
-        .await?;
-    if stored >= i18n::MAX_LANGUAGES {
+    Ok(())
+}
+
+/// Refuses one more language than a site may add. Rows of built-in
+/// languages (renamed, moved, switched off) aren't ones it added.
+async fn room_for_a_language(state: &AppState, conn: &mut sqlx::PgConnection) -> Result<(), Error> {
+    hold_languages(conn).await?;
+    let builtin: Vec<String> = state
+        .i18n()
+        .languages()
+        .iter()
+        .filter(|l| l.builtin)
+        .map(|l| l.locale.clone())
+        .collect();
+    let added = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM i18n_languages WHERE locale <> ALL($1)"#,
+        &builtin,
+    )
+    .fetch_one(conn)
+    .await?;
+    if added >= i18n::MAX_LANGUAGES {
         return Err(Error::conflict("language_limit"));
     }
     Ok(())
@@ -226,15 +265,15 @@ pub struct NewLanguage {
 
 /// Adds a language no built-in catalog has. Unless added switched off,
 /// the site serves it at once, with the fallbacks' messages until it is
-/// worded (`/admin/i18n/keys`, or a translator's file). A site has at most
-/// 50.
+/// worded (`/admin/i18n/keys`, or a translator's file). A site adds at
+/// most 50 to the built-in ones.
 #[utoipa::path(
     post, path = "/admin/i18n/languages", tag = "admin", operation_id = "addLanguage",
     request_body = NewLanguage,
     responses(
         (status = 201, body = AdminLanguage),
         (status = 403, description = NEEDS_CONFIRMED_ADMIN, body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`language_exists`: the site has that language, built in or added. `language_limit`: it has 50 already.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`language_exists`: the site has that language, built in or added. `language_limit`: it has added 50 already.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`invalid_input`: the tag is malformed (`invalid_locale`), or the title is empty, too long or has a control or format character.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -279,7 +318,7 @@ async fn add_language(
         locale,
     };
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    room_for_a_language(&mut tx).await?;
+    room_for_a_language(&state, &mut tx).await?;
     i18n::add_language(&mut tx, &language)
         .await
         .map_err(|e| Error::taken(e, "language_exists"))?;
@@ -308,6 +347,111 @@ async fn add_language(
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct LanguageOrder {
+    /// Every one of the site's languages, served or not, once each, in
+    /// the order they are to be listed in.
+    pub locales: Vec<String>,
+}
+
+/// Puts the site's languages in order, all at once: each gets its place
+/// in `locales` as its `position`. The list names every language exactly
+/// once, so that no change made meanwhile is lost in it. The default
+/// language is still listed first for members, wherever it is here.
+#[utoipa::path(
+    put, path = "/admin/i18n/languages/order", tag = "admin", operation_id = "orderLanguages",
+    request_body = LanguageOrder,
+    responses(
+        (status = 200, body = AdminLanguages),
+        (status = 403, description = NEEDS_CONFIRMED_ADMIN, body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`invalid_input`: under `locales.<n>`, a tag that isn't one (`invalid_locale`), isn't a language of the site's (`unserved_locale`) or is named twice (`duplicate`); under `locales`, a language the list leaves out (`incomplete`).", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn order_languages(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Json(request): Json<LanguageOrder>,
+) -> ApiResult<Json<AdminLanguages>> {
+    let account = require_admin_change(&state, &viewer).await?;
+    let known = state.i18n().languages();
+    let mut errors = Vec::new();
+    let mut ordered: Vec<Language> = Vec::new();
+    // No more names than there are languages are looked at.
+    for (n, locale) in request.locales.iter().take(known.len() + 1).enumerate() {
+        let at = format!("locales.{n}");
+        let normalized = i18n::normalize(locale);
+        if !i18n::well_formed_locale(&normalized) {
+            errors.push(FieldError::new(
+                at,
+                "invalid_locale",
+                "A BCP 47 language tag, for example `en` or `pt-BR`.",
+            ));
+        } else if ordered.iter().any(|l| l.locale == normalized) {
+            errors.push(FieldError::new(at, "duplicate", "Name each language once."));
+        } else if let Some(language) = known.iter().find(|l| l.locale == normalized) {
+            ordered.push(Language {
+                position: ordered.len() as i32,
+                stored: true,
+                ..language.clone()
+            });
+        } else {
+            errors.push(FieldError::new(
+                at,
+                "unserved_locale",
+                "The site has no such language.",
+            ));
+        }
+    }
+    let incomplete = |missing: &str| {
+        FieldError::new(
+            "locales",
+            "incomplete",
+            format!("Name every language of the site's: `{missing}` is missing."),
+        )
+    };
+    if let Some(missing) = known
+        .iter()
+        .find(|l| !ordered.iter().any(|o| o.locale == l.locale))
+    {
+        errors.push(incomplete(&missing.locale));
+    }
+    if !errors.is_empty() {
+        return Err(Error::Invalid(errors).into());
+    }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    // A language added since this server last heard is one the list
+    // leaves out as well.
+    hold_languages(&mut tx).await?;
+    let stored = sqlx::query_scalar!("SELECT locale FROM i18n_languages")
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(Error::from)?;
+    if let Some(missing) = stored
+        .iter()
+        .find(|locale| !ordered.iter().any(|o| o.locale == **locale))
+    {
+        return Err(Error::Invalid(vec![incomplete(missing)]).into());
+    }
+    i18n::order_languages(&mut tx, &ordered)
+        .await
+        .map_err(Error::from)?;
+    let locales: Vec<&str> = ordered.iter().map(|l| l.locale.as_str()).collect();
+    audit_in(
+        &mut tx,
+        &state,
+        account,
+        ip,
+        "i18n.language_order",
+        "languages",
+        json!({ "locales": locales }),
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
+    reread_languages(&state).await;
+    Ok(Json(admin_languages(&state, ordered)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct LanguageUpdate {
     /// The language's own name, 1 to 60 characters.
     pub title: Option<String>,
@@ -332,7 +476,7 @@ pub struct LanguageUpdate {
         (status = 200, body = AdminLanguage),
         (status = 403, description = NEEDS_CONFIRMED_ADMIN, body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The site has no such language.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`language_is_default`: the site's default language can't be switched off, nor the only one it serves; choose another default first. `language_limit`: the site has changed or added 50 languages already.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`language_is_default`: the site's default language can't be switched off, nor the only one it serves; choose another default first.", body = Problem, content_type = "application/problem+json"),
         (status = 422, body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -382,10 +526,9 @@ async fn update_language(
         // Nothing to change: no row is made for it.
         return Ok(Json(AdminLanguage::of(&state, language, &default)));
     }
+    // A row for a built-in language isn't a language the site added: the
+    // bound on those doesn't apply to it.
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    if !language.stored {
-        room_for_a_language(&mut tx).await?;
-    }
     i18n::save_language(&mut tx, &language, &change)
         .await
         .map_err(Error::from)?;
@@ -637,10 +780,10 @@ pub struct ExportQuery {
 /// A language's own messages as one flat object of key to message, for a
 /// translator: what its built-in catalog and the site's wording say for
 /// the built-in and custom keys, without fallbacks, so a key it doesn't
-/// word is left out. `PUT /admin/i18n/{locale}/import` takes the same
-/// shape back.
+/// word is left out. `PUT /admin/i18n/languages/{locale}/import` takes
+/// the same shape back.
 #[utoipa::path(
-    get, path = "/admin/i18n/{locale}/export", tag = "admin", operation_id = "exportMessages",
+    get, path = "/admin/i18n/languages/{locale}/export", tag = "admin", operation_id = "exportMessages",
     params(
         ("locale" = String, Path, description = "Exactly one of the site's languages, served or not."),
         ExportQuery,
@@ -686,7 +829,7 @@ pub struct ImportedMessages {
 /// wording of that key. Keys the file doesn't name stay as they are. The
 /// language needn't be served yet.
 #[utoipa::path(
-    put, path = "/admin/i18n/{locale}/import", tag = "admin", operation_id = "importMessages",
+    put, path = "/admin/i18n/languages/{locale}/import", tag = "admin", operation_id = "importMessages",
     params(("locale" = String, Path, description = "Exactly one of the site's languages, served or not.")),
     request_body = BTreeMap<String, String>,
     responses(
@@ -747,6 +890,9 @@ async fn import_messages(
     )
     .await?;
     tx.commit().await.map_err(Error::from)?;
+    if result.set + result.removed > 0 {
+        reread_messages(&state).await;
+    }
     Ok(Json(result))
 }
 
@@ -952,6 +1098,7 @@ async fn set_override(
     .await
     .map_err(Error::from)?;
     drop(conn);
+    reread_message(&state, &locale, &key).await;
     audit(
         &state,
         account,
@@ -976,6 +1123,7 @@ async fn remove_override(
     let removed = i18n::remove_message(&mut conn, locale, key).await?;
     drop(conn);
     if removed {
+        reread_message(state, locale, key).await;
         audit(
             state,
             account,
@@ -993,7 +1141,8 @@ async fn remove_override(
 /// built-in message shows again; a custom key's message is gone.
 /// Removing one that isn't there does nothing. An orphan (`GET
 /// /admin/i18n/keys?state=orphaned`) is removed the same way, whatever
-/// its locale. A label a module words in one of the site's languages (a
+/// its locale; one whose key is `.` or `..` by `DELETE
+/// /admin/i18n/{locale}?key=`. A label a module words in one of the site's languages (a
 /// profile field's) is not: it is removed where it was made.
 #[utoipa::path(
     delete, path = "/admin/i18n/{locale}/{key}", tag = "admin", operation_id = "deleteMessageOverride",
@@ -1013,9 +1162,52 @@ async fn delete_override(
     ip: ClientIp,
     Path((locale, key)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    let account = require_admin_change(&state, &viewer).await?;
-    let locale = i18n::normalize(&locale);
-    if matches!(state.i18n().key_kind(&key), KeyKind::Label(_)) && state.i18n().knows(&locale) {
+    delete_message(&state, &viewer, ip, &locale, &key).await
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DeleteKeyQuery {
+    /// The message key.
+    pub key: String,
+}
+
+/// `DELETE /admin/i18n/{locale}/{key}` with the key in the query, for a
+/// key a URL's path can't carry: `.` and `..`, which a client or a proxy
+/// resolves away before the request is sent. Only an orphan has such a
+/// key; any other key works here too.
+#[utoipa::path(
+    delete, path = "/admin/i18n/{locale}", tag = "admin", operation_id = "deleteMessageOverrideByKey",
+    params(
+        ("locale" = String, Path, description = "BCP 47 language tag, for example `en` or `pt-BR`."),
+        DeleteKeyQuery,
+    ),
+    responses(
+        (status = 204),
+        (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`invalid_input`: the key is a label a module words through its own API (`unknown_key`).", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn delete_override_by_key(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(locale): Path<String>,
+    Query(query): Query<DeleteKeyQuery>,
+) -> ApiResult<StatusCode> {
+    delete_message(&state, &viewer, ip, &locale, &query.key).await
+}
+
+async fn delete_message(
+    state: &AppState,
+    viewer: &Viewer,
+    ip: ClientIp,
+    locale: &str,
+    key: &str,
+) -> ApiResult<StatusCode> {
+    let account = require_admin_change(state, viewer).await?;
+    let locale = i18n::normalize(locale);
+    if matches!(state.i18n().key_kind(key), KeyKind::Label(_)) && state.i18n().knows(&locale) {
         return Err(Error::Invalid(vec![FieldError::new(
             "key",
             "unknown_key",
@@ -1023,6 +1215,6 @@ async fn delete_override(
         )])
         .into());
     }
-    remove_override(&state, account, ip, &locale, &key).await?;
+    remove_override(state, account, ip, &locale, key).await?;
     Ok(StatusCode::NO_CONTENT)
 }

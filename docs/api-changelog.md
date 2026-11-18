@@ -54,9 +54,14 @@ before, and by reading the commits between them.
   keys each words. `409 language_exists`, `language_is_default` (the
   default language, and so the last one served, can't be switched off or
   deleted), `language_builtin` (a built-in language is switched off, not
-  deleted) and `language_limit` (50). Deleting a language deletes every
-  message stored for it and for its regions that aren't languages
-  themselves. A title has no control or format characters.
+  deleted) and `language_limit` (a site adds at most 50; renaming,
+  moving or switching off a built-in language doesn't count). Deleting a
+  language deletes every message stored for it and for its regions that
+  aren't languages themselves. A title has no control or format
+  characters. `PUT /admin/i18n/languages/order` (`orderLanguages`) takes
+  `{ locales }`, every language once, and sets their order in one
+  request: `422` with `duplicate`, `unserved_locale` or `invalid_locale`
+  under `locales.<n>`, or `incomplete` under `locales`, otherwise.
 - New for admins: `GET /admin/i18n/keys` lists every message key for one
   language (`locale`: exactly one of the site's, served or not) with its
   `module`, `arguments`, the `english` message, the language's own
@@ -68,13 +73,15 @@ before, and by reading the commits between them.
   `locale` is left out), stored messages nothing answers with: a key that
   is neither built in, nor under `custom.`, nor a module's label, or a
   locale that isn't one of the site's languages. `GET
-  /admin/i18n/{locale}/export` answers a language's messages as a flat
-  object (`?missing=true`: the keys it lacks, with the text to
-  translate), and `PUT /admin/i18n/{locale}/import` stores such an
-  object, all or nothing, at most 5000 entries (`too_many_entries`).
+  /admin/i18n/languages/{locale}/export` answers a language's messages
+  as a flat object (`?missing=true`: the keys it lacks, with the text to
+  translate), and `PUT /admin/i18n/languages/{locale}/import` stores such
+  an object, all or nothing, at most 5000 entries (`too_many_entries`).
+  The server that takes a change to the wording or the languages answers
+  with it from its next request on.
 - Changed for admins: `PUT /admin/i18n/{locale}/{key}` and `PUT
-  /admin/i18n/{locale}/import` take any of the site's languages, served
-  or not, and only those: a region of one that isn't a language itself
+  /admin/i18n/languages/{locale}/import` take any of the site's
+  languages, served or not, and only those: a region of one that isn't a language itself
   (`en-GB` beside `en`) is now refused with `unserved_locale`, where it
   was stored before. Rows stored for such tags stay readable in `GET
   /admin/i18n` and are orphans. A message with a control character other
@@ -89,7 +96,9 @@ before, and by reading the commits between them.
   answers `422` with `unknown_key` for a label a module words through
   its own API in one of the site's languages (a profile field's, which
   `/admin/fields` owns) instead of deleting it; it still deletes
-  everything else, orphans included. `/admin/fields` takes labels in any
+  everything else, orphans included. `DELETE /admin/i18n/{locale}?key=`
+  (`deleteMessageOverrideByKey`) is the same with the key in the query,
+  for the keys `.` and `..`, which a URL's path can't carry. `/admin/fields` takes labels in any
   of the site's languages, served or not, and lists those as `locales`.
   `PUT /admin/settings/site` refuses a `default_locale` the site doesn't
   serve (`422`, `locale_not_served` under `errors`) and stores it in

@@ -145,15 +145,15 @@ What blocks a real site from cutting over, in order:
    person's timeline, so nothing for UNA's `allow_post_to` to gate.
 6. **Languages.** A site adds and words its own languages (L1): languages
    as rows, every key searchable, overrides, custom keys, export and import
-   of a whole language, and a member's language on the account. Only
-   English ships in the binary, Studio has no Languages app yet, and
+   of a whole language, a member's language on the account, and a
+   Languages app in Studio (L2). Only English ships in the binary, and
    messages have no plural forms.
 7. **Sign-in.** None of UNA's twelve connect modules, no OIDC.
 8. **Messenger.** No reactions, search, calls or delivery of new messages by
    email or push, and no history import.
 9. **Events, spaces, channels, organizations with members.** Events are a
    first cut; the others are missing.
-10. **Studio.** No forms and fields, Polyglot, email templates, storage
+10. **Studio.** Forms and fields and languages are in; no email templates, storage
     manager, account suspend or delete; four layouts against twenty-one.
 11. **SEO.** No sitemap, RSS, page meta or redirects from UNA's URLs.
 12. **The long tail NEO supports:** courses, classes, tasks, jobs, market, ads,
@@ -785,11 +785,27 @@ a language removes its wording, regions included. A catalog in another
 language must fit English's keys and arguments or the server won't start.
 The importer brings UNA's enabled languages, so members keep their
 language and a Russian site its Russian field labels, and leaves alone
-what an admin or member changed since. Not done: Studio's Languages app
-and NEO saving the choice (L2), a Russian catalog (L3), plural forms
-(L4); standard field labels have two writers with different length
-limits; text blocks and the splash still match translations by their own,
-case-sensitive tag.
+what an admin or member changed since. L2 (18 November): Studio's
+Languages app. The list shows each language with how much of the site it
+words; add (not served until switched on), rename, order in one write
+(`PUT /admin/i18n/languages/order`), make default, delete. A language's
+keys: search, by module, all, missing, changed or orphaned, a page at a
+time; each message edited in place with its arguments checked before it is
+sent, text typed but not saved kept through searches and reloads of the
+list, export of the language or of what it lacks, and import with every
+refused entry named. The server applies a change of wording on the node
+that took it, so a read straight after is current; export and import
+moved under `/admin/i18n/languages/{locale}/`, and a stored message can be
+deleted by key in the query. NEO sends a signed-in member's choice of
+language to the account, and reads `{{` as a brace wherever it has the
+catalog. Checked by hand in the browser against the local server: add,
+word, serve, order, default, delete, with the audit rows. Not done: a
+Russian catalog (L3), plural forms (L4); NEO still shows `{{` as written
+in page, block and menu titles and words guests' pages in English
+whatever they pick (both in a file another change holds); standard field
+labels have two writers with different length limits; text blocks and the
+splash still match translations by their own, case-sensitive tag; export
+and import were not exercised in the browser.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

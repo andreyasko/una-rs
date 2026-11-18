@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"n!\" FROM i18n_languages",
+  "query": "SELECT count(*) AS \"n!\" FROM i18n_languages WHERE locale <> ALL($1)",
   "describe": {
     "columns": [
       {
@@ -11,11 +11,13 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "TextArray"
+      ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "e7b0f0ff19f83c5deb13e1aebf0f43436114bfbf012fd22b20e8d44327d45629"
+  "hash": "28e78039e22133046edf0136917473ae88b23aa545bcf1fe6cf61ae16392194b"
 }

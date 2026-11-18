@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE i18n_languages SET title = $2, direction = $3, updated_at = now()\n                     WHERE locale = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e8743ec6ad845676f033bdfcbebfd0b269da96675e1795d190195e8e9c6e6b82"
+}

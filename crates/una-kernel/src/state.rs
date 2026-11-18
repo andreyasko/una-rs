@@ -123,6 +123,24 @@ impl AppState {
         &self.0.i18n
     }
 
+    /// The site's default language, always one it serves:
+    /// `site.default_locale` when the site serves it, else English, else
+    /// the first language it serves ([`I18n::site_default`]).
+    pub fn site_locale(&self) -> String {
+        let site = self.settings().get::<crate::SiteSettings>();
+        self.i18n().site_default(&site.default_locale)
+    }
+
+    /// The language text for someone is worded in, given the tag stored
+    /// for them (an account's `locale`, a push device's): the served
+    /// language it resolves to, else the site's default. Everything the
+    /// server words for a person (emails, pushes) asks here, so nobody is
+    /// worded in a language the site switched off or removed.
+    pub fn wording_locale(&self, stored: &str) -> String {
+        let site = self.settings().get::<crate::SiteSettings>();
+        self.i18n().wording_locale(stored, &site.default_locale)
+    }
+
     /// Every permission the compiled-in modules declare.
     pub fn permissions(&self) -> &[PermissionSpec] {
         &self.0.permissions

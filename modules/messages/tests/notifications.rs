@@ -1042,7 +1042,7 @@ async fn it_is_worded_in_the_recipients_language_from_what_is_there_now(pool: Pg
         "{}",
         emails[0].body
     );
-    assert!(emails[0].html.contains("<html lang=\"de\">"));
+    assert!(emails[0].html.contains("<html lang=\"de\" dir=\"ltr\">"));
 
     // With every message gone, nothing goes out and nothing is kept.
     let cyd = app.member("cyd").await;

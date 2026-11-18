@@ -548,6 +548,161 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/i18n/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every message key, by key, with what one language says for it: the
+         *     built-in English message, the language's own built-in one, and the
+         *     site's wording. Search it, narrow it to a module, or to what's left to
+         *     translate. Keys of the site's own are under `custom.`; set one with
+         *     `PUT /admin/i18n/{locale}/{key}`. A stored message that names an
+         *     argument its key doesn't take is `stale`.
+         * @description `state=orphaned` lists the stored messages nothing answers with: a key
+         *     that is neither built in, nor custom, nor a module's label (a release
+         *     renamed it), or a locale that isn't one of the site's languages. They
+         *     are in no catalog; `DELETE /admin/i18n/{locale}/{key}` removes one.
+         *     Without `locale` it lists them for every locale, by locale and key.
+         */
+        get: operations["listMessageKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/i18n/languages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The site's languages: those built into the server and those the site
+         *     added, with how much of the catalogs each words.
+         */
+        get: operations["listAdminLanguages"];
+        put?: never;
+        /**
+         * Adds a language no built-in catalog has. Unless added switched off,
+         *     the site serves it at once, with the fallbacks' messages until it is
+         *     worded (`/admin/i18n/keys`, or a translator's file). A site has at most
+         *     50.
+         */
+        post: operations["addLanguage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/i18n/languages/{locale}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a language the site added, with every message stored for it:
+         *     its wording of the catalogs, its custom keys and its labels of profile
+         *     fields, and those of its regions that aren't languages themselves.
+         *     Members who chose it keep their choice and are worded in the site's
+         *     default language. A built-in language is switched off instead.
+         */
+        delete: operations["deleteLanguage"];
+        options?: never;
+        head?: never;
+        /**
+         * Changes a language: its name, direction, place in the list, or whether
+         *     the site serves it. Absent fields stay as they are. A built-in language
+         *     can be changed too; English switched off still answers as the last
+         *     fallback where a language has no words of its own, and can still be
+         *     worded.
+         */
+        patch: operations["updateLanguage"];
+        trace?: never;
+    };
+    "/admin/i18n/modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The modules whose catalogs declare message keys, each with how many,
+         *     for narrowing `GET /admin/i18n/keys`; and `custom` with the site's own
+         *     keys once it has any.
+         */
+        get: operations["listMessageKeyModules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/i18n/{locale}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A language's own messages as one flat object of key to message, for a
+         *     translator: what its built-in catalog and the site's wording say for
+         *     the built-in and custom keys, without fallbacks, so a key it doesn't
+         *     word is left out. `PUT /admin/i18n/{locale}/import` takes the same
+         *     shape back.
+         */
+        get: operations["exportMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/i18n/{locale}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Stores a translator's file: a flat object of key to message for one
+         *     language, at most 5000 entries, each checked as `PUT
+         *     /admin/i18n/{locale}/{key}` checks one. All of it or none: if any entry
+         *     is refused, nothing is stored and the answer lists each refused key
+         *     under `errors`, the key as `field`. An entry that says what the
+         *     language's built-in message says is not stored, and removes the site's
+         *     wording of that key. Keys the file doesn't name stay as they are. The
+         *     language needn't be served yet.
+         */
+        put: operations["importMessages"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/i18n/{locale}/{key}": {
         parameters: {
             query?: never;
@@ -557,16 +712,28 @@ export interface paths {
         };
         get?: never;
         /**
-         * Sets the site's wording for one message in one locale. The key must
-         *     be one a built-in catalog defines and the locale one the site serves.
-         *     Every server shows it once the change reaches it, a moment later.
+         * Sets the site's wording for one message in one locale. The locale is
+         *     exactly one of the site's languages, served or not: a language is
+         *     worded before it is switched on, and English even while it is off. The
+         *     key is one a built-in catalog defines, or one of the site's own: any
+         *     name under `custom.`, for the titles and labels of the pages, menus
+         *     and blocks a site composes (their `title_key` and `label_key`); a
+         *     custom message takes no arguments, and a locale has at most 2000 of
+         *     them. Every server shows it once the change reaches it, a moment
+         *     later.
+         * @description A message that says what the locale's own built-in message says is
+         *     not stored, as a translator's file isn't for it: the site's wording
+         *     of the key, if any, is removed, and the answer is `204`.
          */
         put: operations["setMessageOverride"];
         post?: never;
         /**
          * Removes the site's wording for one message in one locale, so the
-         *     built-in message shows again. Removing one that isn't there does
-         *     nothing.
+         *     built-in message shows again; a custom key's message is gone.
+         *     Removing one that isn't there does nothing. An orphan (`GET
+         *     /admin/i18n/keys?state=orphaned`) is removed the same way, whatever
+         *     its locale. A label a module words in one of the site's languages (a
+         *     profile field's) is not: it is removed where it was made.
          */
         delete: operations["deleteMessageOverride"];
         options?: never;
@@ -872,7 +1039,9 @@ export interface paths {
         get?: never;
         /**
          * Replaces a settings group. Omitted fields take their defaults; the
-         *     stored value is returned.
+         *     stored value is returned. `site`'s `default_locale` is one of the
+         *     languages the site serves (`locale_not_served` under `errors`
+         *     otherwise), stored in lower case.
          */
         put: operations["updateSettings"];
         post?: never;
@@ -2428,6 +2597,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/i18n": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The languages the site serves, for a language switcher and for
+         *     choosing the catalog to ask for. A signed-in member's own choice is
+         *     their account's `locale` (`PATCH /me`).
+         */
+        get: operations["listLanguages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/i18n/{locale}": {
         parameters: {
             query?: never;
@@ -2436,10 +2626,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every message for a locale, with fallbacks to its language and to the
-         *     default locale already applied, and the site's own wording
-         *     (`/admin/i18n`) in place of the built-in messages it overrides. The
-         *     `ETag` changes when an override does.
+         * Every message for a language the site serves, with fallbacks to its
+         *     base language and to English already applied, and the site's own
+         *     wording (`/admin/i18n`) in place of the built-in messages it
+         *     overrides. The tag is answered as the language itself when the site
+         *     serves it, else as its base language (`ru-RU` as `ru`), and `locale`
+         *     says which. The `ETag` changes when the wording does.
          */
         get: operations["getMessageCatalog"];
         put?: never;
@@ -2659,7 +2851,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Changes the account's email switches; answers the account. */
+        /**
+         * Changes the account's language and email switches; answers the
+         *     account.
+         */
         patch: operations["updateMe"];
         trace?: never;
     };
@@ -4109,6 +4304,15 @@ export interface components {
             id: components["schemas"]["Id"];
             email: string;
             email_verified: boolean;
+            /**
+             * @description The member's language, always one the site serves (`GET /i18n`):
+             *     emails and notifications are worded in it, and clients show the
+             *     site in it. It is the account's stored choice as the site serves
+             *     it: the tag itself, else its base language (`en-US` as `en`), else
+             *     the site's default, as when the site switched the chosen language
+             *     off or removed it. The stored choice is kept, and answers again
+             *     once the site serves it.
+             */
             locale: string;
             two_factor: boolean;
             /**
@@ -4129,6 +4333,13 @@ export interface components {
             email_notifications?: boolean | null;
             /** @description News and announcements from the site; absent leaves it as it is. */
             email_news?: boolean | null;
+            /**
+             * @description The member's language, a BCP 47 tag; absent leaves it as it is. It
+             *     is stored as the language the site serves it in: the tag itself, or
+             *     its language for a region the site has no messages of (`de-AT` as
+             *     `de`).
+             */
+            locale?: string | null;
         };
         /**
          * @description Something a client does when a menu item is chosen.
@@ -4239,12 +4450,61 @@ export interface components {
         /** @description A kind of profile's fields, with the languages they may be worded in. */
         AdminFields: {
             /**
-             * @description The languages the site has, its default first: those `labels` and
-             *     `help` may be written in.
+             * @description The languages the site has, served or switched off, its default
+             *     first: those `labels` and `help` may be written in.
              */
             locales: string[];
             /** @description In display order, at most 100. */
             fields: components["schemas"]["AdminField"][];
+        };
+        /** @description One of the site's languages, as an admin manages it. */
+        AdminLanguage: {
+            /** @description Lower case: `pt-br`. */
+            locale: string;
+            /** @description The language's own name, as its speakers write it. */
+            title: string;
+            direction: components["schemas"]["Direction"];
+            /**
+             * @description Whether the site serves it. A language switched off keeps its
+             *     messages and can still be worded, to be ready before it goes
+             *     public; nobody is shown it or written to in it meanwhile: members
+             *     who chose it are worded in the site's default language, and their
+             *     choice answers again once it is switched on.
+             */
+            enabled: boolean;
+            /**
+             * Format: int32
+             * @description Languages are listed by this, then by locale.
+             */
+            position: number;
+            /**
+             * @description Whether a catalog built into the server has it. Such a language
+             *     can be switched off but not deleted.
+             */
+            builtin: boolean;
+            /** @description Whether it is the site's default language. */
+            default: boolean;
+            /**
+             * @description How many of the `total` built-in English keys this language words
+             *     itself, in its built-in catalog or by the site's own wording.
+             */
+            translated: number;
+            total: number;
+        };
+        AdminLanguages: {
+            /**
+             * @description The site's default language, always one it serves:
+             *     `configured_default` when the site serves that, else `en`, else
+             *     the first language it serves.
+             */
+            default: string;
+            /**
+             * @description `site.default_locale` as the settings have it. It differs from
+             *     `default` when the site doesn't serve it.
+             */
+            configured_default: string;
+            /** @description Every language, served or not: at most 50 besides the built-in. */
+            languages: components["schemas"]["AdminLanguage"][];
         };
         /** @description A list of choices, as admins see it. */
         AdminList: {
@@ -4289,7 +4549,10 @@ export interface components {
         };
         /** @description The site's lists, with the languages they may be worded in. */
         AdminLists: {
-            /** @description The languages the site has, its default first. */
+            /**
+             * @description The languages the site has, served or switched off, its default
+             *     first.
+             */
             locales: string[];
             /** @description By key, at most 200. */
             lists: components["schemas"]["AdminList"][];
@@ -4883,6 +5146,11 @@ export interface components {
         DeleteAccountRequest: {
             current_password: string;
         };
+        /**
+         * @description The way a language is written.
+         * @enum {string}
+         */
+        Direction: "ltr" | "rtl";
         Discovery: {
             /** @description The API prefixes this server speaks. */
             api: components["schemas"]["ApiVersion"][];
@@ -5540,6 +5808,24 @@ export interface components {
          * @example /api/v1/images/1203897410298712064
          */
         ImagePath: string;
+        ImportedMessages: {
+            /**
+             * Format: int64
+             * @description Messages stored: new ones and ones that now say something else.
+             */
+            set: number;
+            /**
+             * Format: int64
+             * @description The site's wording removed where the file says what the built-in
+             *     message says.
+             */
+            removed: number;
+            /**
+             * Format: int64
+             * @description Entries that changed nothing.
+             */
+            unchanged: number;
+        };
         /** @description One field's value in a profile's information. */
         InfoField: {
             /** @description The field's name, as `GET /profiles/fields` lists it. */
@@ -5688,6 +5974,21 @@ export interface components {
              *     words, where there are any.
              */
             labels: components["schemas"]["BTreeMap"];
+        };
+        LanguageUpdate: {
+            /** @description The language's own name, 1 to 60 characters. */
+            title?: string | null;
+            direction?: components["schemas"]["Direction"] | null;
+            /**
+             * @description Whether the site serves it. The default language stays on, and so
+             *     the last one served does: a site always serves a language.
+             */
+            enabled?: boolean | null;
+            /**
+             * Format: int32
+             * @description 0 to 10000.
+             */
+            position?: number | null;
         };
         LastReply: {
             id: components["schemas"]["Id"];
@@ -5870,8 +6171,13 @@ export interface components {
             viewer: components["schemas"]["MessageViewer"];
         };
         MessageCatalog: {
-            /** @description The locale requested, normalized to lower case. */
+            /**
+             * @description The served language the request was answered in, in lower case:
+             *     the tag asked for, or its language (`ru` for `ru-RU`).
+             */
             locale: string;
+            /** @description The way that language is written. */
+            direction: components["schemas"]["Direction"];
             /** @description Message key to message. Arguments are written `{name}`. */
             messages: {
                 [key: string]: string;
@@ -5887,6 +6193,57 @@ export interface components {
         MessageEdit: {
             /** @description As for `sendMessage`. */
             text: string;
+        };
+        /** @description One message key, with what a locale says for it. */
+        MessageKey: {
+            /** @description The locale this is the wording of. */
+            locale: string;
+            key: string;
+            /**
+             * @description The module whose catalog declares the key, or which words it as a
+             *     label through its own API (a custom profile field's, by `fields`);
+             *     `custom` for the site's own keys; `null` for an orphan's.
+             */
+            module: string | null;
+            /** @description The arguments the message takes, written `{name}` in it. */
+            arguments: string[];
+            /**
+             * @description The built-in English message; for a key no catalog declares, the
+             *     site's English one, `null` when it has none.
+             */
+            english: string | null;
+            /**
+             * @description The message the binary ships for this locale itself, without
+             *     fallbacks; `null` when it ships none.
+             */
+            builtin: string | null;
+            /** @description The site's own wording in this locale; `null` when it has none. */
+            message: string | null;
+            source: components["schemas"]["MessageSource"] | null;
+            /**
+             * Format: date-time
+             * @description When `message` was last written.
+             */
+            updated_at: string | null;
+            /**
+             * @description Whether `PUT /admin/i18n/{locale}/{key}` may set it: a built-in or
+             *     custom key in one of the site's languages. A module's label is
+             *     changed where it was made; an orphan can only be deleted.
+             */
+            editable: boolean;
+            /**
+             * @description A stored message nothing answers with: its key is neither built
+             *     in, nor the site's own, nor a module's label (a release renamed
+             *     it), or its locale isn't one of the site's languages. No catalog
+             *     carries it; `DELETE /admin/i18n/{locale}/{key}` removes it.
+             */
+            orphaned: boolean;
+            /**
+             * @description `message` names an argument the key doesn't take (any more): it
+             *     would be shown as written, `{name}`. Stored messages aren't checked
+             *     again when a release changes a built-in one.
+             */
+            stale: boolean;
         };
         MessageOverride: {
             /** @description Lower case, as catalogs are looked up: `pt-br`. */
@@ -5942,6 +6299,12 @@ export interface components {
             enabled: boolean;
             /** @description Core modules are always enabled. */
             core: boolean;
+        };
+        /** @description A module and how many keys its catalogs declare. */
+        ModuleKeys: {
+            /** @description `custom` for the keys the site made up. */
+            module: string;
+            keys: number;
         };
         ModuleState: {
             name: string;
@@ -6159,6 +6522,21 @@ export interface components {
         NewInvite: {
             /** @description Email the invitation here; without one, share the link yourself. */
             email?: string | null;
+        };
+        NewLanguage: {
+            /** @description BCP 47 language tag, for example `ru` or `pt-BR`. */
+            locale: string;
+            /**
+             * @description The language's own name, 1 to 60 characters; absent takes the name
+             *     the server knows the language by, else the tag.
+             */
+            title?: string | null;
+            direction?: components["schemas"]["Direction"] | null;
+            /**
+             * @description Whether the site serves it at once; absent is `true`. Add it
+             *     switched off to word it first.
+             */
+            enabled?: boolean | null;
         };
         NewList: {
             /** @description `^[A-Za-z][A-Za-z0-9_]{0,63}$`, fixed once made. */
@@ -6699,6 +7077,17 @@ export interface components {
             next_cursor: string | null;
         };
         /** @description A page of results. */
+        Page_MessageKey: {
+            items: components["schemas"]["MessageKey"][];
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
         Page_MessageOverride: {
             items: components["schemas"]["MessageOverride"][];
             /**
@@ -6970,7 +7359,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "last_admin" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -7205,6 +7594,11 @@ export interface components {
             password: string;
             display_name: string;
             handle?: string | null;
+            /**
+             * @description The new member's language, a BCP 47 tag: normally the device's.
+             *     One the site doesn't serve, itself or by its language (`GET
+             *     /i18n`), becomes the site's default; absent is the default too.
+             */
             locale?: string | null;
             client?: components["schemas"]["ClientKind"];
             /** @description An invitation code, from the link in an invitation email. */
@@ -7411,8 +7805,10 @@ export interface components {
         };
         SetMessageRequest: {
             /**
-             * @description 1 to 10000 characters. Arguments are written `{name}` and may be
-             *     only those the built-in message takes; a literal brace is `{{`.
+             * @description 1 to 10000 characters of plain text. Arguments are written
+             *     `{name}` and may be only those the built-in message takes; a
+             *     literal brace is `{{`. No control characters but line breaks and
+             *     tabs.
              */
             message: string;
         };
@@ -7424,6 +7820,29 @@ export interface components {
             /** @description JSON Schema of the group's value, for generating forms. */
             schema: unknown;
             value: unknown;
+        };
+        /** @description One of the languages a site serves. */
+        SiteLanguage: {
+            /** @description Lower case, as catalogs are asked for: `pt-br`. */
+            locale: string;
+            /**
+             * @description The language's own name, as its speakers write it: `Русский`. Shown
+             *     as it is in every language. Plain text an admin wrote: escape it.
+             */
+            title: string;
+            direction: components["schemas"]["Direction"];
+        };
+        SiteLanguages: {
+            /**
+             * @description The site's default language, one of `languages`: what a visitor is
+             *     shown until they choose.
+             */
+            default: string;
+            /**
+             * @description The languages the site serves, the default first; never empty. At
+             *     most 50 and the catalogs built in.
+             */
+            languages: components["schemas"]["SiteLanguage"][];
         };
         /** @description The splash a guest gets instead of the home page. */
         Splash: {
@@ -11961,6 +12380,488 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listMessageKeys: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The language whose messages are listed: exactly one of the site's
+                 *     languages, served or not. Needed unless `state` is `orphaned`,
+                 *     which without it lists the orphans of every locale, and with it
+                 *     those of any locale, a language of the site's or not.
+                 */
+                locale?: string;
+                /**
+                 * @description Part of the key, of the English message or of this language's
+                 *     own, whatever its case. At most 200 characters.
+                 */
+                q?: string;
+                /**
+                 * @description Only keys this module's catalog declares (`GET
+                 *     /admin/i18n/modules`) or words as labels; `custom` for the site's
+                 *     own.
+                 */
+                module?: string;
+                /**
+                 * @description `missing` is the translator's worklist; `orphaned` is what to
+                 *     clean up; absent is `all`.
+                 */
+                state?: "all" | "missing" | "overridden" | "orphaned";
+                cursor?: string;
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_MessageKey"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: `locale` is missing (`required`) or the site has no such language (`unserved_locale`), or the search text is too long. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAdminLanguages: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLanguages"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    addLanguage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLanguage"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLanguage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `language_exists`: the site has that language, built in or added. `language_limit`: it has 50 already. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: the tag is malformed (`invalid_locale`), or the title is empty, too long or has a control or format character. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteLanguage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description One of the site's languages. */
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The site has no such language. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `language_builtin`: a catalog built into the server has it; switch it off instead. `language_is_default`: it is the site's default language. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateLanguage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description One of the site's languages. */
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LanguageUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLanguage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The site has no such language. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `language_is_default`: the site's default language can't be switched off, nor the only one it serves; choose another default first. `language_limit`: the site has changed or added 50 languages already. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMessageKeyModules: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModuleKeys"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    exportMessages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Instead of the language's messages, the keys it lacks, each with
+                 *     the text to translate: the English message, or for a custom key
+                 *     English doesn't word, the default language's. A file to translate
+                 *     and send back.
+                 */
+                missing?: boolean;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                /** @description Exactly one of the site's languages, served or not. */
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: the site has no such language (`unserved_locale`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    importMessages: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Exactly one of the site's languages, served or not. */
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedMessages"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: the site has no such language (`unserved_locale`), there are more than 5000 entries (`too_many_entries`), the file would give the language more than 2000 custom keys (`too_many`, under `custom`), or entries are refused, each under its key with the code a single message would get (`unknown_key`, `invalid_key`, `required`, `too_long`, `invalid_characters`, `invalid_placeholder`, `unknown_argument`). */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     setMessageOverride: {
         parameters: {
             query?: never;
@@ -11992,6 +12893,14 @@ export interface operations {
                     "application/json": components["schemas"]["MessageOverride"];
                 };
             };
+            /** @description The message is the locale's built-in one: nothing is stored, and the site's wording of the key is removed. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["Unauthenticated"];
             /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
             403: {
@@ -12003,7 +12912,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `invalid_input`: the locale isn't served (`unserved_locale`), no catalog defines the key (`unknown_key`), or the message is empty, too long, has a broken placeholder (`invalid_placeholder`) or names an argument the message doesn't take (`unknown_argument`). */
+            /** @description `invalid_input`: the locale isn't exactly one of the site's languages (`unserved_locale`; a region of one isn't), no catalog defines the key and it isn't a custom one (`unknown_key`, which a module's label and an orphan get too; `invalid_key` for a malformed custom key; `too_many` custom keys), or the message is empty, too long, has a control character (`invalid_characters`), a broken placeholder (`invalid_placeholder`) or names an argument the message doesn't take (`unknown_argument`). */
             422: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -12044,6 +12953,16 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             /** @description `permission_denied`, `two_factor_required` or `confirmation_required`. */
             403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: the key is a label a module words through its own API (`unknown_key`). */
+            422: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
@@ -18180,6 +19099,40 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listLanguages: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteLanguages"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getMessageCatalog: {
         parameters: {
             query?: never;
@@ -18213,7 +19166,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No messages for that locale. */
+            /** @description The tag is malformed, or the site serves neither that language nor its base language (`GET /i18n` lists those it does). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -18827,6 +19780,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `locale_not_served`: the site serves neither that locale nor its language (`GET /i18n` lists those it does). */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

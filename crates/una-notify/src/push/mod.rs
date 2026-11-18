@@ -218,7 +218,10 @@ pub struct Device {
     pub token: String,
     /// The app that registered it.
     pub app: Option<String>,
-    /// The language its pushes are worded in.
+    /// The device's language as it registered it (else its account's):
+    /// a provider that files text by language files it under this. The
+    /// text itself is in the served language the tag resolves to
+    /// (`AppState::wording_locale`).
     pub locale: String,
 }
 

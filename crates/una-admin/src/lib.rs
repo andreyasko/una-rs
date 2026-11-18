@@ -233,6 +233,21 @@ pub async fn audit(
     target: &str,
     details: Value,
 ) -> Result<()> {
+    let mut conn = state.db().rw().acquire().await?;
+    audit_in(&mut conn, state, account, ip, action, target, details).await
+}
+
+/// Records an admin change in the audit log in the caller's transaction,
+/// so the change and its record are committed together or not at all.
+pub async fn audit_in(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account: Id,
+    ip: ClientIp,
+    action: &str,
+    target: &str,
+    details: Value,
+) -> Result<()> {
     sqlx::query!(
         "INSERT INTO admin_audit (id, account_id, action, target, details, ip) VALUES ($1, $2, $3, $4, $5, $6)",
         state.new_id()?.get(),
@@ -242,7 +257,7 @@ pub async fn audit(
         details,
         ip.0.map(|ip| ip.to_string()),
     )
-    .execute(state.db().rw())
+    .execute(conn)
     .await?;
     Ok(())
 }
@@ -263,7 +278,9 @@ async fn list_settings(
 }
 
 /// Replaces a settings group. Omitted fields take their defaults; the
-/// stored value is returned.
+/// stored value is returned. `site`'s `default_locale` is one of the
+/// languages the site serves (`locale_not_served` under `errors`
+/// otherwise), stored in lower case.
 #[utoipa::path(
     put, path = "/admin/settings/{key}", tag = "admin", operation_id = "updateSettings",
     params(("key" = String, Path)), request_body = Object,
@@ -281,6 +298,7 @@ async fn update_settings(
     Json(value): Json<Value>,
 ) -> ApiResult<Json<SettingsGroupInfo>> {
     let account = require_admin_change(&state, &viewer).await?;
+    let value = i18n::check_site_settings(&state, &key, value)?;
     let stored = state
         .settings()
         .update_json(state.db(), &key, value)

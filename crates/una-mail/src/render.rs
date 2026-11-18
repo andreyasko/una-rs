@@ -256,6 +256,7 @@ pub(crate) fn render(
         .get_template("layout.html")?
         .render(minijinja::context! {
             lang => locale,
+            dir => i18n.direction(locale).as_str(),
             subject => &subject,
             site => site,
             home => &links.home,

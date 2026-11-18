@@ -15,6 +15,85 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: languages. `GET /i18n` (`listLanguages`, guests too) answers the
+  languages a site serves, the default first and never empty: `{ default,
+  languages: [{ locale, title, direction }] }`, `direction` being `ltr`
+  or `rtl`. `MessageCatalog` (`GET /i18n/{locale}`) gains `direction`. A
+  site knows the locales built into the server and those its admins add,
+  and serves the ones not switched off, so `GET /i18n/{locale}` now
+  answers for an added language and `404` for one switched off, and the
+  `switch_language` menu item's `locales` follow. See "Languages and
+  message catalogs" in [api-shared.md](api-shared.md).
+- Changed: `GET /i18n/{locale}` answers `locale` as the served language
+  the request was answered in, not as the tag asked for: `ru-RU` and
+  `en_GB` answer `"ru"` and `"en"` unless the site has those regions as
+  languages of their own. A malformed tag is `404`. A catalog no longer
+  carries stored messages nothing looks up (a key no catalog defines
+  that is neither under `custom.` nor a module's label).
+- New: a member's language. `PATCH /me` takes `locale` (optional): a
+  language the site serves, or a region of one, stored as the served
+  language (`de-AT` as `de`); `422 locale_not_served` otherwise.
+- Changed: `Account.locale` (`GET /me`, `PATCH /me`) is the served
+  language the member is worded in, not the stored tag as it is: the tag
+  itself, else its base language (`en-US` as `en`, as accounts
+  registered before this hold), else the site's default, as when the
+  site switched the member's language off or removed it. The stored
+  choice is kept. Emails and pushes are worded by the same rule, a push
+  device's `locale` included, so nobody is written to in a language the
+  site doesn't serve.
+- Changed: `POST /auth/register` stores a `locale` the site doesn't
+  serve as the site's default language instead of as sent, and a region
+  of a served language as that language; a malformed one is still `422
+  invalid_locale`. Without `locale` the account gets the site's default,
+  which is always a language it serves (`site.default_locale`, else
+  `en`, else the first one served).
+- New for admins: `GET` and `POST /admin/i18n/languages`, `PATCH` and
+  `DELETE /admin/i18n/languages/{locale}` list, add (optionally switched
+  off, `enabled: false`, to word it first), change (title, direction,
+  position, enabled) and delete languages, with how many of the built-in
+  keys each words. `409 language_exists`, `language_is_default` (the
+  default language, and so the last one served, can't be switched off or
+  deleted), `language_builtin` (a built-in language is switched off, not
+  deleted) and `language_limit` (50). Deleting a language deletes every
+  message stored for it and for its regions that aren't languages
+  themselves. A title has no control or format characters.
+- New for admins: `GET /admin/i18n/keys` lists every message key for one
+  language (`locale`: exactly one of the site's, served or not) with its
+  `module`, `arguments`, the `english` message, the language's own
+  `builtin` one and the site's `message`; `q` searches keys and text,
+  `module` narrows (`GET /admin/i18n/modules` lists them with counts),
+  `state` is `all`, `missing`, `overridden` or `orphaned`. `stale` flags
+  a stored message that names an argument its key doesn't take.
+  `orphaned` flags, and `state=orphaned` lists (for every locale when
+  `locale` is left out), stored messages nothing answers with: a key that
+  is neither built in, nor under `custom.`, nor a module's label, or a
+  locale that isn't one of the site's languages. `GET
+  /admin/i18n/{locale}/export` answers a language's messages as a flat
+  object (`?missing=true`: the keys it lacks, with the text to
+  translate), and `PUT /admin/i18n/{locale}/import` stores such an
+  object, all or nothing, at most 5000 entries (`too_many_entries`).
+- Changed for admins: `PUT /admin/i18n/{locale}/{key}` and `PUT
+  /admin/i18n/{locale}/import` take any of the site's languages, served
+  or not, and only those: a region of one that isn't a language itself
+  (`en-GB` beside `en`) is now refused with `unserved_locale`, where it
+  was stored before. Rows stored for such tags stay readable in `GET
+  /admin/i18n` and are orphans. A message with a control character other
+  than a line break or a tab is refused (`invalid_characters`). `PUT
+  /admin/i18n/{locale}/{key}` answers `204` and stores nothing when the
+  message is the locale's built-in one, removing the site's wording of
+  the key if there was one.
+- Changed for admins: `PUT /admin/i18n/{locale}/{key}` also takes keys
+  under `custom.`, which no catalog defines: a site's own titles and
+  labels, without arguments, at most 2000 per locale (`invalid_key`,
+  `too_many` under `errors`). `DELETE /admin/i18n/{locale}/{key}` now
+  answers `422` with `unknown_key` for a label a module words through
+  its own API in one of the site's languages (a profile field's, which
+  `/admin/fields` owns) instead of deleting it; it still deletes
+  everything else, orphans included. `/admin/fields` takes labels in any
+  of the site's languages, served or not, and lists those as `locales`.
+  `PUT /admin/settings/site` refuses a `default_locale` the site doesn't
+  serve (`422`, `locale_not_served` under `errors`) and stores it in
+  lower case.
 - New: profile privacy. A person or an organization has `visible_to` and
   `contactable_by`, each `public` (the default), `members`, `followers`,
   `friends` or `private`: `PATCH /profiles/{id}` and `POST /profiles`

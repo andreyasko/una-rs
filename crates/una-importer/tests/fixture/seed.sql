@@ -11,11 +11,15 @@
 SET SESSION sql_mode = '';
 SET NAMES utf8mb4;
 
--- Languages and the names of categories.
+-- Languages and the names of categories. English is built into una-rs;
+-- Russian and Hebrew (written right to left) are the site's own and come
+-- with it; German is installed and switched off, so it doesn't.
 
 INSERT INTO sys_localization_languages (ID, Name, Flag, Title, Direction, LanguageCountry, Enabled) VALUES
   (1, 'en', 'gb', 'English', 'LTR', 'en-GB', 1),
-  (2, 'ru', 'ru', 'Русский', 'LTR', 'ru-RU', 1);
+  (2, 'ru', 'ru', 'Русский', 'LTR', 'ru-RU', 1),
+  (3, 'de', 'de', 'Deutsch', 'LTR', 'de-DE', 0),
+  (4, 'he', 'il', 'עברית', 'RTL', 'he-IL', 1);
 
 INSERT INTO sys_localization_keys (ID, IDCategory, `Key`) VALUES
   (1, 0, '_sys_please_select'),
@@ -46,17 +50,19 @@ INSERT INTO bx_forum_categories (category, visible_for_levels, icon) VALUES
   (2, 192, '');
 
 -- Accounts. Passwords are sha1(md5(password) . salt), as UNA stores them:
--- Ada's is "correct horse", Brook's "battery staple".
+-- Ada's is "correct horse", Brook's "battery staple". Their languages:
+-- Brook's is Russian and Eli's Hebrew, which come; Flo's is German, which
+-- the site switched off, and Cyrus has none, so both get the default.
 
 INSERT INTO sys_accounts (id, profile_id, name, email, email_confirmed, password, salt, role, lang_id, added, changed, logged, locked) VALUES
   (1, 1, 'Ada', 'ada@example.test', 1, '820bdbaf7d2a6dc8b327872b554b5072990fa634', 's4ltAda', 3, 1, 1750000000, 1750000100, 1760000000, 0),
   (2, 2, 'Brook', 'Brook@Example.test', 1, '1487622412d4acfdf1fb4155516096b2dbb096f8', 'pepperB', 1, 2, 1750000200, 1750000200, 1759000000, 0),
   (3, 3, 'Cyrus', 'cyrus@example.test', 0, 'aa5e9e0e7c3bd0e7d4c9a8c3e8b5b7f1e0f2a3b4', 'saltC', 1, 0, 1750000300, 1750000300, 0, 0),
   (4, 4, 'Dana', 'dana@example.test', 1, 'bb5e9e0e7c3bd0e7d4c9a8c3e8b5b7f1e0f2a3b4', 'saltD', 1, 1, 1750000400, 1750000400, 0, 1),
-  (5, 5, 'Eli', 'eli@example.test', 1, '', '', 1, 1, 1750000500, 1750000500, 0, 0),
+  (5, 5, 'Eli', 'eli@example.test', 1, '', '', 1, 4, 1750000500, 1750000500, 0, 0),
   -- Skipped: no email.
   (6, 6, 'Ghost', '', 0, '', '', 1, 1, 1750000600, 1750000600, 0, 0),
-  (7, 10, 'Flo', 'flo@example.test', 1, 'cc5e9e0e7c3bd0e7d4c9a8c3e8b5b7f1e0f2a3b4', 'saltF', 1, 1, 1750000700, 1750000700, 0, 0);
+  (7, 10, 'Flo', 'flo@example.test', 1, 'cc5e9e0e7c3bd0e7d4c9a8c3e8b5b7f1e0f2a3b4', 'saltF', 1, 3, 1750000700, 1750000700, 0, 0);
 
 -- Profiles: people, three organizations and two groups. Profile 6 belongs
 -- to the account without an email, so it and everything it wrote are
@@ -394,7 +400,8 @@ INSERT INTO bx_timeline_links2events (id, event_id, link_id) VALUES
 -- Profile fields: the person and organization forms as UNA's install
 -- makes them (a few of their own inputs, the standard fields), plus the
 -- site's own fields from Studio (`module = 'custom'`), their pre-lists,
--- captions in English and Russian (una-rs serves only English), displays,
+-- captions in English and Russian (and one in German, a language switched
+-- off, which is left out), displays,
 -- owners' privacy choices and values.
 
 INSERT INTO sys_localization_keys (ID, IDCategory, `Key`) VALUES
@@ -448,7 +455,7 @@ INSERT INTO sys_localization_strings (IDKey, IDLanguage, `String`) VALUES
   (16, 1, 'Gender'), (16, 2, 'Пол'),
   (17, 1, 'Birthday'), (17, 2, 'День рождения'),
   (18, 1, 'Last Name'), (18, 2, 'Фамилия'),
-  (19, 1, 'Hobbies'), (19, 2, 'Увлечения'),
+  (19, 1, 'Hobbies'), (19, 2, 'Увлечения'), (19, 3, 'Hobbys'),
   (20, 1, 'Pick any.'), (20, 2, 'Выберите любые.'),
   (21, 1, 'Sailing since'), (21, 2, 'Под парусом с'),
   (22, 1, 'Home country'), (22, 2, 'Страна'),
@@ -779,7 +786,10 @@ INSERT INTO bx_notifications_settings (id, `group`, handler_id, delivery, type, 
 INSERT INTO sys_options (id, name, value, type, extra, `check`, check_params) VALUES
   (1, 'bx_notifications_events_hide_site', '', 'rlist', '', '', ''),
   (2, 'bx_notifications_events_hide_email', '', 'rlist', '', '', ''),
-  (3, 'bx_notifications_events_hide_push', '3', 'rlist', '', '', '');
+  (3, 'bx_notifications_events_hide_push', '3', 'rlist', '', '', ''),
+  -- The site's default language, by its name. The importer doesn't set
+  -- una-rs's; its report says that they differ.
+  (4, 'lang_default', 'ru', 'select', '', '', '');
 
 -- Members' own answers (`active` is theirs here; `user_id` is a profile).
 -- UNA's settings page writes a row per setting, with its default, for

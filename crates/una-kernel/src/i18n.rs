@@ -12,6 +12,26 @@
 //! change and the listener reads it again (`listener`), so lookups never
 //! touch the database and every path that writes the table reaches every
 //! server.
+//!
+//! Which languages the site has is data too (`languages`): the locales the
+//! built-in catalogs have and the rows of `i18n_languages`, which add a
+//! language no catalog ships, rename one or switch one off. A language is
+//! *known* when it is one of them, and *served* when it is known and not
+//! switched off. Any known language can be worded, so one is made ready
+//! before it goes public; only served ones are shown, and text for a
+//! person is worded in the served language their own resolves to
+//! ([`I18n::wording_locale`]). The English built-in messages are the last
+//! fallback of every lookup.
+//!
+//! Admins word every key (`keys`): the built-in ones, and keys of their own
+//! under `custom.`, which no module may define. A module that words keys
+//! through an API of its own (labels of custom profile fields) declares
+//! their prefixes. A stored message that is none of these, or is of a
+//! locale the site doesn't know, is an *orphan*: no lookup answers it, no
+//! catalog carries it, and an admin can delete it.
+
+mod keys;
+mod languages;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -24,7 +44,23 @@ use sqlx::PgConnection;
 use una_core::FieldError;
 use una_db::Db;
 
+pub use keys::{
+    CheckedImport, ImportOutcome, KeyFilter, KeyState, MessageKey, ModuleKeys, import_messages,
+};
+pub use languages::{
+    Direction, Language, LanguageChange, MAX_LANGUAGES, MAX_POSITION, MAX_TITLE_CHARS,
+    add_language, check_title, default_direction, default_title, remove_language, save_language,
+};
+
 pub const DEFAULT_LOCALE: &str = "en";
+
+/// The prefix of the keys a site makes up (titles and labels of the pages,
+/// menus and blocks it composes). No module defines a key under it.
+pub const CUSTOM_PREFIX: &str = "custom.";
+/// The module custom keys are listed under.
+pub const CUSTOM_MODULE: &str = "custom";
+/// Custom keys one locale may have.
+pub const MAX_CUSTOM_KEYS: usize = 2_000;
 
 /// Longest override, in characters. The longest built-in message (an
 /// email's body) is well under it.
@@ -34,14 +70,31 @@ pub const MAX_KEY_LEN: usize = 200;
 /// Longest argument name, in bytes.
 const MAX_ARGUMENT_LEN: usize = 64;
 
-type Catalogs = HashMap<String, Arc<HashMap<String, String>>>;
+/// An override as servers keep it.
+#[derive(Debug, Clone)]
+struct Stored {
+    message: String,
+    source: MessageSource,
+    updated_at: DateTime<Utc>,
+}
+
+type Catalogs = HashMap<String, Arc<HashMap<String, Stored>>>;
 
 #[derive(Debug, Default)]
 pub struct I18n {
     default_locale: String,
     builtin: HashMap<String, HashMap<String, String>>,
+    /// The module whose catalog declares each built-in key.
+    key_modules: HashMap<String, &'static str>,
+    /// `(module, prefix)`: keys a module words through an API of its own.
+    label_prefixes: Vec<(&'static str, &'static str)>,
+    /// The English catalog's keys, sorted: every key the code looks up.
+    english_keys: Vec<String>,
     /// The site's overrides by locale, as `i18n_messages` has them.
     overrides: ArcSwap<Catalogs>,
+    /// Every language the site has, served or not, in the order they are
+    /// listed: the catalogs' and `i18n_languages`' together.
+    languages: ArcSwap<Vec<Language>>,
     /// Held from a reload's read to its store, so a reload that read the
     /// table earlier can't replace what a later one stored.
     reloading: tokio::sync::Mutex<()>,
@@ -76,27 +129,121 @@ impl MessageSource {
 }
 
 impl I18n {
+    /// Builds the catalogs from `(module, locale, json)` as modules
+    /// registered them. Refuses a key defined twice in a locale, a key under
+    /// `custom.` (the site's own), and a catalog in another language with a
+    /// key English lacks or an argument the English message doesn't take:
+    /// the code looks up the English keys and passes their arguments, so
+    /// either would never be shown or be shown as written.
     pub(crate) fn new(
         default_locale: &str,
-        sources: &[(&'static str, &'static str)],
+        sources: &[(&'static str, &'static str, &'static str)],
     ) -> anyhow::Result<Self> {
+        let default_locale = normalize(default_locale);
         let mut builtin: HashMap<String, HashMap<String, String>> = HashMap::new();
-        for (locale, json) in sources {
-            let messages: HashMap<String, String> = serde_json::from_str(json)
-                .with_context(|| format!("invalid translations for locale `{locale}`"))?;
-            let catalog = builtin.entry(normalize(locale)).or_default();
+        let mut key_modules: HashMap<String, &'static str> = HashMap::new();
+        for (module, locale, json) in sources {
+            let messages: HashMap<String, String> =
+                serde_json::from_str(json).with_context(|| {
+                    format!("invalid translations for locale `{locale}` in module `{module}`")
+                })?;
+            let locale = normalize(locale);
+            let catalog = builtin.entry(locale.clone()).or_default();
             for (key, message) in messages {
+                if key.starts_with(CUSTOM_PREFIX) {
+                    bail!(
+                        "module `{module}` defines message key `{key}`: keys under `{CUSTOM_PREFIX}` are the site's own"
+                    );
+                }
                 if catalog.contains_key(&key) {
                     bail!("message key `{key}` is defined twice for locale `{locale}`");
+                }
+                if locale == default_locale || !key_modules.contains_key(&key) {
+                    key_modules.insert(key.clone(), module);
                 }
                 catalog.insert(key, message);
             }
         }
-        Ok(Self {
-            default_locale: normalize(default_locale),
+        let english = builtin.get(&default_locale);
+        for (locale, catalog) in builtin.iter().filter(|(l, _)| **l != default_locale) {
+            let mut keys: Vec<&String> = catalog.keys().collect();
+            keys.sort();
+            for key in keys {
+                let Some(reference) = english.and_then(|c| c.get(key)) else {
+                    bail!(
+                        "the `{locale}` catalog of module `{}` has message key `{key}`, which the `{default_locale}` catalogs lack",
+                        key_modules.get(key).copied().unwrap_or("?"),
+                    );
+                };
+                let known = argument_names(reference);
+                if let Some(unknown) = argument_names(&catalog[key])
+                    .into_iter()
+                    .find(|a| !known.contains(a))
+                {
+                    bail!(
+                        "the `{locale}` message for `{key}` names `{{{unknown}}}`, which the `{default_locale}` message doesn't take"
+                    );
+                }
+            }
+        }
+        let mut english_keys: Vec<String> = english
+            .map(|c| c.keys().cloned().collect())
+            .unwrap_or_default();
+        english_keys.sort();
+        let i18n = Self {
+            default_locale,
             builtin,
+            key_modules,
+            english_keys,
             ..Self::default()
-        })
+        };
+        i18n.languages
+            .store(Arc::new(i18n.languages_of(HashMap::new())));
+        Ok(i18n)
+    }
+
+    /// The prefixes of keys modules word through their own APIs
+    /// (`Registrar::labels`), as `(module, prefix)`.
+    pub(crate) fn with_labels(mut self, prefixes: Vec<(&'static str, &'static str)>) -> Self {
+        self.label_prefixes = prefixes;
+        self
+    }
+
+    /// What `key` is to the site's wording.
+    pub fn key_kind(&self, key: &str) -> KeyKind {
+        if let Some(module) = self.key_modules.get(key) {
+            KeyKind::Builtin(module)
+        } else if is_custom_key(key) {
+            KeyKind::Custom
+        } else if let Some((module, _)) = self
+            .label_prefixes
+            .iter()
+            .find(|(_, prefix)| key.len() > prefix.len() && key.starts_with(prefix))
+        {
+            KeyKind::Label(module)
+        } else {
+            KeyKind::Unknown
+        }
+    }
+
+    /// Whether a message stored for `locale` (normalized) and `key` is an
+    /// orphan: of a locale the site doesn't know, or of a key that is
+    /// neither built in, nor the site's own, nor a label a module words.
+    pub fn is_orphan(&self, locale: &str, key: &str) -> bool {
+        !self.knows(locale) || self.key_kind(key) == KeyKind::Unknown
+    }
+
+    /// The overrides of `locale` that lookups answer: none of a locale
+    /// the site doesn't know.
+    fn worded<'a>(
+        &self,
+        overrides: &'a Catalogs,
+        locale: &str,
+    ) -> Option<&'a HashMap<String, Stored>> {
+        overrides
+            .get(locale)
+            .filter(|_| self.knows(locale))
+            .map(|c| &**c)
     }
 
     pub fn translate(&self, locale: &str, key: &str, args: &[(&str, &str)]) -> String {
@@ -105,16 +252,17 @@ impl I18n {
         let template = self
             .fallbacks(&locale)
             .find_map(|l| {
-                overrides
-                    .get(l)
+                self.worded(&overrides, l)
                     .and_then(|c| c.get(key))
+                    .map(|s| &s.message)
                     .or_else(|| self.builtin.get(l).and_then(|c| c.get(key)))
             })
             .map_or(key, String::as_str);
         interpolate(template, args)
     }
 
-    /// Every message for `locale`, with fallbacks and overrides filled in.
+    /// Every message for `locale`, with fallbacks and overrides filled in:
+    /// what a client is served. Orphans are left out.
     pub fn catalog(&self, locale: &str) -> BTreeMap<String, String> {
         let locale = normalize(locale);
         let overrides = self.overrides.load();
@@ -124,8 +272,13 @@ impl I18n {
             if let Some(catalog) = self.builtin.get(*l) {
                 merged.extend(catalog.iter().map(|(k, v)| (k.clone(), v.clone())));
             }
-            if let Some(catalog) = overrides.get(*l) {
-                merged.extend(catalog.iter().map(|(k, v)| (k.clone(), v.clone())));
+            if let Some(catalog) = self.worded(&overrides, l) {
+                merged.extend(
+                    catalog
+                        .iter()
+                        .filter(|(k, _)| self.key_kind(k) != KeyKind::Unknown)
+                        .map(|(k, v)| (k.clone(), v.message.clone())),
+                );
             }
         }
         merged
@@ -138,9 +291,9 @@ impl I18n {
         let locale = normalize(locale);
         let overrides = self.overrides.load();
         self.fallbacks(&locale).find_map(|l| {
-            overrides
-                .get(l)
+            self.worded(&overrides, l)
                 .and_then(|c| c.get(key))
+                .map(|s| &s.message)
                 .or_else(|| self.builtin.get(l).and_then(|c| c.get(key)))
                 .cloned()
         })
@@ -148,9 +301,11 @@ impl I18n {
 
     /// Checks an override of a label its caller vouches for, such as a
     /// custom profile field's, which no built-in catalog need define: the
-    /// locale is one the site serves, and the message is 1 to `max_chars`
-    /// characters with every `{` doubled (a label takes no arguments).
-    /// Answers the locale as it's stored; problems are under `path`.
+    /// locale is one of the site's languages, served or not, and the
+    /// message is 1 to `max_chars` characters, none a control character
+    /// but a line break or a tab, with every `{` doubled (a label takes
+    /// no arguments). Answers the locale as it's stored; problems are
+    /// under `path`.
     pub fn check_label(
         &self,
         path: &str,
@@ -164,15 +319,14 @@ impl I18n {
                 "invalid_locale",
                 "A BCP 47 language tag, for example `en` or `pt-BR`.".to_owned(),
             ))
-        } else if !self.has_locale(&normalized) {
-            Some((
-                "unserved_locale",
-                "The site has no messages in that language.".to_owned(),
-            ))
+        } else if !self.knows(&normalized) {
+            Some(("unserved_locale", NOT_A_LANGUAGE.to_owned()))
         } else if message.trim().is_empty() {
             Some(("required", "Write the text.".to_owned()))
         } else if message.chars().count() > max_chars.min(MAX_MESSAGE_CHARS) {
             Some(("too_long", format!("At most {max_chars} characters.")))
+        } else if has_control_characters(message) {
+            Some(("invalid_characters", NO_CONTROL_CHARACTERS.to_owned()))
         } else if !arguments(message).is_some_and(|used| used.is_empty()) {
             Some((
                 "invalid_placeholder",
@@ -196,51 +350,61 @@ impl I18n {
             .map(String::as_str)
     }
 
-    /// The locales the site serves: the catalogs' default one and every
-    /// locale a built-in catalog has, sorted, with `first` (the site's own
-    /// default language, `site.default_locale`) at the front when it is one
-    /// of them, else the catalogs' default. Only the built-in catalogs
-    /// count, as in [`I18n::has_locale`].
-    pub fn locales(&self, first: &str) -> Vec<String> {
-        let mut locales: Vec<String> = self
-            .builtin
-            .keys()
-            .filter(|l| **l != self.default_locale)
-            .cloned()
-            .collect();
-        locales.sort();
-        locales.insert(0, self.default_locale.clone());
-        let first = normalize(first);
-        if let Some(at) = locales.iter().position(|l| *l == first) {
-            let first = locales.remove(at);
-            locales.insert(0, first);
-        }
-        locales
+    /// The message the binary ships for `key` in exactly `locale`
+    /// (normalized), without fallbacks.
+    pub fn own_builtin_message(&self, locale: &str, key: &str) -> Option<&str> {
+        self.builtin
+            .get(locale)
+            .and_then(|c| c.get(key))
+            .map(String::as_str)
     }
 
-    /// Whether `locale` or its language has messages of its own. Only the
-    /// built-in catalogs count: a site doesn't add languages yet.
-    pub fn has_locale(&self, locale: &str) -> bool {
-        let locale = normalize(locale);
-        let language = locale.split('-').next().unwrap_or(&locale);
-        language == self.default_locale
-            || self.builtin.contains_key(&locale)
-            || self.builtin.contains_key(language)
+    /// Whether a built-in catalog defines `key`.
+    pub fn is_builtin_key(&self, key: &str) -> bool {
+        self.key_modules.contains_key(key)
+    }
+
+    /// Whether `key` is one the site's wording may set: a built-in key, or
+    /// one of the site's own under `custom.`. A label a module words
+    /// belongs to that module's API; anything else is an orphan.
+    pub fn is_editable_key(&self, key: &str) -> bool {
+        matches!(self.key_kind(key), KeyKind::Builtin(_) | KeyKind::Custom)
+    }
+
+    /// How many custom keys `locale` words.
+    pub fn custom_keys(&self, locale: &str) -> usize {
+        self.overrides
+            .load()
+            .get(&normalize(locale))
+            .map_or(0, |c| c.keys().filter(|k| is_custom_key(k)).count())
+    }
+
+    /// Whether `locale` has an override of `key`.
+    pub fn has_override(&self, locale: &str, key: &str) -> bool {
+        self.overrides
+            .load()
+            .get(&normalize(locale))
+            .is_some_and(|c| c.contains_key(key))
     }
 
     /// Checks an override of `key` in `locale` before it is stored, and
     /// answers the locale as it's stored.
     ///
-    /// - The locale is well formed and one the site serves.
-    /// - The key is one a built-in catalog defines: an override of a key
-    ///   nothing looks up would never be shown, and a typo in the key
-    ///   would go unnoticed. Labels that admins make up (custom profile
-    ///   fields) will come with the definitions that use them, which can
-    ///   then vouch for their keys.
+    /// - The locale is well formed and exactly one of the site's
+    ///   languages, served or not: a language is worded before it goes
+    ///   public, and English, the last fallback, even while switched off.
+    ///   A region that isn't a language of its own (`en-gb` beside `en`)
+    ///   is not: anyone could make up as many as they liked.
+    /// - The key is one a built-in catalog defines, or one of the site's
+    ///   own under `custom.`: an override of any other key would never be
+    ///   shown, and a typo in the key would go unnoticed. Labels another
+    ///   API makes up (custom profile fields) are vouched for by it
+    ///   ([`I18n::check_label`]) and aren't set here.
     /// - The message is 1 to [`MAX_MESSAGE_CHARS`] characters, every `{`
     ///   opens an argument `{name}` or is doubled, and it names only
     ///   arguments the built-in message takes: the code passes those, and
-    ///   any other would be shown as written.
+    ///   any other would be shown as written. A custom key takes none.
+    ///   No control character but a line break or a tab.
     pub fn check_override(
         &self,
         locale: &str,
@@ -248,31 +412,65 @@ impl I18n {
         message: &str,
     ) -> Result<String, Vec<FieldError>> {
         let mut errors = Vec::new();
+        let normalized = match self.check_locale(locale) {
+            Ok(normalized) => normalized,
+            Err(e) => {
+                errors.push(e);
+                String::new()
+            }
+        };
+        errors.extend(self.check_message(key, message));
+        if errors.is_empty() {
+            Ok(normalized)
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// A locale an override may be stored for, normalized: well formed and
+    /// exactly one of the site's languages, served or not.
+    pub fn check_locale(&self, locale: &str) -> Result<String, FieldError> {
         let normalized = normalize(locale);
         if !well_formed_locale(&normalized) {
-            errors.push(FieldError::new(
+            Err(FieldError::new(
                 "locale",
                 "invalid_locale",
                 "A BCP 47 language tag, for example `en` or `pt-BR`.",
-            ));
-        } else if !self.has_locale(&normalized) {
-            errors.push(FieldError::new(
-                "locale",
-                "unserved_locale",
-                "The site has no messages in that language.",
-            ));
+            ))
+        } else if !self.knows(&normalized) {
+            Err(FieldError::new("locale", "unserved_locale", NOT_A_LANGUAGE))
+        } else {
+            Ok(normalized)
         }
-        let builtin: Vec<&str> = self
-            .builtin
-            .values()
-            .filter_map(|c| c.get(key).map(String::as_str))
-            .collect();
-        if key.len() > MAX_KEY_LEN || builtin.is_empty() {
-            errors.push(FieldError::new(
-                "key",
-                "unknown_key",
-                "No catalog defines that message key.",
-            ));
+    }
+
+    /// What's wrong with `message` as the site's wording of `key`, in any
+    /// locale: the checks of [`I18n::check_override`] but the locale's.
+    pub fn check_message(&self, key: &str, message: &str) -> Vec<FieldError> {
+        let mut errors = Vec::new();
+        let builtin: Vec<&str> = if key.len() > MAX_KEY_LEN {
+            Vec::new()
+        } else {
+            self.builtin
+                .values()
+                .filter_map(|c| c.get(key).map(String::as_str))
+                .collect()
+        };
+        let custom = builtin.is_empty() && is_custom_key(key);
+        if builtin.is_empty() && !custom {
+            errors.push(if key.starts_with(CUSTOM_PREFIX) {
+                FieldError::new(
+                    "key",
+                    "invalid_key",
+                    "A custom key is `custom.` and 1 to 193 of letters, digits, `_`, `.` and `-`.",
+                )
+            } else {
+                FieldError::new(
+                    "key",
+                    "unknown_key",
+                    "No catalog defines that message key; the site's own keys start with `custom.`.",
+                )
+            });
         }
         let chars = message.chars().count();
         if message.trim().is_empty() {
@@ -287,12 +485,23 @@ impl I18n {
                 "too_long",
                 "At most 10000 characters.",
             ));
+        } else if has_control_characters(message) {
+            errors.push(FieldError::new(
+                "message",
+                "invalid_characters",
+                NO_CONTROL_CHARACTERS,
+            ));
         } else {
             match arguments(message) {
                 None => errors.push(FieldError::new(
                     "message",
                     "invalid_placeholder",
                     "Write an argument as `{name}` and a literal brace as `{{`.",
+                )),
+                Some(used) if custom && !used.is_empty() => errors.push(FieldError::new(
+                    "message",
+                    "invalid_placeholder",
+                    "A custom message takes no arguments: write a literal brace as `{{`.",
                 )),
                 Some(used) if !builtin.is_empty() => {
                     let known: BTreeSet<&str> =
@@ -319,26 +528,27 @@ impl I18n {
                 Some(_) => {}
             }
         }
-        if errors.is_empty() {
-            Ok(normalized)
-        } else {
-            Err(errors)
-        }
+        errors
     }
 
     /// Replaces the overrides with what `i18n_messages` holds.
     pub(crate) async fn reload_all(&self, db: &Db) -> anyhow::Result<()> {
         let _held = self.reloading.lock().await;
         // From the primary: a replica may not have the change announced.
-        let rows = sqlx::query!("SELECT locale, key, message FROM i18n_messages")
-            .fetch_all(db.rw())
-            .await?;
-        let mut by_locale: HashMap<String, HashMap<String, String>> = HashMap::new();
+        let rows =
+            sqlx::query!("SELECT locale, key, message, source, updated_at FROM i18n_messages")
+                .fetch_all(db.rw())
+                .await?;
+        let mut by_locale: HashMap<String, HashMap<String, Stored>> = HashMap::new();
         for row in rows {
-            by_locale
-                .entry(row.locale)
-                .or_default()
-                .insert(row.key, row.message);
+            by_locale.entry(row.locale).or_default().insert(
+                row.key,
+                Stored {
+                    message: row.message,
+                    source: MessageSource::from_column(&row.source),
+                    updated_at: row.updated_at,
+                },
+            );
         }
         let catalogs = by_locale
             .into_iter()
@@ -351,8 +561,8 @@ impl I18n {
     /// Reads one override again, after a change to it was announced.
     pub(crate) async fn reload_one(&self, db: &Db, locale: &str, key: &str) -> anyhow::Result<()> {
         let _held = self.reloading.lock().await;
-        let message = sqlx::query_scalar!(
-            "SELECT message FROM i18n_messages WHERE locale = $1 AND key = $2",
+        let stored = sqlx::query!(
+            "SELECT message, source, updated_at FROM i18n_messages WHERE locale = $1 AND key = $2",
             locale,
             key,
         )
@@ -364,9 +574,16 @@ impl I18n {
             .get(locale)
             .map(|c| HashMap::clone(c))
             .unwrap_or_default();
-        match message {
-            Some(message) => {
-                messages.insert(key.to_owned(), message);
+        match stored {
+            Some(row) => {
+                messages.insert(
+                    key.to_owned(),
+                    Stored {
+                        message: row.message,
+                        source: MessageSource::from_column(&row.source),
+                        updated_at: row.updated_at,
+                    },
+                );
             }
             None => {
                 messages.remove(key);
@@ -449,6 +666,64 @@ pub async fn remove_message(
     Ok(removed.rows_affected() > 0)
 }
 
+const NOT_A_LANGUAGE: &str = "The site has no such language.";
+const NO_CONTROL_CHARACTERS: &str = "No control characters but line breaks and tabs.";
+
+/// What a key is to the site's wording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyKind {
+    /// A built-in catalog of this module defines it.
+    Builtin(&'static str),
+    /// One of the site's own, under `custom.`.
+    Custom,
+    /// A label this module words through its own API
+    /// (`Registrar::labels`), which no catalog defines.
+    Label(&'static str),
+    /// None of them: a message stored for it is an orphan.
+    Unknown,
+}
+
+/// Whether `text` has a control character other than a line break or a
+/// tab: a NUL the database refuses, or what a terminal or a mail client
+/// might act on.
+pub fn has_control_characters(text: &str) -> bool {
+    text.chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\t')
+}
+
+/// What's wrong with the arguments a stored `message` of `key` names, if
+/// anything: the checks of [`I18n::check_message`] on them.
+fn stale_arguments(i18n: &I18n, key: &str, message: &str) -> bool {
+    let Some(used) = arguments(message) else {
+        return true;
+    };
+    match i18n.key_kind(key) {
+        KeyKind::Builtin(_) => {
+            let known: BTreeSet<&str> = i18n
+                .builtin
+                .values()
+                .filter_map(|c| c.get(key))
+                .flat_map(|m| argument_names(m))
+                .collect();
+            used.iter().any(|a| !known.contains(a))
+        }
+        KeyKind::Custom | KeyKind::Label(_) => !used.is_empty(),
+        KeyKind::Unknown => false,
+    }
+}
+
+/// Whether `key` is shaped as one of the site's own: `custom.` and a name
+/// of the characters `i18n_messages` stores.
+pub fn is_custom_key(key: &str) -> bool {
+    key.len() <= MAX_KEY_LEN
+        && key.strip_prefix(CUSTOM_PREFIX).is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+        })
+}
+
 /// Lower case with `-` between subtags, as catalogs are looked up.
 pub fn normalize(locale: &str) -> String {
     locale.trim().replace('_', "-").to_ascii_lowercase()
@@ -456,7 +731,7 @@ pub fn normalize(locale: &str) -> String {
 
 /// A normalized tag as `i18n_messages` stores one: a language of 2 or 3
 /// letters and up to four subtags of 1 to 8 letters and digits.
-fn well_formed_locale(locale: &str) -> bool {
+pub fn well_formed_locale(locale: &str) -> bool {
     let mut subtags = locale.split('-');
     let language = subtags.next().unwrap_or_default();
     (2..=3).contains(&language.len())
@@ -560,23 +835,57 @@ mod tests {
         I18n::new(
             "en",
             &[
-                ("en", r#"{"greet": "Hello, {name}!", "only_en": "English", "braces": "{{literal}} {missing}"}"#),
-                ("de", r#"{"greet": "Hallo, {name}!"}"#),
-                ("de-AT", r#"{"greet": "Servus, {name}!"}"#),
+                (
+                    "greeter",
+                    "en",
+                    r#"{"greet": "Hello, {name}!", "only_en": "English"}"#,
+                ),
+                ("braces", "en", r#"{"braces": "{{literal}} {missing}"}"#),
+                ("greeter", "de", r#"{"greet": "Hallo, {name}!"}"#),
+                ("greeter", "de-AT", r#"{"greet": "Servus, {name}!"}"#),
             ],
         )
         .unwrap()
     }
 
+    fn stored(message: &str) -> Stored {
+        Stored {
+            message: message.to_owned(),
+            source: MessageSource::Admin,
+            updated_at: DateTime::UNIX_EPOCH,
+        }
+    }
+
+    /// `i18n` with `rows` as if read from `i18n_languages`:
+    /// `(locale, enabled, position)`.
+    fn with_languages(i18n: I18n, rows: &[(&str, bool, i32)]) -> I18n {
+        let rows = rows
+            .iter()
+            .map(|(locale, enabled, position)| {
+                (
+                    (*locale).to_owned(),
+                    languages::LanguageRow::new(
+                        &languages::default_title(locale),
+                        languages::default_direction(locale),
+                        *enabled,
+                        *position,
+                    ),
+                )
+            })
+            .collect();
+        i18n.languages.store(Arc::new(i18n.languages_of(rows)));
+        i18n
+    }
+
     /// `i18n()` with `overrides` as if loaded from the table.
     fn overridden(overrides: &[(&str, &str, &str)]) -> I18n {
         let i18n = i18n();
-        let mut catalogs: HashMap<String, HashMap<String, String>> = HashMap::new();
+        let mut catalogs: HashMap<String, HashMap<String, Stored>> = HashMap::new();
         for (locale, key, message) in overrides {
             catalogs
                 .entry((*locale).to_owned())
                 .or_default()
-                .insert((*key).to_owned(), (*message).to_owned());
+                .insert((*key).to_owned(), stored(message));
         }
         i18n.overrides.store(Arc::new(
             catalogs
@@ -665,7 +974,7 @@ mod tests {
     fn locales_list_the_default_first() {
         assert_eq!(i18n().locales("en"), ["en", "de", "de-at"]);
         assert_eq!(
-            I18n::new("en", &[("en", "{}")]).unwrap().locales("en"),
+            I18n::new("en", &[("m", "en", "{}")]).unwrap().locales("en"),
             ["en"]
         );
     }
@@ -680,7 +989,13 @@ mod tests {
 
     #[test]
     fn duplicate_keys_are_rejected() {
-        assert!(I18n::new("en", &[("en", r#"{"a": "1"}"#), ("en", r#"{"a": "2"}"#)]).is_err());
+        assert!(
+            I18n::new(
+                "en",
+                &[("a", "en", r#"{"a": "1"}"#), ("b", "en", r#"{"a": "2"}"#)]
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -723,10 +1038,25 @@ mod tests {
             i18n.check_override("de_AT", "greet", "Hi {name} {{x}}"),
             Ok("de-at".into())
         );
+        // A region that isn't a language of the site's isn't worded: any
+        // number of them could be made up.
         assert_eq!(
-            i18n.check_override("EN-gb", "only_en", "British"),
-            Ok("en-gb".into())
+            codes("EN-gb", "only_en", "British"),
+            one("locale", "unserved_locale")
         );
+        assert_eq!(
+            codes("de-CH", "greet", "Grüezi"),
+            one("locale", "unserved_locale")
+        );
+        // No control characters but line breaks and tabs.
+        assert!(i18n.check_override("en", "greet", "Hi\n\t{name}").is_ok());
+        for bad in ["Hi\0", "Hi\u{1b}[31m", "Hi\r\n", "Hi\u{7f}", "Hi\u{85}"] {
+            assert_eq!(
+                codes("en", "greet", bad),
+                one("message", "invalid_characters"),
+                "{bad:?}"
+            );
+        }
         assert_eq!(
             codes("fr", "greet", "Salut"),
             one("locale", "unserved_locale")
@@ -767,6 +1097,719 @@ mod tests {
         );
         // Dropping an argument is fine, and so is a lone `}`.
         assert!(i18n.check_override("en", "greet", "Hello } there").is_ok());
+    }
+
+    /// The catalogs' locales are served as they are; a row adds a language
+    /// no catalog has, switches one off or moves it.
+    #[test]
+    fn the_served_languages_are_the_catalogs_and_the_rows() {
+        // Built-in only.
+        let i18n = i18n();
+        assert_eq!(i18n.locales("en"), ["en", "de", "de-at"]);
+        assert!(i18n.has_locale("de-CH") && !i18n.has_locale("fr"));
+        assert_eq!(i18n.resolve("de_AT").as_deref(), Some("de-at"));
+        assert_eq!(i18n.resolve("de-CH").as_deref(), Some("de"));
+        assert_eq!(i18n.resolve("fr-CA"), None);
+        let german = i18n.language("de").unwrap();
+        assert_eq!(
+            (
+                german.title.as_str(),
+                german.direction,
+                german.builtin,
+                german.stored
+            ),
+            ("Deutsch", Direction::Ltr, true, false)
+        );
+
+        // A row adds one, after the others by its position.
+        let i18n = with_languages(i18n, &[("ar", true, 3), ("fr", true, 2)]);
+        assert_eq!(i18n.locales("en"), ["en", "de", "de-at", "fr", "ar"]);
+        assert!(i18n.has_locale("fr-CA") && i18n.serves("ar") && !i18n.serves("fr-ca"));
+        assert_eq!(i18n.resolve("fr-CA").as_deref(), Some("fr"));
+        assert_eq!(i18n.direction("ar-EG"), Direction::Rtl);
+        assert_eq!(i18n.direction("fr"), Direction::Ltr);
+        let arabic = i18n.language("AR").unwrap();
+        assert!(!arabic.builtin && arabic.stored && arabic.enabled);
+        assert_eq!(
+            i18n.check_override("fr", "greet", "Salut, {name} !"),
+            Ok("fr".into())
+        );
+        assert_eq!(i18n.check_label("l", "ar", "مدينة", 20), Ok("ar".into()));
+        // The site's default first, whichever it is.
+        assert_eq!(i18n.locales("fr"), ["fr", "en", "de", "de-at", "ar"]);
+        assert_eq!(i18n.site_default("FR"), "fr");
+
+        // A row switches a built-in one off: it is known and not served.
+        // Its regions go with it unless they are languages of their own.
+        let i18n = with_languages(i18n, &[("de", false, 0), ("fr", true, 0)]);
+        assert_eq!(i18n.locales("en"), ["en", "de-at", "fr"]);
+        assert_eq!(i18n.known_locales("en"), ["en", "de", "de-at", "fr"]);
+        assert!(!i18n.has_locale("de") && !i18n.has_locale("de-CH") && i18n.has_locale("de-AT"));
+        assert!(i18n.knows("de") && !i18n.serves("de") && !i18n.knows("de-ch"));
+        // Known is enough to word it: a language is made ready first.
+        assert_eq!(i18n.check_override("de", "greet", "Hallo"), Ok("de".into()));
+        assert_eq!(i18n.check_label("l", "de", "Stadt", 20), Ok("de".into()));
+        assert_eq!(
+            i18n.check_label("l", "de-CH", "Stadt", 20)
+                .unwrap_err()
+                .remove(0)
+                .code,
+            "unserved_locale"
+        );
+        let german = i18n.language("de").unwrap();
+        assert!(german.builtin && german.stored && !german.enabled);
+        assert_eq!(i18n.languages().len(), 4, "listed, served or not");
+
+        // Someone whose language it is is worded in the default: the
+        // served language their tag resolves to, else the site's.
+        assert_eq!(i18n.wording_locale("de", "fr"), "fr");
+        assert_eq!(i18n.wording_locale("de-CH", "en"), "en");
+        assert_eq!(i18n.wording_locale("de_AT", "en"), "de-at");
+        assert_eq!(i18n.wording_locale("fr-CA", "en"), "fr");
+        assert_eq!(i18n.wording_locale("EN-us", "fr"), "en");
+        assert_eq!(i18n.wording_locale("not a locale", "fr"), "fr");
+        assert_eq!(i18n.wording_locale("", "pt"), "en");
+        assert_eq!(i18n.resolve("en-"), None, "malformed");
+        assert_eq!(i18n.resolve(&format!("en-{}", "z".repeat(40))), None);
+
+        // A default the site doesn't serve is English's place.
+        assert_eq!(i18n.site_default("de"), "en");
+        assert_eq!(i18n.locales("de"), ["en", "de-at", "fr"]);
+        assert_eq!(i18n.locales("pt"), ["en", "de-at", "fr"]);
+        // English itself may be switched off where another is the default,
+        // and is still worded and still the last fallback.
+        let i18n = with_languages(i18n, &[("en", false, 0), ("fr", true, 0)]);
+        assert_eq!(i18n.locales("fr"), ["fr", "de", "de-at"]);
+        assert!(!i18n.has_locale("en-GB") && i18n.knows("en"));
+        assert_eq!(
+            i18n.check_override("en", "greet", "Hi, {name}"),
+            Ok("en".into())
+        );
+        assert_eq!(
+            i18n.translate("fr", "only_en", &[]),
+            "English",
+            "still the last fallback"
+        );
+        // With neither the configured default nor English served, the
+        // default is the first language that is: always one of them.
+        assert_eq!(i18n.site_default("en"), "de");
+        assert_eq!(i18n.site_default("pt"), "de");
+        assert_eq!(i18n.locales("en"), ["de", "de-at", "fr"]);
+        assert_eq!(i18n.wording_locale("en-US", "en"), "de");
+
+        // And with every language switched off, English is served.
+        let i18n = with_languages(
+            i18n,
+            &[("en", false, 0), ("de", false, 0), ("de-at", false, 0)],
+        );
+        assert_eq!(i18n.locales("de"), ["en"]);
+        assert_eq!(i18n.site_default("de"), "en");
+        assert!(i18n.serves("en") && i18n.language("en").unwrap().enabled);
+    }
+
+    /// A language's direction is its row's, whatever its tag says.
+    #[test]
+    fn a_row_says_how_a_language_is_written() {
+        let i18n = i18n();
+        let rows = [
+            ("he", Direction::Ltr),
+            ("de", Direction::Rtl),
+            ("ku", Direction::Rtl),
+        ]
+        .into_iter()
+        .map(|(locale, direction)| {
+            (
+                locale.to_owned(),
+                languages::LanguageRow::new(locale, direction, true, 1),
+            )
+        })
+        .collect();
+        i18n.languages.store(Arc::new(i18n.languages_of(rows)));
+        assert_eq!(i18n.direction("he"), Direction::Ltr);
+        assert_eq!(i18n.direction("he-IL"), Direction::Ltr, "its language's");
+        assert_eq!(i18n.direction("de"), Direction::Rtl);
+        assert_eq!(i18n.direction("de-CH"), Direction::Rtl);
+        // A language of its own beside it keeps its own.
+        assert_eq!(i18n.direction("de-AT"), Direction::Ltr);
+        assert_eq!(i18n.direction("ku-Latn"), Direction::Rtl);
+        assert_eq!(i18n.direction("ar"), Direction::Rtl, "no row: the tag's");
+    }
+
+    #[test]
+    fn coverage_counts_what_a_language_words_itself() {
+        let i18n = with_languages(i18n(), &[("fr", true, 1)]);
+        assert_eq!(i18n.coverage("en"), (3, 3));
+        assert_eq!(i18n.coverage("de"), (1, 3));
+        assert_eq!(i18n.coverage("fr"), (0, 3));
+        i18n.overrides.store(Arc::new(
+            [(
+                "fr".to_owned(),
+                Arc::new(
+                    [
+                        ("greet".to_owned(), stored("Salut, {name} !")),
+                        ("custom.motto".to_owned(), stored("Devise")),
+                    ]
+                    .into(),
+                ),
+            )]
+            .into(),
+        ));
+        assert_eq!(
+            i18n.coverage("fr"),
+            (1, 3),
+            "custom keys aren't the catalogs'"
+        );
+    }
+
+    /// A catalog in another language is held to the English one, and no
+    /// module takes the site's own prefix: a server refuses to start.
+    #[test]
+    fn other_languages_catalogs_are_checked_against_english() {
+        let english = ("m", "en", r#"{"greet": "Hello, {name}!", "bye": "Bye"}"#);
+        let refused = |locale: &'static str, json: &'static str| {
+            I18n::new("en", &[english, ("m", locale, json)])
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(
+            I18n::new(
+                "en",
+                &[english, ("m", "ru", r#"{"greet": "Привет, {name}!"}"#)]
+            )
+            .is_ok()
+        );
+        // Dropping an argument is fine.
+        assert!(I18n::new("en", &[english, ("m", "ru", r#"{"greet": "Привет!"}"#)]).is_ok());
+        let unknown = refused("ru", r#"{"greet": "Привет!", "hello": "Привет"}"#);
+        assert!(
+            unknown.contains("`hello`") && unknown.contains("`ru`"),
+            "{unknown}"
+        );
+        let argument = refused("ru", r#"{"greet": "Привет, {imya}!"}"#);
+        assert!(
+            argument.contains("{imya}") && argument.contains("`greet`"),
+            "{argument}"
+        );
+        assert!(refused("en-GB", r#"{"bye": "Cheerio, {name}"}"#).contains("{name}"));
+        // English may come from any module, in any order.
+        assert!(
+            I18n::new(
+                "en",
+                &[
+                    ("a", "ru", r#"{"bye": "Пока"}"#),
+                    ("b", "en", r#"{"bye": "Bye"}"#)
+                ]
+            )
+            .is_ok()
+        );
+        let custom = I18n::new("en", &[("m", "en", r#"{"custom.title": "Ours"}"#)])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            custom.contains("`custom.title`") && custom.contains("`m`"),
+            "{custom}"
+        );
+    }
+
+    #[test]
+    fn custom_keys_are_the_sites_own_and_take_no_arguments() {
+        let i18n = i18n();
+        assert_eq!(
+            i18n.check_override("de", "custom.pages.about", "Über uns"),
+            Ok("de".into())
+        );
+        assert!(i18n.is_editable_key("custom.x") && i18n.is_editable_key("greet"));
+        assert!(!i18n.is_editable_key("form.fields.hobby") && !i18n.is_editable_key("custom."));
+        let code = |key: &str, message: &str| {
+            let mut errors = i18n.check_override("en", key, message).unwrap_err();
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            let e = errors.remove(0);
+            (e.field, e.code)
+        };
+        let of = |f: &str, c: &str| (f.to_owned(), c.to_owned());
+        assert_eq!(
+            code("custom.x", "Hi {name}"),
+            of("message", "invalid_placeholder")
+        );
+        assert_eq!(
+            code("custom.x", "Open {"),
+            of("message", "invalid_placeholder")
+        );
+        assert_eq!(code("custom.x", " "), of("message", "required"));
+        assert_eq!(code("custom.", "Hi"), of("key", "invalid_key"));
+        assert_eq!(code("custom.a b", "Hi"), of("key", "invalid_key"));
+        assert_eq!(code("custom.a:b", "Hi"), of("key", "invalid_key"));
+        assert_eq!(
+            code(&format!("custom.{}", "x".repeat(194)), "Hi"),
+            of("key", "invalid_key")
+        );
+        assert!(
+            i18n.check_override("en", &format!("custom.{}", "x".repeat(193)), "Hi")
+                .is_ok()
+        );
+        assert_eq!(code("form.fields.hobby", "Hobby"), of("key", "unknown_key"));
+        assert!(i18n.check_override("en", "custom.x", "a {{b}}").is_ok());
+    }
+
+    /// `i18n()` with French added and some of the site's wording.
+    fn worded() -> I18n {
+        let i18n = with_languages(
+            i18n().with_labels(vec![("fields", "form.fields.")]),
+            &[("fr", true, 1)],
+        );
+        let mut catalogs: HashMap<String, HashMap<String, Stored>> = HashMap::new();
+        for (locale, key, message) in [
+            ("en", "custom.motto", "Fair winds"),
+            ("en", "form.fields.boat", "Boat"),
+            ("de", "only_en", "Nur Englisch"),
+            ("de", "custom.motto", "Guten Wind"),
+            ("fr", "greet", "Salut, {name} !"),
+            ("fr", "custom.promo", "Soldes"),
+        ] {
+            catalogs
+                .entry(locale.to_owned())
+                .or_default()
+                .insert(key.to_owned(), stored(message));
+        }
+        i18n.overrides.store(Arc::new(
+            catalogs
+                .into_iter()
+                .map(|(l, c)| (l, Arc::new(c)))
+                .collect(),
+        ));
+        i18n
+    }
+
+    fn listed(i18n: &I18n, locale: &str, filter: KeyFilter<'_>) -> Vec<String> {
+        i18n.keys(
+            locale,
+            &KeyFilter {
+                limit: if filter.limit == 0 { 100 } else { filter.limit },
+                ..filter
+            },
+        )
+        .into_iter()
+        .map(|k| k.key)
+        .collect()
+    }
+
+    #[test]
+    fn keys_are_listed_with_what_a_language_says() {
+        let i18n = worded();
+        let all = KeyFilter::default();
+        // Every built-in key, and every custom key and module's label
+        // whatever language words it.
+        assert_eq!(
+            listed(&i18n, "de", all),
+            [
+                "braces",
+                "custom.motto",
+                "custom.promo",
+                "form.fields.boat",
+                "greet",
+                "only_en"
+            ]
+        );
+        let german = i18n.keys("de", &KeyFilter { limit: 100, ..all });
+        let key = |name: &str| german.iter().find(|k| k.key == name).unwrap();
+        let greet = key("greet");
+        assert_eq!(
+            (
+                greet.module.as_deref(),
+                greet.arguments.as_slice(),
+                greet.english.as_deref(),
+                greet.builtin.as_deref(),
+                greet.message.as_deref(),
+                greet.source,
+                greet.editable,
+            ),
+            (
+                Some("greeter"),
+                &["name".to_owned()][..],
+                Some("Hello, {name}!"),
+                Some("Hallo, {name}!"),
+                None,
+                None,
+                true
+            )
+        );
+        let only = key("only_en");
+        assert_eq!(
+            (
+                only.builtin.as_deref(),
+                only.message.as_deref(),
+                only.source
+            ),
+            (None, Some("Nur Englisch"), Some(MessageSource::Admin))
+        );
+        assert!(only.updated_at.is_some() && only.arguments.is_empty());
+        assert_eq!(key("braces").module.as_deref(), Some("braces"));
+        let motto = key("custom.motto");
+        assert_eq!(
+            (
+                motto.module.as_deref(),
+                motto.english.as_deref(),
+                motto.message.as_deref(),
+                motto.editable
+            ),
+            (Some("custom"), Some("Fair winds"), Some("Guten Wind"), true)
+        );
+        // Worded in French alone: no English to show.
+        let promo = key("custom.promo");
+        assert_eq!(
+            (promo.english.as_deref(), promo.message.as_deref()),
+            (None, None)
+        );
+        // A module's label: listed, not this API's to set, and no orphan.
+        let boat = key("form.fields.boat");
+        assert_eq!(
+            (
+                boat.module.as_deref(),
+                boat.english.as_deref(),
+                boat.editable,
+                boat.orphaned
+            ),
+            (Some("fields"), Some("Boat"), false, false)
+        );
+        assert!(german.iter().all(|k| k.locale == "de" && !k.stale));
+
+        // What's left to translate: built-in and custom keys only.
+        let missing = KeyFilter {
+            state: KeyState::Missing,
+            ..all
+        };
+        assert_eq!(listed(&i18n, "de", missing), ["braces", "custom.promo"]);
+        assert_eq!(
+            listed(&i18n, "fr", missing),
+            ["braces", "custom.motto", "only_en"]
+        );
+        assert_eq!(listed(&i18n, "en", missing), ["custom.promo"]);
+        let overridden = KeyFilter {
+            state: KeyState::Overridden,
+            ..all
+        };
+        assert_eq!(listed(&i18n, "de", overridden), ["custom.motto", "only_en"]);
+        assert_eq!(
+            listed(&i18n, "en", overridden),
+            ["custom.motto", "form.fields.boat"]
+        );
+
+        // By module.
+        let module = |m: &'static str| KeyFilter {
+            module: Some(m),
+            ..all
+        };
+        assert_eq!(listed(&i18n, "de", module("greeter")), ["greet", "only_en"]);
+        assert_eq!(
+            listed(&i18n, "de", module("custom")),
+            ["custom.motto", "custom.promo"]
+        );
+        assert!(listed(&i18n, "de", module("nope")).is_empty());
+        let modules: Vec<(String, usize)> = i18n
+            .key_modules()
+            .into_iter()
+            .map(|m| (m.module, m.keys))
+            .collect();
+        assert_eq!(
+            modules,
+            [
+                ("braces".to_owned(), 1),
+                ("custom".to_owned(), 2),
+                ("greeter".to_owned(), 2)
+            ]
+        );
+
+        // Search: the key, the English message, the language's own
+        // built-in message and the site's wording, whatever the case.
+        let q = |q: &'static str| KeyFilter { q: Some(q), ..all };
+        assert_eq!(listed(&i18n, "de", q("ONLY")), ["only_en"]);
+        assert_eq!(listed(&i18n, "de", q("hello")), ["greet"]);
+        assert_eq!(listed(&i18n, "de", q("hallo")), ["greet"]);
+        assert_eq!(listed(&i18n, "de", q("nur eng")), ["only_en"]);
+        assert_eq!(listed(&i18n, "fr", q("SALUT")), ["greet"]);
+        assert!(
+            listed(&i18n, "fr", q("hallo")).is_empty(),
+            "German's, not French's"
+        );
+        assert_eq!(listed(&i18n, "de", q("  ")).len(), 6, "blank is no search");
+        assert_eq!(
+            listed(
+                &i18n,
+                "fr",
+                KeyFilter {
+                    q: Some("e"),
+                    state: KeyState::Missing,
+                    ..all
+                }
+            ),
+            ["braces", "only_en"]
+        );
+
+        // Pages by key, none twice.
+        let mut seen = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let page = listed(
+                &i18n,
+                "de",
+                KeyFilter {
+                    after: after.as_deref(),
+                    limit: 2,
+                    ..all
+                },
+            );
+            let Some(last) = page.last().cloned() else {
+                break;
+            };
+            seen.extend(page);
+            after = Some(last);
+        }
+        assert_eq!(seen, listed(&i18n, "de", all));
+    }
+
+    /// Stored messages nothing answers with are orphans: listed apart,
+    /// in no catalog and no lookup. And one that names an argument its
+    /// key no longer takes is flagged.
+    #[test]
+    fn orphans_and_stale_wording_are_told_apart() {
+        let i18n = with_languages(
+            i18n().with_labels(vec![("fields", "form.fields."), ("fields", "list.")]),
+            &[("fr", true, 1)],
+        );
+        let mut catalogs: HashMap<String, HashMap<String, Stored>> = HashMap::new();
+        for (locale, key, message) in [
+            // A key a release renamed, and one never anyone's.
+            ("de", "greeting.old", "Alt"),
+            ("de", "custom.", "Leer"),
+            // Fine ones beside them.
+            ("de", "only_en", "Nur Englisch"),
+            ("de", "custom.motto", "Guter Wind"),
+            ("de", "list.Boats.1", "Schaluppe"),
+            // Stale: an argument the key doesn't take, a broken one, and
+            // arguments where none are taken.
+            ("fr", "greet", "Salut, {nom} !"),
+            ("fr", "only_en", "Anglais {"),
+            ("fr", "custom.motto", "Bon vent, {name}"),
+            ("fr", "form.fields.boat", "Bateau {x}"),
+            // Locales the site doesn't know: a region and a language.
+            ("de-ch", "greet", "Grüezi, {name}!"),
+            ("pt", "custom.motto", "Bons ventos"),
+            ("pt", "form.fields.boat", "Barco"),
+        ] {
+            catalogs
+                .entry(locale.to_owned())
+                .or_default()
+                .insert(key.to_owned(), stored(message));
+        }
+        i18n.overrides.store(Arc::new(
+            catalogs
+                .into_iter()
+                .map(|(l, c)| (l, Arc::new(c)))
+                .collect(),
+        ));
+        assert!(i18n.is_orphan("de", "greeting.old") && i18n.is_orphan("de-ch", "greet"));
+        assert!(!i18n.is_orphan("de", "list.Boats.1") && !i18n.is_orphan("de", "greet"));
+        assert_eq!(i18n.key_kind("list.Boats.1"), KeyKind::Label("fields"));
+        assert_eq!(i18n.key_kind("list."), KeyKind::Unknown);
+        assert_eq!(i18n.key_kind("greet"), KeyKind::Builtin("greeter"));
+
+        let orphaned = KeyFilter {
+            state: KeyState::Orphaned,
+            ..KeyFilter::default()
+        };
+        assert_eq!(listed(&i18n, "de", orphaned), ["custom.", "greeting.old"]);
+        assert!(listed(&i18n, "fr", orphaned).is_empty());
+        // Of a locale the site doesn't know, everything stored.
+        assert_eq!(listed(&i18n, "de-ch", orphaned), ["greet"]);
+        assert_eq!(
+            listed(&i18n, "pt", orphaned),
+            ["custom.motto", "form.fields.boat"]
+        );
+        let all: Vec<(String, String)> = i18n
+            .orphans(None, 100)
+            .into_iter()
+            .map(|k| {
+                assert!(k.orphaned && !k.editable, "{k:?}");
+                (k.locale, k.key)
+            })
+            .collect();
+        let at = |l: &str, k: &str| (l.to_owned(), k.to_owned());
+        assert_eq!(
+            all,
+            [
+                at("de", "custom."),
+                at("de", "greeting.old"),
+                at("de-ch", "greet"),
+                at("pt", "custom.motto"),
+                at("pt", "form.fields.boat"),
+            ]
+        );
+        // Paged by locale and key, none twice.
+        let mut seen = Vec::new();
+        let mut after: Option<(String, String)> = None;
+        loop {
+            let page = i18n.orphans(after.as_ref().map(|(l, k)| (l.as_str(), k.as_str())), 2);
+            let Some(last) = page.last() else { break };
+            after = Some((last.locale.clone(), last.key.clone()));
+            seen.extend(page.into_iter().map(|k| (k.locale, k.key)));
+        }
+        assert_eq!(seen, all);
+
+        // A language's own listing shows its orphans, flagged, and not
+        // those of others; what's left to translate never has one.
+        let german = i18n.keys(
+            "de",
+            &KeyFilter {
+                limit: 100,
+                ..KeyFilter::default()
+            },
+        );
+        let flags: Vec<(&str, bool, bool)> = german
+            .iter()
+            .map(|k| (k.key.as_str(), k.orphaned, k.editable))
+            .collect();
+        assert_eq!(
+            flags,
+            [
+                ("braces", false, true),
+                ("custom.", true, false),
+                ("custom.motto", false, true),
+                ("form.fields.boat", false, false),
+                ("greet", false, true),
+                ("greeting.old", true, false),
+                ("list.Boats.1", false, false),
+                ("only_en", false, true),
+            ]
+        );
+        let missing = KeyFilter {
+            state: KeyState::Missing,
+            ..KeyFilter::default()
+        };
+        assert_eq!(listed(&i18n, "de", missing), ["braces"]);
+        assert_eq!(
+            i18n.key_modules().len(),
+            3,
+            "custom counts known locales' keys"
+        );
+
+        // No catalog carries an orphan, and no lookup answers one.
+        let catalog = i18n.catalog("de");
+        assert!(!catalog.contains_key("greeting.old") && !catalog.contains_key("custom."));
+        assert_eq!(catalog["custom.motto"], "Guter Wind");
+        assert_eq!(catalog["list.Boats.1"], "Schaluppe");
+        assert_eq!(i18n.catalog("de-ch")["greet"], "Hallo, {name}!", "German's");
+        assert_eq!(
+            i18n.translate("de-CH", "greet", &[("name", "Ana")]),
+            "Hallo, Ana!"
+        );
+        assert_eq!(i18n.message("pt", "custom.motto"), None);
+        assert!(!i18n.catalog("pt").contains_key("form.fields.boat"));
+        assert!(!i18n.export("de", false, "en").contains_key("greeting.old"));
+
+        // Stale wording is flagged where it is listed.
+        let french = i18n.keys(
+            "fr",
+            &KeyFilter {
+                limit: 100,
+                ..KeyFilter::default()
+            },
+        );
+        let stale: Vec<&str> = french
+            .iter()
+            .filter(|k| k.stale)
+            .map(|k| k.key.as_str())
+            .collect();
+        assert_eq!(
+            stale,
+            ["custom.motto", "form.fields.boat", "greet", "only_en"]
+        );
+        assert!(german.iter().all(|k| !k.stale));
+    }
+
+    #[test]
+    fn a_translators_file_goes_out_and_is_checked_coming_in() {
+        let i18n = worded();
+        let export = |locale: &str, missing: bool| -> Vec<(String, String)> {
+            i18n.export(locale, missing, "en").into_iter().collect()
+        };
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        // Its own messages, built in or the site's, and no other API's.
+        assert_eq!(
+            export("de", false),
+            [
+                pair("custom.motto", "Guten Wind"),
+                pair("greet", "Hallo, {name}!"),
+                pair("only_en", "Nur Englisch")
+            ]
+        );
+        // What it lacks, with the text to translate: English, or for a
+        // custom key English doesn't word, whichever language does (the
+        // default's first).
+        assert_eq!(
+            export("de", true),
+            [
+                pair("braces", "{{literal}} {missing}"),
+                pair("custom.promo", "Soldes")
+            ]
+        );
+        assert_eq!(
+            i18n.export("en", true, "fr")
+                .into_iter()
+                .collect::<Vec<_>>(),
+            [pair("custom.promo", "Soldes")]
+        );
+        assert_eq!(
+            export("FR", true),
+            [
+                pair("braces", "{{literal}} {missing}"),
+                pair("custom.motto", "Fair winds"),
+                pair("only_en", "English")
+            ]
+        );
+
+        let file = |entries: &[(&str, &str)]| -> BTreeMap<String, String> {
+            entries
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        // What says the built-in message is removed, the rest is set.
+        let entries = file(&[
+            ("greet", "Hallo, {name}!"),
+            ("only_en", "Nur auf Englisch"),
+            ("custom.new", "Neu"),
+        ]);
+        let checked = i18n.check_import("de", &entries).unwrap();
+        assert_eq!(
+            checked.set,
+            [("custom.new", "Neu"), ("only_en", "Nur auf Englisch")]
+        );
+        assert_eq!(checked.remove, ["greet"]);
+        // Every refused entry is named by its key.
+        let entries = file(&[
+            ("greet", "Hallo, {nmae}!"),
+            ("only_en", " "),
+            ("braces", "fine"),
+            ("form.fields.boat", "Boot"),
+            ("custom.x", "{y}"),
+            ("nope", "x"),
+        ]);
+        let problems: Vec<(String, String)> = i18n
+            .check_import("de", &entries)
+            .unwrap_err()
+            .into_iter()
+            .map(|e| (e.field, e.code))
+            .collect();
+        assert_eq!(
+            problems,
+            [
+                pair("custom.x", "invalid_placeholder"),
+                pair("form.fields.boat", "unknown_key"),
+                pair("greet", "unknown_argument"),
+                pair("nope", "unknown_key"),
+                pair("only_en", "required"),
+            ]
+        );
     }
 
     #[test]

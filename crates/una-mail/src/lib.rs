@@ -382,6 +382,9 @@ pub struct EmailItem {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SendEmail {
     pub to: String,
+    /// The recipient's language as stored for them (an account's
+    /// `locale`). It is sent in the served language that resolves to
+    /// (`AppState::wording_locale`), the site's default failing that.
     pub locale: String,
     pub template: String,
     pub args: BTreeMap<String, String>,
@@ -514,6 +517,10 @@ impl Job for Delivery {
             }
         }
         let mut email = self.email;
+        // In the language the site serves the recipient's in now: the tag
+        // stored for them may be a region of one (`en-US`), or a language
+        // the site has switched off or removed since.
+        email.locale = state.wording_locale(&email.locale);
         // Worded now, on every try: what it's of may have changed, or gone.
         if let Some(with) = email.compose.take() {
             let composer = state

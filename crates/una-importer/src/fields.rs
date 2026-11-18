@@ -58,7 +58,7 @@
 //!   never touches a list an admin made, and never brings back an imported
 //!   list or value an admin deleted.
 //! - **Labels.** Captions, info lines and list values in each language una-rs
-//!   serves (others are counted) become message overrides marked as the
+//!   has, served or switched off (others are counted) become message overrides marked as the
 //!   importer's. One an admin wrote is never replaced, one an admin removed
 //!   is not written again, and one the same as the built-in catalog's is not
 //!   written.
@@ -1162,7 +1162,7 @@ fn label_id(locale: &str, key: &str) -> i64 {
     i64::from_be_bytes(bytes) & i64::MAX
 }
 
-/// Captions, info lines and list values in the languages una-rs serves.
+/// Captions, info lines and list values in the languages una-rs has.
 async fn labels(
     import: &mut Import<'_>,
     inputs: &[Input],
@@ -1227,7 +1227,9 @@ async fn labels(
     }
     let state = import.state;
     let i18n = state.i18n();
-    let served = i18n.locales(&state.settings().get::<SiteSettings>().default_locale);
+    // Every language una-rs has, switched off or not: one being made
+    // ready gets its labels too.
+    let served = i18n.known_locales(&state.settings().get::<SiteSettings>().default_locale);
     let keys: Vec<String> = wanted.iter().map(|w| w.0.clone()).collect();
     let mut tx = state.db().rw().begin().await?;
     let ours = mapped(&mut tx, LABEL).await?;

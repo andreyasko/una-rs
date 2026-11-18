@@ -1,0 +1,260 @@
+//! The site's languages: UNA's `sys_localization_languages`.
+//!
+//! A language UNA has enabled becomes a row of `i18n_languages` unless
+//! una-rs has that language already (a catalog built in, or one an admin
+//! added). It runs first: accounts' languages and the labels of profile
+//! fields are then checked against what the site serves with them.
+//!
+//! - **Re-runnable.** Each imported language has an `import_ids` row with
+//!   what the importer last wrote of it (`written`). A run over an
+//!   unchanged source writes nothing. A title or direction changed in UNA
+//!   follows while the row still is what the importer wrote.
+//! - **What an admin did here stays.** A language deleted, switched off,
+//!   renamed or moved in una-rs since is left as it is, and counted. One
+//!   una-rs had already when the importer first met it is remembered as
+//!   not the importer's (an `import_ids` row with nothing `written`), so
+//!   that it isn't imported after an admin deletes it.
+//! - **Bounded and tolerant.** A site holds 50 stored languages; the rest
+//!   are counted. Two of UNA's names that are one tag here (`pt_BR` and
+//!   `pt-br`) are one language, the first; a direction UNA doesn't name
+//!   is the tag's.
+//! - **Nothing is taken away.** A language UNA switched off or dropped
+//!   after it was imported stays: deleting it would take the site's
+//!   wording in it too. It is counted, for an admin to decide.
+//!
+//! UNA's default language (`lang_default`) is not written: the report says
+//! when it differs from `site.default_locale`.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+use una_kernel::i18n::{self, Direction, Language};
+
+use crate::Import;
+use crate::source::{clip, int, missing_table, text};
+
+pub(crate) const LANGUAGE: &str = "language";
+
+/// What the importer last wrote of a language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Written {
+    locale: String,
+    title: String,
+    direction: Direction,
+}
+
+pub(crate) async fn languages(import: &mut Import<'_>) -> anyhow::Result<()> {
+    let rows = match sqlx::query(
+        "SELECT ID, Name, Title, Direction, Enabled FROM sys_localization_languages ORDER BY ID",
+    )
+    .fetch_all(&import.source)
+    .await
+    {
+        Ok(rows) => rows,
+        Err(e) if missing_table(&e) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let state = import.state;
+    let i18n = state.i18n();
+    // The step's own writes aside, nothing else changes the table during
+    // a run this process would have to hear of.
+    i18n.reload_languages(state.db()).await?;
+    let mut tx = state.db().rw().begin().await?;
+    let known: HashMap<i64, Option<Written>> = sqlx::query!(
+        "SELECT legacy_id, written FROM import_ids WHERE entity = $1",
+        LANGUAGE
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|r| {
+        (
+            r.legacy_id,
+            r.written.and_then(|w| serde_json::from_value(w).ok()),
+        )
+    })
+    .collect();
+    let stored: HashMap<String, (String, String, bool)> =
+        sqlx::query!("SELECT locale, title, direction, enabled FROM i18n_languages")
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .map(|r| (r.locale, (r.title, r.direction, r.enabled)))
+            .collect();
+    let mut rows_held = stored.len() as i64;
+    let mut last = i18n
+        .languages()
+        .iter()
+        .map(|l| l.position)
+        .max()
+        .unwrap_or(0);
+    let mut wrote = false;
+    let mut seen = HashSet::new();
+    for row in &rows {
+        let counts = import.report.counts(LANGUAGE);
+        counts.read += 1;
+        counts.source_total += 1;
+        let legacy = int(row, "ID");
+        let enabled = int(row, "Enabled") != 0;
+        let locale = i18n::normalize(&text(row, "Name"));
+        if !i18n::well_formed_locale(&locale) {
+            import.report.skip(LANGUAGE, "invalid_locale");
+            continue;
+        }
+        // Two names that are one tag here: the first is the language.
+        if !seen.insert(locale.clone()) {
+            import.report.skip(LANGUAGE, "duplicate");
+            continue;
+        }
+        let desired = Written {
+            title: i18n::check_title(&clip(text(row, "Title").trim(), i18n::MAX_TITLE_CHARS))
+                .unwrap_or_else(|| i18n::default_title(&locale)),
+            direction: match text(row, "Direction").to_ascii_lowercase().as_str() {
+                "rtl" => Direction::Rtl,
+                "ltr" => Direction::Ltr,
+                // Empty or something else: as the language is written.
+                _ => i18n::default_direction(&locale),
+            },
+            locale: locale.clone(),
+        };
+        // What una-rs makes of a language that isn't the importer's.
+        let theirs = match i18n.language(&locale) {
+            Some(language) if language.enabled => "served",
+            Some(_) => "switched_off_in_una_rs",
+            None => "removed_in_una_rs",
+        };
+        let written = match known.get(&legacy) {
+            // Not met yet.
+            None => {
+                if !enabled {
+                    import.report.skip(LANGUAGE, "disabled");
+                } else if i18n.language(&locale).is_some() {
+                    // una-rs has it, built in or an admin's: never the
+                    // importer's, also once an admin deletes it.
+                    import.report.skip(LANGUAGE, theirs);
+                    remember(&mut tx, legacy, None).await?;
+                } else if rows_held >= i18n::MAX_LANGUAGES {
+                    import.report.skip(LANGUAGE, "language_limit");
+                } else {
+                    last = (last + 1).min(i18n::MAX_POSITION);
+                    i18n::add_language(
+                        &mut tx,
+                        &Language {
+                            locale,
+                            title: desired.title.clone(),
+                            direction: desired.direction,
+                            enabled: true,
+                            position: last,
+                            builtin: false,
+                            stored: true,
+                        },
+                    )
+                    .await?;
+                    remember(&mut tx, legacy, Some(&desired)).await?;
+                    rows_held += 1;
+                    wrote = true;
+                    import.report.counts(LANGUAGE).imported += 1;
+                }
+                continue;
+            }
+            // Met when una-rs had it already.
+            Some(None) => {
+                import.report.skip(LANGUAGE, theirs);
+                continue;
+            }
+            Some(Some(written)) => written,
+        };
+        // Imported by an earlier run: the row is the importer's to change
+        // only while it is what the importer wrote.
+        match stored.get(&written.locale) {
+            None => import.report.skip(LANGUAGE, "removed_in_una_rs"),
+            Some((title, direction, on))
+                if *title != written.title || direction != written.direction.as_str() || !*on =>
+            {
+                import.report.note(LANGUAGE, "changed_in_una_rs");
+            }
+            Some(_) if !enabled => import.report.note(LANGUAGE, "disabled_in_una"),
+            Some(_) if desired == *written => {}
+            // UNA gave the tag to another language: not this row's.
+            Some(_) if desired.locale != written.locale => {
+                import.report.note(LANGUAGE, "renamed_in_una");
+            }
+            Some(_) => {
+                sqlx::query!(
+                    "UPDATE i18n_languages SET title = $2, direction = $3, updated_at = now()
+                     WHERE locale = $1",
+                    desired.locale,
+                    desired.title,
+                    desired.direction.as_str(),
+                )
+                .execute(&mut *tx)
+                .await?;
+                remember(&mut tx, legacy, Some(&desired)).await?;
+                wrote = true;
+                import.report.counts(LANGUAGE).imported += 1;
+            }
+        }
+    }
+    // Imported languages the source no longer lists stay too.
+    let listed: Vec<i64> = rows.iter().map(|r| int(r, "ID")).collect();
+    for (legacy, written) in &known {
+        if !listed.contains(legacy)
+            && written
+                .as_ref()
+                .is_some_and(|w| stored.contains_key(&w.locale))
+        {
+            import.report.note(LANGUAGE, "dropped_in_una");
+        }
+    }
+    let held = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM import_ids i
+           WHERE i.entity = $1 AND i.legacy_id = ANY($2)
+             AND EXISTS (SELECT 1 FROM i18n_languages l WHERE l.locale = i.written->>'locale')"#,
+        LANGUAGE,
+        &listed,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    import.report.counts(LANGUAGE).imported_total = held;
+    if wrote {
+        // Accounts and labels, next, ask this process what the site
+        // serves. `una import` runs no listener to hear of the rows it
+        // wrote, so they are read again here.
+        i18n.reload_languages(state.db()).await?;
+    }
+
+    // The default language is a setting of the site's, for an admin to
+    // choose; the report says when UNA's is another.
+    let default = match sqlx::query("SELECT value FROM sys_options WHERE name = 'lang_default'")
+        .fetch_optional(&import.source)
+        .await
+    {
+        Ok(row) => row.map(|r| i18n::normalize(&text(&r, "value"))),
+        Err(e) if missing_table(&e) => None,
+        Err(e) => return Err(e.into()),
+    };
+    let ours = state.site_locale();
+    import.report.default_language_differs =
+        default.filter(|d| i18n::well_formed_locale(d) && *d != ours);
+    Ok(())
+}
+
+/// Records a language of UNA's as met: with what the importer wrote of
+/// it, or nothing when una-rs had it already and it isn't the importer's.
+async fn remember(
+    conn: &mut sqlx::PgConnection,
+    legacy: i64,
+    written: Option<&Written>,
+) -> anyhow::Result<()> {
+    sqlx::query!(
+        "INSERT INTO import_ids (entity, legacy_id, id, imported_at, written) VALUES ($1, $2, 0, now(), $3)
+         ON CONFLICT (entity, legacy_id) DO UPDATE SET imported_at = now(), written = EXCLUDED.written",
+        LANGUAGE,
+        legacy,
+        written.map(serde_json::to_value).transpose()?,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}

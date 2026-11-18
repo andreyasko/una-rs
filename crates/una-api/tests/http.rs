@@ -479,7 +479,9 @@ async fn message_catalogs_fall_back_to_english(pool: PgPool) {
     let response = send(&app, get("/api/v1/i18n/en-GB")).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = json(response).await;
-    assert_eq!(body["locale"], "en-gb");
+    // Answered as the language the site serves it in.
+    assert_eq!(body["locale"], "en");
+    assert_eq!(body["direction"], "ltr");
     assert_eq!(
         body["messages"]["problem.unauthenticated"],
         "Sign in to continue."
@@ -493,6 +495,33 @@ async fn message_catalogs_fall_back_to_english(pool: PgPool) {
         send(&app, get("/api/v1/i18n/..%2F..")).await.status(),
         StatusCode::NOT_FOUND
     );
+    // A malformed tag is no language's region.
+    for malformed in ["en-", "en--gb", "en-zzzzzzzzzzzzzzzzzzzz", "en-a-b-c-d-e-f"] {
+        assert_eq!(
+            send(&app, get(&format!("/api/v1/i18n/{malformed}")))
+                .await
+                .status(),
+            StatusCode::NOT_FOUND,
+            "{malformed}"
+        );
+    }
+}
+
+/// Guests learn the site's languages, and how each is written.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_sites_languages_are_listed_for_everyone(pool: PgPool) {
+    let app = app(&pool).await;
+    let response = send(&app, get("/api/v1/i18n")).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        json(response).await,
+        serde_json::json!({
+            "default": "en",
+            "languages": [{ "locale": "en", "title": "English", "direction": "ltr" }],
+        })
+    );
+    let catalog = json(send(&app, get("/api/v1/i18n/en")).await).await;
+    assert_eq!(catalog["direction"], "ltr");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

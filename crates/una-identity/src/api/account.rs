@@ -8,8 +8,8 @@ use chrono::{DateTime, Utc};
 use data_encoding::BASE32_NOPAD;
 use serde::{Deserialize, Serialize};
 use una_acl::{Acl, RoleSet};
-use una_core::{Error, Id};
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_core::{Error, FieldError, Id};
+use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem};
 use una_kernel::{AppState, SiteSettings, rate};
 use utoipa::ToSchema;
 
@@ -29,6 +29,13 @@ pub struct Account {
     pub id: Id,
     pub email: String,
     pub email_verified: bool,
+    /// The member's language, always one the site serves (`GET /i18n`):
+    /// emails and notifications are worded in it, and clients show the
+    /// site in it. It is the account's stored choice as the site serves
+    /// it: the tag itself, else its base language (`en-US` as `en`), else
+    /// the site's default, as when the site switched the chosen language
+    /// off or removed it. The stored choice is kept, and answers again
+    /// once the site serves it.
     pub locale: String,
     pub two_factor: bool,
     /// Emails about activity (notifications by email), UNA's "receive
@@ -39,13 +46,13 @@ pub struct Account {
     pub email_news: bool,
 }
 
-impl From<service::AccountRow> for Account {
-    fn from(account: service::AccountRow) -> Self {
+impl Account {
+    fn of(state: &AppState, account: service::AccountRow) -> Self {
         Self {
             id: account.id,
             email: account.email,
             email_verified: account.email_verified,
-            locale: account.locale,
+            locale: state.wording_locale(&account.locale),
             two_factor: account.totp_enabled,
             email_notifications: account.email_notifications,
             email_news: account.email_news,
@@ -89,7 +96,7 @@ pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResu
     let csrf_token = (viewer.session_kind == SessionKind::Web)
         .then(|| state.ext::<Identity>().keys.csrf_token(viewer.session_id));
     Ok(Json(Me {
-        account: account.into(),
+        account: Account::of(&state, account),
         active_profile_id: viewer.profile_id,
         profiles,
         roles: viewer.roles,
@@ -104,38 +111,68 @@ pub struct AccountUpdate {
     pub email_notifications: Option<bool>,
     /// News and announcements from the site; absent leaves it as it is.
     pub email_news: Option<bool>,
+    /// The member's language, a BCP 47 tag; absent leaves it as it is. It
+    /// is stored as the language the site serves it in: the tag itself, or
+    /// its language for a region the site has no messages of (`de-AT` as
+    /// `de`).
+    pub locale: Option<String>,
 }
 
-/// Changes the account's email switches; answers the account.
+/// Changes the account's language and email switches; answers the
+/// account.
 #[utoipa::path(
     patch,
     path = "/me",
     tag = "account",
     operation_id = "updateMe",
     request_body = AccountUpdate,
-    responses((status = 200, body = Account)),
+    responses(
+        (status = 200, body = Account),
+        (status = 422, description = "`locale_not_served`: the site serves neither that locale nor its language (`GET /i18n` lists those it does).", body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 pub(crate) async fn update_me(
     State(state): State<AppState>,
     viewer: Viewer,
     Json(update): Json<AccountUpdate>,
 ) -> ApiResult<Json<Account>> {
+    let locale = match update.locale.as_deref() {
+        Some(locale) => Some(
+            service::validate_locale(locale)
+                .ok()
+                .and_then(|locale| state.i18n().resolve(&locale))
+                .ok_or_else(|| {
+                    ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "locale_not_served")
+                        .with_detail("The site doesn't serve that language.")
+                        .with_errors(vec![FieldError::new(
+                            "locale",
+                            "locale_not_served",
+                            "One of the languages `GET /i18n` lists, or a region of one.",
+                        )])
+                })?,
+        ),
+        None => None,
+    };
     sqlx::query!(
         "UPDATE accounts SET email_notifications = coalesce($2, email_notifications),
-                             email_news = coalesce($3, email_news), updated_at = now()
+                             email_news = coalesce($3, email_news),
+                             locale = coalesce($4, locale), updated_at = now()
          WHERE id = $1",
         viewer.account_id.get(),
         update.email_notifications,
         update.email_news,
+        locale,
     )
     .execute(state.db().rw())
     .await
     .map_err(Error::from)?;
-    Ok(Json(
-        service::find_account(state.db(), viewer.account_id)
-            .await?
-            .into(),
-    ))
+    if locale.is_some() {
+        // The session carries the language; other servers hear of the
+        // change from the database.
+        crate::forget_sessions(&state, viewer.account_id);
+    }
+    let account = service::find_account(state.db(), viewer.account_id).await?;
+    Ok(Json(Account::of(&state, account)))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

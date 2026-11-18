@@ -143,8 +143,11 @@ What blocks a real site from cutting over, in order:
    its own (`visible_to`, `contactable_by`; P1). No per-item lists of
    selected friends, no relations or level lists, and no posting on another
    person's timeline, so nothing for UNA's `allow_post_to` to gate.
-6. **Languages.** English only. No overrides in the database, no Polyglot, no
-   other locales, though the plan promised overrides.
+6. **Languages.** A site adds and words its own languages (L1): languages
+   as rows, every key searchable, overrides, custom keys, export and import
+   of a whole language, and a member's language on the account. Only
+   English ships in the binary, Studio has no Languages app yet, and
+   messages have no plural forms.
 7. **Sign-in.** None of UNA's twelve connect modules, no OIDC.
 8. **Messenger.** No reactions, search, calls or delivery of new messages by
    email or push, and no history import.
@@ -762,7 +765,31 @@ organization friends-only, both counted; a re-run writes nothing and what
 changed in una-rs since stays. Not done: NEO's private-profile screen and
 Russian wording, a cover image's URL (still served to whoever kept it), and
 a members' people list on a site where most profiles are private, which
-still walks them.
+still walks them. L1 (18 November): languages as data. A language is a row
+(its own name, direction, on or off, order); a locale is known when it has
+a row or a catalog in the binary and served unless switched off, the one
+notion the public list (`GET /i18n`), catalogs (now with `direction`), the
+switcher, registration, `PATCH /me` and every write of wording share.
+Something is always served and the site's default always is. A member
+sets their language on the account; emails, notification emails and
+pushes are worded in what a stored tag resolves to (the tag, its language,
+else the default), so a language switched off or removed moves its
+members to the default. For admins, UNA's Polyglot on the server: every
+key listed from memory with search over key and text, by module, and what
+a language still lacks; overrides for any known language, so one can be
+worded before it is switched on; keys of the site's own under `custom.`;
+export of a language or of what it lacks, and import of a whole file,
+all or nothing, with every bad entry named. Stored wording whose key a
+release dropped is flagged, left out of catalogs and deletable; removing
+a language removes its wording, regions included. A catalog in another
+language must fit English's keys and arguments or the server won't start.
+The importer brings UNA's enabled languages, so members keep their
+language and a Russian site its Russian field labels, and leaves alone
+what an admin or member changed since. Not done: Studio's Languages app
+and NEO saving the choice (L2), a Russian catalog (L3), plural forms
+(L4); standard field labels have two writers with different length
+limits; text blocks and the splash still match translations by their own,
+case-sensitive tag.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

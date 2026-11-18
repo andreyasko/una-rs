@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO i18n_languages (locale, title, direction, enabled, position)\n         VALUES ($1, COALESCE($6::text, $2), COALESCE($7::text, $3),\n                 COALESCE($8::boolean, $4), COALESCE($9::integer, $5))\n         ON CONFLICT (locale) DO UPDATE\n             SET title = COALESCE($6::text, i18n_languages.title),\n                 direction = COALESCE($7::text, i18n_languages.direction),\n                 enabled = COALESCE($8::boolean, i18n_languages.enabled),\n                 position = COALESCE($9::integer, i18n_languages.position),\n                 updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Int4",
+        "Text",
+        "Text",
+        "Bool",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dffe3420d9ac9667ad24b914de32b69d53582873da4510e4c4943c6b2533b6d2"
+}

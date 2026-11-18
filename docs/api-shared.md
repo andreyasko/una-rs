@@ -79,6 +79,63 @@ media, `version` and `viewer`, and:
 
 To do: nothing from the agreement.
 
+## Languages and message catalogs
+
+The server sends no translated prose: clients word everything from keys
+and a catalog. A site *knows* the languages built into the server and
+those its admins added, and *serves* the ones not switched off; a
+language is worded while it is off, and shown to no one until it is on.
+A site always serves at least one, and its default language is always
+one it serves. Three things tell a client what to show and in which
+language:
+
+- **`GET /i18n`** (`listLanguages`, guests too): `{ default, languages:
+  [{ locale, title, direction }] }`, the languages the site serves, the
+  default first, never empty. `title` is the language's own name
+  (`Русский`), shown as it is whatever the reader's language;
+  `direction` is `ltr` or `rtl`, as the site says of that language. The
+  `switch_language` menu item's `locales` are the same list.
+- **`GET /i18n/{locale}`** (`getMessageCatalog`): `{ locale, direction,
+  messages }`, every key with fallbacks applied (the language, its base
+  language, English) and the site's own wording in place of the built-in
+  messages. The tag is answered as itself when the site serves it, else
+  as its base language, and `locale` says which: `ru-RU` answers `locale:
+  "ru"` where only `ru` is served. A malformed tag, or one the site
+  serves neither way (a language switched off too), is `404`. The `ETag`
+  changes when the wording does. The catalog also carries the site's own
+  keys (`custom.…`, which pages, blocks and menu items name in
+  `title_key` and `label_key`) and the labels of its profile fields.
+- **The account's `locale`** (`Account.locale` in `GET /me`): the language
+  the member is worded in, by email and push as in the client, always
+  one `GET /i18n` lists. It is the member's stored choice as the site
+  serves it now: the tag itself, else its base language, else the site's
+  default. `PATCH /me` with `locale` sets the choice: the tag is stored
+  as the served language it reads in (`de-AT` as `de` where only `de` is
+  served), and `422 locale_not_served` refuses one the site serves
+  neither way. `POST /auth/register` takes `locale` too, normally the
+  device's: one the site doesn't serve becomes the site's default rather
+  than an error. When the site switches a member's language off or
+  removes it, the stored choice is kept, `locale` answers the default,
+  and the choice answers again if the language comes back. A push
+  device's own `locale` is read the same way.
+
+A guest's choice is the client's to keep (a cookie, local storage): the
+server has nowhere to put it.
+
+Messages and titles are plain text. Nothing in them is markup to the
+server, an admin can write `<` and `&` in either, and a client escapes
+them for where it draws them (HTML, a native label). A message takes
+named arguments, written `{name}`. `{{` is a literal `{`, and the only
+escape: a lone `}` or `}}` is as written. An argument the client has no
+value for is left as written, `{name}`, never dropped. Messages keep line
+breaks (`\n`) and tabs and have no other control characters; a
+language's title has none, and no format characters either (direction
+overrides, zero-width marks). There are no plural forms yet: a message
+with a count is one sentence for every number.
+
+v2 answers display text in the viewer's language instead (below), so this
+section is una-rs's own.
+
 ## Profile information
 
 `GET /profiles/{id}/info` has v2's path and operationId

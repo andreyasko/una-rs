@@ -150,8 +150,10 @@ impl Kernel {
         modules.sync(&db).await?;
         let settings = Settings::new(registry.settings)?;
         settings.load_all(&db).await?;
-        let i18n = I18n::new(DEFAULT_LOCALE, &registry.translations)?;
+        let i18n = I18n::new(DEFAULT_LOCALE, &registry.translations)?
+            .with_labels(registry.label_prefixes.clone());
         i18n.reload_all(&db).await?;
+        i18n.reload_languages(&db).await?;
         let state = AppState::new(Inner {
             config,
             primary: db.reading_primary(),

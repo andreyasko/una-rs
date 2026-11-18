@@ -18,6 +18,23 @@ Tests that change the source, or need one without the notifications module, impo
 
 `UNA_IMPORT_FIXTURE=1` also checks that every entity imported something, except those the fixture leaves empty on purpose (listed in the test).
 
+## Languages
+
+`sys_localization_languages` has four, for the cases of the languages step (`src/languages.rs`):
+
+| Language | In UNA | Imported as |
+|---|---|---|
+| 1 `en` English | enabled | not written: una-rs has it built in (`served`), and remembered as not the importer's |
+| 2 `ru` Русский | enabled | a row of `i18n_languages`, `ltr` |
+| 3 `de` Deutsch | switched off | not written (`disabled`) |
+| 4 `he` עברית | enabled, `Direction = 'RTL'` | a row, `rtl` |
+
+Tests add the odd ones to a copy: two names that are one tag (`pt_BR`, `pt-br`: the second is a `duplicate`), an empty title, a title with a direction override and a `Direction` UNA doesn't name, which take the tag's own.
+
+`sys_options` has `lang_default = 'ru'`, which the importer doesn't set in una-rs: the report says `default_language_differs: ru`.
+
+Accounts carry `lang_id`: Brook's is Russian and Eli's Hebrew, which they keep; Flo's is German, which the site doesn't serve, and Cyrus has none (`0`), so both get una-rs's default. The captions of profile fields are in English and Russian and both come; the one German caption (`_custom_input_hobbies`) is skipped as `unserved_locale` until a test switches German on in a copy of the fixture.
+
 ## Profile privacy
 
 `bx_persons_data` and `bx_organizations_data` carry `allow_view_to` and `allow_contact_to`, which the importer turns into a profile's `visible_to` and `contactable_by`, never wider than UNA had them. The rows cover every case:

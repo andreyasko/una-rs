@@ -163,5 +163,9 @@ impl Module for FieldsModule {
         // Fields whose purge gave up, daily.
         r.cron("fields.purge_deleted", "0 50 3 * * *", admin::PurgeDeleted);
         r.translations("en", include_str!("../i18n/en.json"));
+        // The labels of custom fields, lists and their values are stored
+        // as the site's wording by this module's admin API.
+        r.labels("form.fields.");
+        r.labels("list.");
     }
 }

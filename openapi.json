@@ -3886,12 +3886,811 @@
         ]
       }
     },
+    "/admin/i18n/keys": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every message key, by key, with what one language says for it: the\nbuilt-in English message, the language's own built-in one, and the\nsite's wording. Search it, narrow it to a module, or to what's left to\ntranslate. Keys of the site's own are under `custom.`; set one with\n`PUT /admin/i18n/{locale}/{key}`. A stored message that names an\nargument its key doesn't take is `stale`.",
+        "description": "`state=orphaned` lists the stored messages nothing answers with: a key\nthat is neither built in, nor custom, nor a module's label (a release\nrenamed it), or a locale that isn't one of the site's languages. They\nare in no catalog; `DELETE /admin/i18n/{locale}/{key}` removes one.\nWithout `locale` it lists them for every locale, by locale and key.",
+        "operationId": "listMessageKeys",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "The language whose messages are listed: exactly one of the site's\nlanguages, served or not. Needed unless `state` is `orphaned`,\nwhich without it lists the orphans of every locale, and with it\nthose of any locale, a language of the site's or not.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of the key, of the English message or of this language's\nown, whatever its case. At most 200 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "module",
+            "in": "query",
+            "description": "Only keys this module's catalog declares (`GET\n/admin/i18n/modules`) or words as labels; `custom` for the site's\nown.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "`missing` is the translator's worklist; `orphaned` is what to\nclean up; absent is `all`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Which keys a listing wants.",
+              "enum": [
+                "all",
+                "missing",
+                "overridden",
+                "orphaned"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MessageKey"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: `locale` is missing (`required`) or the site has no such language (`unserved_locale`), or the search text is too long.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/i18n/languages": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The site's languages: those built into the server and those the site\nadded, with how much of the catalogs each words.",
+        "operationId": "listAdminLanguages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLanguages"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a language no built-in catalog has. Unless added switched off,\nthe site serves it at once, with the fallbacks' messages until it is\nworded (`/admin/i18n/keys`, or a translator's file). A site has at most\n50.",
+        "operationId": "addLanguage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLanguage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLanguage"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`language_exists`: the site has that language, built in or added. `language_limit`: it has 50 already.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: the tag is malformed (`invalid_locale`), or the title is empty, too long or has a control or format character.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/admin/i18n/languages/{locale}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a language the site added, with every message stored for it:\nits wording of the catalogs, its custom keys and its labels of profile\nfields, and those of its regions that aren't languages themselves.\nMembers who chose it keep their choice and are worded in the site's\ndefault language. A built-in language is switched off instead.",
+        "operationId": "deleteLanguage",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "One of the site's languages.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "description": "The site has no such language.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`language_builtin`: a catalog built into the server has it; switch it off instead. `language_is_default`: it is the site's default language.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a language: its name, direction, place in the list, or whether\nthe site serves it. Absent fields stay as they are. A built-in language\ncan be changed too; English switched off still answers as the last\nfallback where a language has no words of its own, and can still be\nworded.",
+        "operationId": "updateLanguage",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "One of the site's languages.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLanguage"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "description": "The site has no such language.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`language_is_default`: the site's default language can't be switched off, nor the only one it serves; choose another default first. `language_limit`: the site has changed or added 50 languages already.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/i18n/modules": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The modules whose catalogs declare message keys, each with how many,\nfor narrowing `GET /admin/i18n/keys`; and `custom` with the site's own\nkeys once it has any.",
+        "operationId": "listMessageKeyModules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModuleKeys"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/admin/i18n/{locale}/export": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "A language's own messages as one flat object of key to message, for a\ntranslator: what its built-in catalog and the site's wording say for\nthe built-in and custom keys, without fallbacks, so a key it doesn't\nword is left out. `PUT /admin/i18n/{locale}/import` takes the same\nshape back.",
+        "operationId": "exportMessages",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Exactly one of the site's languages, served or not.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missing",
+            "in": "query",
+            "description": "Instead of the language's messages, the keys it lacks, each with\nthe text to translate: the English message, or for a custom key\nEnglish doesn't word, the default language's. A file to translate\nand send back.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: the site has no such language (`unserved_locale`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/i18n/{locale}/import": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Stores a translator's file: a flat object of key to message for one\nlanguage, at most 5000 entries, each checked as `PUT\n/admin/i18n/{locale}/{key}` checks one. All of it or none: if any entry\nis refused, nothing is stored and the answer lists each refused key\nunder `errors`, the key as `field`. An entry that says what the\nlanguage's built-in message says is not stored, and removes the site's\nwording of that key. Keys the file doesn't name stay as they are. The\nlanguage needn't be served yet.",
+        "operationId": "importMessages",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Exactly one of the site's languages, served or not.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedMessages"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: the site has no such language (`unserved_locale`), there are more than 5000 entries (`too_many_entries`), the file would give the language more than 2000 custom keys (`too_many`, under `custom`), or entries are refused, each under its key with the code a single message would get (`unknown_key`, `invalid_key`, `required`, `too_long`, `invalid_characters`, `invalid_placeholder`, `unknown_argument`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/admin/i18n/{locale}/{key}": {
       "put": {
         "tags": [
           "admin"
         ],
-        "summary": "Sets the site's wording for one message in one locale. The key must\nbe one a built-in catalog defines and the locale one the site serves.\nEvery server shows it once the change reaches it, a moment later.",
+        "summary": "Sets the site's wording for one message in one locale. The locale is\nexactly one of the site's languages, served or not: a language is\nworded before it is switched on, and English even while it is off. The\nkey is one a built-in catalog defines, or one of the site's own: any\nname under `custom.`, for the titles and labels of the pages, menus\nand blocks a site composes (their `title_key` and `label_key`); a\ncustom message takes no arguments, and a locale has at most 2000 of\nthem. Every server shows it once the change reaches it, a moment\nlater.",
+        "description": "A message that says what the locale's own built-in message says is\nnot stored, as a translator's file isn't for it: the site's wording\nof the key, if any, is removed, and the answer is `204`.",
         "operationId": "setMessageOverride",
         "parameters": [
           {
@@ -3942,6 +4741,14 @@
             },
             "description": "OK."
           },
+          "204": {
+            "description": "The message is the locale's built-in one: nothing is stored, and the site's wording of the key is removed.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
@@ -3961,7 +4768,7 @@
             }
           },
           "422": {
-            "description": "`invalid_input`: the locale isn't served (`unserved_locale`), no catalog defines the key (`unknown_key`), or the message is empty, too long, has a broken placeholder (`invalid_placeholder`) or names an argument the message doesn't take (`unknown_argument`).",
+            "description": "`invalid_input`: the locale isn't exactly one of the site's languages (`unserved_locale`; a region of one isn't), no catalog defines the key and it isn't a custom one (`unknown_key`, which a module's label and an orphan get too; `invalid_key` for a malformed custom key; `too_many` custom keys), or the message is empty, too long, has a control character (`invalid_characters`), a broken placeholder (`invalid_placeholder`) or names an argument the message doesn't take (`unknown_argument`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3995,7 +4802,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Removes the site's wording for one message in one locale, so the\nbuilt-in message shows again. Removing one that isn't there does\nnothing.",
+        "summary": "Removes the site's wording for one message in one locale, so the\nbuilt-in message shows again; a custom key's message is gone.\nRemoving one that isn't there does nothing. An orphan (`GET\n/admin/i18n/keys?state=orphaned`) is removed the same way, whatever\nits locale. A label a module words in one of the site's languages (a\nprofile field's) is not: it is removed where it was made.",
         "operationId": "deleteMessageOverride",
         "parameters": [
           {
@@ -4033,6 +4840,21 @@
           },
           "403": {
             "description": "`permission_denied`, `two_factor_required` or `confirmation_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_input`: the key is a label a module words through its own API (`unknown_key`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5865,7 +6687,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned.",
+        "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned. `site`'s `default_locale` is one of the\nlanguages the site serves (`locale_not_served` under `errors`\notherwise), stored in lower case.",
         "operationId": "updateSettings",
         "parameters": [
           {
@@ -14925,12 +15747,66 @@
         ]
       }
     },
+    "/i18n": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "The languages the site serves, for a language switcher and for\nchoosing the catalog to ask for. A signed-in member's own choice is\ntheir account's `locale` (`PATCH /me`).",
+        "operationId": "listLanguages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteLanguages"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
     "/i18n/{locale}": {
       "get": {
         "tags": [
           "system"
         ],
-        "summary": "Every message for a locale, with fallbacks to its language and to the\ndefault locale already applied, and the site's own wording\n(`/admin/i18n`) in place of the built-in messages it overrides. The\n`ETag` changes when an override does.",
+        "summary": "Every message for a language the site serves, with fallbacks to its\nbase language and to English already applied, and the site's own\nwording (`/admin/i18n`) in place of the built-in messages it\noverrides. The tag is answered as the language itself when the site\nserves it, else as its base language (`ru-RU` as `ru`), and `locale`\nsays which. The `ETag` changes when the wording does.",
         "operationId": "getMessageCatalog",
         "parameters": [
           {
@@ -14963,7 +15839,7 @@
             "description": "OK."
           },
           "404": {
-            "description": "No messages for that locale.",
+            "description": "The tag is malformed, or the site serves neither that language nor its base language (`GET /i18n` lists those it does).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15991,7 +16867,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Changes the account's email switches; answers the account.",
+        "summary": "Changes the account's language and email switches; answers the\naccount.",
         "operationId": "updateMe",
         "requestBody": {
           "content": {
@@ -16021,6 +16897,21 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "422": {
+            "description": "`locale_not_served`: the site serves neither that locale nor its language (`GET /i18n` lists those it does).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -23192,7 +24083,8 @@
             "type": "boolean"
           },
           "locale": {
-            "type": "string"
+            "type": "string",
+            "description": "The member's language, always one the site serves (`GET /i18n`):\nemails and notifications are worded in it, and clients show the\nsite in it. It is the account's stored choice as the site serves\nit: the tag itself, else its base language (`en-US` as `en`), else\nthe site's default, as when the site switched the chosen language\noff or removed it. The stored choice is kept, and answers again\nonce the site serves it."
           },
           "two_factor": {
             "type": "boolean"
@@ -23238,6 +24130,13 @@
               "null"
             ],
             "description": "News and announcements from the site; absent leaves it as it is."
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member's language, a BCP 47 tag; absent leaves it as it is. It\nis stored as the language the site serves it in: the tag itself, or\nits language for a region the site has no messages of (`de-AT` as\n`de`)."
           }
         }
       },
@@ -23570,7 +24469,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The languages the site has, its default first: those `labels` and\n`help` may be written in."
+            "description": "The languages the site has, served or switched off, its default\nfirst: those `labels` and `help` may be written in."
           },
           "fields": {
             "type": "array",
@@ -23578,6 +24477,85 @@
               "$ref": "#/components/schemas/AdminField"
             },
             "description": "In display order, at most 100."
+          }
+        }
+      },
+      "AdminLanguage": {
+        "type": "object",
+        "description": "One of the site's languages, as an admin manages it.",
+        "required": [
+          "locale",
+          "title",
+          "direction",
+          "enabled",
+          "position",
+          "builtin",
+          "default",
+          "translated",
+          "total"
+        ],
+        "properties": {
+          "locale": {
+            "type": "string",
+            "description": "Lower case: `pt-br`."
+          },
+          "title": {
+            "type": "string",
+            "description": "The language's own name, as its speakers write it."
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the site serves it. A language switched off keeps its\nmessages and can still be worded, to be ready before it goes\npublic; nobody is shown it or written to in it meanwhile: members\nwho chose it are worded in the site's default language, and their\nchoice answers again once it is switched on."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Languages are listed by this, then by locale."
+          },
+          "builtin": {
+            "type": "boolean",
+            "description": "Whether a catalog built into the server has it. Such a language\ncan be switched off but not deleted."
+          },
+          "default": {
+            "type": "boolean",
+            "description": "Whether it is the site's default language."
+          },
+          "translated": {
+            "type": "integer",
+            "description": "How many of the `total` built-in English keys this language words\nitself, in its built-in catalog or by the site's own wording.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AdminLanguages": {
+        "type": "object",
+        "required": [
+          "default",
+          "configured_default",
+          "languages"
+        ],
+        "properties": {
+          "default": {
+            "type": "string",
+            "description": "The site's default language, always one it serves:\n`configured_default` when the site serves that, else `en`, else\nthe first language it serves."
+          },
+          "configured_default": {
+            "type": "string",
+            "description": "`site.default_locale` as the settings have it. It differs from\n`default` when the site doesn't serve it."
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminLanguage"
+            },
+            "description": "Every language, served or not: at most 50 besides the built-in."
           }
         }
       },
@@ -23708,7 +24686,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The languages the site has, its default first."
+            "description": "The languages the site has, served or switched off, its default\nfirst."
           },
           "lists": {
             "type": "array",
@@ -25506,6 +26484,14 @@
             "type": "string"
           }
         }
+      },
+      "Direction": {
+        "type": "string",
+        "description": "The way a language is written.",
+        "enum": [
+          "ltr",
+          "rtl"
+        ]
       },
       "Discovery": {
         "type": "object",
@@ -27628,6 +28614,34 @@
         "description": "An image served at a stable path, `/api/v1/images/{id}`, relative to the\nAPI's origin. Add `?size=thumb`, `medium` or `large` for a smaller copy.",
         "example": "/api/v1/images/1203897410298712064"
       },
+      "ImportedMessages": {
+        "type": "object",
+        "required": [
+          "set",
+          "removed",
+          "unchanged"
+        ],
+        "properties": {
+          "set": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages stored: new ones and ones that now say something else.",
+            "minimum": 0
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The site's wording removed where the file says what the built-in\nmessage says.",
+            "minimum": 0
+          },
+          "unchanged": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Entries that changed nothing.",
+            "minimum": 0
+          }
+        }
+      },
       "InfoField": {
         "type": "object",
         "description": "One field's value in a profile's information.",
@@ -28109,6 +29123,43 @@
           }
         },
         "additionalProperties": false
+      },
+      "LanguageUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language's own name, 1 to 60 characters."
+          },
+          "direction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Direction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the site serves it. The default language stays on, and so\nthe last one served does: a site always serves a language."
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "0 to 10000."
+          }
+        }
       },
       "LastReply": {
         "type": "object",
@@ -28796,12 +29847,17 @@
         "type": "object",
         "required": [
           "locale",
+          "direction",
           "messages"
         ],
         "properties": {
           "locale": {
             "type": "string",
-            "description": "The locale requested, normalized to lower case."
+            "description": "The served language the request was answered in, in lower case:\nthe tag asked for, or its language (`ru` for `ru-RU`)."
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction",
+            "description": "The way that language is written."
           },
           "messages": {
             "type": "object",
@@ -28828,6 +29884,99 @@
           }
         },
         "additionalProperties": false
+      },
+      "MessageKey": {
+        "type": "object",
+        "description": "One message key, with what a locale says for it.",
+        "required": [
+          "locale",
+          "key",
+          "arguments",
+          "editable",
+          "orphaned",
+          "stale",
+          "module",
+          "english",
+          "builtin",
+          "message",
+          "source",
+          "updated_at"
+        ],
+        "properties": {
+          "locale": {
+            "type": "string",
+            "description": "The locale this is the wording of."
+          },
+          "key": {
+            "type": "string"
+          },
+          "module": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The module whose catalog declares the key, or which words it as a\nlabel through its own API (a custom profile field's, by `fields`);\n`custom` for the site's own keys; `null` for an orphan's."
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The arguments the message takes, written `{name}` in it."
+          },
+          "english": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The built-in English message; for a key no catalog declares, the\nsite's English one, `null` when it has none."
+          },
+          "builtin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The message the binary ships for this locale itself, without\nfallbacks; `null` when it ships none."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The site's own wording in this locale; `null` when it has none."
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MessageSource",
+                "description": "Who wrote `message`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When `message` was last written."
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "Whether `PUT /admin/i18n/{locale}/{key}` may set it: a built-in or\ncustom key in one of the site's languages. A module's label is\nchanged where it was made; an orphan can only be deleted."
+          },
+          "orphaned": {
+            "type": "boolean",
+            "description": "A stored message nothing answers with: its key is neither built\nin, nor the site's own, nor a module's label (a release renamed\nit), or its locale isn't one of the site's languages. No catalog\ncarries it; `DELETE /admin/i18n/{locale}/{key}` removes it."
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "`message` names an argument the key doesn't take (any more): it\nwould be shown as written, `{name}`. Stored messages aren't checked\nagain when a release changes a built-in one."
+          }
+        }
       },
       "MessageOverride": {
         "type": "object",
@@ -28982,6 +30131,24 @@
           "core": {
             "type": "boolean",
             "description": "Core modules are always enabled."
+          }
+        }
+      },
+      "ModuleKeys": {
+        "type": "object",
+        "description": "A module and how many keys its catalogs declare.",
+        "required": [
+          "module",
+          "keys"
+        ],
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "`custom` for the keys the site made up."
+          },
+          "keys": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -29600,6 +30767,43 @@
               "null"
             ],
             "description": "Email the invitation here; without one, share the link yourself."
+          }
+        }
+      },
+      "NewLanguage": {
+        "type": "object",
+        "required": [
+          "locale"
+        ],
+        "properties": {
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 language tag, for example `ru` or `pt-BR`."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language's own name, 1 to 60 characters; absent takes the name\nthe server knows the language by, else the tag."
+          },
+          "direction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Direction",
+                "description": "Absent is the direction the language is written in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the site serves it at once; absent is `true`. Add it\nswitched off to word it first."
           }
         }
       },
@@ -31032,6 +32236,29 @@
           }
         }
       },
+      "Page_MessageKey": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageKey"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
       "Page_MessageOverride": {
         "type": "object",
         "description": "A page of results.",
@@ -31936,7 +33163,12 @@
           "invalid_token",
           "invitation_required",
           "invite_required",
+          "language_builtin",
+          "language_exists",
+          "language_is_default",
+          "language_limit",
           "last_admin",
+          "locale_not_served",
           "malformed_json",
           "missing_dependency",
           "not_a_group",
@@ -32549,7 +33781,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The new member's language, a BCP 47 tag: normally the device's.\nOne the site doesn't serve, itself or by its language (`GET\n/i18n`), becomes the site's default; absent is the default too."
           },
           "client": {
             "$ref": "#/components/schemas/ClientKind"
@@ -33359,7 +34592,7 @@
         "properties": {
           "message": {
             "type": "string",
-            "description": "1 to 10000 characters. Arguments are written `{name}` and may be\nonly those the built-in message takes; a literal brace is `{{`."
+            "description": "1 to 10000 characters of plain text. Arguments are written\n`{name}` and may be only those the built-in message takes; a\nliteral brace is `{{`. No control characters but line breaks and\ntabs."
           }
         }
       },
@@ -33384,6 +34617,48 @@
             "description": "JSON Schema of the group's value, for generating forms."
           },
           "value": {}
+        }
+      },
+      "SiteLanguage": {
+        "type": "object",
+        "description": "One of the languages a site serves.",
+        "required": [
+          "locale",
+          "title",
+          "direction"
+        ],
+        "properties": {
+          "locale": {
+            "type": "string",
+            "description": "Lower case, as catalogs are asked for: `pt-br`."
+          },
+          "title": {
+            "type": "string",
+            "description": "The language's own name, as its speakers write it: `Русский`. Shown\nas it is in every language. Plain text an admin wrote: escape it."
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          }
+        }
+      },
+      "SiteLanguages": {
+        "type": "object",
+        "required": [
+          "default",
+          "languages"
+        ],
+        "properties": {
+          "default": {
+            "type": "string",
+            "description": "The site's default language, one of `languages`: what a visitor is\nshown until they choose."
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteLanguage"
+            },
+            "description": "The languages the site serves, the default first; never empty. At\nmost 50 and the catalogs built in."
+          }
         }
       },
       "Splash": {

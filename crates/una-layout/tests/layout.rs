@@ -1945,6 +1945,46 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
     assert_eq!(footer["items"][4]["locales"], json!(["de", "en"]));
 }
 
+/// A language the site added is in the switcher as a built-in one is;
+/// switched off, it is in it no more.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_footer_switches_to_the_languages_the_site_added(pool: PgPool) {
+    let app = app(&pool).await;
+    let switcher = || async {
+        let footer = app
+            .get("/api/v1/layout/menus/footer", &Auth::None)
+            .await
+            .body;
+        footer["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["target"]["action"] == "switch_language")
+            .map(|i| i["locales"].clone())
+    };
+    assert_eq!(switcher().await, None, "English alone");
+    sqlx::query(
+        "INSERT INTO i18n_languages (locale, title, position) VALUES ('ru', 'Русский', 1), ('he', 'עברית', 2)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    assert_eq!(switcher().await, Some(json!(["en", "ru", "he"])));
+    sqlx::query("UPDATE i18n_languages SET enabled = false WHERE locale = 'ru'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(switcher().await, Some(json!(["en", "he"])));
+    sqlx::query("DELETE FROM i18n_languages")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(switcher().await, None);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn nothing_leads_to_sign_up_while_registration_is_closed(pool: PgPool) {
     let app = app(&pool).await;

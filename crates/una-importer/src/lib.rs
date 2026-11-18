@@ -14,6 +14,10 @@
 //! - **Checked.** The report compares each entity's rows in the source with
 //!   what una-rs holds, with the reasons rows were skipped.
 //!
+//! The site's languages come first (see `languages`): UNA's enabled ones
+//! that una-rs doesn't have yet, so that accounts keep their language and
+//! labels come in every language the site had.
+//!
 //! Profile fields come right after profiles: UNA's person and organization
 //! form inputs, their pre-lists, labels and values, with each owner's
 //! choice of who sees a value (see `fields`). Polls, link previews and
@@ -35,6 +39,7 @@
 mod content;
 mod extras;
 mod fields;
+mod languages;
 pub mod map;
 mod media;
 pub mod notify;
@@ -94,6 +99,10 @@ pub struct Report {
     /// What the notification settings step found besides the rows it wrote
     /// (`notification_default` and `notification_pref` in `entities`).
     pub notification_settings: NotificationSettings,
+    /// UNA's default language (`lang_default`) when it isn't una-rs's
+    /// (`site.default_locale`, or English while that isn't served). The
+    /// importer doesn't change settings: an admin chooses the default.
+    pub default_language_differs: Option<String>,
 }
 
 /// What the notification settings step read of UNA's tables, and what of it
@@ -222,6 +231,12 @@ impl fmt::Display for Report {
                 f,
                 "email templates to word again in una-rs: {} edited in Studio, {} of the notifications module",
                 notify.edited_email_templates, notify.notification_templates
+            )?;
+        }
+        if let Some(default) = &self.default_language_differs {
+            writeln!(
+                f,
+                "default_language_differs: {default} (UNA's default language; set site.default_locale to make it una-rs's)"
             )?;
         }
         write!(
@@ -376,6 +391,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
         new_activities: Vec::new(),
     };
 
+    languages::languages(&mut import).await?;
     people::accounts(&mut import).await?;
     people::profiles(&mut import).await?;
     fields::fields(&mut import).await?;

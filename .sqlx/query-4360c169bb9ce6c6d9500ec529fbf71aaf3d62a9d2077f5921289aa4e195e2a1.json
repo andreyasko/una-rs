@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO i18n_messages (locale, key, message, source)\n         SELECT $1, u.key, u.message, $4 FROM UNNEST($2::text[], $3::text[]) AS u (key, message)\n         ON CONFLICT (locale, key) DO UPDATE\n             SET message = EXCLUDED.message, source = EXCLUDED.source, updated_at = now()\n             WHERE i18n_messages.message <> EXCLUDED.message",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4360c169bb9ce6c6d9500ec529fbf71aaf3d62a9d2077f5921289aa4e195e2a1"
+}

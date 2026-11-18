@@ -6,6 +6,7 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use una_core::FieldError;
 use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem};
+use una_kernel::i18n::Direction;
 use una_kernel::{
     AppState, Manifest, Module, PushInfo, PushService, RealtimeInfo, RealtimeLimits, Registrar,
     SettingsGroup,
@@ -33,6 +34,7 @@ impl Module for SystemModule {
             OpenApiRouter::new()
                 .routes(routes!(info))
                 .routes(routes!(discovery))
+                .routes(routes!(languages))
                 .routes(routes!(catalog)),
         );
         r.settings::<ClientSettings>();
@@ -253,18 +255,70 @@ impl SettingsGroup for ClientSettings {
     }
 }
 
+/// One of the languages a site serves.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SiteLanguage {
+    /// Lower case, as catalogs are asked for: `pt-br`.
+    pub locale: String,
+    /// The language's own name, as its speakers write it: `Русский`. Shown
+    /// as it is in every language. Plain text an admin wrote: escape it.
+    pub title: String,
+    pub direction: Direction,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SiteLanguages {
+    /// The site's default language, one of `languages`: what a visitor is
+    /// shown until they choose.
+    pub default: String,
+    /// The languages the site serves, the default first; never empty. At
+    /// most 50 and the catalogs built in.
+    pub languages: Vec<SiteLanguage>,
+}
+
+/// The languages the site serves, for a language switcher and for
+/// choosing the catalog to ask for. A signed-in member's own choice is
+/// their account's `locale` (`PATCH /me`).
+#[utoipa::path(
+    get,
+    path = "/i18n",
+    tag = "system",
+    operation_id = "listLanguages", security((), ("session" = []), ("bearer" = [])),
+    responses((status = 200, body = SiteLanguages)),
+)]
+async fn languages(State(state): State<AppState>) -> Json<SiteLanguages> {
+    let default = state.site_locale();
+    let served = state.i18n().served(&default);
+    Json(SiteLanguages {
+        default,
+        languages: served
+            .into_iter()
+            .map(|l| SiteLanguage {
+                locale: l.locale,
+                title: l.title,
+                direction: l.direction,
+            })
+            .collect(),
+    })
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MessageCatalog {
-    /// The locale requested, normalized to lower case.
+    /// The served language the request was answered in, in lower case:
+    /// the tag asked for, or its language (`ru` for `ru-RU`).
     pub locale: String,
+    /// The way that language is written.
+    pub direction: Direction,
     /// Message key to message. Arguments are written `{name}`.
     pub messages: BTreeMap<String, String>,
 }
 
-/// Every message for a locale, with fallbacks to its language and to the
-/// default locale already applied, and the site's own wording
-/// (`/admin/i18n`) in place of the built-in messages it overrides. The
-/// `ETag` changes when an override does.
+/// Every message for a language the site serves, with fallbacks to its
+/// base language and to English already applied, and the site's own
+/// wording (`/admin/i18n`) in place of the built-in messages it
+/// overrides. The tag is answered as the language itself when the site
+/// serves it, else as its base language (`ru-RU` as `ru`), and `locale`
+/// says which. The `ETag` changes when the wording does.
 #[utoipa::path(
     get,
     path = "/i18n/{locale}",
@@ -273,23 +327,20 @@ pub struct MessageCatalog {
     params(("locale" = String, Path, description = "BCP 47 language tag, for example `en` or `pt-BR`.")),
     responses(
         (status = 200, body = MessageCatalog),
-        (status = 404, description = "No messages for that locale.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "The tag is malformed, or the site serves neither that language nor its base language (`GET /i18n` lists those it does).", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn catalog(
     State(state): State<AppState>,
     Path(locale): Path<String>,
 ) -> ApiResult<Json<MessageCatalog>> {
-    let well_formed = (2..=35).contains(&locale.len())
-        && locale
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !well_formed || !state.i18n().has_locale(&locale) {
+    let i18n = state.i18n();
+    let Some(served) = i18n.resolve(&locale) else {
         return Err(ApiError::not_found().with_detail("No messages for that locale."));
-    }
-    let messages = state.i18n().catalog(&locale);
+    };
     Ok(Json(MessageCatalog {
-        locale: locale.to_ascii_lowercase().replace('_', "-"),
-        messages,
+        direction: i18n.direction(&served),
+        messages: i18n.catalog(&served),
+        locale: served,
     }))
 }

@@ -87,6 +87,15 @@ const BUDGETS: &[Budget] = &[
         warm: 1,
         cold: 2,
     },
+    // Answered from the catalogs and overrides in memory: what's left is
+    // the admin check, as `listMessageOverrides` shows beside its one query.
+    Budget {
+        operation: "listMessageKeys",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/i18n/keys?locale=en".into(),
+        warm: 0,
+        cold: 1,
+    },
     Budget {
         operation: "listMyAgentThreads",
         viewer: As::Ana,
@@ -482,6 +491,10 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listDiscussionParticipants", "the 20 most active"),
     ("listForms", "compiled in"),
     ("listMenus", "set up by admins"),
+    (
+        "listMessageKeyModules",
+        "a module per catalog compiled in, and `custom`",
+    ),
     ("listModules", "compiled in"),
     (
         "listNotificationDefaults",

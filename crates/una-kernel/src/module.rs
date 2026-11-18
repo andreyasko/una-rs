@@ -117,7 +117,10 @@ pub struct Registry {
     pub(crate) any_subscribers: Vec<AnySubscriber>,
     pub(crate) cron: Vec<CronSpec>,
     pub(crate) settings: Vec<SettingsEntry>,
-    pub(crate) translations: Vec<(&'static str, &'static str)>,
+    /// `(module, locale, json)`.
+    pub(crate) translations: Vec<(&'static str, &'static str, &'static str)>,
+    /// `(module, prefix)`: keys modules word through their own APIs.
+    pub(crate) label_prefixes: Vec<(&'static str, &'static str)>,
     pub(crate) permissions: Vec<PermissionSpec>,
     pub(crate) extensions: Vec<ExtensionInit>,
     pub(crate) change_hooks: HashMap<&'static str, Vec<ChangeHook>>,
@@ -160,6 +163,7 @@ impl Registry {
             cron: Vec::new(),
             settings: Vec::new(),
             translations: Vec::new(),
+            label_prefixes: Vec::new(),
             permissions: Vec::new(),
             extensions: Vec::new(),
             change_hooks: HashMap::new(),
@@ -272,7 +276,7 @@ impl Registry {
     /// Every declared kind's English strings are in some module's catalog.
     fn check_notification_strings(&mut self) {
         let mut english = HashSet::new();
-        for (locale, json) in &self.translations {
+        for (_, locale, json) in &self.translations {
             if *locale != "en" {
                 continue;
             }
@@ -497,9 +501,38 @@ impl Registrar<'_> {
     }
 
     /// Adds a flat JSON object of message keys to strings for `locale`.
-    /// Keys should be prefixed with the module name.
+    /// Keys should be prefixed with the module name, and never with
+    /// `custom.`, which is for the keys a site makes up. A catalog in
+    /// another language than English has only keys an English catalog
+    /// has, with no argument the English message doesn't take; a server
+    /// refuses to start otherwise. A site serves every locale a catalog
+    /// has, unless an admin switches it off.
     pub fn translations(&mut self, locale: &'static str, json: &'static str) {
-        self.registry.translations.push((locale, json));
+        self.registry.translations.push((self.module, locale, json));
+    }
+
+    /// Declares that this module words message keys under `prefix`
+    /// through an API of its own, storing them as overrides no built-in
+    /// catalog need define (`I18n::check_label`): the labels of custom
+    /// profile fields under `form.fields.`, for example. The site's wording
+    /// (`/admin/i18n`) lists such keys and leaves them to that API; a
+    /// stored message under no declared prefix that is neither built in
+    /// nor the site's own (`custom.`) is an orphan, which catalogs leave
+    /// out and an admin deletes. `prefix` ends with a `.`.
+    pub fn labels(&mut self, prefix: &'static str) {
+        let well_formed = prefix.len() > 1
+            && prefix.ends_with('.')
+            && prefix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+        if !well_formed || prefix.starts_with(crate::i18n::CUSTOM_PREFIX) {
+            self.registry.errors.push(format!(
+                "module `{}` declares the label prefix `{prefix}`: a prefix is letters, digits, `_`, `-` and `.`, ends with `.`, and isn't under `custom.`",
+                self.module
+            ));
+            return;
+        }
+        self.registry.label_prefixes.push((self.module, prefix));
     }
 
     /// Declares a permission and the roles that hold it by default.

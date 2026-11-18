@@ -22,6 +22,8 @@ pub(crate) const EXTENSION_CHANGED: &str = "ext:";
 /// Sent by the triggers on `i18n_messages`: `i18n:<locale>:<key>` for one
 /// override, or `i18n` alone when many changed.
 const I18N_CHANGED: &str = "i18n";
+/// Sent by the triggers on `i18n_languages`, whatever changed.
+const LANGUAGES_CHANGED: &str = "languages";
 
 #[derive(Clone, Default)]
 pub(crate) struct Signals {
@@ -84,6 +86,8 @@ async fn apply_change(state: &AppState, what: &str) {
         state.modules().reload(state.db()).await
     } else if let Some(key) = what.strip_prefix(SETTINGS_CHANGED) {
         state.settings().reload(state.db(), key).await
+    } else if what == LANGUAGES_CHANGED {
+        state.i18n().reload_languages(state.db()).await
     } else if what == I18N_CHANGED {
         state.i18n().reload_all(state.db()).await
     } else if let Some(change) = what
@@ -119,6 +123,9 @@ async fn catch_up(state: &AppState, signals: &Signals) {
     }
     if let Err(e) = state.i18n().reload_all(state.db()).await {
         warn!(error = %e, "failed to reload message overrides");
+    }
+    if let Err(e) = state.i18n().reload_languages(state.db()).await {
+        warn!(error = %e, "failed to reload languages");
     }
     signals.jobs.notify_one();
     signals.outbox.notify_one();

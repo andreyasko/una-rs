@@ -249,6 +249,73 @@ async fn a_push_is_worded_in_the_devices_language(pool: PgPool) {
     assert_eq!(sent[0].message.body, "bob folgt dir jetzt");
 }
 
+/// The tag a device registered with is read as the site serves it: a
+/// region as its language, and a language the site doesn't serve, or has
+/// switched off, as the site's default. Nobody is pushed a language the
+/// site took away.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_push_is_worded_in_a_language_the_site_serves(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    register(
+        &app,
+        &ana,
+        json!({ "provider": "fcm", "token": "fcm-token:abc_123", "locale": "de-AT" }),
+    )
+    .await;
+    let last = |app: &TestApp| {
+        let sent = pushes(app);
+        sent.last().expect("a push went out").message.title.clone()
+    };
+    // A region of German: German.
+    let bob = app.member("bob").await;
+    follow(&app, &bob, &ana).await;
+    assert_eq!(last(&app), "Neuer Follower");
+
+    // German switched off: the site's default, though the device and the
+    // German words are still there.
+    sqlx::query(
+        "INSERT INTO i18n_languages (locale, title, enabled) VALUES ('de', 'Deutsch', false)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let cyd = app.member("cyd").await;
+    follow(&app, &cyd, &ana).await;
+    assert_eq!(pushes(&app).len(), 2);
+    assert_eq!(last(&app), "New follower");
+
+    // Switched on again, with German the site's default: a device in a
+    // language the site doesn't have gets German.
+    sqlx::query("UPDATE i18n_languages SET enabled = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_kernel::SiteSettings {
+                name: "UNA".into(),
+                default_locale: "de".into(),
+            },
+        )
+        .await
+        .unwrap();
+    app.sync().await;
+    let dan = app.member("dan").await;
+    register(
+        &app,
+        &dan,
+        json!({ "provider": "fcm", "token": "fcm-token:dan_456", "locale": "fr-CA" }),
+    )
+    .await;
+    follow(&app, &ana, &dan).await;
+    assert_eq!(pushes(&app).len(), 3);
+    assert_eq!(last(&app), "Neuer Follower");
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn nothing_is_pushed_once_the_profile_switched_push_off(pool: PgPool) {
     let app = app(&pool).await;

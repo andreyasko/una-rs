@@ -215,8 +215,10 @@ impl Job for FanOut {
                 actors: row.actors,
                 data: row.data,
             }];
+            // In the language the site serves the recipient's in.
+            let locale = state.wording_locale(&row.locale);
             let said = describer
-                .describe(&state, row.recipient, &waiting, &row.locale)
+                .describe(&state, row.recipient, &waiting, &locale)
                 .await?
                 .pop();
             match said {
@@ -400,6 +402,10 @@ impl SendPush {
             return self.done(state).await;
         }
         let recipient = target.recipient;
+        // Worded in the language the site serves the device's in (else
+        // the account's, read the same way): the tag itself, its base
+        // language, or the site's default. Never one switched off.
+        let locale = state.wording_locale(&target.locale);
         let row = Row {
             id: self.notification,
             kind: target.kind,
@@ -410,8 +416,7 @@ impl SendPush {
             in_app: target.in_app,
             wording: None,
         };
-        let wanted =
-            still_wanted(state, recipient, vec![row], Channel::Push, &target.locale).await?;
+        let wanted = still_wanted(state, recipient, vec![row], Channel::Push, &locale).await?;
         if !wanted.done.is_empty() {
             let mut conn = db.acquire().await?;
             delete_done(&mut conn, &wanted.done).await?;
@@ -439,12 +444,14 @@ impl SendPush {
         }
         capped?;
 
-        let message = self.word(state, recipient, &row, &target.locale).await?;
+        let message = self.word(state, recipient, &row, &locale).await?;
+        // The provider is told the device's own tag, which it files the
+        // text under; the text is in the language resolved above.
         let device = Device {
             provider,
             token: target.token,
             app: target.app,
-            locale: target.locale.clone(),
+            locale: target.locale,
         };
         let outcome = match pusher.send(&device, &message).await {
             Ok(outcome) => outcome,

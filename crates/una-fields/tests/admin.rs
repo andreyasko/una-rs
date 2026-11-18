@@ -1446,3 +1446,141 @@ async fn purging_same_named_fields_removes_their_label(pool: PgPool) {
     .unwrap();
     assert_eq!(left, 0);
 }
+
+/// Labels are taken in the languages the site has: one an admin added as
+/// much as a built-in one, switched off or not, and none of any other.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn labels_follow_the_languages_the_site_has(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let russian = json!({
+        "form": "person", "name": "harbour", "type": "text", "displays": ["edit"],
+        "labels": { "en": "Harbour", "ru": "Гавань" },
+    });
+    let refused = app
+        .post("/api/v1/admin/fields", &boss.auth, russian.clone())
+        .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        codes(&refused),
+        [("labels.ru".to_owned(), "unserved_locale".to_owned())]
+    );
+
+    // The site adds Russian: the same request is taken, and the label is
+    // in Russian's catalog.
+    let added = app
+        .post(
+            "/api/v1/admin/i18n/languages",
+            &boss.auth,
+            json!({ "locale": "ru" }),
+        )
+        .await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
+    let harbour = create(&app, &boss, russian).await;
+    assert_eq!(
+        harbour["labels"],
+        json!({ "en": "Harbour", "ru": "Гавань" })
+    );
+    let list = app
+        .get("/api/v1/admin/fields?form=person", &boss.auth)
+        .await;
+    assert_eq!(list.body["locales"], json!(["en", "ru"]));
+    let catalog = app.get("/api/v1/i18n/ru", &Auth::None).await;
+    assert_eq!(catalog.body["messages"]["form.fields.harbour"], "Гавань");
+    // By its exact tag: a region isn't a language the site has.
+    let id = harbour["id"].as_str().unwrap();
+    let regional = app
+        .patch(
+            &format!("/api/v1/admin/fields/{id}"),
+            &boss.auth,
+            json!({ "labels": { "ru-RU": "Порт" } }),
+        )
+        .await;
+    assert_eq!(
+        codes(&regional),
+        [("labels.ru-RU".to_owned(), "unserved_locale".to_owned())]
+    );
+
+    // Switched off, Russian is still one of the site's languages: its
+    // labels are kept and can be written, to be ready when it goes back
+    // on. Nobody is served them meanwhile.
+    let off = app
+        .patch(
+            "/api/v1/admin/i18n/languages/ru",
+            &boss.auth,
+            json!({ "enabled": false }),
+        )
+        .await;
+    assert_eq!(off.status, StatusCode::OK, "{}", off.body);
+    let reworded = app
+        .patch(
+            &format!("/api/v1/admin/fields/{id}"),
+            &boss.auth,
+            json!({ "labels": { "ru": "Порт", "en": "Home port" } }),
+        )
+        .await;
+    assert_eq!(
+        ok(&reworded, StatusCode::OK)["labels"],
+        json!({ "en": "Home port", "ru": "Порт" })
+    );
+    let list = app
+        .get("/api/v1/admin/fields?form=person", &boss.auth)
+        .await;
+    assert_eq!(list.body["locales"], json!(["en", "ru"]));
+    assert_eq!(
+        app.get("/api/v1/i18n/ru", &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // The wording's keys list it as this module's, not theirs to set.
+    let keys = app
+        .get(
+            "/api/v1/admin/i18n/keys?locale=ru&q=form.fields.harbour",
+            &boss.auth,
+        )
+        .await;
+    let harbour = &keys.body["items"][0];
+    assert_eq!(
+        (
+            &harbour["module"],
+            &harbour["message"],
+            &harbour["editable"],
+            &harbour["orphaned"]
+        ),
+        (
+            &json!("fields"),
+            &json!("Порт"),
+            &json!(false),
+            &json!(false)
+        )
+    );
+    let theirs = app
+        .delete("/api/v1/admin/i18n/ru/form.fields.harbour", &boss.auth)
+        .await;
+    assert_eq!(theirs.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Deleted, the language takes its labels with it and takes no more.
+    let deleted = app
+        .delete("/api/v1/admin/i18n/languages/ru", &boss.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale = 'ru'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, 0);
+    let refused = app
+        .patch(
+            &format!("/api/v1/admin/fields/{id}"),
+            &boss.auth,
+            json!({ "labels": { "ru": "Порт" } }),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        codes(&refused),
+        [("labels.ru".to_owned(), "unserved_locale".to_owned())]
+    );
+    let list = app
+        .get("/api/v1/admin/fields?form=person", &boss.auth)
+        .await;
+    assert_eq!(list.body["locales"], json!(["en"]));
+}

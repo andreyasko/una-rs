@@ -373,11 +373,8 @@ async fn request_invite(
     .map_err(Error::from)?;
     let notify = settings.requests_email.trim();
     if inserted.rows_affected() > 0 && !notify.is_empty() {
-        let locale = state
-            .settings()
-            .get::<una_kernel::SiteSettings>()
-            .default_locale
-            .clone();
+        // To the site's own address: in its default language.
+        let locale = state.site_locale();
         SendEmail {
             to: notify.to_owned(),
             locale,
@@ -535,11 +532,8 @@ async fn decide_request(
             .execute(&mut *tx)
             .await
             .map_err(Error::from)?;
-            let locale = state
-                .settings()
-                .get::<una_kernel::SiteSettings>()
-                .default_locale
-                .clone();
+            // Someone without an account yet: the site's default language.
+            let locale = state.site_locale();
             SendEmail {
                 to: pending.email.clone(),
                 locale,

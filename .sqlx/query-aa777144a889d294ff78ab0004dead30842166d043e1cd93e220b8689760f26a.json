@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM import_ids i\n           WHERE i.entity = $1 AND i.legacy_id = ANY($2)\n             AND EXISTS (SELECT 1 FROM i18n_languages l WHERE l.locale = i.written->>'locale')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "aa777144a889d294ff78ab0004dead30842166d043e1cd93e220b8689760f26a"
+}

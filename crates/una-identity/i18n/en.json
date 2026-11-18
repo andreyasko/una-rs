@@ -54,5 +54,6 @@
   "problem.totp_enabled": "Two-factor authentication is already on.",
   "problem.totp_not_enabled": "Two-factor authentication is off.",
   "identity.email.reset.action": "Choose a new password",
-  "identity.email.verify.action": "Confirm email"
+  "identity.email.verify.action": "Confirm email",
+  "problem.locale_not_served": "The site isn't available in that language."
 }

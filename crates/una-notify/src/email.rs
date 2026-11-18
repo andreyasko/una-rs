@@ -329,7 +329,10 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
         })
         .collect();
     let wanted = if recipient.reachable {
-        still_wanted(state, profile, rows, Channel::Email, &recipient.locale).await?
+        // Decided, and later worded, in the language the site serves the
+        // recipient's in.
+        let locale = state.wording_locale(&recipient.locale);
+        still_wanted(state, profile, rows, Channel::Email, &locale).await?
     } else {
         Wanted::default()
     };

@@ -40,6 +40,9 @@ pub struct RegisterRequest {
     pub password: String,
     pub display_name: String,
     pub handle: Option<String>,
+    /// The new member's language, a BCP 47 tag: normally the device's.
+    /// One the site doesn't serve, itself or by its language (`GET
+    /// /i18n`), becomes the site's default; absent is the default too.
     pub locale: Option<String>,
     #[serde(default)]
     pub client: ClientKind,
@@ -164,15 +167,14 @@ impl Signup {
             },
             v.errors(),
         )?;
+        // Clients send the device's language. One the site doesn't serve,
+        // itself or by its language, becomes the site's default: an account
+        // is never left in a language the site can't word.
         let locale = match request.locale.as_deref() {
-            Some(locale) => v.check(service::validate_locale(locale)),
-            None => Some(
-                state
-                    .settings()
-                    .get::<una_kernel::SiteSettings>()
-                    .default_locale
-                    .clone(),
-            ),
+            Some(locale) => v
+                .check(service::validate_locale(locale))
+                .map(|locale| state.wording_locale(&locale)),
+            None => Some(state.site_locale()),
         };
         v.finish()?;
         let (Some(email), Some(display_name), Some(locale)) = (email, display_name, locale) else {

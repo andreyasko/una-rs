@@ -358,15 +358,15 @@ async fn profile_fields_map_as_una_had_them(pool: PgPool) {
     assert_eq!(values.notes.get("privacy_private"), Some(&1));
     assert_eq!(values.notes.get("profile_privacy"), Some(&1));
     assert_eq!(values.notes.get("unknown_choice"), Some(&1));
+    // In English and in Russian, which came with the site's languages; the
+    // one German caption is of a language UNA has switched off.
     let labels = counts(&report, "field_label");
-    assert_eq!(labels.imported, 24, "{labels:?}");
-    assert!(
-        labels
-            .skipped
-            .get("unserved_locale")
-            .is_some_and(|n| *n > 0)
+    assert_eq!(labels.imported, 59, "{labels:?}");
+    assert_eq!(
+        skipped(labels),
+        [("built_in", 11), ("unserved_locale", 1)],
+        "{labels:?}"
     );
-    assert!(labels.skipped.get("built_in").is_some_and(|n| *n > 0));
 
     // Standard fields are una-rs's seeded ones, with UNA's displays.
     let gender = definition(&pool, "person", "gender").await;
@@ -611,18 +611,37 @@ async fn profile_fields_map_as_una_had_them(pool: PgPool) {
         .unwrap();
     assert_eq!(claims, 2, "the website and Ada's sail number");
 
-    // Labels in English only, the importer's; none where the built-in
-    // catalog says the same.
+    // Labels in the languages the site serves, the importer's; none where
+    // the built-in catalog says the same.
     let words: Vec<(String, String, String, String)> =
         sqlx::query_as("SELECT locale, key, message, source FROM i18n_messages ORDER BY key")
             .fetch_all(&pool)
             .await
             .unwrap();
     assert!(
-        words.iter().all(|w| w.0 == "en" && w.3 == "import"),
+        words
+            .iter()
+            .all(|w| (w.0 == "en" || w.0 == "ru") && w.3 == "import"),
         "{words:?}"
     );
-    let word = |key: &str| words.iter().find(|w| w.1 == key).map(|w| w.2.as_str());
+    let russian = |key: &str| {
+        words
+            .iter()
+            .find(|w| w.0 == "ru" && w.1 == key)
+            .map(|w| w.2.as_str())
+    };
+    assert_eq!(russian("form.fields.hobbies"), Some("Увлечения"));
+    assert_eq!(russian("form.fields.hobbies.help"), Some("Выберите любые."));
+    assert_eq!(russian("list.Hobbies.3"), Some("Шахматы"));
+    // English's built-in label has no Russian one beside it in the binary.
+    assert_eq!(russian("form.fields.gender"), Some("Пол"));
+    assert_eq!(russian("list.Sex.1"), Some("Мужчина"));
+    let word = |key: &str| {
+        words
+            .iter()
+            .find(|w| w.0 == "en" && w.1 == key)
+            .map(|w| w.2.as_str())
+    };
     assert_eq!(word("form.fields.hobbies"), Some("Hobbies"));
     assert_eq!(word("form.fields.hobbies.help"), Some("Pick any."));
     assert_eq!(word("list.Hobbies.3"), Some("Chess"));
@@ -848,7 +867,8 @@ async fn admin_fields_and_changes_survive_the_import(pool: PgPool) {
         counts(&again, "field_label")
             .skipped
             .get("removed_in_una_rs"),
-        Some(&1)
+        Some(&2),
+        "in English and in Russian"
     );
     let chess: i64 =
         sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE key = 'list.Hobbies.3'")
@@ -2653,4 +2673,657 @@ async fn profile_privacy_follows_una_until_changed_in_una_rs(pool: PgPool) {
             "full: {full}"
         );
     }
+}
+
+/// `(locale, title, direction, enabled)` of every stored language.
+async fn languages(pool: &PgPool) -> Vec<(String, String, String, bool)> {
+    sqlx::query_as(
+        "SELECT locale, title, direction, enabled FROM i18n_languages ORDER BY position, locale",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn locale_of(pool: &PgPool, email: &str) -> String {
+    sqlx::query_scalar("SELECT locale FROM accounts WHERE email = $1::text::citext")
+        .bind(email)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Everything the languages step writes, and the accounts, for comparing
+/// runs. But Flo's, which the roles step writes on every run
+/// (`notify_snapshot`).
+async fn languages_snapshot(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT concat_ws(' | ',
+            (SELECT string_agg(concat_ws(',', locale, title, direction, enabled, position, updated_at, xmin::text), ';'
+                               ORDER BY locale) FROM i18n_languages),
+            (SELECT string_agg(concat_ws(',', legacy_id, imported_at, written::text, xmin::text), ';' ORDER BY legacy_id)
+               FROM import_ids WHERE entity = 'language'),
+            (SELECT string_agg(concat_ws(',', id, locale, xmin::text), ';' ORDER BY id)
+               FROM accounts WHERE email <> 'flo@example.test'))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// UNA's enabled languages that una-rs doesn't have come as the site's
+/// own, before the accounts and labels that are in them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_sites_languages_come_with_it(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    let report = import(&app, &source, false).await;
+
+    // English is built in; German is switched off in UNA.
+    let found = counts(&report, "language");
+    assert_eq!((found.read, found.imported), (4, 2), "{found:?}");
+    assert_eq!(skipped(found), [("disabled", 1), ("served", 1)]);
+    assert_eq!((found.source_total, found.imported_total), (4, 2));
+    let row = |l: &str, t: &str, d: &str| (l.to_owned(), t.to_owned(), d.to_owned(), true);
+    assert_eq!(
+        languages(&pool).await,
+        [row("ru", "Русский", "ltr"), row("he", "עברית", "rtl")]
+    );
+    // UNA's default language is for an admin to choose here.
+    assert_eq!(report.default_language_differs.as_deref(), Some("ru"));
+    assert!(
+        report.to_string().contains("default_language_differs: ru"),
+        "{report}"
+    );
+
+    // The site serves them, on this server too.
+    app.sync().await;
+    let served = app.get("/api/v1/i18n", &Auth::None).await.body;
+    assert_eq!(
+        served,
+        serde_json::json!({ "default": "en", "languages": [
+            { "locale": "en", "title": "English", "direction": "ltr" },
+            { "locale": "ru", "title": "Русский", "direction": "ltr" },
+            { "locale": "he", "title": "עברית", "direction": "rtl" },
+        ] })
+    );
+
+    // Accounts keep a language the site serves; German's and nobody's
+    // become the default.
+    for (email, locale) in [
+        ("ada@example.test", "en"),
+        ("brook@example.test", "ru"),
+        ("eli@example.test", "he"),
+        ("flo@example.test", "en"),
+        ("cyrus@example.test", "en"),
+    ] {
+        assert_eq!(locale_of(&pool, email).await, locale, "{email}");
+    }
+
+    // And the labels of profile fields come in Russian, where a run before
+    // languages were imported skipped them all as `unserved_locale`.
+    let labels = counts(&report, "field_label");
+    assert_eq!(labels.skipped.get("unserved_locale"), Some(&1), "German's");
+    let in_russian: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM i18n_messages WHERE locale = 'ru' AND source = 'import'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(in_russian, 35);
+    let catalog = app.get("/api/v1/i18n/ru-RU", &Auth::None).await.body;
+    assert_eq!(
+        (
+            &catalog["messages"]["form.fields.hobbies"],
+            &catalog["messages"]["list.Hobbies.2"],
+            &catalog["direction"]
+        ),
+        (
+            &serde_json::json!("Увлечения"),
+            &serde_json::json!("Парусный спорт"),
+            &serde_json::json!("ltr")
+        )
+    );
+    let german: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale NOT IN ('en', 'ru')")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(german, 0);
+    // Brook reads the site in Russian.
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let me = app.get("/api/v1/me", &brook).await.body;
+    assert_eq!(me["account"]["locale"], "ru");
+
+    // With Russian as una-rs's default too, there is nothing to say.
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_kernel::SiteSettings {
+                name: "UNA".into(),
+                default_locale: "ru".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let again = import(&app, &source, false).await;
+    assert_eq!(again.default_language_differs, None);
+}
+
+/// A run over an unchanged source writes no language and no account; what
+/// an admin or a member changed in una-rs since stays; a language UNA
+/// switches off later is not taken away.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn languages_follow_una_until_changed_in_una_rs(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "languages", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let first = languages_snapshot(&pool).await;
+    for full in [false, true] {
+        let again = import(&app, &source.url(), full).await;
+        assert_eq!(languages_snapshot(&pool).await, first, "full: {full}");
+        let found = counts(&again, "language");
+        assert_eq!((found.read, found.imported), (4, 0), "{found:?}");
+        assert_eq!((found.source_total, found.imported_total), (4, 2));
+        assert_eq!(skipped(found), [("disabled", 1), ("served", 1)]);
+    }
+
+    // UNA renames one: it follows, being as the importer wrote it.
+    source
+        .run("UPDATE sys_localization_languages SET Title = 'Русский язык' WHERE ID = 2")
+        .await;
+    let renamed = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&renamed, "language").imported, 1);
+    assert_eq!(languages(&pool).await[0].1, "Русский язык");
+
+    // An admin names Russian their way and switches Hebrew off; a member
+    // chooses English. UNA renames both languages and touches the account.
+    app.sync().await;
+    let boss = app.member("boss").await;
+    app.grant(&boss, "admin").await;
+    app.confirm(&boss).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_admin::AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    for (locale, change) in [
+        ("ru", serde_json::json!({ "title": "По-русски" })),
+        ("he", serde_json::json!({ "enabled": false })),
+    ] {
+        let changed = app
+            .patch(
+                &format!("/api/v1/admin/i18n/languages/{locale}"),
+                &boss.auth,
+                change,
+            )
+            .await;
+        assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    }
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let chosen = app
+        .patch("/api/v1/me", &brook, serde_json::json!({ "locale": "en" }))
+        .await;
+    assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.body);
+    for change in [
+        "UPDATE sys_localization_languages SET Title = 'Russian' WHERE ID = 2",
+        "UPDATE sys_localization_languages SET Title = 'Hebrew' WHERE ID = 4",
+        "UPDATE sys_accounts SET changed = changed + 1000 WHERE id IN (2, 5)",
+    ] {
+        source.run(change).await;
+    }
+    let row = |l: &str, t: &str, d: &str, on: bool| (l.to_owned(), t.to_owned(), d.to_owned(), on);
+    for full in [false, true] {
+        let kept = import(&app, &source.url(), full).await;
+        assert_eq!(
+            languages(&pool).await,
+            [
+                row("ru", "По-русски", "ltr", true),
+                row("he", "עברית", "rtl", false)
+            ],
+            "full: {full}"
+        );
+        let found = counts(&kept, "language");
+        assert_eq!(found.imported, 0, "{found:?}");
+        assert_eq!(found.notes.get("changed_in_una_rs"), Some(&2), "{found:?}");
+        assert_eq!(found.skipped.get("switched_off_in_una_rs"), None);
+        // Brook's choice stays his. Eli's Hebrew, which the site no longer
+        // serves, is the default now, as for anyone who registers.
+        assert_eq!(locale_of(&pool, "brook@example.test").await, "en");
+        assert_eq!(locale_of(&pool, "eli@example.test").await, "en");
+    }
+
+    // The admin deletes Hebrew: it doesn't come back.
+    let deleted = app
+        .delete("/api/v1/admin/i18n/languages/he", &boss.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let gone = import(&app, &source.url(), true).await;
+    let found = counts(&gone, "language");
+    assert_eq!(
+        skipped(found),
+        [("disabled", 1), ("removed_in_una_rs", 1), ("served", 1)]
+    );
+    assert_eq!((found.source_total, found.imported_total), (4, 1));
+    assert_eq!(
+        languages(&pool).await,
+        [row("ru", "По-русски", "ltr", true)]
+    );
+
+    // UNA switches German on: it comes, after the others. Then UNA renames
+    // it, and it follows; then switches it off again, and it stays, with
+    // what the site worded in it.
+    source
+        .run("UPDATE sys_localization_languages SET Enabled = 1 WHERE ID = 3")
+        .await;
+    let german = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&german, "language").imported, 1);
+    assert_eq!(languages(&pool).await[1], row("de", "Deutsch", "ltr", true));
+    // Its one caption comes with it.
+    let caption: String = sqlx::query_scalar(
+        "SELECT message FROM i18n_messages WHERE locale = 'de' AND key = 'form.fields.hobbies'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(caption, "Hobbys");
+    source
+        .run("UPDATE sys_localization_languages SET Title = 'Deutsch (DE)', Direction = 'RTL' WHERE ID = 3")
+        .await;
+    import(&app, &source.url(), false).await;
+    assert_eq!(
+        languages(&pool).await[1],
+        row("de", "Deutsch (DE)", "rtl", true)
+    );
+    source
+        .run("UPDATE sys_localization_languages SET Enabled = 0 WHERE ID = 3")
+        .await;
+    for full in [false, true] {
+        let off = import(&app, &source.url(), full).await;
+        let found = counts(&off, "language");
+        assert_eq!(found.notes.get("disabled_in_una"), Some(&1), "{found:?}");
+        assert_eq!(
+            languages(&pool).await[1],
+            row("de", "Deutsch (DE)", "rtl", true),
+            "full: {full}"
+        );
+    }
+    // Or drops it altogether.
+    source
+        .run("DELETE FROM sys_localization_languages WHERE ID = 3")
+        .await;
+    let dropped = import(&app, &source.url(), true).await;
+    assert_eq!(
+        counts(&dropped, "language").notes.get("dropped_in_una"),
+        Some(&1)
+    );
+    assert_eq!(languages(&pool).await.len(), 2);
+
+    // Settled: nothing more is written.
+    let settled = languages_snapshot(&pool).await;
+    for full in [false, true] {
+        import(&app, &source.url(), full).await;
+        assert_eq!(languages_snapshot(&pool).await, settled, "full: {full}");
+    }
+}
+
+/// A language una-rs has already, switched off by its admin, is not
+/// switched on by an import, and one its admin deletes afterwards is not
+/// imported in its place: it never was the importer's.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn languages_una_rs_has_are_left_alone(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    sqlx::query(
+        "INSERT INTO i18n_languages (locale, title, enabled, position) VALUES
+            ('ru', 'Русский (наш)', false, 1), ('he', 'Ivrit', true, 2)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let report = import(&app, &source, false).await;
+    let found = counts(&report, "language");
+    assert_eq!(found.imported, 0, "{found:?}");
+    assert_eq!(
+        skipped(found),
+        [
+            ("disabled", 1),
+            ("served", 2),
+            ("switched_off_in_una_rs", 1)
+        ]
+    );
+    let row = |l: &str, t: &str, on: bool| (l.to_owned(), t.to_owned(), "ltr".to_owned(), on);
+    assert_eq!(
+        languages(&pool).await,
+        [row("ru", "Русский (наш)", false), row("he", "Ivrit", true)]
+    );
+    // Brook's Russian isn't served: the default. Eli's Hebrew is.
+    assert_eq!(locale_of(&pool, "brook@example.test").await, "en");
+    assert_eq!(locale_of(&pool, "eli@example.test").await, "he");
+    // Russian is one of the site's languages all the same, and its
+    // labels come, for when it is switched on.
+    let in_russian: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale = 'ru'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(in_russian, 35);
+
+    // The admin deletes both. They were met as una-rs's own, so no later
+    // run brings UNA's in their place.
+    sqlx::query("DELETE FROM i18n_languages")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    for full in [false, true] {
+        let again = import(&app, &source, full).await;
+        let found = counts(&again, "language");
+        assert_eq!(found.imported, 0, "full: {full}: {found:?}");
+        assert_eq!(
+            skipped(found),
+            [("disabled", 1), ("removed_in_una_rs", 2), ("served", 1)],
+            "full: {full}"
+        );
+        assert_eq!((found.source_total, found.imported_total), (4, 0));
+        assert!(languages(&pool).await.is_empty(), "full: {full}");
+    }
+}
+
+/// `una import` runs in a process without the change listener: nothing
+/// tells it of the languages it wrote but its own re-read, on which the
+/// accounts and labels that follow depend.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_command_serves_the_languages_it_just_imported(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    // As `una import` builds it: the server's modules, and no `spawn`.
+    let registry = una_kernel::Registry::build(&una_server::standard_modules()).unwrap();
+    let kernel = una_kernel::Kernel::new(
+        una_kernel::Config::for_tests(),
+        registry,
+        una_db::Db::from_pool(pool.clone()),
+        una_kernel::KernelOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(kernel.state().i18n().locales("en"), ["en"]);
+    let options = Options {
+        source,
+        full: false,
+        files: std::env::var_os("UNA_IMPORT_FILES").map(Into::into),
+    };
+    let report = una_importer::run(kernel.state(), &options).await.unwrap();
+    assert_eq!(counts(&report, "language").imported, 2);
+    assert_eq!(kernel.state().i18n().locales("en"), ["en", "ru", "he"]);
+    // In the same run: accounts keep the languages that came with them...
+    assert_eq!(locale_of(&pool, "brook@example.test").await, "ru");
+    assert_eq!(locale_of(&pool, "eli@example.test").await, "he");
+    // ...and the labels come in them.
+    let labels = counts(&report, "field_label");
+    assert_eq!(
+        skipped(labels),
+        [("built_in", 11), ("unserved_locale", 1)],
+        "{labels:?}"
+    );
+    let in_russian: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale = 'ru'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(in_russian, 35);
+}
+
+/// An account whose UNA language una-rs doesn't serve, or that has none,
+/// gets the site's default language, whichever that is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn accounts_without_a_served_language_get_the_sites_default(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    // The site's own Russian, and its default.
+    sqlx::query("INSERT INTO i18n_languages (locale, title, position) VALUES ('ru', 'Русский', 1)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_kernel::SiteSettings {
+                name: "UNA".into(),
+                default_locale: "ru".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let report = import(&app, &source, false).await;
+    assert_eq!(
+        report.default_language_differs, None,
+        "UNA's is Russian too"
+    );
+    for (email, locale) in [
+        // German, which UNA has switched off, and no language at all.
+        ("flo@example.test", "ru"),
+        ("cyrus@example.test", "ru"),
+        // Languages the site serves stay.
+        ("ada@example.test", "en"),
+        ("brook@example.test", "ru"),
+        ("eli@example.test", "he"),
+    ] {
+        assert_eq!(locale_of(&pool, email).await, locale, "{email}");
+    }
+}
+
+/// A site holds 50 stored languages: an import brings what fits, counts
+/// the rest, and brings them once there is room.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_import_keeps_to_the_languages_a_site_holds(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    // 49 of the site's own, `aa` to `bw`: room for one.
+    sqlx::query(
+        "INSERT INTO i18n_languages (locale, title, position)
+         SELECT chr(97 + n / 26) || chr(97 + n % 26), 'Language ' || n, n + 1
+         FROM generate_series(0, 48) n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let stored = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM i18n_languages")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    for full in [false, true] {
+        let report = import(&app, &source, full).await;
+        let found = counts(&report, "language");
+        assert_eq!(
+            skipped(found),
+            [("disabled", 1), ("language_limit", 1), ("served", 1)],
+            "full: {full}: {found:?}"
+        );
+        assert_eq!((found.source_total, found.imported_total), (4, 1));
+        assert_eq!(stored().await, 50, "full: {full}");
+    }
+    let held: Vec<String> =
+        sqlx::query_scalar("SELECT locale FROM i18n_languages WHERE locale IN ('ru', 'he')")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(held, ["ru"], "UNA's first");
+    assert_eq!(locale_of(&pool, "eli@example.test").await, "en");
+    // Room is made: Hebrew comes.
+    sqlx::query("DELETE FROM i18n_languages WHERE locale = 'aa'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let report = import(&app, &source, false).await;
+    assert_eq!(counts(&report, "language").imported, 1);
+    assert_eq!(stored().await, 50);
+    assert_eq!(languages(&pool).await.last().unwrap().0, "he");
+}
+
+/// UNA's names that are one tag in una-rs are one language; a title or a
+/// direction it can't use is the tag's own.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn odd_languages_come_as_what_their_tags_say(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "odd_languages", None).await;
+    // UNA's own connection has no strict mode: an enum it doesn't know is
+    // stored empty.
+    sqlx::raw_sql(
+        "SET SESSION sql_mode = '';
+         INSERT INTO sys_localization_languages (ID, Name, Flag, Title, Direction, LanguageCountry, Enabled) VALUES
+           (5, 'pt_BR', 'br', 'Português (Brasil)', 'LTR', 'pt-BR', 1),
+           (6, 'pt-br', 'br', 'Brasileiro', 'RTL', 'pt-BR', 1),
+           (7, 'ar', '', '', '', 'ar-SA', 1),
+           (8, 'fa', 'ir', 'Farsi\u{202E}', 'LTR', 'fa-IR', 1),
+           (9, 'ur', 'pk', 'اردو', 'sideways', 'ur-PK', 1)",
+    )
+    .execute(&source.pool)
+    .await
+    .unwrap();
+    let odd: Vec<(String, String)> = sqlx::query_as(
+        "SELECT Name, CAST(Direction AS CHAR) FROM sys_localization_languages WHERE ID IN (7, 9) ORDER BY ID",
+    )
+    .fetch_all(&source.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        odd,
+        [
+            ("ar".to_owned(), String::new()),
+            ("ur".to_owned(), String::new())
+        ],
+        "the source holds no direction for them"
+    );
+
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    let found = counts(&report, "language");
+    assert_eq!((found.read, found.imported), (9, 6), "{found:?}");
+    assert_eq!(
+        skipped(found),
+        [("disabled", 1), ("duplicate", 1), ("served", 1)]
+    );
+    assert_eq!((found.source_total, found.imported_total), (9, 6));
+    let row = |l: &str, t: &str, d: &str| (l.to_owned(), t.to_owned(), d.to_owned(), true);
+    assert_eq!(
+        languages(&pool).await,
+        [
+            row("ru", "Русский", "ltr"),
+            row("he", "עברית", "rtl"),
+            // The first of the two names; the second is counted.
+            row("pt-br", "Português (Brasil)", "ltr"),
+            // No title and no direction: the tag's.
+            row("ar", "العربية", "rtl"),
+            // A title that would reorder the list: the tag's. UNA's
+            // direction, which it does name.
+            row("fa", "فارسی", "ltr"),
+            row("ur", "اردو", "rtl"),
+        ]
+    );
+    // Again, nothing is written.
+    let first = languages_snapshot(&pool).await;
+    for full in [false, true] {
+        let again = import(&app, &source.url(), full).await;
+        assert_eq!(counts(&again, "language").imported, 0);
+        assert_eq!(languages_snapshot(&pool).await, first, "full: {full}");
+    }
+}
+
+/// Accounts imported before their language was remembered: a member's
+/// later choice in una-rs is told apart from what the importer stored,
+/// and stays.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_language_chosen_after_an_older_import_stays(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "older_locale", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    // As a version before languages were imported left it: nothing
+    // remembered of the language, and UNA's name of it as it was. Dana's
+    // was English.
+    sqlx::query("UPDATE import_ids SET written = written - 'locale' WHERE entity = 'account'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Brook chooses Hebrew in una-rs; Dana, English in UNA, Russian.
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let chosen = app
+        .patch("/api/v1/me", &brook, serde_json::json!({ "locale": "he" }))
+        .await;
+    assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.body);
+    sqlx::query("UPDATE accounts SET locale = 'ru' WHERE email = 'dana@example.test'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // UNA touches every account, and gives Cyrus, who had no language,
+    // Russian.
+    source
+        .run("UPDATE sys_accounts SET changed = changed + 1000")
+        .await;
+    source
+        .run("UPDATE sys_accounts SET lang_id = 2 WHERE id = 3")
+        .await;
+    for full in [false, true] {
+        import(&app, &source.url(), full).await;
+        // Chosen in una-rs: neither what the older importer stored nor
+        // what this one would.
+        assert_eq!(
+            locale_of(&pool, "brook@example.test").await,
+            "he",
+            "full: {full}"
+        );
+        assert_eq!(locale_of(&pool, "dana@example.test").await, "ru");
+        // As the older import left them: the importer's still.
+        assert_eq!(locale_of(&pool, "eli@example.test").await, "he");
+        assert_eq!(locale_of(&pool, "ada@example.test").await, "en");
+        // Changed in UNA since the older import, with nothing remembered
+        // to tell that from a choice made here: left as it is.
+        assert_eq!(locale_of(&pool, "cyrus@example.test").await, "en");
+    }
+    // Eli's is remembered now: UNA moves him to Russian, and he follows;
+    // he then chooses English here, and that stays.
+    source
+        .run("UPDATE sys_accounts SET lang_id = 2, changed = changed + 1000 WHERE id = 5")
+        .await;
+    import(&app, &source.url(), false).await;
+    assert_eq!(locale_of(&pool, "eli@example.test").await, "ru");
+    sqlx::query("UPDATE accounts SET locale = 'en' WHERE email = 'eli@example.test'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    source
+        .run("UPDATE sys_accounts SET changed = changed + 1000 WHERE id = 5")
+        .await;
+    import(&app, &source.url(), false).await;
+    assert_eq!(locale_of(&pool, "eli@example.test").await, "en");
 }

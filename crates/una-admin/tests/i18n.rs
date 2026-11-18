@@ -93,7 +93,25 @@ async fn an_override_shows_in_the_catalog_until_it_is_deleted(pool: PgPool) {
     built.remove(SUBJECT);
     assert_eq!(rest, built);
 
-    // A region of its own beats its language.
+    // A region is worded once it is a language of the site's, and then
+    // beats its base language.
+    let unknown = app
+        .put(
+            &path("en-GB", SUBJECT),
+            &boss.auth,
+            json!({ "message": "Do confirm your email for {site}" }),
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(unknown.body["errors"][0]["code"], "unserved_locale");
+    let added = app
+        .post(
+            "/api/v1/admin/i18n/languages",
+            &boss.auth,
+            json!({ "locale": "en-GB" }),
+        )
+        .await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
     let british = app
         .put(
             &path("en-GB", SUBJECT),
@@ -140,7 +158,10 @@ async fn an_override_shows_in_the_catalog_until_it_is_deleted(pool: PgPool) {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|e| e["action"].as_str().unwrap().starts_with("i18n."))
+        .filter(|e| {
+            let action = e["action"].as_str().unwrap();
+            action == "i18n.set" || action == "i18n.delete"
+        })
         .map(|e| (e["action"].as_str().unwrap(), e["target"].as_str().unwrap()))
         .collect();
     let target = format!("en:{SUBJECT}");
@@ -315,6 +336,14 @@ async fn overrides_are_checked_before_they_are_stored(pool: PgPool) {
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn overrides_are_listed_by_locale_and_key(pool: PgPool) {
     let (app, boss) = app(&pool).await;
+    let added = app
+        .post(
+            "/api/v1/admin/i18n/languages",
+            &boss.auth,
+            json!({ "locale": "en-GB" }),
+        )
+        .await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
     let keys = [
         ("en", "identity.email.verify.subject"),
         ("en", "identity.email.reset.subject"),
@@ -426,8 +455,14 @@ async fn overrides_are_listed_by_locale_and_key(pool: PgPool) {
         ]
     );
     assert!(second.body["next_cursor"].is_null());
-    // The imported message is in the catalog as well.
-    assert_eq!(catalog(&app, "en").await.0["_bx_custom_label"], "Hobby");
+    // No catalog carries it, though: nothing looks that key up.
+    assert!(
+        catalog(&app, "en")
+            .await
+            .0
+            .get("_bx_custom_label")
+            .is_none()
+    );
 }
 
 /// Changes made with SQL, outside the API, reach the catalog through the
@@ -473,7 +508,7 @@ async fn changes_made_in_the_database_reach_the_catalog(pool: PgPool) {
     // More rows than are announced one by one: servers read them all.
     sqlx::query(
         "INSERT INTO i18n_messages (locale, key, message, source)
-         SELECT 'en', 'bulk.' || n, 'Bulk ' || n, 'import' FROM generate_series(1, 150) n
+         SELECT 'en', 'custom.bulk.' || n, 'Bulk ' || n, 'import' FROM generate_series(1, 150) n
          UNION ALL SELECT 'en', $1, 'Bulk {site}', 'import'",
     )
     .bind(SUBJECT)
@@ -482,7 +517,10 @@ async fn changes_made_in_the_database_reach_the_catalog(pool: PgPool) {
     .unwrap();
     let messages = catalog(&app, "en").await.0;
     assert_eq!(
-        (messages[SUBJECT].as_str(), messages["bulk.150"].as_str()),
+        (
+            messages[SUBJECT].as_str(),
+            messages["custom.bulk.150"].as_str()
+        ),
         (Some("Bulk {site}"), Some("Bulk 150"))
     );
     sqlx::query("TRUNCATE i18n_messages")
@@ -491,7 +529,7 @@ async fn changes_made_in_the_database_reach_the_catalog(pool: PgPool) {
         .unwrap();
     let messages = catalog(&app, "en").await.0;
     assert_eq!(messages[SUBJECT], BUILT_IN);
-    assert!(messages.get("bulk.1").is_none());
+    assert!(messages.get("custom.bulk.1").is_none());
 }
 
 /// Another server, which loaded the overrides before the change, learns of

@@ -241,7 +241,7 @@ async fn it_goes_out_in_the_recipients_language(pool: PgPool) {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].subject, "bob folgt dir jetzt");
     assert!(sent[0].body.contains("bob folgt dir jetzt auf UNA."));
-    assert!(sent[0].html.contains("<html lang=\"de\">"));
+    assert!(sent[0].html.contains("<html lang=\"de\" dir=\"ltr\">"));
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

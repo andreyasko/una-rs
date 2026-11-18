@@ -20,6 +20,8 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             .iter()
             .map(|r| (int(r, "ID"), text(r, "Name")))
             .collect();
+    let i18n = import.state.i18n();
+    let site_default = import.state.site_locale();
     let since = import.mark("account:changed").await?;
     let mut after = 0_i64;
     let mut newest = since;
@@ -45,8 +47,8 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             .iter()
             .map(|r| Entity::Account.id(int(r, "id"), int(r, "added")).get())
             .collect();
-        let held: HashMap<i64, (Switches, Remembered)> = sqlx::query!(
-            "SELECT a.id, a.email_notifications, a.email_news, i.written
+        let held: HashMap<i64, (Switches, String, Remembered)> = sqlx::query!(
+            "SELECT a.id, a.email_notifications, a.email_news, a.locale, i.written
              FROM accounts a LEFT JOIN import_ids i ON i.entity = $2 AND i.id = a.id
              WHERE a.id = ANY($1)",
             &ids,
@@ -64,7 +66,7 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
                 notifications: r.email_notifications,
                 news: r.email_news,
             };
-            (r.id, (switches, remembered))
+            (r.id, (switches, r.locale, remembered))
         })
         .collect();
         let mut remember: Vec<(i64, i64, Remembered)> = Vec::new();
@@ -93,10 +95,17 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             let password = text(row, "password");
             let salt = text(row, "salt");
             let hash = (!password.is_empty()).then(|| format!("una-legacy${salt}${password}"));
-            let locale = languages
-                .get(&int(row, "lang_id"))
-                .cloned()
-                .unwrap_or_else(|| "en".into());
+            // UNA's language of the account as una-rs serves it (the
+            // languages step ran before this one): the tag itself, or its
+            // language; one the site doesn't serve, or none, is the site's
+            // default.
+            let una_language = languages.get(&int(row, "lang_id"));
+            let source_locale = una_language
+                .and_then(|name| i18n.resolve(name))
+                .unwrap_or_else(|| site_default.clone());
+            // What a version before languages were imported stored: UNA's
+            // name of the language as it was, English for none.
+            let legacy_locale = clip(una_language.map_or("en", String::as_str), 10);
             let status = if int(row, "locked") != 0 {
                 "suspended"
             } else {
@@ -109,9 +118,25 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             // importer left it: someone who unsubscribes in una-rs stays
             // unsubscribed. A run that finds the account as it is writes
             // nothing.
-            let (was, remembered) = match held.get(&id.get()) {
-                Some((was, remembered)) => (Some(*was), *remembered),
-                None => (None, Remembered::default()),
+            let (was, was_locale, remembered) = match held.get(&id.get()) {
+                Some((was, locale, remembered)) => (Some(*was), Some(locale), remembered.clone()),
+                None => (None, None, Remembered::default()),
+            };
+            // The language follows UNA the same way: while it is what the
+            // importer wrote. Of an account imported before that was
+            // remembered, while it is what the importer wrote then, or
+            // would write now; anything else is a choice made in una-rs
+            // since, which stays. (So does a language UNA changed after
+            // such an import: with nothing remembered the two can't be
+            // told apart, and a member's choice is the one not to lose.)
+            let (locale, wrote_locale) = match (was_locale, &remembered.locale) {
+                (Some(current), Some(written)) if current != written => {
+                    (current.clone(), remembered.locale.clone())
+                }
+                (Some(current), None) if *current != legacy_locale && *current != source_locale => {
+                    (current.clone(), None)
+                }
+                _ => (source_locale.clone(), Some(source_locale)),
             };
             let (notifications, wrote_notifications) = switch(
                 int(row, "receive_updates") != 0,
@@ -128,6 +153,7 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             let now = Remembered {
                 email_notifications: wrote_notifications,
                 email_news: wrote_news,
+                locale: wrote_locale,
             };
             if now != remembered {
                 remember.push((legacy, id.get(), now));
@@ -159,7 +185,7 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
                 (int(row, "email_confirmed") != 0).then_some(time(added)).flatten(),
                 hash,
                 status,
-                clip(&locale, 10),
+                locale,
                 time(int(row, "logged")),
                 notifications,
                 news,
@@ -241,10 +267,13 @@ struct Switches {
 /// What the importer last wrote of an account's switches
 /// (`import_ids.written`); nothing for an account imported before they
 /// were.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Remembered {
     email_notifications: Option<bool>,
     email_news: Option<bool>,
+    /// The account's language as the importer stored it.
+    #[serde(default)]
+    locale: Option<String>,
 }
 
 /// What a switch (or a profile's audience) becomes, and what the importer

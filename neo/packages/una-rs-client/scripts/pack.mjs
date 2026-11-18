@@ -63,6 +63,8 @@ if (typeof client.unaRsClient !== 'function') throw new Error('unaRsClient is no
 if (client.API_PREFIX !== '/api/v1') throw new Error('API_PREFIX is ' + client.API_PREFIX);
 if (Object.keys(client.BLOCK_ENDPOINTS).length === 0) throw new Error('BLOCK_ENDPOINTS is empty');
 if (typeof client.unaRsClient('https://una.invalid').GET !== 'function') throw new Error('no GET');
+const counted = client.formatMessage('{n, plural, one {# item} other {# items}} for {who}', { n: 1, who: 'Ana' }, 'en');
+if (counted !== '1 item for Ana') throw new Error('formatMessage gave ' + counted);
 `;
 
 run(async () => {

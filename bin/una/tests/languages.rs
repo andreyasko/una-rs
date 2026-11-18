@@ -321,3 +321,95 @@ async fn the_server_that_takes_a_change_has_it_at_once(pool: PgPool) {
     let order: Vec<String> = i18n.languages().iter().map(|l| l.locale.clone()).collect();
     assert_eq!(order, ["ru", "en"], "as it was");
 }
+
+/// The English messages that carry a count read right for one and for
+/// more, and Russian borrows them with English's forms.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn english_counts_read_right_for_one_and_for_more(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let i18n = app.state().i18n();
+    /// A key, its other arguments, the argument that counts, and what it
+    /// says for 1 and for 2.
+    type Counted = (
+        &'static str,
+        &'static [(&'static str, &'static str)],
+        &'static str,
+        &'static str,
+        &'static str,
+    );
+    let cases: [Counted; 8] = [
+        (
+            "notify.email.actor_and_others",
+            &[("actor", "Ana")],
+            "others",
+            "Ana and 1 other",
+            "Ana and 2 others",
+        ),
+        (
+            "notify.email.digest.subject",
+            &[("site", "UNA")],
+            "count",
+            "1 new notification on UNA",
+            "2 new notifications on UNA",
+        ),
+        (
+            "notify.email.digest.body",
+            &[("site", "UNA"), ("link", "L")],
+            "count",
+            "Hi,\n\nYou have 1 new notification on UNA.\n\nL",
+            "Hi,\n\nYou have 2 new notifications on UNA.\n\nL",
+        ),
+        (
+            "notify.email.digest.more",
+            &[],
+            "more",
+            "And 1 more",
+            "And 2 more",
+        ),
+        (
+            "messages.notification.message.digest.subject",
+            &[("site", "UNA")],
+            "count",
+            "New messages in 1 conversation on UNA",
+            "New messages in 2 conversations on UNA",
+        ),
+        (
+            "messages.notification.message.digest.body",
+            &[("site", "UNA"), ("link", "L")],
+            "count",
+            "Hi,\n\nYou have new messages in 1 conversation on UNA.\n\nL",
+            "Hi,\n\nYou have new messages in 2 conversations on UNA.\n\nL",
+        ),
+        (
+            "invites.email.invite.body",
+            &[("inviter", "Ana"), ("site", "UNA"), ("link", "L")],
+            "days",
+            "Hi,\n\nAna invited you to join UNA:\n\nL\n\nThe invitation expires in 1 day.",
+            "Hi,\n\nAna invited you to join UNA:\n\nL\n\nThe invitation expires in 2 days.",
+        ),
+        (
+            "invites.email.site_invite.body",
+            &[("name", "Bo"), ("site", "UNA"), ("link", "L")],
+            "days",
+            "Hi Bo,\n\nYour request to join UNA was approved. Create your account here:\n\nL\n\nThe invitation expires in 1 day.",
+            "Hi Bo,\n\nYour request to join UNA was approved. Create your account here:\n\nL\n\nThe invitation expires in 2 days.",
+        ),
+    ];
+    for (key, rest, counted, one, two) in cases {
+        let with = |n: &'static str| {
+            let mut args = rest.to_vec();
+            args.push((counted, n));
+            args
+        };
+        assert_eq!(i18n.translate("en", key, &with("1")), one, "{key}");
+        assert_eq!(i18n.translate("en", key, &with("2")), two, "{key}");
+        // 21 is "one" in Russian; the English message keeps English's.
+        let many = i18n.translate("ru", key, &with("21"));
+        assert_eq!(many, two.replace('2', "21"), "{key}");
+    }
+    // English borrows nothing, so no plural of its catalog is another
+    // language's.
+    let (messages, plurals) = i18n.catalog_with_plurals("en");
+    assert!(plurals.is_empty());
+    assert!(messages["notify.email.digest.subject"].contains(", plural,"));
+}

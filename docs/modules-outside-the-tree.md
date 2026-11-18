@@ -132,6 +132,16 @@ the way modules in this repository are (AGENTS.md): routes with
   `Registrar::config::<T>("name")` and read with `Config::section`. The
   site's `una.example.toml` lists its keys beside a pointer to una-rs's.
 - **Metrics.** `Registrar::metric`, each with its labels and description.
+- **Messages.** The server refuses to start with a built-in catalog it
+  couldn't show as meant, and names the key. Every message must read as
+  one an admin could store: a `{` is doubled or opens `{name}` or a
+  well-formed plural ("The message format" in
+  [api-shared.md](api-shared.md)), so a catalog that has `{0}` or a lone
+  `{` in a message stops the binary until it is written `{{`. A plural
+  needs a branch for each form its catalog's language uses (`one` and
+  `other` in English; `one`, `few`, `many` and `other` in Russian). As
+  before, a catalog in another language has only keys and arguments the
+  English one has.
 - **Migrations.** `static MIGRATIONS: Migrator = sqlx::migrate!();` over
   the crate's `migrations/` directory, returned from `Module::migrations`.
   The crate also needs a `build.rs` that prints

@@ -1,8 +1,8 @@
 {
   "messages.notification.message.attachment": "Sent a file",
   "messages.notification.message.digest.action": "Open messages",
-  "messages.notification.message.digest.body": "Hi,\n\nYou have new messages in {count} conversations on {site}.\n\n{link}",
-  "messages.notification.message.digest.subject": "New messages in {count} conversations on {site}",
+  "messages.notification.message.digest.body": "Hi,\n\nYou have new messages in {count, plural, one {# conversation} other {# conversations}} on {site}.\n\n{link}",
+  "messages.notification.message.digest.subject": "New messages in {count, plural, one {# conversation} other {# conversations}} on {site}",
   "messages.notification.message.email.body": "Hi,\n\n{actor} wrote to you on {site}:\n\n{excerpt}\n\nUnread messages from {title}: {count}\n\n{link}",
   "messages.notification.message.email.subject": "New messages: {title}",
   "messages.notification.message.label": "Someone sends you a private message",

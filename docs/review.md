@@ -146,8 +146,8 @@ What blocks a real site from cutting over, in order:
 6. **Languages.** A site adds and words its own languages (L1): languages
    as rows, every key searchable, overrides, custom keys, export and import
    of a whole language, a member's language on the account, and a
-   Languages app in Studio (L2). Only English ships in the binary, and
-   messages have no plural forms.
+   Languages app in Studio (L2). Messages have plural forms (L4). Only
+   English ships in the binary.
 7. **Sign-in.** None of UNA's twelve connect modules, no OIDC.
 8. **Messenger.** No reactions, search, calls or delivery of new messages by
    email or push, and no history import.
@@ -806,6 +806,35 @@ whatever they pick (both in a file another change holds); standard field
 labels have two writers with different length limits; text blocks and the
 splash still match translations by their own, case-sensitive tag; export
 and import were not exercised in the browser.
+
+L4 (19 November) gives messages plural forms: `{count, plural, one {#
+message} other {# messages}}`, with exact numbers (`=0`), `#` for the
+number, and the branch chosen by the CLDR rules of the language the
+message is written in, which for a borrowed message is not the language
+asked for. One reader in the kernel serves the strict check on write, the
+lenient reading of what is stored and the rendering, and one in the
+client package serves NEO and Studio; both run the same table of cases
+from one file, and a review's 115,000 inputs through both gave the same
+output. The server's rules are ICU4X's (compiled in, cached per
+language; a script in the tag is dropped and a region kept). The catalog
+(`GET /i18n/{locale}`) names the language of each borrowed message that
+has a plural. A malformed plural is refused on write and on import with
+`invalid_plural`; a built-in catalog that doesn't read strictly, or whose
+plural lacks a form its language uses, stops the server at startup. The
+seven English messages with a count read right for 1. Studio offers a
+plural for the arguments that count, with the forms the server says the
+language has, names forms a plural lacks and previews it for sample
+numbers. The same change takes `lettre` to 0.11.24 for six advisories of
+that week (RUSTSEC-2026-0560 to -0565: forged replies over STARTTLS,
+command injection after a bare line break, two panics, a misrouted
+quoted address, unbounded reply buffering). Not done: the native app's
+runtime (Hermes) has no `Intl.PluralRules`, so it would show the `other`
+form for every count; nothing a client words has a plural yet, and it
+needs a polyfill before one does. A browser's plural data and the
+server's are different CLDR releases and disagree for some seventy minor
+languages, so Studio's preview says it is the browser's reading. NEO's
+page titles are still filled in without a language (the file another
+change holds). A Russian catalog (L3) is next.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

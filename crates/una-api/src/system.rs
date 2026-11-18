@@ -309,8 +309,17 @@ pub struct MessageCatalog {
     pub locale: String,
     /// The way that language is written.
     pub direction: Direction,
-    /// Message key to message. Arguments are written `{name}`.
+    /// Message key to message. Arguments are written `{name}`, and words
+    /// that follow a number `{name, plural, one {…} other {…}}`; `{{` is
+    /// a brace itself.
     pub messages: BTreeMap<String, String>,
+    /// For each message in `messages` that has a plural and is borrowed
+    /// from another language (the base language, or English, where this
+    /// one has no message for the key), that language's tag. A plural's
+    /// branch is chosen by the rules of the language its message is
+    /// written in: `plurals[key]` where there is one, else `locale`.
+    /// Empty when nothing with a plural is borrowed.
+    pub plurals: BTreeMap<String, String>,
 }
 
 /// Every message for a language the site serves, with fallbacks to its
@@ -318,7 +327,9 @@ pub struct MessageCatalog {
 /// wording (`/admin/i18n`) in place of the built-in messages it
 /// overrides. The tag is answered as the language itself when the site
 /// serves it, else as its base language (`ru-RU` as `ru`), and `locale`
-/// says which. The `ETag` changes when the wording does.
+/// says which. A message keeps the plural forms of the language it is
+/// written in, so one borrowed from English is listed in `plurals`. The
+/// `ETag` changes when the wording does.
 #[utoipa::path(
     get,
     path = "/i18n/{locale}",
@@ -338,9 +349,11 @@ async fn catalog(
     let Some(served) = i18n.resolve(&locale) else {
         return Err(ApiError::not_found().with_detail("No messages for that locale."));
     };
+    let (messages, plurals) = i18n.catalog_with_plurals(&served);
     Ok(Json(MessageCatalog {
         direction: i18n.direction(&served),
-        messages: i18n.catalog(&served),
+        messages,
+        plurals,
         locale: served,
     }))
 }

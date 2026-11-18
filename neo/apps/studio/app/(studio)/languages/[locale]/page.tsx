@@ -27,7 +27,22 @@ import {
     type Unsaved,
 } from '@/lib/key-rows';
 import { directionTitle, fieldProblem, languageProblem, reasonFor, type AdminLanguage, type Direction, type KeyState } from '@/lib/languages';
-import { fileIssueText, insertAt, isCustomName, messageIssue, normalizeTag, readEntries, sizeIssue, splitRefusals, type Refusal } from '@/lib/messages';
+import {
+    fileIssueText,
+    insertAt,
+    isCustomName,
+    messageIssue,
+    missingForms,
+    normalizeTag,
+    pluralArguments,
+    pluralFlawText,
+    pluralPreview,
+    pluralTemplate,
+    readEntries,
+    sizeIssue,
+    splitRefusals,
+    type Refusal,
+} from '@/lib/messages';
 import { useUnsavedGuard } from '@/lib/unsaved';
 import { useLoad } from '@/lib/use-load';
 
@@ -265,6 +280,8 @@ function LanguageKeys({ language, onCount, onImported }: { language: AdminLangua
 
     /** A row that was shown only for its unsaved text has none left, and is gone. */
     const gone = useCallback(() => focusOn(SEARCH), [focusOn]);
+    // As one text, so a row isn't drawn again when the language is read again. A server from before plurals lists none.
+    const forms = (language.plural_forms ?? ['other']).join(' ');
 
     const added = (row: MessageKey) => {
         setAdding(false);
@@ -354,7 +371,7 @@ function LanguageKeys({ language, onCount, onImported }: { language: AdminLangua
                     </p>
                     <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
                         {apart.map(({ row, text }) => (
-                            <KeyRow key={row.key} row={row} draft={text} apart title={language.title} direction={language.direction} onDraft={draft} onChange={change} onGone={gone} />
+                            <KeyRow key={row.key} row={row} draft={text} apart title={language.title} direction={language.direction} forms={forms} onDraft={draft} onChange={change} onGone={gone} />
                         ))}
                     </ul>
                 </section>
@@ -385,7 +402,7 @@ function LanguageKeys({ language, onCount, onImported }: { language: AdminLangua
                             <span>{isEnglish ? 'The site’s text' : <LanguageName language={language} />}</span>
                         </li>
                         {rows.map((row) => (
-                            <KeyRow key={row.key} row={row} draft={unsaved.get(row.key)?.text} title={language.title} direction={language.direction} onDraft={draft} onChange={change} onGone={gone} />
+                            <KeyRow key={row.key} row={row} draft={unsaved.get(row.key)?.text} title={language.title} direction={language.direction} forms={forms} onDraft={draft} onChange={change} onGone={gone} />
                         ))}
                     </ul>
                     {moreError ? <Notice tone="error">{languageProblem(moreError)}</Notice> : null}
@@ -537,9 +554,9 @@ function Tools({ language, adding, onAdd, onImported }: { language: AdminLanguag
     );
 }
 
-/** Why an entry of a file was refused. Which argument is wrong is in una-rs's own words, which name it. */
+/** Why an entry of a file was refused. Which argument is wrong, or what about a plural, is in una-rs's own words, which name it. */
 function entryRefusal(refusal: Refusal): string {
-    if (refusal.code === 'unknown_argument') return refusal.message.replace(/`/g, '');
+    if (refusal.code === 'unknown_argument' || refusal.code === 'invalid_plural') return refusal.message.replace(/`/g, '');
     // The entry's key is its `field`; what is wrong is a message's or a key's.
     return reasonFor({ ...refusal, field: 'message' });
 }
@@ -652,6 +669,15 @@ function braced(names: string[]): string {
     return names.map((name) => `{${name}}`).join(', ');
 }
 
+/** `“few” or “many”` for the forms named. */
+function formsNamed(forms: string[]): string {
+    const named = forms.map((form) => `“${form}”`);
+    return named.length > 1 ? `${named.slice(0, -1).join(', ')} or ${named[named.length - 1]}` : (named[0] ?? '');
+}
+
+/** The chips that put an argument or a plural into a message. */
+const CHIP = 'rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-xs text-ink hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-white/10 dark:hover:bg-white/20';
+
 /**
  * One message: its key and English text, and this language's text to write.
  * What is typed and not saved is `draft`, kept by the page, so it is still
@@ -659,13 +685,15 @@ function braced(names: string[]): string {
  * shown only for its draft. Rows are told apart by what they are given, so
  * typing in one doesn't redraw the others.
  */
-const KeyRow = memo(function KeyRow({ row, draft, apart = false, title, direction, onDraft, onChange, onGone }: {
+const KeyRow = memo(function KeyRow({ row, draft, apart = false, title, direction, forms, onDraft, onChange, onGone }: {
     row: MessageKey;
     draft: string | undefined;
     apart?: boolean;
     /** The language's name and direction, apart from its counts, which change with every save. */
     title: string;
     direction: Direction;
+    /** The forms the language's plurals have by una-rs's rules, as one text (`one few many other`): the same for every row and every save. */
+    forms: string;
     onDraft: (row: MessageKey, text: string | null) => void;
     onChange: (key: string, next: MessageKey | null, delta: number, sent?: string) => void;
     onGone: () => void;
@@ -785,10 +813,10 @@ const KeyRow = memo(function KeyRow({ row, draft, apart = false, title, directio
         settle(apart);
     };
 
-    const insert = (name: string) => {
+    const insert = (text: string) => {
         const box = area.current;
         const start = box?.selectionStart ?? value.length;
-        const next = insertAt(value, `{${name}}`, start, box?.selectionEnd ?? start);
+        const next = insertAt(value, text, start, box?.selectionEnd ?? start);
         caret.current = next.caret;
         edit(next.text);
     };
@@ -797,10 +825,19 @@ const KeyRow = memo(function KeyRow({ row, draft, apart = false, title, directio
         ? null
         : issue.kind === 'broken'
             ? 'A { here doesn’t open an argument. Write an argument as {name}, and a brace itself as {{.'
-            : custom
-                ? 'A key of your own takes no arguments. Write a brace itself as {{.'
-                : `${braced(issue.names)} ${issue.names.length === 1 ? 'isn’t an argument' : 'aren’t arguments'} of this message. It takes ${row.arguments.length ? braced(row.arguments) : 'none'}.`;
+            : issue.kind === 'plural'
+                ? pluralFlawText(issue.flaw)
+                : custom
+                    ? 'A key of your own takes no arguments. Write a brace itself as {{.'
+                    : `${braced(issue.names)} ${issue.names.length === 1 ? 'isn’t an argument' : 'aren’t arguments'} of this message. It takes ${row.arguments.length ? braced(row.arguments) : 'none'}.`;
     const failedText = failed ? (fieldProblem(failed, 'message') ?? fieldProblem(failed, 'key') ?? languageProblem(failed)) : null;
+    // A plural una-rs would take: the forms it lacks for this language, and how it reads.
+    const counted = row.editable && !issue && value.includes('plural');
+    const languageForms = forms.split(' ');
+    const lacking = counted ? missingForms(value, languageForms, locale) : [];
+    const preview = counted ? pluralPreview(value, locale) : null;
+    // A plural is offered for the arguments English counts by; another is still written by hand.
+    const countedBy = pluralArguments(row.english).filter((name) => row.arguments.includes(name));
 
     return (
         <li className="grid gap-x-4 gap-y-2 px-4 py-3 lg:grid-cols-2">
@@ -869,14 +906,25 @@ const KeyRow = memo(function KeyRow({ row, draft, apart = false, title, directio
                                 <span className="flex flex-wrap items-center gap-1 pl-1 text-xs text-muted">
                                     Insert
                                     {row.arguments.map((name) => (
+                                        <button key={name} type="button" onClick={() => insert(`{${name}}`)} aria-label={`Insert the argument ${name}`} className={CHIP}>
+                                            {`{${name}}`}
+                                        </button>
+                                    ))}
+                                </span>
+                            )}
+                            {countedBy.length > 0 && (
+                                <span className="flex flex-wrap items-center gap-1 pl-1 text-xs text-muted">
+                                    Plural for
+                                    {countedBy.map((name) => (
                                         <button
                                             key={name}
                                             type="button"
-                                            onClick={() => insert(name)}
-                                            aria-label={`Insert the argument ${name}`}
-                                            className="rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-xs text-ink hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:bg-white/10 dark:hover:bg-white/20"
+                                            onClick={() => insert(pluralTemplate(name, languageForms))}
+                                            aria-label={`Insert a plural for the number in ${name}, with the forms ${title} uses`}
+                                            title={pluralTemplate(name, languageForms)}
+                                            className={CHIP}
                                         >
-                                            {`{${name}}`}
+                                            {name}
                                         </button>
                                     ))}
                                 </span>
@@ -893,12 +941,31 @@ const KeyRow = memo(function KeyRow({ row, draft, apart = false, title, directio
                             ) : saved ? (
                                 <p role="status" className="text-muted">Saved. What you typed since isn’t saved yet.</p>
                             ) : null}
+                            {lacking.map((plural, i) => (
+                                // By place: one argument may have two plurals.
+                                <p key={i} className="mt-1 text-muted">
+                                    The plural for {`{${plural.name}}`} has no form {formsNamed(plural.forms)}, which <bdi lang={locale}>{title}</bdi> uses. Those numbers read as “other” does.
+                                </p>
+                            ))}
                             {locale !== 'en' && row.message !== null && row.builtin !== null && (
                                 <p className="mt-1 whitespace-pre-wrap break-words text-muted">
                                     Built in: <bdi lang={locale}>{row.builtin}</bdi>
                                 </p>
                             )}
                         </div>
+                        {preview && (
+                            <div className="text-xs text-muted">
+                                <p id={`${id}-preview`}>How a browser words it with a number. Emails and pushes follow the server’s rules, which differ for a few languages.</p>
+                                <ul aria-labelledby={`${id}-preview`} className="mt-0.5 space-y-0.5">
+                                    {preview.map((sample) => (
+                                        <li key={sample.number} className="flex gap-2">
+                                            <span className="w-14 shrink-0 text-end font-mono tabular-nums">{sample.number.toLocaleString('en')}</span>
+                                            <bdi lang={locale} dir={direction} className="min-w-0 break-words text-ink">{sample.text}</bdi>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
                     </>
                 ) : (
                     <>

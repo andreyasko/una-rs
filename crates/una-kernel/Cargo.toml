@@ -19,6 +19,11 @@ cron = { workspace = true }
 figment = { workspace = true }
 form_urlencoded = { workspace = true }
 futures = { workspace = true }
+icu_locale_core = { workspace = true }
+icu_plurals = { workspace = true }
+# Named for its `sync` feature alone: `I18n` keeps plural rules and is shared
+# between threads.
+icu_provider = { workspace = true }
 metrics = { workspace = true }
 metrics-exporter-prometheus = { workspace = true }
 rand = { workspace = true }
@@ -38,4 +43,5 @@ utoipa-axum = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+proptest = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

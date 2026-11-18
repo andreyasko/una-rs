@@ -45,6 +45,7 @@ const PROBLEMS: Record<string, string> = {
     'q:too_long': 'Search for 200 characters at most.',
     invalid_characters: 'It has a character that can’t be shown. Only line breaks and tabs may be used besides text.',
     invalid_placeholder: 'Write an argument as {name} and a brace itself as {{. A key of your own takes no arguments.',
+    invalid_plural: 'A plural isn’t written right. Write it as {count, plural, one {…} other {…}}: each form once, “other” always among them, and no } or other plural inside a form’s text.',
     unknown_argument: 'It names an argument this message doesn’t take.',
     unknown_key: 'No message has that key. Keys of your own start with custom.',
     invalid_key: 'A key of your own is custom. and up to 193 letters, digits, dots, hyphens and underscores.',

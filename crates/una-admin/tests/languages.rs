@@ -122,6 +122,7 @@ async fn a_site_adds_words_switches_off_and_deletes_a_language(pool: PgPool) {
         json!({
             "locale": "en", "title": "English", "direction": "ltr", "enabled": true,
             "position": 0, "builtin": true, "default": true, "translated": total, "total": total,
+            "plural_forms": ["one", "other"],
         })
     );
     assert_eq!(
@@ -142,6 +143,7 @@ async fn a_site_adds_words_switches_off_and_deletes_a_language(pool: PgPool) {
         json!({
             "locale": "ru", "title": "Русский", "direction": "ltr", "enabled": true,
             "position": 1, "builtin": false, "default": false, "translated": 0, "total": total,
+            "plural_forms": ["one", "few", "many", "other"],
         })
     );
     let arabic = add(&app, &boss, json!({ "locale": "ar_EG" })).await;

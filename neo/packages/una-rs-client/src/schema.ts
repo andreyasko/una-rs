@@ -2676,7 +2676,9 @@ export interface paths {
          *     wording (`/admin/i18n`) in place of the built-in messages it
          *     overrides. The tag is answered as the language itself when the site
          *     serves it, else as its base language (`ru-RU` as `ru`), and `locale`
-         *     says which. The `ETag` changes when the wording does.
+         *     says which. A message keeps the plural forms of the language it is
+         *     written in, so one borrowed from English is listed in `plurals`. The
+         *     `ETag` changes when the wording does.
          */
         get: operations["getMessageCatalog"];
         put?: never;
@@ -4535,6 +4537,17 @@ export interface components {
              */
             translated: number;
             total: number;
+            /**
+             * @description The forms a plural written in this language has, of `zero`, `one`,
+             *     `two`, `few`, `many`, `other` and in that order: the categories
+             *     the server's plural rules give the whole numbers 0 to 200 and a
+             *     million in it, and `other`, which every plural has. `["one",
+             *     "few", "many", "other"]` for Russian; `["other"]` alone for a
+             *     language that has one form, or whose rules the server lacks. The
+             *     server words emails and pushes by these, so a translator's tool
+             *     offers them rather than its own runtime's, which can differ.
+             */
+            plural_forms: string[];
         };
         AdminLanguages: {
             /**
@@ -6230,8 +6243,23 @@ export interface components {
             locale: string;
             /** @description The way that language is written. */
             direction: components["schemas"]["Direction"];
-            /** @description Message key to message. Arguments are written `{name}`. */
+            /**
+             * @description Message key to message. Arguments are written `{name}`, and words
+             *     that follow a number `{name, plural, one {…} other {…}}`; `{{` is
+             *     a brace itself.
+             */
             messages: {
+                [key: string]: string;
+            };
+            /**
+             * @description For each message in `messages` that has a plural and is borrowed
+             *     from another language (the base language, or English, where this
+             *     one has no message for the key), that language's tag. A plural's
+             *     branch is chosen by the rules of the language its message is
+             *     written in: `plurals[key]` where there is one, else `locale`.
+             *     Empty when nothing with a plural is borrowed.
+             */
+            plurals: {
                 [key: string]: string;
             };
         };
@@ -7858,9 +7886,11 @@ export interface components {
         SetMessageRequest: {
             /**
              * @description 1 to 10000 characters of plain text. Arguments are written
-             *     `{name}` and may be only those the built-in message takes; a
-             *     literal brace is `{{`. No control characters but line breaks and
-             *     tabs.
+             *     `{name}` and may be only those the built-in message takes; words
+             *     that follow a number are written `{name, plural, one {…} other
+             *     {…}}` on one of those arguments, with the forms the language has
+             *     and always `other`; a literal brace is `{{`. No control characters
+             *     but line breaks and tabs.
              */
             message: string;
         };
@@ -12907,7 +12937,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `invalid_input`: the site has no such language (`unserved_locale`), there are more than 5000 entries (`too_many_entries`), the file would give the language more than 2000 custom keys (`too_many`, under `custom`), or entries are refused, each under its key with the code a single message would get (`unknown_key`, `invalid_key`, `required`, `too_long`, `invalid_characters`, `invalid_placeholder`, `unknown_argument`). */
+            /** @description `invalid_input`: the site has no such language (`unserved_locale`), there are more than 5000 entries (`too_many_entries`), the file would give the language more than 2000 custom keys (`too_many`, under `custom`), or entries are refused, each under its key with the code a single message would get (`unknown_key`, `invalid_key`, `required`, `too_long`, `invalid_characters`, `invalid_placeholder`, `invalid_plural`, `unknown_argument`). */
             422: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -13066,7 +13096,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `invalid_input`: the locale isn't exactly one of the site's languages (`unserved_locale`; a region of one isn't), no catalog defines the key and it isn't a custom one (`unknown_key`, which a module's label and an orphan get too; `invalid_key` for a malformed custom key; `too_many` custom keys), or the message is empty, too long, has a control character (`invalid_characters`), a broken placeholder (`invalid_placeholder`) or names an argument the message doesn't take (`unknown_argument`). */
+            /** @description `invalid_input`: the locale isn't exactly one of the site's languages (`unserved_locale`; a region of one isn't), no catalog defines the key and it isn't a custom one (`unknown_key`, which a module's label and an orphan get too; `invalid_key` for a malformed custom key; `too_many` custom keys), or the message is empty, too long, has a control character (`invalid_characters`), a broken placeholder (`invalid_placeholder`), a malformed plural (`invalid_plural`, its message says what is wrong) or names an argument the message doesn't take (`unknown_argument`). */
             422: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];

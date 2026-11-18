@@ -96,9 +96,10 @@ language:
   `direction` is `ltr` or `rtl`, as the site says of that language. The
   `switch_language` menu item's `locales` are the same list.
 - **`GET /i18n/{locale}`** (`getMessageCatalog`): `{ locale, direction,
-  messages }`, every key with fallbacks applied (the language, its base
-  language, English) and the site's own wording in place of the built-in
-  messages. The tag is answered as itself when the site serves it, else
+  messages, plurals }`, every key with fallbacks applied (the language,
+  its base language, English) and the site's own wording in place of the
+  built-in messages; `plurals` names the language of each borrowed
+  message that has a plural ("The message format" below). The tag is answered as itself when the site serves it, else
   as its base language, and `locale` says which: `ru-RU` answers `locale:
   "ru"` where only `ru` is served. A malformed tag, or one the site
   serves neither way (a language switched off too), is `404`. The `ETag`
@@ -124,17 +125,153 @@ server has nowhere to put it.
 
 Messages and titles are plain text. Nothing in them is markup to the
 server, an admin can write `<` and `&` in either, and a client escapes
-them for where it draws them (HTML, a native label). A message takes
-named arguments, written `{name}`. `{{` is a literal `{`, and the only
-escape: a lone `}` or `}}` is as written. An argument the client has no
-value for is left as written, `{name}`, never dropped. Messages keep line
+them for where it draws them (HTML, a native label). Messages keep line
 breaks (`\n`) and tabs and have no other control characters; a
 language's title has none, and no format characters either (direction
-overrides, zero-width marks). There are no plural forms yet: a message
-with a count is one sentence for every number.
+overrides, zero-width marks).
 
-v2 answers display text in the viewer's language instead (below), so this
-section is una-rs's own.
+### The message format
+
+A message is text with arguments and plurals. The server, NEO and Studio
+read it the same way (`crates/una-kernel/src/i18n/message.rs`, and
+`message.ts` of `una-rs-client`, which a client in TypeScript can use as
+it is: `formatMessage(message, args, language)`).
+
+- **Arguments.** `{name}` is the argument `name`: a lower-case letter or
+  `_`, then lower-case letters, digits and `_`, 64 at most. An argument
+  the client has no value for is left as written, `{name}`, never
+  dropped.
+- **Braces.** `{{` is a literal `{`, and the only escape outside a
+  plural: a lone `}` or `}}` is as written, and so is `#`.
+- **Plurals.** Words that follow a number are chosen with
+
+  ```text
+  {name, plural, <selector> {text} <selector> {text} ...}
+  ```
+
+  `name` is an argument and the keyword is exactly `plural`. Whitespace
+  (spaces, tabs, line breaks) is free around the name, the commas, the
+  keyword, the selectors and between branches.
+
+  A selector is `=N` (`N`: 1 to 9 digits without a sign, compared as a
+  number) or one of `zero`, `one`, `two`, `few`, `many`, `other`.
+  `other` is required, no selector comes twice, and a plural has at most
+  12 branches.
+
+  A branch's text is plain text with arguments (`{name}`) and `{{` as
+  elsewhere. In it `#` is the number, shown as the argument's value was
+  given, and `##` is a literal `#`. A branch can't hold a literal `}`
+  and can't hold another plural. A message may have several plurals
+  side by side.
+
+**Choosing a branch.** The argument's value is a number when it is 1 to
+18 ASCII digits (`0`, `21`, `007`). For a number `n` the branch is, in
+this order: the branch `=n`; the branch named by the CLDR *cardinal*
+plural category of `n` in the language the message is written in;
+`other`. A value that isn't such a number (`1.5`, `-1`, `many`, 19
+digits) takes `other`, and `#` shows it as given. When the argument has
+no value at all, the whole `{name, plural, ...}` is left as written.
+
+The number is read from the digits, all of them. A client in JavaScript
+can't hand 16 to 18 digits to `Number()` and then to
+`Intl.PluralRules.select`: a double keeps about 15, and the last digits
+are the ones that decide (`100000000000000001` is `one` in Russian, and
+as a double it is `100000000000000000`, `many`). `message.ts` strips
+leading zeros and, past 15 digits, asks for the category of a million
+plus the last six digits, which is the same: no language's rules for
+whole numbers look further than `n mod 1000000`, except to ask whether
+`n` is one of a few small numbers. `=N` is compared as digits, never as
+a double.
+
+**Whose rules.** The category is by the rules of the language the
+message is *written in*, not the language asked for. A catalog fills
+the keys a language doesn't word with its base language's messages
+(`pt` for `pt-br`) and then English's (the server's own language, `en`,
+is the last fallback of every catalog whatever the site's default
+language is; the site's default decides which catalog a visitor is
+given, not what fills its gaps), and an English sentence shown to
+a Russian reader must still read as English: `{count, plural, one {#
+item} other {# items}}` with 21 is "21 items", though 21 is `one` in
+Russian. So `GET /i18n/{locale}` answers `plurals` beside `messages`:
+for each message that has a plural and is borrowed from another
+language, that language's tag. For a key, the language is
+`plurals[key] ?? locale`. `plurals` is always there, and empty when
+nothing with a plural is borrowed. A language the plural rules don't
+know uses its base language's rules (`pt-br` uses `pt`'s; a script
+changes nothing, so `sr-latn` counts as `sr`; a region with rules of
+its own keeps them, as `pt-pt` does), and with neither known every
+number is `other`; a client must not let its runtime fall back to the
+device's language instead (`Intl.PluralRules.supportedLocalesOf`).
+
+The server's rules are ICU4X's compiled CLDR data and a browser's are
+its own ICU's, of whatever CLDR release each was built with. They agree
+for most languages and differ for some (today Vietnamese, Galician and
+Malagasy among them: a form one has and the other lacks), so the forms
+a language's plurals are written with are the server's to say: each row of
+`GET /admin/i18n/languages` has `plural_forms`, the categories the
+server gives the whole numbers 0 to 200 and a million in that language
+and `other`, in the order `zero`, `one`, `two`, `few`, `many`, `other`.
+Emails and pushes are worded by the server; what a client shows is
+worded by the client's runtime.
+
+**A runtime without `Intl.PluralRules`** (Hermes, React Native's engine,
+has none today) can't tell a number's category: `message.ts` then
+chooses `=N` or `other` for every number, in every language, so "1 new
+notifications". Such a client needs a polyfill of `Intl.PluralRules`
+before it shows a message with a plural. NEO's native app has none yet;
+the messages that have a plural so far are worded by the server, in
+emails.
+
+**Russian, worked.** Russian has `one` (1, 21, 31, 101), `few` (2 to 4,
+22 to 24) and `many` (0, 5 to 20, 25 to 30, 100); `other` is required
+all the same, and takes values that aren't whole numbers:
+
+```text
+{count, plural, =0 {Нет файлов} one {# файл} few {# файла} many {# файлов} other {# файла}}
+```
+
+| `count` | Reads | Chosen by |
+|---|---|---|
+| `0` | Нет файлов | `=0`, before the category (`many`) |
+| `1` | 1 файл | `one` |
+| `2` | 2 файла | `few` |
+| `5` | 5 файлов | `many` |
+| `11` | 11 файлов | `many` |
+| `21` | 21 файл | `one` |
+| `22` | 22 файла | `few` |
+| `25` | 25 файлов | `many` |
+| `101` | 101 файл | `one` |
+| `1.5` | 1.5 файла | `other`: not a whole number |
+| none | the plural as written | no value |
+
+**What is stored.** A message is checked before it is stored (`PUT
+/admin/i18n/{locale}/{key}` and each entry of an import): a `{` that is
+neither doubled nor opens `{name}` or a plural is `invalid_placeholder`,
+and something that starts as a plural (`{name,`) and isn't one is
+`invalid_plural`, with a `message` saying what is wrong (no `other`, a
+selector twice, an unknown selector, a `}` or another plural in a
+branch, more than 12 branches, `=01` for `=1`). A `}` in a branch's
+text ends the branch, so one meant as text usually leaves something
+that is no selector and is refused for that. Where the rest still reads
+as a plural (`{n, plural, other {a {{b}} c}}` is the branch `a {{b` and
+then ` c}}`), the message is refused for the `}` left over: after a
+plural, a `}` with no `{{` before it to pair with isn't stored. Before
+any plural, and in a message without one, a lone `}` is text as it
+always was. A plural may choose by
+any argument its key takes; a key under `custom.` and a module's label
+take no arguments, so they have no plurals. A plural needn't have every
+form its language uses (the numbers left over take `other`), but the
+built-in catalogs must: the server doesn't start with a built-in plural
+that lacks a category its language gives a whole number.
+
+**Reading leniently.** Rendering never fails. What a stricter check
+would have refused (a stored message from an older release) is rendered
+as it was before plurals existed: text that starts as a plural and
+isn't a well-formed one is read as `{`, whatever is up to the next `}`
+as an argument's name, and so is left as written.
+
+v2 answers display text in the viewer's language instead (below), so
+languages, catalogs and the message format are una-rs's own.
 
 ## Profile information
 

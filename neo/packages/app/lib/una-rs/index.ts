@@ -23,6 +23,7 @@ import * as store from './store';
 import { CONVO_MENU, loadMessenger } from './messenger-loader';
 
 export { unaRsPage } from './page';
+export { catalogWithPlurals, pluralLanguage, translate, type Catalog } from './i18n';
 
 export const USES_UNA_RS = NEO_BACKEND === 'una-rs';
 

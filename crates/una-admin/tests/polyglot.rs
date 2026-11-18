@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Map, Value, json};
 use sqlx::PgPool;
 use una_admin::AdminSettings;
@@ -1308,4 +1308,218 @@ async fn custom_keys_are_bounded(pool: PgPool) {
     set(&app, &boss, "ru", "custom.one_more", "x").await;
     let reworded = import(&app, &boss, "en", &json!({ "custom.n8": "z" })).await;
     assert_eq!(reworded.body["set"], 1, "{}", reworded.body);
+}
+
+/// A plural is checked like any wording, one message or a file of them,
+/// and a catalog says whose rules choose the form of one it borrowed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn plurals_are_checked_and_catalogs_name_their_language(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let catalog = |locale: &'static str| {
+        let app = &app;
+        async move {
+            let reply = app
+                .get(&format!("/api/v1/i18n/{locale}"), &Auth::None)
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+            reply.body
+        }
+    };
+    // Always there, and empty for a language that borrows nothing.
+    assert_eq!(catalog("en").await["plurals"], json!({}));
+    assert!(catalog("ru").await["plurals"].get(SUBJECT).is_none());
+
+    for (message, said) in [
+        ("{site, plural, one {a}}", "`other`"),
+        ("{site, plural, one {a} one {b} other {c}}", "twice"),
+        (
+            "{site, plural, lots {a} other {c}}",
+            "`zero`, `one`, `two`, `few`, `many`, `other`",
+        ),
+        ("{site, plural, other {a } b}}", "can't hold a `}`"),
+        (
+            "{site, plural, other {{site, plural, other {a}}}}",
+            "another plural",
+        ),
+        ("{site, plural, =01 {a} other {b}}", "`=1`"),
+        // Still a plural as read, with a `}` left over after it.
+        (
+            "{site, plural, other {a {{b}} c}}",
+            "on its own after the plural",
+        ),
+    ] {
+        let refused = app
+            .put(
+                &path("ru", SUBJECT),
+                &boss.auth,
+                json!({ "message": message }),
+            )
+            .await;
+        assert_eq!(
+            (refused.status, refused.code()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_input")),
+            "{message}: {}",
+            refused.body
+        );
+        let error = &refused.body["errors"][0];
+        assert_eq!(
+            (&error["field"], &error["code"]),
+            (&json!("message"), &json!("invalid_plural")),
+            "{message}"
+        );
+        assert!(
+            error["message"].as_str().unwrap().contains(said),
+            "{message}: {error}"
+        );
+    }
+    // A plural chooses by an argument the key takes.
+    let unknown = app
+        .put(
+            &path("ru", SUBJECT),
+            &boss.auth,
+            json!({ "message": "{count, plural, other {#}}" }),
+        )
+        .await;
+    assert_eq!(unknown.body["errors"][0]["code"], "unknown_argument");
+    // A key of the site's own takes no arguments, so no plural.
+    let custom = app
+        .put(
+            &path("ru", "custom.count"),
+            &boss.auth,
+            json!({ "message": "{count, plural, other {#}}" }),
+        )
+        .await;
+    assert_eq!(custom.body["errors"][0]["code"], "invalid_placeholder");
+    assert_eq!(stored(&pool).await, 0);
+
+    // English's own plural is no one's but English's; Russian borrows it
+    // and is told so.
+    let english = "{site, plural, one {One for {site}} other {Confirm your email for {site}}}";
+    set(&app, &boss, "en", SUBJECT, english).await;
+    let en = catalog("en").await;
+    assert_eq!(en["messages"][SUBJECT], english);
+    assert_eq!(en["plurals"], json!({}));
+    let ru = catalog("ru").await;
+    assert_eq!(ru["messages"][SUBJECT], english);
+    assert_eq!(ru["plurals"][SUBJECT], "en");
+    assert_eq!(catalog("ru-RU").await["plurals"][SUBJECT], "en");
+
+    // The same words stored as Russian's own are chosen by Russian's
+    // rules: the messages are as they were, `plurals` is not, and the
+    // catalog's `ETag` says so.
+    let tagged = |locale: &'static str| {
+        let app = &app;
+        async move {
+            let (reply, headers) = app
+                .call_with(
+                    Method::GET,
+                    &format!("/api/v1/i18n/{locale}"),
+                    &Auth::None,
+                    None,
+                    &[],
+                )
+                .await;
+            (
+                reply.body,
+                headers[header::ETAG].to_str().unwrap().to_owned(),
+            )
+        }
+    };
+    let (borrowed, borrowed_tag) = tagged("ru").await;
+    set(&app, &boss, "ru", SUBJECT, english).await;
+    let (own, own_tag) = tagged("ru").await;
+    assert_eq!(own["messages"], borrowed["messages"]);
+    assert!(own["plurals"].get(SUBJECT).is_none());
+    assert_ne!(own_tag, borrowed_tag);
+
+    // A file with a plural that lacks `other` is refused whole.
+    let russian = "{site, plural, one {Одно для {site}} few {Два для {site}} many {Много для {site}} other {Почта на {site}}}";
+    let refused = import(
+        &app,
+        &boss,
+        "ru",
+        &json!({
+            SUBJECT: russian,
+            "identity.email.reset.subject": "{site, plural, one {a} few {b}}",
+        }),
+    )
+    .await;
+    assert_eq!(
+        (refused.status, refused.code()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_input")),
+        "{}",
+        refused.body
+    );
+    let errors = refused.body["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(
+        (&errors[0]["field"], &errors[0]["code"]),
+        (
+            &json!("identity.email.reset.subject"),
+            &json!("invalid_plural")
+        )
+    );
+    assert_eq!(stored(&pool).await, 2);
+    assert_eq!(catalog("ru").await["messages"][SUBJECT], english);
+
+    // Russian's own wording is chosen by Russian's rules: not listed.
+    let taken = import(&app, &boss, "ru", &json!({ SUBJECT: russian })).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    let ru = catalog("ru").await;
+    assert_eq!(ru["messages"][SUBJECT], russian);
+    assert!(ru["plurals"].get(SUBJECT).is_none(), "{}", ru["plurals"]);
+    assert_eq!(
+        app.state()
+            .i18n()
+            .translate("ru", SUBJECT, &[("site", "21")]),
+        "Одно для 21"
+    );
+    assert_eq!(
+        app.state()
+            .i18n()
+            .translate("ru", SUBJECT, &[("site", "Кафе")]),
+        "Почта на Кафе"
+    );
+    // A language's row says which forms its plurals are written with, by
+    // the server's rules: wherever a row is answered, whatever the
+    // language's script.
+    let forms = |row: &Value| row["plural_forms"].clone();
+    let list = app
+        .get("/api/v1/admin/i18n/languages", &boss.auth)
+        .await
+        .body;
+    let rows = list["languages"].as_array().unwrap();
+    assert_eq!(forms(&rows[0]), json!(["one", "other"]));
+    assert_eq!(forms(&rows[1]), json!(["one", "few", "many", "other"]));
+    for (locale, expected) in [
+        ("sr-Latn", json!(["one", "few", "other"])),
+        ("ar", json!(["zero", "one", "two", "few", "many", "other"])),
+        ("pt-PT", json!(["one", "many", "other"])),
+        ("ja", json!(["other"])),
+        ("qqq", json!(["other"])),
+    ] {
+        let added = app
+            .post(
+                "/api/v1/admin/i18n/languages",
+                &boss.auth,
+                json!({ "locale": locale, "title": "Added", "enabled": false }),
+            )
+            .await;
+        assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
+        assert_eq!(forms(&added.body), expected, "{locale}");
+    }
+    let renamed = app
+        .patch(
+            "/api/v1/admin/i18n/languages/sr-latn",
+            &boss.auth,
+            json!({ "title": "Srpski" }),
+        )
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+    assert_eq!(forms(&renamed.body), json!(["one", "few", "other"]));
+
+    // The key's arguments are the plural's own too.
+    let row = &keys(&app, &boss, &format!("locale=ru&q={SUBJECT}"), 10).await[0];
+    assert_eq!(row["arguments"], json!(["site"]));
+    assert_eq!(row["stale"], false);
 }

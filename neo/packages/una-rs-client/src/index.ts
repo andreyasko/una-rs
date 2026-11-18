@@ -18,6 +18,21 @@ export const API_PREFIX = '/api/v1';
  */
 export type paths = { [P in keyof relative as `${typeof API_PREFIX}${P & string}`]: relative[P] };
 export { BLOCK_ENDPOINTS, PAGED_BLOCKS, type BlockData, type BlockKind } from './blocks';
+export {
+    MAX_PLURAL_BRANCHES,
+    PLURAL_CATEGORIES,
+    formatMessage,
+    messageArguments,
+    messagePlurals,
+    pluralCategory,
+    pluralExamples,
+    pluralNumbers,
+    type MessageFlaw,
+    type MessagePlural,
+    type PluralBranch,
+    type PluralCategory,
+    type PluralFlaw,
+} from './message';
 
 /** A schema from the una-rs API document, by name: `Schema<'Post'>`. */
 export type Schema<Name extends keyof components['schemas']> = components['schemas'][Name];

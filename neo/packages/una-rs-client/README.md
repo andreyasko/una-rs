@@ -12,6 +12,32 @@ const api = unaRsClient('https://site.example');
 const { data, error } = await api.GET('/api/v1/layout/resolve', { params: { query: { path: '/posts' } } });
 ```
 
+## Messages
+
+`src/message.ts` reads una-rs's message format, arguments and plurals, by
+the server's own rules (`docs/api-shared.md`, "The message format"). It is
+written by hand and has no imports. `test/message-cases.json` is the table
+of cases the server's tests read too, so the two can't come to read a
+message differently; `test/message.test.ts` runs it (`node scripts/test.js`
+from `neo/`), and neither is published.
+
+A plural's branch is chosen with the runtime's `Intl.PluralRules`. Where
+there is none (Hermes today), every number takes `=N` or `other`: such a
+client needs a polyfill before it shows a message with a plural.
+
+```ts
+import { formatMessage } from 'una-rs-client';
+
+const { locale, messages, plurals } = catalog; // GET /api/v1/i18n/ru
+const key = 'notify.email.digest.subject';
+formatMessage(messages[key], { count: 21, site: 'UNA' }, plurals[key] ?? locale);
+```
+
+`messageArguments` reads a message as the server does before storing it and
+says why it would be refused; `messagePlurals`, `pluralCategory`,
+`pluralNumbers` and `pluralExamples` are what Studio's editor previews
+plurals with.
+
 ## Regenerating
 
 `src/schema.ts` and `src/blocks.ts` are generated and committed; never edit

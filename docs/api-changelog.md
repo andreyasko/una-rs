@@ -15,6 +15,33 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: plural forms in messages. A message chooses words by a number
+  with `{name, plural, one {# item} other {# items}}`: selectors `=N`
+  and `zero`, `one`, `two`, `few`, `many`, `other` (required), `#` for
+  the number and `##` for a literal `#` in a branch. The branch is `=N`,
+  else the CLDR cardinal category of the number in the language the
+  message is written in, else `other`. `MessageCatalog` (`GET
+  /i18n/{locale}`) gains `plurals`, always sent: for each message with a
+  plural that the language borrows from another (its base language, or
+  English), that language's tag, so a client chooses by `plurals[key] ??
+  locale`. A client that fills arguments in itself and doesn't read
+  plurals shows one as written, as it shows any `{…}` it has no value
+  for. The English messages with a count now have one (`{count} new
+  notifications on {site}` reads "1 new notification"). `PUT
+  /admin/i18n/{locale}/{key}` and `PUT
+  /admin/i18n/languages/{locale}/import` refuse a malformed plural with
+  the field error `invalid_plural`, whose `message` says what is wrong;
+  a plural's argument and those in its branches count as the message's
+  arguments (`unknown_argument`, `MessageKey.arguments`). `AdminLanguage`
+  (`GET /admin/i18n/languages`, and the answers that add or change a
+  language) gains `plural_forms`: the forms a plural in that language is
+  written with by the server's rules, `["one", "few", "many", "other"]`
+  for Russian. The grammar is under "The message format" in
+  [api-shared.md](api-shared.md). A server now refuses to start with a
+  built-in catalog whose message doesn't read by that grammar, or whose
+  plural lacks a form its language uses: a site's own modules are held
+  to it too ([modules-outside-the-tree.md](modules-outside-the-tree.md),
+  "A module crate").
 - New: languages. `GET /i18n` (`listLanguages`, guests too) answers the
   languages a site serves, the default first and never empty: `{ default,
   languages: [{ locale, title, direction }] }`, `direction` being `ltr`

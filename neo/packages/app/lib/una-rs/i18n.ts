@@ -6,42 +6,27 @@
  * components use `useCatalog` from `./use-catalog`.
  */
 import type { Schema } from 'una-rs-client';
+import { createCatalogs } from './catalogs';
 import { unaRsRequest } from './http';
 import * as store from './store';
 
-export type Messages = Record<string, string>;
+export { TTL_MS, pluralLanguage, translate, type Catalog, type Messages } from './catalogs';
 
-export const TTL_MS = 5 * 60_000;
-const cache = new Map<string, { at: number; messages: Promise<Messages> }>();
+/**
+ * `catalog(locale)`: the messages for a language, or English's when una-rs
+ * has no such locale, cached a few minutes. `catalogWithPlurals(locale)`:
+ * the same with what its plurals are chosen by, for `translate`.
+ * `seedCatalog(locale, messages)` starts the cache from the messages a page
+ * came with (`seedFromPage`).
+ */
+export const { catalog, catalogWithPlurals, seedCatalog } = createCatalogs({
+    request: (locale) => unaRsRequest<Schema<'MessageCatalog'>>(`/api/v1/i18n/${encodeURIComponent(locale)}`),
+    getMeta: (key) => store.getMeta(key),
+    setMeta: (key, value) => store.setMeta(key, value),
+});
 
-/** The catalog for `locale`, or the site's default when una-rs has no such locale. Cached a few minutes. */
-export function catalog(locale = 'en'): Promise<Messages> {
-    const key = locale.toLowerCase();
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < TTL_MS) return hit.messages;
-    const messages = unaRsRequest<Schema<'MessageCatalog'>>(`/api/v1/i18n/${encodeURIComponent(key)}`).then(async (r): Promise<Messages> => {
-        if (r.status === 200 && r.body) {
-            void store.setMeta('catalog:' + key, r.body.messages);
-            return r.body.messages;
-        }
-        if (r.status === 503 && r.body === null) {
-            // Offline: the catalog as last seen, and asked again next time.
-            cache.delete(key);
-            return (await store.getMeta<Messages>('catalog:' + key)) ?? {};
-        }
-        if (key !== 'en') return catalog('en');
-        cache.delete(key);
-        return {};
-    });
-    cache.set(key, { at: Date.now(), messages });
-    return messages;
-}
-
-/** Starts the cache for `locale` from a catalog the page came with (`seedFromPage`). */
-export function seedCatalog(locale: string, messages: Messages) {
-    const key = locale.toLowerCase();
-    if (!cache.has(key)) cache.set(key, { at: Date.now(), messages: Promise.resolve(messages) });
-}
-
-/** A message with its `{name}` arguments filled in; `{{` is a brace itself. */
+/**
+ * A message with its `{name}` arguments filled in; `{{` is a brace itself.
+ * Its plurals need the language it is written in: `translate` knows it.
+ */
 export { format, plain, plainCatalog } from './format';

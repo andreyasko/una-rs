@@ -1,8 +1,8 @@
 {
   "invites.email.invite.subject": "{inviter} invited you to {site}",
-  "invites.email.invite.body": "Hi,\n\n{inviter} invited you to join {site}:\n\n{link}\n\nThe invitation expires in {days} days.",
+  "invites.email.invite.body": "Hi,\n\n{inviter} invited you to join {site}:\n\n{link}\n\nThe invitation expires in {days, plural, one {# day} other {# days}}.",
   "invites.email.site_invite.subject": "Your invitation to {site}",
-  "invites.email.site_invite.body": "Hi {name},\n\nYour request to join {site} was approved. Create your account here:\n\n{link}\n\nThe invitation expires in {days} days.",
+  "invites.email.site_invite.body": "Hi {name},\n\nYour request to join {site} was approved. Create your account here:\n\n{link}\n\nThe invitation expires in {days, plural, one {# day} other {# days}}.",
   "invites.email.request.subject": "{name} asked to join {site}",
   "invites.email.request.body": "{name} ({email}) asked for an invitation to {site}.\n\nReview requests in Studio.",
   "page.invite": "Invite friends",

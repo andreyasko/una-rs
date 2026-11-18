@@ -1,8 +1,12 @@
 //! Message catalogs.
 //!
 //! Modules ship flat JSON objects of `key → message` per locale. Messages
-//! take named arguments written `{name}`; `{{` is a literal brace. Lookups
-//! fall back from `en-gb` to `en` to the default locale, then to the key.
+//! take named arguments written `{name}` and choose words by a number with
+//! `{name, plural, one {…} other {…}}`; `{{` is a literal brace (`message`
+//! has the whole format). Lookups fall back from `en-gb` to `en` to the
+//! default locale, then to the key. A plural's branch is chosen by the
+//! rules of the language the message was found in (`plural`), so an
+//! English message shown to a Russian reader still reads as English.
 //!
 //! A site changes the wording with overrides, rows of `i18n_messages`
 //! (UNA's Polyglot). Within a locale an override replaces the built-in
@@ -32,6 +36,8 @@
 
 mod keys;
 mod languages;
+mod message;
+mod plural;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -47,6 +53,9 @@ use una_db::Db;
 pub use keys::{
     CheckedImport, ImportOutcome, KeyFilter, KeyState, MessageKey, ModuleKeys, import_messages,
 };
+use message::{Flaw, Selector, argument_names, arguments};
+use plural::{Rules, RulesCache};
+
 pub use languages::{
     Direction, Language, LanguageChange, MAX_LANGUAGES, MAX_POSITION, MAX_TITLE_CHARS,
     add_language, check_title, default_direction, default_title, order_languages, remove_language,
@@ -96,6 +105,8 @@ pub struct I18n {
     /// Every language the site has, served or not, in the order they are
     /// listed: the catalogs' and `i18n_languages`' together.
     languages: ArcSwap<Vec<Language>>,
+    /// The plural rules of each language a message was rendered in.
+    plural_rules: RulesCache,
     /// Held from a reload's read to its store, so a reload that read the
     /// table earlier can't replace what a later one stored.
     reloading: tokio::sync::Mutex<()>,
@@ -135,7 +146,10 @@ impl I18n {
     /// `custom.` (the site's own), and a catalog in another language with a
     /// key English lacks or an argument the English message doesn't take:
     /// the code looks up the English keys and passes their arguments, so
-    /// either would never be shown or be shown as written.
+    /// either would never be shown or be shown as written. Refuses a
+    /// message that isn't written as an override must be, and a plural
+    /// without a branch for a category its language gives whole numbers:
+    /// some counts would read as `other`'s do.
     pub(crate) fn new(
         default_locale: &str,
         sources: &[(&'static str, &'static str, &'static str)],
@@ -184,6 +198,36 @@ impl I18n {
                     bail!(
                         "the `{locale}` message for `{key}` names `{{{unknown}}}`, which the `{default_locale}` message doesn't take"
                     );
+                }
+            }
+        }
+        let mut locales: Vec<&String> = builtin.keys().collect();
+        locales.sort();
+        for locale in locales {
+            let needed = Rules::of(locale).categories();
+            let mut messages: Vec<(&String, &String)> = builtin[locale].iter().collect();
+            messages.sort();
+            for (key, message) in messages {
+                if let Err(flaw) = arguments(message) {
+                    bail!(
+                        "the `{locale}` message for `{key}` can't be read: {}",
+                        flaw_sentence(&flaw)
+                    );
+                }
+                for plural in message::plurals(message) {
+                    let missing = needed.iter().find(|c| {
+                        !plural
+                            .branches()
+                            .iter()
+                            .any(|b| b.selector == Selector::Category(**c))
+                    });
+                    if let Some(missing) = missing {
+                        bail!(
+                            "the `{locale}` message for `{key}` has a plural on `{}` without the form `{}`, which `{locale}` uses",
+                            plural.name,
+                            missing.name(),
+                        );
+                    }
                 }
             }
         }
@@ -247,42 +291,82 @@ impl I18n {
             .map(|c| &**c)
     }
 
+    /// The message for `key` with `args` filled in. Its plurals are
+    /// chosen by the rules of the language the message was found in along
+    /// the fallbacks, not of the one asked for: a message borrowed from
+    /// English reads as English does.
     pub fn translate(&self, locale: &str, key: &str, args: &[(&str, &str)]) -> String {
         let locale = normalize(locale);
         let overrides = self.overrides.load();
-        let template = self
-            .fallbacks(&locale)
-            .find_map(|l| {
-                self.worded(&overrides, l)
-                    .and_then(|c| c.get(key))
-                    .map(|s| &s.message)
-                    .or_else(|| self.builtin.get(l).and_then(|c| c.get(key)))
-            })
-            .map_or(key, String::as_str);
-        interpolate(template, args)
+        let found = self.fallbacks(&locale).find_map(|l| {
+            self.worded(&overrides, l)
+                .and_then(|c| c.get(key))
+                .map(|s| &s.message)
+                .or_else(|| self.builtin.get(l).and_then(|c| c.get(key)))
+                .map(|message| (l, message.as_str()))
+        });
+        match found {
+            // Only a message that may hold a plural needs its language's
+            // rules; most hold none.
+            Some((language, message)) if message.contains("plural") => {
+                message::render(message, args, Some(&self.plural_rules.get(language)))
+            }
+            Some((_, message)) => message::render(message, args, None),
+            None => message::render(key, args, None),
+        }
+    }
+
+    /// The forms a plural written in `locale` has, in the order `zero`,
+    /// `one`, `two`, `few`, `many`, `other`: the categories the language's
+    /// rules give the whole numbers 0 to 200 and a million, and `other`,
+    /// which every plural has. What a translator writes a plural with,
+    /// and what a built-in catalog's plurals must have.
+    pub fn plural_forms(&self, locale: &str) -> Vec<&'static str> {
+        self.plural_rules.get(&normalize(locale)).forms()
     }
 
     /// Every message for `locale`, with fallbacks and overrides filled in:
     /// what a client is served. Orphans are left out.
     pub fn catalog(&self, locale: &str) -> BTreeMap<String, String> {
+        self.catalog_with_plurals(locale).0
+    }
+
+    /// [`I18n::catalog`], and for each of its messages that has a plural
+    /// and was found in another language than `locale` (its base language,
+    /// or English), that language: the one whose rules choose the
+    /// plural's branch.
+    pub fn catalog_with_plurals(
+        &self,
+        locale: &str,
+    ) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
         let locale = normalize(locale);
         let overrides = self.overrides.load();
         let chain: Vec<&str> = self.fallbacks(&locale).collect();
-        let mut merged = BTreeMap::new();
-        for l in chain.iter().rev() {
-            if let Some(catalog) = self.builtin.get(*l) {
-                merged.extend(catalog.iter().map(|(k, v)| (k.clone(), v.clone())));
+        // Each key with its message and the language it is in; a nearer
+        // language replaces a farther one's.
+        let mut merged: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+        for l in chain.iter().copied().rev() {
+            if let Some(catalog) = self.builtin.get(l) {
+                merged.extend(catalog.iter().map(|(k, v)| (k.as_str(), (v.as_str(), l))));
             }
             if let Some(catalog) = self.worded(&overrides, l) {
                 merged.extend(
                     catalog
                         .iter()
                         .filter(|(k, _)| self.key_kind(k) != KeyKind::Unknown)
-                        .map(|(k, v)| (k.clone(), v.message.clone())),
+                        .map(|(k, v)| (k.as_str(), (v.message.as_str(), l))),
                 );
             }
         }
-        merged
+        let mut messages = BTreeMap::new();
+        let mut plurals = BTreeMap::new();
+        for (key, (message, language)) in merged {
+            if language != locale && message::has_plural(message) {
+                plurals.insert(key.to_owned(), language.to_owned());
+            }
+            messages.insert(key.to_owned(), message.to_owned());
+        }
+        (messages, plurals)
     }
 
     /// What `key` says in `locale` as written, overrides and fallbacks
@@ -328,7 +412,7 @@ impl I18n {
             Some(("too_long", format!("At most {max_chars} characters.")))
         } else if has_control_characters(message) {
             Some(("invalid_characters", NO_CONTROL_CHARACTERS.to_owned()))
-        } else if !arguments(message).is_some_and(|used| used.is_empty()) {
+        } else if !arguments(message).is_ok_and(|used| used.is_empty()) {
             Some((
                 "invalid_placeholder",
                 "A label takes no arguments: write a literal brace as `{{`.".to_owned(),
@@ -402,10 +486,11 @@ impl I18n {
     ///   API makes up (custom profile fields) are vouched for by it
     ///   ([`I18n::check_label`]) and aren't set here.
     /// - The message is 1 to [`MAX_MESSAGE_CHARS`] characters, every `{`
-    ///   opens an argument `{name}` or is doubled, and it names only
-    ///   arguments the built-in message takes: the code passes those, and
-    ///   any other would be shown as written. A custom key takes none.
-    ///   No control character but a line break or a tab.
+    ///   opens an argument `{name}` or a well-formed plural or is
+    ///   doubled, and it names only arguments the built-in message takes,
+    ///   a plural's own included: the code passes those, and any other
+    ///   would be shown as written. A custom key takes none, so it has no
+    ///   plurals. No control character but a line break or a tab.
     pub fn check_override(
         &self,
         locale: &str,
@@ -494,17 +579,24 @@ impl I18n {
             ));
         } else {
             match arguments(message) {
-                None => errors.push(FieldError::new(
+                Err(Flaw::Placeholder) => errors.push(FieldError::new(
                     "message",
                     "invalid_placeholder",
                     "Write an argument as `{name}` and a literal brace as `{{`.",
                 )),
-                Some(used) if custom && !used.is_empty() => errors.push(FieldError::new(
+                Err(Flaw::Plural(flaw)) => {
+                    errors.push(FieldError::new(
+                        "message",
+                        "invalid_plural",
+                        flaw.sentence(),
+                    ));
+                }
+                Ok(used) if custom && !used.is_empty() => errors.push(FieldError::new(
                     "message",
                     "invalid_placeholder",
                     "A custom message takes no arguments: write a literal brace as `{{`.",
                 )),
-                Some(used) if !builtin.is_empty() => {
+                Ok(used) if !builtin.is_empty() => {
                     let known: BTreeSet<&str> =
                         builtin.iter().flat_map(|m| argument_names(m)).collect();
                     if let Some(unknown) = used.iter().find(|a| !known.contains(*a)) {
@@ -526,7 +618,7 @@ impl I18n {
                         ));
                     }
                 }
-                Some(_) => {}
+                Ok(_) => {}
             }
         }
         errors
@@ -699,7 +791,7 @@ pub fn has_control_characters(text: &str) -> bool {
 /// What's wrong with the arguments a stored `message` of `key` names, if
 /// anything: the checks of [`I18n::check_message`] on them.
 fn stale_arguments(i18n: &I18n, key: &str, message: &str) -> bool {
-    let Some(used) = arguments(message) else {
+    let Ok(used) = arguments(message) else {
         return true;
     };
     match i18n.key_kind(key) {
@@ -749,87 +841,15 @@ pub fn well_formed_locale(locale: &str) -> bool {
         })
 }
 
-fn is_argument_name(name: &str) -> bool {
-    let mut bytes = name.bytes();
-    name.len() <= MAX_ARGUMENT_LEN
-        && bytes
-            .next()
-            .is_some_and(|b| b.is_ascii_lowercase() || b == b'_')
-        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-
-/// The arguments `template` names, read strictly: `None` when a `{` is
-/// neither doubled nor the start of `{name}`.
-fn arguments(template: &str) -> Option<Vec<&str>> {
-    let mut names = Vec::new();
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        let after = &rest[open + 1..];
-        if let Some(escaped) = after.strip_prefix('{') {
-            rest = escaped;
-            continue;
+/// What is wrong with a message that can't be read strictly, in a
+/// sentence.
+fn flaw_sentence(flaw: &Flaw<'_>) -> String {
+    match flaw {
+        Flaw::Placeholder => {
+            "a `{` neither opens an argument `{name}` or a plural nor is doubled".to_owned()
         }
-        let close = after.find('}')?;
-        let name = &after[..close];
-        if !is_argument_name(name) {
-            return None;
-        }
-        names.push(name);
-        rest = &after[close + 1..];
+        Flaw::Plural(flaw) => flaw.sentence(),
     }
-    Some(names)
-}
-
-/// The arguments a built-in message names, read the way [`interpolate`]
-/// reads them.
-fn argument_names(template: &str) -> Vec<&str> {
-    let mut names = Vec::new();
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        let after = &rest[open + 1..];
-        if let Some(escaped) = after.strip_prefix('{') {
-            rest = escaped;
-            continue;
-        }
-        let Some(close) = after.find('}') else { break };
-        names.push(&after[..close]);
-        rest = &after[close + 1..];
-    }
-    names
-}
-
-fn interpolate(template: &str, args: &[(&str, &str)]) -> String {
-    let mut out = String::with_capacity(template.len());
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        out.push_str(&rest[..open]);
-        let after = &rest[open + 1..];
-        if let Some(escaped) = after.strip_prefix('{') {
-            out.push('{');
-            rest = escaped;
-            continue;
-        }
-        match after.find('}') {
-            Some(close) => {
-                let name = &after[..close];
-                match args.iter().find(|(k, _)| *k == name) {
-                    Some((_, value)) => out.push_str(value),
-                    None => {
-                        out.push('{');
-                        out.push_str(name);
-                        out.push('}');
-                    }
-                }
-                rest = &after[close + 1..];
-            }
-            None => {
-                out.push_str(&rest[open..]);
-                rest = "";
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 #[cfg(test)]
@@ -884,7 +904,11 @@ mod tests {
 
     /// `i18n()` with `overrides` as if loaded from the table.
     fn overridden(overrides: &[(&str, &str, &str)]) -> I18n {
-        let i18n = i18n();
+        with_overrides(i18n(), overrides)
+    }
+
+    /// `i18n` with `overrides` as if loaded from the table.
+    fn with_overrides(i18n: I18n, overrides: &[(&str, &str, &str)]) -> I18n {
         let mut catalogs: HashMap<String, HashMap<String, Stored>> = HashMap::new();
         for (locale, key, message) in overrides {
             catalogs
@@ -962,8 +986,8 @@ mod tests {
             i18n().translate("en", "braces", &[]),
             "{literal}} {missing}"
         );
-        assert_eq!(interpolate("a { b", &[]), "a { b");
-        assert_eq!(interpolate("ünï{x}ç", &[("x", "😀")]), "ünï😀ç");
+        assert_eq!(message::render("a { b", &[], None), "a { b");
+        assert_eq!(message::render("ünï{x}ç", &[("x", "😀")], None), "ünï😀ç");
     }
 
     #[test]
@@ -1815,6 +1839,415 @@ mod tests {
                 pair("only_en", "required"),
             ]
         );
+    }
+
+    const ITEMS_EN: &str = "{count, plural, one {# item} other {# items}}";
+    const ITEMS_PT: &str = "{count, plural, one {# item} many {# de itens} other {# itens}}";
+    const FILES_RU: &str =
+        "{count, plural, one {# файл} few {# файла} many {# файлов} other {# файла}}";
+
+    /// English, Russian and Portuguese catalogs that count, with Brazilian
+    /// Portuguese and a language no one's rules know added by the site.
+    fn counting(overrides: &[(&str, &str, &str)]) -> I18n {
+        let english = format!(
+            r#"{{"items": "{ITEMS_EN}", "files": "{{count, plural, one {{# file}} other {{# files}}}}", "plain": "Hello, {{name}}!"}}"#
+        );
+        let russian = format!(r#"{{"files": "{FILES_RU}"}}"#);
+        let portuguese = format!(r#"{{"items": "{ITEMS_PT}"}}"#);
+        let sources = [
+            ("m", "en", &*english.leak()),
+            ("m", "ru", &*russian.leak()),
+            ("m", "pt", &*portuguese.leak()),
+        ];
+        let i18n = with_languages(
+            I18n::new("en", &sources).unwrap(),
+            &[("pt-br", true, 5), ("qqq", true, 6)],
+        );
+        with_overrides(i18n, overrides)
+    }
+
+    /// A plural's branch is chosen by the rules of the language its
+    /// message is written in, wherever along the fallbacks that is.
+    #[test]
+    fn a_plural_is_chosen_by_the_language_of_its_message() {
+        let i18n = counting(&[]);
+        let count = |locale: &str, key: &str, n: &str| i18n.translate(locale, key, &[("count", n)]);
+        for (n, expected) in [
+            ("0", "0 файлов"),
+            ("1", "1 файл"),
+            ("2", "2 файла"),
+            ("5", "5 файлов"),
+            ("11", "11 файлов"),
+            ("21", "21 файл"),
+            ("22", "22 файла"),
+            ("25", "25 файлов"),
+            ("101", "101 файл"),
+        ] {
+            assert_eq!(count("ru", "files", n), expected);
+            assert_eq!(count("ru-RU", "files", n), expected);
+        }
+        for (n, expected) in [
+            ("0", "0 files"),
+            ("1", "1 file"),
+            ("2", "2 files"),
+            ("21", "21 files"),
+            ("101", "101 files"),
+        ] {
+            assert_eq!(count("en", "files", n), expected);
+        }
+        // Russian has no message for `items`: English's, by English's
+        // rules. By Russian's, 21 and 101 would be "item".
+        for (n, expected) in [
+            ("1", "1 item"),
+            ("2", "2 items"),
+            ("21", "21 items"),
+            ("101", "101 items"),
+            ("0", "0 items"),
+        ] {
+            assert_eq!(count("ru", "items", n), expected);
+        }
+        // Brazilian Portuguese has Portuguese's message, where 0 is one.
+        assert_eq!(count("pt-br", "items", "0"), "0 item");
+        assert_eq!(count("pt-br", "items", "2"), "2 itens");
+        assert_eq!(count("pt-br", "items", "1000000"), "1000000 de itens");
+        assert_eq!(count("pt-br", "files", "0"), "0 files");
+        // Nothing to choose by: as written.
+        assert_eq!(i18n.translate("en", "items", &[]), ITEMS_EN);
+        assert_eq!(count("en", "items", "a few"), "a few items");
+
+        let i18n = counting(&[
+            // The site's own wording is in the language it is stored for.
+            (
+                "ru",
+                "items",
+                "{count, plural, one {# вещь} few {# вещи} many {# вещей} other {# вещи}}",
+            ),
+            // Rules Brazilian Portuguese doesn't have are Portuguese's.
+            (
+                "pt-br",
+                "files",
+                "{count, plural, one {# arquivo} other {# arquivos}}",
+            ),
+            // A language no rules know: `other`, or an exact number.
+            (
+                "qqq",
+                "files",
+                "{count, plural, =1 {one qqq} one {# q} other {# qs}}",
+            ),
+        ]);
+        let count = |locale: &str, key: &str, n: &str| i18n.translate(locale, key, &[("count", n)]);
+        assert_eq!(count("ru", "items", "21"), "21 вещь");
+        assert_eq!(count("ru", "items", "3"), "3 вещи");
+        assert_eq!(count("pt-br", "files", "0"), "0 arquivo");
+        assert_eq!(count("pt-br", "files", "2"), "2 arquivos");
+        assert_eq!(count("qqq", "files", "1"), "one qqq");
+        assert_eq!(count("qqq", "files", "21"), "21 qs");
+        assert_eq!(count("qqq", "items", "1"), "1 item");
+    }
+
+    /// A catalog says which of its messages with a plural it borrowed,
+    /// and from which language.
+    #[test]
+    fn a_catalog_names_the_language_of_a_borrowed_plural() {
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let plurals = |i18n: &I18n, locale: &str| -> Vec<(String, String)> {
+            let (messages, plurals) = i18n.catalog_with_plurals(locale);
+            assert_eq!(messages, i18n.catalog(locale));
+            assert!(plurals.keys().all(|k| messages.contains_key(k)));
+            plurals.into_iter().collect()
+        };
+        let i18n = counting(&[]);
+        assert_eq!(plurals(&i18n, "en"), []);
+        // Its own `files`; English's `items`. `plain` has no plural.
+        assert_eq!(plurals(&i18n, "ru"), [pair("items", "en")]);
+        assert_eq!(plurals(&i18n, "RU"), [pair("items", "en")]);
+        assert_eq!(
+            plurals(&i18n, "pt-br"),
+            [pair("files", "en"), pair("items", "pt")]
+        );
+        assert_eq!(plurals(&i18n, "pt"), [pair("files", "en")]);
+        assert_eq!(
+            plurals(&i18n, "qqq"),
+            [pair("files", "en"), pair("items", "en")]
+        );
+
+        let i18n = counting(&[
+            (
+                "ru",
+                "items",
+                "{count, plural, one {# вещь} few {# вещи} many {# вещей} other {# вещи}}",
+            ),
+            ("en", "plain", "{name, plural, other {Hello}}"),
+            ("pt-br", "files", "Arquivos: {count}"),
+        ]);
+        assert_eq!(plurals(&i18n, "en"), []);
+        assert_eq!(plurals(&i18n, "ru"), [pair("plain", "en")]);
+        assert_eq!(
+            plurals(&i18n, "pt-br"),
+            [pair("items", "pt"), pair("plain", "en")]
+        );
+    }
+
+    /// A catalog that couldn't be shown as meant stops the server: a
+    /// message that can't be read, or a plural without a form its
+    /// language uses.
+    #[test]
+    fn built_in_plurals_are_checked_against_their_language() {
+        let refused = |sources: &[(&'static str, &'static str, &'static str)]| {
+            I18n::new("en", sources).unwrap_err().to_string()
+        };
+        let english = (
+            "m",
+            "en",
+            r#"{"files": "{count, plural, one {# file} other {# files}}"}"#,
+        );
+        assert!(
+            I18n::new(
+                "en",
+                &[
+                    english,
+                    (
+                        "m",
+                        "ru",
+                        r#"{"files": "{count, plural, one {# файл} few {# файла} many {# файлов} other {# файла}}"}"#
+                    )
+                ]
+            )
+            .is_ok()
+        );
+        let few = refused(&[
+            english,
+            (
+                "m",
+                "ru",
+                r#"{"files": "{count, plural, one {# файл} many {# файлов} other {# файла}}"}"#,
+            ),
+        ]);
+        assert!(
+            few.contains("`few`") && few.contains("`files`") && few.contains("`ru`"),
+            "{few}"
+        );
+        // An exact number is not the category's form.
+        let many = refused(&[
+            english,
+            (
+                "m",
+                "ru",
+                r#"{"files": "{count, plural, =5 {пять} one {# файл} few {# файла} other {# файла}}"}"#,
+            ),
+        ]);
+        assert!(many.contains("`many`"), "{many}");
+        let one = refused(&[(
+            "m",
+            "en",
+            r#"{"files": "{count, plural, other {# files}}"}"#,
+        )]);
+        assert!(one.contains("`one`") && one.contains("`en`"), "{one}");
+        // A region is held to its language's rules.
+        let region = refused(&[
+            english,
+            (
+                "m",
+                "ru-ua",
+                r#"{"files": "{count, plural, one {a} other {b}}"}"#,
+            ),
+        ]);
+        assert!(region.contains("`few`"), "{region}");
+        // A language with one form needs only `other`.
+        assert!(
+            I18n::new(
+                "en",
+                &[
+                    english,
+                    ("m", "ja", r#"{"files": "{count, plural, other {#}}"}"#)
+                ]
+            )
+            .is_ok()
+        );
+        let other = refused(&[("m", "en", r#"{"files": "{count, plural, one {# file}}"}"#)]);
+        assert!(
+            other.contains("`other`") && other.contains("`files`"),
+            "{other}"
+        );
+        let open = refused(&[("m", "en", r#"{"greet": "Hello, {name"}"#)]);
+        assert!(open.contains("`greet`"), "{open}");
+        let spaced = refused(&[("m", "en", r#"{"greet": "Hello, { name }"}"#)]);
+        assert!(spaced.contains("`greet`"), "{spaced}");
+        // A plural on an argument English doesn't take.
+        let argument = refused(&[
+            ("m", "en", r#"{"greet": "Hello"}"#),
+            (
+                "m",
+                "ru",
+                r#"{"greet": "{n, plural, one {a} few {b} many {c} other {d}}"}"#,
+            ),
+        ]);
+        assert!(argument.contains("{n}"), "{argument}");
+    }
+
+    #[test]
+    fn plurals_are_checked_before_they_are_stored() {
+        let i18n = counting(&[]);
+        let code = |key: &str, message: &str| -> Vec<(String, String)> {
+            i18n.check_message(key, message)
+                .into_iter()
+                .map(|e| (e.field, e.code))
+                .collect()
+        };
+        let one = |code: &str| vec![("message".to_owned(), code.to_owned())];
+        for good in [
+            "{count, plural, other {#}}",
+            "} {count, plural, other {#}} {{count}",
+            "{count,plural,=0{none}one{# item}other{# items}}",
+            "{count, plural, zero {a} one {b} two {c} few {d} many {e} other {f} =0 {g} =1 {h} =2 {i} =3 {j} =4 {k} =5 {l}}",
+            "{count} {count, plural, other {{count} {{ ##}} and {count, plural, one {x} other {y}}",
+        ] {
+            assert_eq!(code("items", good), [], "{good}");
+        }
+        for bad in [
+            "{count, plural, one {# item}}",
+            "{count, plural, one {a} one {b} other {c}}",
+            "{count, plural, some {a} other {c}}",
+            "{count, plural, other {a } b}}",
+            "{count, plural, other {{count, plural, other {x}}}}",
+            "{count, plural, other {{}}}",
+            "{count, plural, =01 {a} other {c}}",
+            "{count, plural, other {a {{b}} c}}",
+            "{count, plural, other {c}} }",
+            "{count, plural, other {c}",
+            "{count, select, other {c}}",
+            "{count, plural, =1{a} =2{a} =3{a} =4{a} =5{a} =6{a} =7{a} =8{a} =9{a} =10{a} =11{a} =12{a} other{b}}",
+        ] {
+            assert_eq!(code("items", bad), one("invalid_plural"), "{bad}");
+        }
+        // What is wrong is said.
+        let said = |message: &str| i18n.check_message("items", message).remove(0).message;
+        assert!(said("{count, plural, one {a}}").contains("`other`"));
+        assert!(said("{count, plural, one {a} one {b} other {c}}").contains("`one` twice"));
+        let unknown = said("{count, plural, some {a} other {c}}");
+        assert!(
+            unknown.contains("`some`")
+                && unknown.contains("`zero`, `one`, `two`, `few`, `many`, `other`"),
+            "{unknown}"
+        );
+        assert!(said("{count, plural, other {a } b}}").contains("can't hold a `}`"));
+        assert!(
+            said("{count, plural, other {{count, plural, other {x}}}}").contains("another plural")
+        );
+        assert!(said("{count, plural, =1{a} =2{a} =3{a} =4{a} =5{a} =6{a} =7{a} =8{a} =9{a} =10{a} =11{a} =12{a} other{b}}").contains("at most 12"));
+        // A plural chooses by an argument the key takes, and names only
+        // those in its branches.
+        assert_eq!(
+            code("items", "{total, plural, other {#}}"),
+            one("unknown_argument")
+        );
+        assert_eq!(
+            code("items", "{count, plural, other {# of {total}}}"),
+            one("unknown_argument")
+        );
+        assert_eq!(code("plain", "{name, plural, other {Hello}}"), []);
+        // A key of the site's own takes no arguments, so no plural.
+        assert_eq!(
+            code("custom.x", "{count, plural, other {#}}"),
+            one("invalid_placeholder")
+        );
+        assert_eq!(
+            code("custom.x", "{count, plural, one {#}}"),
+            one("invalid_plural")
+        );
+        assert_eq!(
+            i18n.check_label("labels.en", "en", "{n, plural, other {x}}", 100)
+                .unwrap_err()
+                .remove(0)
+                .code,
+            "invalid_placeholder"
+        );
+        // A translator's file is held to the same.
+        let entries: BTreeMap<String, String> = [
+            (
+                "items",
+                "{count, plural, one {# вещь} few {# вещи} many {# вещей} other {# вещи}}",
+            ),
+            ("files", "{count, plural, one {# файл} few {# файла}}"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+        let refused = i18n.check_import("ru", &entries).unwrap_err();
+        assert_eq!(refused.len(), 1);
+        assert_eq!(
+            (refused[0].field.as_str(), refused[0].code.as_str()),
+            ("files", "invalid_plural")
+        );
+        // What a release left malformed is flagged, not shown as a plural.
+        assert!(stale_arguments(&i18n, "items", "{count, plural, one {#}}"));
+        assert!(!stale_arguments(&i18n, "items", ITEMS_EN));
+        assert_eq!(
+            i18n.keys(
+                "en",
+                &KeyFilter {
+                    limit: 10,
+                    ..KeyFilter::default()
+                }
+            )
+            .into_iter()
+            .map(|k| (k.key, k.arguments))
+            .collect::<Vec<_>>(),
+            [
+                ("files".to_owned(), vec!["count".to_owned()]),
+                ("items".to_owned(), vec!["count".to_owned()]),
+                ("plain".to_owned(), vec!["name".to_owned()]),
+            ]
+        );
+    }
+
+    /// What a stricter check would refuse today but is stored (from an
+    /// older release, or written past the API) is shown as written.
+    #[test]
+    fn a_stored_malformed_plural_is_shown_as_written() {
+        let open = "{count, plural, one {# вещь} few {# вещи}";
+        let i18n = counting(&[
+            ("ru", "items", open),
+            ("en", "files", "{count, plural, other {a {{b}} c}}"),
+            ("en", "items", "{count, plural, one {# item}}"),
+            ("pt-br", "plain", "{name, plurals, other {x}} {name}"),
+        ]);
+        assert_eq!(i18n.translate("ru", "items", &[("count", "3")]), open);
+        assert_eq!(i18n.translate("ru", "items", &[]), open);
+        // Read as the plural it is, with the text left after it.
+        assert_eq!(i18n.translate("en", "files", &[("count", "1")]), "a {b c}}");
+        assert_eq!(
+            i18n.translate("en", "items", &[("count", "1")]),
+            "{count, plural, one {# item}}"
+        );
+        assert_eq!(
+            i18n.translate("pt-br", "plain", &[("name", "Ana")]),
+            "{name, plurals, other {x}} Ana"
+        );
+        assert!(stale_arguments(&i18n, "items", open));
+        assert!(stale_arguments(
+            &i18n,
+            "files",
+            "{count, plural, other {a {{b}} c}}"
+        ));
+        // Only a plural that is read as one has its language named.
+        let (_, plurals) = i18n.catalog_with_plurals("qqq");
+        assert_eq!(
+            plurals.into_iter().collect::<Vec<_>>(),
+            [("files".to_owned(), "en".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_language_has_the_forms_its_plurals_are_written_with() {
+        let i18n = counting(&[]);
+        assert_eq!(i18n.plural_forms("ru"), ["one", "few", "many", "other"]);
+        assert_eq!(i18n.plural_forms("RU_ua"), ["one", "few", "many", "other"]);
+        assert_eq!(i18n.plural_forms("en"), ["one", "other"]);
+        assert_eq!(i18n.plural_forms("pt-br"), ["one", "many", "other"]);
+        assert_eq!(i18n.plural_forms("sr-Latn"), ["one", "few", "other"]);
+        assert_eq!(i18n.plural_forms("ja"), ["other"]);
+        assert_eq!(i18n.plural_forms("qqq"), ["other"]);
     }
 
     #[test]

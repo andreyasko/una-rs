@@ -1,15 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import {
     MAX_FILE_BYTES,
     fileIssueText,
     insertAt,
     isCustomName,
     messageIssue,
+    missingForms,
     nameIssue,
     normalizeTag,
     ownName,
     placeholders,
+    pluralArguments,
+    pluralFlawText,
+    pluralPreview,
+    pluralTemplate,
     readEntries,
     sizeIssue,
     splitRefusals,
@@ -69,6 +75,147 @@ test('a message may name only the arguments its key takes', () => {
     assert.deepEqual(messageIssue('Hello, {nmae} and {who} and {nmae}', ['name']), { kind: 'unknown', names: ['nmae', 'who'] });
     assert.deepEqual(messageIssue('A title with {name}', []), { kind: 'unknown', names: ['name'] });
     assert.deepEqual(messageIssue('Hello {name', ['name']), { kind: 'broken' });
+});
+
+test('a plural’s arguments are the one it follows and those in its forms', () => {
+    const message = '{actor} has {count, plural, one {# file for {who}} other {# files in {place}}} {{x}';
+    assert.deepEqual(placeholders(message), ['actor', 'count', 'who', 'place']);
+    assert.equal(messageIssue(message, ['actor', 'count', 'who', 'place']), null);
+    assert.deepEqual(messageIssue(message, ['actor', 'count']), { kind: 'unknown', names: ['who', 'place'] });
+    assert.deepEqual(messageIssue('{total, plural, other {#}}', ['count']), { kind: 'unknown', names: ['total'] });
+    // A key of the site's own takes no arguments, so no plural.
+    assert.deepEqual(messageIssue('{count, plural, other {#}}', []), { kind: 'unknown', names: ['count'] });
+});
+
+// The cases una-rs's own tests read (`crates/una-kernel/src/i18n/message.rs`): the same refusals for the same text.
+const cases: { refused: { message: string; flaw: string; token?: string }[]; accepted: { message: string; arguments: string[] }[] } = createRequire(import.meta.url)(
+    '../../../packages/una-rs-client/test/message-cases.json',
+);
+
+test('a message is refused for what una-rs refuses it for', () => {
+    assert.ok(cases.refused.length > 40);
+    for (const { message, flaw, token } of cases.refused) {
+        const expected = flaw === 'broken' ? { kind: 'broken' } : { kind: 'plural', flaw: token === undefined ? { kind: flaw } : { kind: flaw, token } };
+        assert.deepEqual(messageIssue(message, ['n', 'm']), expected, message);
+        assert.equal(placeholders(message), null, message);
+        // Every refusal of a plural has its sentence.
+        const issue = messageIssue(message, ['n', 'm']);
+        if (issue?.kind === 'plural') assert.match(pluralFlawText(issue.flaw), /^[A-Z“].{10,}\.$/, message);
+    }
+    for (const { message, arguments: names } of cases.accepted) {
+        assert.deepEqual(placeholders(message), names, message);
+        assert.equal(messageIssue(message, names), null, message);
+    }
+});
+
+test('each refusal of a plural says what to change', () => {
+    assert.match(pluralFlawText({ kind: 'missing_other' }), /needs the form “other”/);
+    assert.match(pluralFlawText({ kind: 'twice', token: 'one' }), /“one” is there twice/);
+    assert.match(pluralFlawText({ kind: 'selector', token: 'some' }), /“some” isn’t a form.*zero, one, two, few, many and other/);
+    assert.match(pluralFlawText({ kind: 'selector', token: '' }), /^Name each form/);
+    assert.match(pluralFlawText({ kind: 'branch', token: '=2' }), /=2 \{…\}/);
+    assert.match(pluralFlawText({ kind: 'stray' }), /can’t have a \} in it/);
+    assert.match(pluralFlawText({ kind: 'trailing' }), /a \} on its own after the plural/);
+    assert.match(pluralFlawText({ kind: 'nested' }), /another plural/);
+    assert.match(pluralFlawText({ kind: 'too_many' }), /12 forms/);
+    assert.equal(pluralFlawText({ kind: 'padded', token: '=007' }), 'Write =7, not =007.');
+    assert.equal(pluralFlawText({ kind: 'padded', token: '=00' }), 'Write =0, not =00.');
+    for (const kind of ['keyword', 'placeholder', 'unclosed'] as const) assert.ok(pluralFlawText({ kind }).length > 20, kind);
+});
+
+test('a plural starts with the forms una-rs lists for the language', () => {
+    assert.equal(pluralTemplate('count', ['one', 'few', 'many', 'other']), '{count, plural, one {#} few {#} many {#} other {#}}');
+    assert.equal(pluralTemplate('count', ['one', 'other']), '{count, plural, one {#} other {#}}');
+    assert.equal(pluralTemplate('n', ['other']), '{n, plural, other {#}}');
+    // `other` is always there, whatever the list.
+    assert.equal(pluralTemplate('n', []), '{n, plural, other {#}}');
+    assert.equal(pluralTemplate('n', ['one']), '{n, plural, one {#} other {#}}');
+    // Every template is a plural una-rs takes.
+    for (const forms of [['one', 'few', 'many', 'other'], ['zero', 'one', 'two', 'few', 'many', 'other'], ['other'], []]) {
+        assert.equal(messageIssue(pluralTemplate('count', forms), ['count']), null, forms.join(' '));
+    }
+});
+
+test('a plural is offered for the arguments English counts by', () => {
+    assert.deepEqual(pluralArguments('{count, plural, one {# new notification} other {# new notifications}} on {site}'), ['count']);
+    assert.deepEqual(pluralArguments('{a, plural, other {x}} {b, plural, other {y}} {a, plural, other {z}}'), ['a', 'b']);
+    assert.deepEqual(pluralArguments('Unread messages from {title}: {count}'), []);
+    assert.deepEqual(pluralArguments('{count, plural, one {x}}'), []);
+    assert.deepEqual(pluralArguments(null), []);
+    assert.deepEqual(pluralArguments(''), []);
+});
+
+test('forms the language uses and a plural lacks are named', () => {
+    const russian = ['one', 'few', 'many', 'other'];
+    const english = '{count, plural, one {# file} other {# files}}';
+    assert.deepEqual(missingForms(english, ['one', 'other'], 'en'), []);
+    assert.deepEqual(missingForms(english, russian, 'ru'), [{ name: 'count', forms: ['few', 'many'] }]);
+    assert.deepEqual(missingForms(english, ['other'], 'ja'), []);
+    assert.deepEqual(missingForms('No plural, {count}', russian, 'ru'), []);
+    // A broken plural is no plural: its refusal says what is wrong.
+    assert.deepEqual(missingForms('{count, plural, one {x}}', russian, 'ru'), []);
+    // The forms are the server's, whatever the browser thinks of the language.
+    assert.deepEqual(missingForms(english, ['one', 'two', 'other'], 'qqq'), [{ name: 'count', forms: ['two'] }]);
+    assert.deepEqual(missingForms(english, ['other'], 'ru'), []);
+});
+
+test('a form whose every number the plural names is not lacking', () => {
+    // English's `one` is 1 alone.
+    assert.deepEqual(missingForms('{n, plural, =1 {x} other {y}}', ['one', 'other'], 'en'), []);
+    // French's `one` is 0 and 1.
+    const french = ['one', 'many', 'other'];
+    assert.deepEqual(missingForms('{n, plural, =0 {a} =1 {b} other {c}}', french, 'fr'), [{ name: 'n', forms: ['many'] }]);
+    assert.deepEqual(missingForms('{n, plural, =0 {a} =1 {b} =1000000 {m} other {c}}', french, 'fr'), []);
+    assert.deepEqual(missingForms('{n, plural, =1 {b} other {c}}', french, 'fr'), [{ name: 'n', forms: ['one', 'many'] }]);
+    // Russian's `one` is 1, 21, 31 and on: `=1` doesn't cover it.
+    assert.deepEqual(missingForms('{n, plural, =1 {x} few {a} many {b} other {y}}', ['one', 'few', 'many', 'other'], 'ru'), [{ name: 'n', forms: ['one'] }]);
+    // A form the browser has no number for can't be told covered.
+    assert.deepEqual(missingForms('{n, plural, =1 {x} other {y}}', ['one', 'other'], 'qqq'), [{ name: 'n', forms: ['one'] }]);
+});
+
+test('each plural is told of what it lacks, two for one argument too', () => {
+    const message = '{n, plural, one {a} other {b}} and {n, plural, one {a} few {c} other {b}} and {m, plural, one {a} few {c} many {d} other {b}}';
+    assert.deepEqual(missingForms(message, ['one', 'few', 'many', 'other'], 'ru'), [
+        { name: 'n', forms: ['few', 'many'] },
+        { name: 'n', forms: ['many'] },
+    ]);
+});
+
+test('a plural is previewed for a number of each form', () => {
+    const russian = '{count, plural, one {# файл} few {# файла} many {# файлов} other {# файла}} у {name}';
+    assert.deepEqual(pluralPreview(russian, 'ru'), [
+        { number: 0, text: '0 файлов у {name}' },
+        { number: 1, text: '1 файл у {name}' },
+        { number: 2, text: '2 файла у {name}' },
+        { number: 5, text: '5 файлов у {name}' },
+        { number: 21, text: '21 файл у {name}' },
+    ]);
+    assert.deepEqual(pluralPreview('{n, plural, =0 {None} =12 {A dozen} one {# item} other {# items}}', 'en'), [
+        { number: 0, text: 'None' },
+        { number: 1, text: '1 item' },
+        { number: 2, text: '2 items' },
+        { number: 12, text: 'A dozen' },
+    ]);
+    // Only the lines with a plural, each once, and every plural given the number.
+    const letter = 'Hi {name},\n\n{a, plural, one {# day} other {# days}} and {b, plural, one {# night} other {# nights}}.\n\nBye\nIn {a, plural,\n one {# week}\n other {# weeks}}';
+    assert.deepEqual(pluralPreview(letter, 'en')?.map((sample) => sample.text), ['0 days and 0 nights. … In 0 weeks', '1 day and 1 night. … In 1 week', '2 days and 2 nights. … In 2 weeks']);
+    assert.equal(pluralPreview('Hello, {name}', 'en'), null);
+    assert.equal(pluralPreview('{count, plural, one {x}}', 'en'), null);
+    // A language without rules shows `other` and the numbers the message names.
+    assert.deepEqual(pluralPreview('{n, plural, =1 {one} other {#}}', 'qqq'), [{ number: 0, text: '0' }, { number: 1, text: 'one' }]);
+});
+
+test('a preview shows every form before any number the message names', () => {
+    // Arabic has six forms; with four exact numbers there are more than a preview holds.
+    const arabic = '{n, plural, =4 {four} =5 {five} =6 {six} =7 {seven} zero {z} one {o} two {t} few {f} many {m} other {x}}';
+    const preview = pluralPreview(arabic, 'ar') ?? [];
+    assert.deepEqual(preview.map((sample) => sample.number), [0, 1, 2, 3, 4, 5, 11, 100]);
+    assert.deepEqual(preview.map((sample) => sample.text), ['z', 'o', 't', 'f', 'four', 'five', 'm', 'x']);
+    // Every form of the language is there.
+    for (const form of ['z', 'o', 't', 'f', 'm', 'x']) assert.ok(preview.some((sample) => sample.text === form), form);
+    // The second number of a form comes before the message's own, too.
+    const russian = '{n, plural, =3 {a} =4 {b} =6 {c} =7 {d} =8 {e} =9 {f} one {o} few {w} many {m} other {x}}';
+    assert.deepEqual(pluralPreview(russian, 'ru')?.map((sample) => sample.number), [0, 1, 2, 3, 4, 5, 6, 21]);
 });
 
 test('an argument goes in at the caret, or over the selection', () => {

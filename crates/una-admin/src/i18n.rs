@@ -106,12 +106,23 @@ pub struct AdminLanguage {
     /// itself, in its built-in catalog or by the site's own wording.
     pub translated: usize,
     pub total: usize,
+    /// The forms a plural written in this language has, of `zero`, `one`,
+    /// `two`, `few`, `many`, `other` and in that order: the categories
+    /// the server's plural rules give the whole numbers 0 to 200 and a
+    /// million in it, and `other`, which every plural has. `["one",
+    /// "few", "many", "other"]` for Russian; `["other"]` alone for a
+    /// language that has one form, or whose rules the server lacks. The
+    /// server words emails and pushes by these, so a translator's tool
+    /// offers them rather than its own runtime's, which can differ.
+    pub plural_forms: Vec<String>,
 }
 
 impl AdminLanguage {
     fn of(state: &AppState, language: Language, default: &str) -> Self {
         let (translated, total) = state.i18n().coverage(&language.locale);
+        let plural_forms = state.i18n().plural_forms(&language.locale);
         Self {
+            plural_forms: plural_forms.into_iter().map(str::to_owned).collect(),
             default: language.locale == default,
             locale: language.locale,
             title: language.title,
@@ -835,7 +846,7 @@ pub struct ImportedMessages {
     responses(
         (status = 200, body = ImportedMessages),
         (status = 403, description = NEEDS_CONFIRMED_ADMIN, body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "`invalid_input`: the site has no such language (`unserved_locale`), there are more than 5000 entries (`too_many_entries`), the file would give the language more than 2000 custom keys (`too_many`, under `custom`), or entries are refused, each under its key with the code a single message would get (`unknown_key`, `invalid_key`, `required`, `too_long`, `invalid_characters`, `invalid_placeholder`, `unknown_argument`).", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`invalid_input`: the site has no such language (`unserved_locale`), there are more than 5000 entries (`too_many_entries`), the file would give the language more than 2000 custom keys (`too_many`, under `custom`), or entries are refused, each under its key with the code a single message would get (`unknown_key`, `invalid_key`, `required`, `too_long`, `invalid_characters`, `invalid_placeholder`, `invalid_plural`, `unknown_argument`).", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn import_messages(
@@ -1029,9 +1040,11 @@ async fn list_overrides(
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct SetMessageRequest {
     /// 1 to 10000 characters of plain text. Arguments are written
-    /// `{name}` and may be only those the built-in message takes; a
-    /// literal brace is `{{`. No control characters but line breaks and
-    /// tabs.
+    /// `{name}` and may be only those the built-in message takes; words
+    /// that follow a number are written `{name, plural, one {…} other
+    /// {…}}` on one of those arguments, with the forms the language has
+    /// and always `other`; a literal brace is `{{`. No control characters
+    /// but line breaks and tabs.
     pub message: String,
 }
 
@@ -1059,7 +1072,7 @@ pub struct SetMessageRequest {
         (status = 200, body = MessageOverride),
         (status = 204, description = "The message is the locale's built-in one: nothing is stored, and the site's wording of the key is removed."),
         (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "`invalid_input`: the locale isn't exactly one of the site's languages (`unserved_locale`; a region of one isn't), no catalog defines the key and it isn't a custom one (`unknown_key`, which a module's label and an orphan get too; `invalid_key` for a malformed custom key; `too_many` custom keys), or the message is empty, too long, has a control character (`invalid_characters`), a broken placeholder (`invalid_placeholder`) or names an argument the message doesn't take (`unknown_argument`).", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`invalid_input`: the locale isn't exactly one of the site's languages (`unserved_locale`; a region of one isn't), no catalog defines the key and it isn't a custom one (`unknown_key`, which a module's label and an orphan get too; `invalid_key` for a malformed custom key; `too_many` custom keys), or the message is empty, too long, has a control character (`invalid_characters`), a broken placeholder (`invalid_placeholder`), a malformed plural (`invalid_plural`, its message says what is wrong) or names an argument the message doesn't take (`unknown_argument`).", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn set_override(

@@ -47,6 +47,7 @@ fn modules(messages: Arc<dyn una_kernel::Module>) -> Vec<Arc<dyn una_kernel::Mod
         Arc::new(una_files::VideosModule),
         Arc::new(una_files::FilesModule),
         Arc::new(una_albums::AlbumsModule),
+        Arc::new(una_events::EventsModule),
         messages,
         // The profile forms are served by layout, which needs admin.
         Arc::new(una_admin::AdminModule),
@@ -96,6 +97,10 @@ async fn every_row_is_imported_or_explained(pool: PgPool) {
                 "discussion_attachment",
                 "feed_post_attachment",
                 "embedded_picture",
+                "event_cover",
+                "event_picture",
+                "message_file",
+                "convo_file",
             ]);
         }
         for (name, counts) in &report.entities {
@@ -1189,6 +1194,12 @@ impl Scratch {
     /// Copies every table of `source` whose name doesn't start with
     /// `without`.
     async fn new(source: &str, test: &str, without: Option<&str>) -> Self {
+        Self::without(source, test, without.as_slice()).await
+    }
+
+    /// Copies every table of `source` whose name starts with none of
+    /// `prefixes`.
+    async fn without(source: &str, test: &str, prefixes: &[&str]) -> Self {
         let (_, rest) = source
             .strip_prefix("mysql://")
             .and_then(|s| s.split_once('@'))
@@ -1225,7 +1236,7 @@ impl Scratch {
         assert!(tables.iter().any(|t| t == "bx_notifications_settings"));
         for table in tables
             .iter()
-            .filter(|t| without.is_none_or(|prefix| !t.starts_with(prefix)))
+            .filter(|t| !prefixes.iter().any(|prefix| t.starts_with(prefix)))
         {
             let name = &scratch.name;
             run(format!(
@@ -1244,6 +1255,14 @@ impl Scratch {
     /// What the importer reads it by.
     fn url(&self) -> String {
         format!("{}/{}", self.root, self.name)
+    }
+
+    /// Changes the source's schema, which changes no rows.
+    async fn alter(&self, sql: &str) {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned()))
+            .execute(&self.pool)
+            .await
+            .unwrap_or_else(|e| panic!("{sql}: {e}"));
     }
 
     /// Changes the source.
@@ -7708,4 +7727,1645 @@ async fn dateless_marks_of_an_earlier_import_are_taken_up(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(left, 0);
+}
+
+// ---------------------------------------------------------------------
+// Events
+
+/// The una-rs id of one of the fixture's events.
+fn event(legacy: i64) -> i64 {
+    let added = match legacy {
+        11 => 1_751_300_000,
+        12 => 1_751_310_000,
+        13 => 1_751_320_000,
+        14 => 1_751_330_000,
+        other => panic!("no fixture event {other}"),
+    };
+    Entity::Event.id(legacy, added).get()
+}
+
+/// Who answered an event, and how, as its attendees' list answers it.
+async fn attendees(app: &TestApp, legacy: i64, auth: &Auth) -> Vec<(i64, String)> {
+    let reply = app
+        .get(&format!("/api/v1/events/{}/attendees", event(legacy)), auth)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let mut found: Vec<(i64, String)> = reply.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            (
+                a["profile"]["id"].as_str().unwrap().parse().unwrap(),
+                a["status"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Events, their answers and what the importer remembers of them, with
+/// the row versions.
+async fn events_snapshot(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT concat_ws(' | ',
+            (SELECT string_agg(concat_ws(',', e.id, e.title, e.location, e.timezone, e.cover_media_id, e.going_count, e.xmin::text), ';' ORDER BY e.id) FROM events e),
+            (SELECT string_agg(concat_ws(',', event_id, profile_id, status, created_at, xmin::text), ';' ORDER BY event_id, profile_id) FROM event_attendees),
+            (SELECT string_agg(concat_ws(',', c.id, c.audience, c.state, c.moderation, c.updated_at, c.xmin::text), ';' ORDER BY c.id) FROM content c WHERE c.kind = 'event'),
+            (SELECT string_agg(concat_ws(',', m.id, m.content_id, m.position, m.xmin::text), ';' ORDER BY m.id) FROM media m JOIN content c ON c.id = m.content_id WHERE c.kind = 'event'),
+            (SELECT string_agg(concat_ws(',', entity, legacy_id, id, written, xmin::text), ';' ORDER BY entity, legacy_id)
+             FROM import_ids WHERE entity IN ('event', 'event_rsvp', 'event_comment', 'event_activity')))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// An event arrives as an item with its answers, its cover and picture,
+/// its comment and its activity, for whom UNA showed it to: a public one
+/// for guests, a members' one for members, a closed one for its author
+/// alone, one in a group as the group's.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn events_arrive_for_who_may_see_them(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    let report = import(&app, &fixture, false).await;
+    let brought = counts(&report, "event");
+    assert_eq!((brought.read, brought.imported), (5, 4), "{brought:?}");
+    assert_eq!(skipped(brought), [("no_author", 1)]);
+    assert_eq!(notes(brought), [("closed_made_private", 1)]);
+    let rsvps = counts(&report, "event_rsvp");
+    assert_eq!(
+        skipped(rsvps),
+        [("no_author", 1), ("pending_in_una", 1)],
+        "{rsvps:?}"
+    );
+    assert_eq!(report.not_imported.get("event_repeats"), Some(&1));
+    assert_eq!(report.not_imported.get("event_roles"), Some(&1));
+
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let path = |legacy| format!("/api/v1/events/{}", event(legacy));
+
+    // The public one, for anyone.
+    let cleanup = app.get(&path(11), &Auth::None).await;
+    assert_eq!(cleanup.status, StatusCode::OK, "{}", cleanup.body);
+    let e = &cleanup.body;
+    assert_eq!(e["title"], "Harbour clean-up");
+    assert_eq!(
+        e["body_html"],
+        "<p>Bring <b>gloves</b>; we start at the slipway.</p>"
+    );
+    assert_eq!(e["location"], "Harbour Road 2, Porthleven, TR13, GB");
+    assert_eq!(e["timezone"], "Europe/London");
+    assert_eq!(e["starts_at"], "2027-01-15T08:00:00Z");
+    assert_eq!(e["ends_at"], "2027-01-15T10:00:00Z");
+    assert_eq!(e["all_day"], false);
+    assert_eq!(e["capacity"], serde_json::Value::Null);
+    assert_eq!(e["audience"], "public");
+    assert_eq!(e["going_count"], 3);
+    assert_eq!(e["stats"]["comments"], 1);
+    assert_eq!(e["stats"]["views"], 12);
+    if std::env::var_os("UNA_IMPORT_FILES").is_some() {
+        assert_eq!(e["cover"]["original_name"], "slipway.png", "{e}");
+        // The picture of UNA's event profile is its first attachment.
+        assert_eq!(names(&e["media"]), ["gloves.png"]);
+    }
+    assert_eq!(
+        attendees(&app, 11, &Auth::None).await,
+        sorted_answers(&[(ADA, "going"), (BROOK, "going"), (CYRUS, "going")])
+    );
+    // Brook's comment, under it.
+    let comments = app
+        .get(
+            &format!("/api/v1/content/{}/comments", event(11)),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(comments.status, StatusCode::OK, "{}", comments.body);
+    assert_eq!(
+        comments.body["items"][0]["body"], "I will bring bin bags.",
+        "{}",
+        comments.body
+    );
+
+    // The members' one: not for guests. No zone is UTC; the place is the
+    // event's own column. Dana asked to join and wasn't let in.
+    assert_eq!(
+        app.get(&path(12), &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let supper = app.get(&path(12), &ada).await;
+    assert_eq!(supper.status, StatusCode::OK, "{}", supper.body);
+    assert_eq!(supper.body["timezone"], "UTC");
+    assert_eq!(supper.body["location"], "Porthleven, GB");
+    // An end at its start is no end.
+    assert_eq!(supper.body["ends_at"], serde_json::Value::Null);
+    assert_eq!(supper.body["going_count"], 1);
+    assert_eq!(
+        attendees(&app, 12, &ada).await,
+        sorted_answers(&[(BROOK, "going")])
+    );
+
+    // The closed one is its author's: Brook, its fan in UNA, saw it there
+    // but has no audience to see it by here.
+    assert_eq!(
+        app.get(&path(13), &brook).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.get(&path(13), &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(app.get(&path(13), &ada).await.status, StatusCode::OK);
+
+    // The walk is the public group's.
+    let walk = app.get(&path(14), &Auth::None).await;
+    assert_eq!(walk.status, StatusCode::OK, "{}", walk.body);
+    assert_eq!(walk.body["context_id"], group(WALKERS).to_string());
+
+    // Each has its activity.
+    let activities: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM activities WHERE verb = 'posted' AND object_id = ANY($1)",
+    )
+    .bind(vec![event(11), event(12), event(13), event(14)])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(activities, 4);
+
+    // Nothing was announced.
+    let notes: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(notes, 0);
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE event_type LIKE 'events.%' OR event_type LIKE 'content.%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(events, 0);
+
+    // A second run, and a full one, write nothing.
+    let before = events_snapshot(&pool).await;
+    import(&app, &fixture, false).await;
+    unchanged(&events_snapshot(&pool).await, &before, "a second run");
+    import(&app, &fixture, true).await;
+    unchanged(&events_snapshot(&pool).await, &before, "a full run");
+}
+
+fn sorted_answers(answers: &[(i64, &str)]) -> Vec<(i64, String)> {
+    let mut answers: Vec<(i64, String)> = answers
+        .iter()
+        .map(|(who, how)| (member(*who), (*how).to_owned()))
+        .collect();
+    answers.sort();
+    answers
+}
+
+/// An answer follows UNA while it is as the importer wrote it: a member
+/// UNA lets in arrives, one who left UNA's event goes, on runs of every
+/// kind; an answer withdrawn or changed here stays so. Marks on events
+/// come as any item's, a follow of an event's profile is counted, and
+/// what was posted in an event's context is kept to its author. A full
+/// run takes back an event UNA no longer has.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn rsvps_follow_una_until_changed_in_una_rs(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "rsvps", None).await;
+    for change in [
+        "INSERT INTO bx_events_reactions_track (object_id, author_id, reaction, value, date) VALUES (11, 2, 'love', 1, 1751306000)",
+        "INSERT INTO bx_events_favorites_track (object_id, author_id, date) VALUES (11, 3, 1751306100)",
+        "INSERT INTO bx_events_reports_track (object_id, author_id, type, text, date) VALUES (11, 3, 'spam', '', 1751306200)",
+        "INSERT INTO sys_profiles_conn_subscriptions (id, initiator, content, added) VALUES (6, 3, 13, 1751306300)",
+        "SET SESSION sql_mode = '';
+         INSERT INTO bx_posts_posts (id, author, added, changed, published, title, cat, text, allow_view_to, allow_comments, status, status_admin)
+         VALUES (50, 2, 1751306400, 1751306400, 1751306400, 'Gloves found', 1, '<p>Whose?</p>', '-13', 1, 'active', 'active')",
+    ] {
+        source.run(change).await;
+    }
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        counts(&report, "follow").skipped.get("event_profile"),
+        Some(&1)
+    );
+    assert_eq!(
+        counts(&report, "post")
+            .notes
+            .get("event_context_made_private"),
+        Some(&1),
+        "{report}"
+    );
+    assert_eq!(counts(&report, "report").imported, 4, "{report}");
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    // The post in the event's context is Brook's alone: not for a member,
+    // nor a guest, though the event is public.
+    let gloves = format!("/api/v1/posts/{}", Entity::Post.id(50, 1_751_306_400).get());
+    let zed = app.member("zed").await;
+    assert_eq!(
+        app.get(&gloves, &zed.auth).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.get(&gloves, &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(app.get(&gloves, &brook).await.status, StatusCode::OK);
+    let cleanup = format!("/api/v1/events/{}", event(11));
+    let seen = app.get(&cleanup, &brook).await;
+    assert_eq!(seen.body["viewer"]["reaction"], "love", "{}", seen.body);
+    assert_eq!(seen.body["stats"]["reactions"], 1);
+
+    // Brook withdraws, and Ada may go after all.
+    let withdrawn = app
+        .delete(&format!("/api/v1/events/{}/rsvp", event(11)), &brook)
+        .await;
+    assert_eq!(
+        withdrawn.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        withdrawn.body
+    );
+    let maybe = app
+        .put(
+            &format!("/api/v1/events/{}/rsvp", event(11)),
+            &ada,
+            serde_json::json!({ "status": "maybe" }),
+        )
+        .await;
+    assert_eq!(maybe.status, StatusCode::OK, "{}", maybe.body);
+    // In UNA, Cyrus leaves the clean-up and Dana is let into the supper.
+    for change in [
+        "DELETE FROM bx_events_fans WHERE id IN (5, 6)",
+        "UPDATE bx_events_fans SET mutual = 1 WHERE id = 9",
+        "INSERT INTO bx_events_fans (id, initiator, content, mutual, added) VALUES (16, 14, 4, 1, 1751312000)",
+    ] {
+        source.run(change).await;
+    }
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        balanced(&report);
+        assert_eq!(
+            attendees(&app, 11, &Auth::None).await,
+            sorted_answers(&[(ADA, "maybe")]),
+            "full: {full}"
+        );
+        assert_eq!(
+            attendees(&app, 12, &ada).await,
+            sorted_answers(&[(BROOK, "going"), (DANA, "going")]),
+            "full: {full}"
+        );
+    }
+
+    // UNA deletes the walk: a full run takes it back.
+    source.run("DELETE FROM bx_events_data WHERE id = 14").await;
+    import(&app, &source.url(), false).await;
+    let walk = format!("/api/v1/events/{}", event(14));
+    assert_eq!(app.get(&walk, &Auth::None).await.status, StatusCode::OK);
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&report, "event").removed, 1);
+    assert_eq!(
+        app.get(&walk, &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// An event someone edited here keeps their edit whatever UNA does to its
+/// copy, and one deleted here stays deleted.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_event_edited_here_stays_as_edited(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "event_edits", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let cleanup = format!("/api/v1/events/{}", event(11));
+    let edited = app
+        .patch(
+            &cleanup,
+            &ada,
+            serde_json::json!({ "title": "Beach clean-up" }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    let walk = format!("/api/v1/events/{}", event(14));
+    assert_eq!(app.delete(&walk, &ada).await.status, StatusCode::NO_CONTENT);
+    source
+        .run("UPDATE bx_events_data SET event_name = 'Harbour clean-up, again', changed = 1751400000 WHERE id IN (11, 14)")
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        let brought = counts(&report, "event");
+        assert_eq!(
+            brought.notes.get("changed_in_una_rs"),
+            Some(&1),
+            "{brought:?}"
+        );
+        assert_eq!(
+            brought.skipped.get("deleted_in_una_rs"),
+            Some(&1),
+            "{brought:?}"
+        );
+        assert_eq!(
+            app.get(&cleanup, &ada).await.body["title"],
+            "Beach clean-up"
+        );
+        assert_eq!(app.get(&walk, &ada).await.status, StatusCode::NOT_FOUND);
+    }
+    // UNA narrows the edited one: for members, waiting for a moderator.
+    // Its member's title stays; who sees it doesn't stay wider.
+    source
+        .run("UPDATE bx_events_data SET allow_view_to = '4', status_admin = 'pending', changed = 1751400200 WHERE id = 11")
+        .await;
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        counts(&report, "event").notes.get("narrowed_as_in_una"),
+        Some(&1),
+        "{report}"
+    );
+    assert_eq!(
+        app.get(&cleanup, &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let narrowed = app.get(&cleanup, &ada).await;
+    assert_eq!(narrowed.body["title"], "Beach clean-up");
+    assert_eq!(narrowed.body["audience"], "members");
+    assert_eq!(narrowed.body["moderation"], "pending");
+    // UNA widening it again doesn't widen it here: it is its member's.
+    source
+        .run("UPDATE bx_events_data SET allow_view_to = '3', status_admin = 'active', changed = 1751400300 WHERE id = 11")
+        .await;
+    import(&app, &source.url(), true).await;
+    assert_eq!(app.get(&cleanup, &ada).await.body["audience"], "members");
+    // One left as the importer wrote it follows UNA.
+    source
+        .run("UPDATE bx_events_data SET event_name = 'Supper, moved', changed = 1751400400 WHERE id = 12")
+        .await;
+    import(&app, &source.url(), false).await;
+    assert_eq!(
+        app.get(&format!("/api/v1/events/{}", event(12)), &ada)
+            .await
+            .body["title"],
+        "Supper, moved"
+    );
+}
+
+// ---------------------------------------------------------------------
+// Private messages
+
+/// The una-rs ids of the fixture's talks, conversations and messages.
+fn talk(legacy: i64) -> String {
+    let created = match legacy {
+        2 => 1_751_500_000,
+        3 => 1_751_510_000,
+        5 => 1_751_515_000,
+        other => panic!("no fixture talk {other}"),
+    };
+    Entity::Talk.id(legacy, created).to_string()
+}
+
+fn convo(legacy: i64) -> String {
+    let added = match legacy {
+        1 => 1_751_600_000,
+        2 => 1_751_610_000,
+        4 => 1_751_630_000,
+        other => panic!("no fixture conversation {other}"),
+    };
+    Entity::Convo.id(legacy, added).to_string()
+}
+
+fn jot(legacy: i64) -> String {
+    let created = match legacy {
+        1 => 1_751_500_100,
+        2 => 1_751_500_200,
+        3 => 1_751_500_300,
+        4 => 1_751_500_400,
+        5 => 1_751_500_500,
+        6 => 1_751_510_000,
+        7 => 1_751_510_100,
+        8 => 1_751_510_200,
+        9 => 1_751_510_050,
+        11 => 1_751_515_100,
+        other => panic!("no fixture jot {other}"),
+    };
+    Entity::Jot.id(legacy, created).to_string()
+}
+
+/// Gives Cyrus Ada's UNA password and a confirmed address, in a copy, so
+/// a test can sign in as him.
+async fn cyrus_signs_in(source: &Scratch) {
+    source
+        .run(
+            "UPDATE sys_accounts SET password = '820bdbaf7d2a6dc8b327872b554b5072990fa634', salt = 's4ltAda',
+                 email_confirmed = 1 WHERE id = 3",
+        )
+        .await;
+}
+
+/// A member's conversations, by id: the unread count, kind, title and
+/// their own side, as the list answers them.
+async fn inbox(
+    app: &TestApp,
+    auth: &Auth,
+) -> std::collections::BTreeMap<String, serde_json::Value> {
+    let reply = app.get("/api/v1/conversations", auth).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["id"].as_str().unwrap().to_owned(), c.clone()))
+        .collect()
+}
+
+/// Each conversation's unread count.
+fn unread(inbox: &std::collections::BTreeMap<String, serde_json::Value>) -> Vec<(String, i64)> {
+    inbox
+        .iter()
+        .map(|(id, c)| (id.clone(), c["unread"].as_i64().unwrap()))
+        .collect()
+}
+
+fn ids_with(pairs: &[(String, i64)]) -> Vec<(String, i64)> {
+    let mut pairs = pairs.to_vec();
+    pairs.sort();
+    pairs
+}
+
+/// A conversation's messages as a member reads them, oldest first.
+async fn texts(app: &TestApp, auth: &Auth, conversation: &str) -> Vec<(String, String, bool)> {
+    let reply = app
+        .get(
+            &format!("/api/v1/conversations/{conversation}/messages"),
+            auth,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let mut found: Vec<(String, String, bool)> = reply.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["id"].as_str().unwrap().to_owned(),
+                m["text"].as_str().unwrap().to_owned(),
+                m["deleted"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    found.reverse();
+    found
+}
+
+/// The change stream of a member since `cursor`: the conversations that
+/// changed and the unread badge.
+async fn stream(app: &TestApp, auth: &Auth, cursor: Option<&str>) -> serde_json::Value {
+    let body = match cursor {
+        Some(cursor) => serde_json::json!({ "cursor": cursor }),
+        None => serde_json::json!({}),
+    };
+    let reply = app.post("/api/v1/sync", auth, body).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body
+}
+
+fn conversations_in(answer: &serde_json::Value) -> Vec<(String, bool)> {
+    let mut found: Vec<(String, bool)> = answer["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["type"] == "conversation")
+        .map(|c| (c["id"].as_str().unwrap().to_owned(), c["gone"] == true))
+        .collect();
+    found.sort();
+    found
+}
+
+/// Conversations, members, messages and what the importer remembers of
+/// them, with the row versions: unchanged when a run wrote nothing.
+async fn messages_snapshot(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT concat_ws(' | ',
+            (SELECT string_agg(concat_ws(',', id, kind, title, last_message_id, last_message_at, updated_at, xmin::text), ';' ORDER BY id) FROM conversations),
+            (SELECT string_agg(concat_ws(',', conversation_id, profile_id, role, muted, starred, hidden_at, left_at,
+                                         last_read_message_id, last_other_message_id, last_message_at, xact::text, xmin::text), ';'
+                               ORDER BY conversation_id, profile_id) FROM conversation_members),
+            (SELECT string_agg(concat_ws(',', id, conversation_id, author_id, body_html, reply_to_id, edited_at, deleted_at, xmin::text), ';' ORDER BY id) FROM messages),
+            (SELECT string_agg(concat_ws(',', message_id, media_id, position, xmin::text), ';' ORDER BY message_id, media_id) FROM message_media),
+            (SELECT string_agg(concat_ws(',', entity, legacy_id, id, written, xmin::text), ';' ORDER BY entity, legacy_id)
+             FROM import_ids WHERE entity IN ('talk', 'jot', 'convo', 'convo_message')
+                OR (entity = 'upload' AND written->>'storage' IN ('bx_messenger_files', 'bx_convos_files'))))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// What an import may have announced: notifications and their
+/// deliveries, pushes, emails and the events messages and events send.
+async fn announced(app: &TestApp, pool: &PgPool) -> (i64, usize) {
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM notifications) + (SELECT count(*) FROM notification_deliveries)
+              + (SELECT count(*) FROM push_deliveries)
+              + (SELECT count(*) FROM outbox WHERE event_type LIKE 'messages.%' OR event_type LIKE 'events.%')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (rows, app.emails().await.len())
+}
+
+/// Talks and conversations arrive for exactly their members, each with
+/// the unread count UNA showed them, their mutes and stars, replies,
+/// edits, deletions and files, and nothing else: not for someone who
+/// isn't a member, through the API or the change stream, and nothing is
+/// sent to anyone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn conversations_arrive_for_their_members(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "conversations", None).await;
+    cyrus_signs_in(&source).await;
+    let app = app(&pool).await;
+    let zed = app.member("zed").await;
+    // What signing up sent zed.
+    let (_, welcomed) = announced(&app, &pool).await;
+    let start = stream(&app, &zed.auth, None).await;
+    let report = import(&app, &source.url(), false).await;
+    balanced_messages(&report);
+    assert_eq!(
+        skipped(counts(&report, "talk")),
+        [("context_talk", 1), ("other_talk", 1), ("public_talk", 1)]
+    );
+    assert_eq!(
+        skipped(counts(&report, "jot")),
+        [
+            ("call", 1),
+            ("no_author", 1),
+            ("no_content", 1),
+            ("no_conversation", 1)
+        ]
+    );
+    assert_eq!(skipped(counts(&report, "convo")), [("draft", 1)]);
+    assert_eq!(
+        skipped(counts(&report, "convo_message")),
+        [("held_in_una", 1), ("no_conversation", 1)]
+    );
+    assert_eq!(report.not_imported.get("message_reactions"), Some(&1));
+    assert_eq!(report.not_imported.get("saved_messages"), Some(&1));
+
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let cyrus = sign_in(&app, "cyrus@example.test", "correct horse").await;
+
+    // Each member's list, with what UNA counted unread: Ada hadn't read
+    // from Cyrus's reply on in the crew's talk, nor opened Brook's
+    // conversation; Brook not Ada's last in theirs, nor the crew's from
+    // Ada's first, and not Ada's reply to his conversation.
+    let mine = inbox(&app, &ada).await;
+    assert_eq!(
+        unread(&mine),
+        ids_with(&[
+            (talk(2), 0),
+            (talk(3), 2),
+            (talk(5), 0),
+            (convo(1), 2),
+            (convo(2), 0),
+            (convo(4), 0),
+        ])
+    );
+    assert_eq!(mine[&talk(2)]["kind"], "direct");
+    assert_eq!(mine[&talk(3)]["kind"], "group");
+    assert_eq!(mine[&talk(3)]["title"], "Pier crew");
+    assert_eq!(mine[&talk(3)]["viewer"]["role"], "owner");
+    assert_eq!(mine[&talk(3)]["viewer"]["starred"], true);
+    // A thread is a group of its own; Dana, who deleted Ada's
+    // conversation, isn't in it.
+    assert_eq!(mine[&talk(5)]["kind"], "group");
+    assert_eq!(mine[&convo(4)]["member_count"], 1);
+    assert_eq!(mine[&convo(2)]["kind"], "direct");
+    let his = inbox(&app, &brook).await;
+    assert_eq!(
+        unread(&his),
+        ids_with(&[(talk(2), 1), (talk(3), 3), (convo(1), 1)])
+    );
+    assert_eq!(his[&talk(2)]["viewer"]["muted"], true);
+    // Cyrus has Brook's conversation in the trash: hidden, as UNA's count
+    // of unread leaves it out.
+    assert_eq!(
+        unread(&inbox(&app, &cyrus).await),
+        ids_with(&[(talk(3), 0), (talk(5), 0), (convo(2), 0)])
+    );
+    assert_eq!(badge(&app, &ada).await, 2);
+    assert_eq!(badge(&app, &brook).await, 3);
+    assert_eq!(badge(&app, &cyrus).await, 0);
+
+    // The messages: a reply, a deletion that keeps no text, an edit.
+    let two = app
+        .get(&format!("/api/v1/conversations/{}/messages", talk(2)), &ada)
+        .await;
+    let items = two.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 5, "{}", two.body);
+    let by_id = |id: String| {
+        items
+            .iter()
+            .find(|m| m["id"] == id.as_str())
+            .unwrap_or_else(|| panic!("no message {id}"))
+            .clone()
+    };
+    let reply = by_id(jot(2));
+    assert_eq!(reply["body_html"], "Yes, at <b>nine</b>.<br>I'll be early.");
+    assert_eq!(reply["reply_to"]["id"], jot(1).as_str());
+    let gone = by_id(jot(4));
+    assert_eq!(
+        (gone["deleted"].as_bool(), gone["text"].as_str()),
+        (Some(true), Some(""))
+    );
+    assert!(by_id(jot(5))["edited_at"].is_string());
+    if std::env::var_os("UNA_IMPORT_FILES").is_some() {
+        let crew = app
+            .get(&format!("/api/v1/conversations/{}/messages", talk(3)), &ada)
+            .await;
+        let first = crew.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == jot(6).as_str())
+            .unwrap()
+            .clone();
+        assert_eq!(names(&first["media"]), ["rope.png"]);
+        let map = app
+            .get(
+                &format!("/api/v1/conversations/{}/messages", convo(2)),
+                &cyrus,
+            )
+            .await;
+        assert_eq!(names(&map.body["items"][0]["media"]), ["sunday-map.png"]);
+        // Fetched by its uploader alone, and with the messages.
+        let media = first["media"][0]["id"].as_str().unwrap();
+        assert_eq!(
+            app.get(&format!("/api/v1/media/{media}"), &brook)
+                .await
+                .status,
+            StatusCode::NOT_FOUND
+        );
+    }
+    // Eli wrote in the crew's talk before he left it: his message is
+    // there, and he isn't a member.
+    assert!(
+        texts(&app, &ada, &talk(3))
+            .await
+            .iter()
+            .any(|m| m.1 == "Count me out after this one")
+    );
+    let eli: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM conversation_members WHERE profile_id = $1")
+            .bind(member(ELI))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(eli, 0);
+
+    // Someone else gets nothing, from the API or the change stream.
+    assert!(inbox(&app, &zed.auth).await.is_empty());
+    for id in [talk(2), talk(3), convo(1)] {
+        for path in [
+            format!("/api/v1/conversations/{id}"),
+            format!("/api/v1/conversations/{id}/messages"),
+        ] {
+            assert_eq!(
+                app.get(&path, &zed.auth).await.status,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+    }
+    let after = stream(&app, &zed.auth, start["cursor"].as_str()).await;
+    assert!(conversations_in(&after).is_empty(), "{after}");
+    assert_eq!(after["badges"]["messages"], 0);
+    // A member's stream has theirs, and nothing of anyone else's.
+    let theirs = stream(&app, &cyrus, None).await;
+    let cursor = theirs["cursor"].as_str().unwrap().to_owned();
+    source
+        .run("INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id) VALUES (20, 2, 'Just us two', 1751700000, 1)")
+        .await;
+    import(&app, &source.url(), false).await;
+    let later = stream(&app, &cyrus, Some(&cursor)).await;
+    assert!(conversations_in(&later).is_empty(), "{later}");
+    assert_eq!(
+        badge(&app, &brook).await,
+        3,
+        "his talk with Ada already had one"
+    );
+
+    // Nothing was sent, and nothing is waiting to be.
+    assert_eq!(announced(&app, &pool).await, (0, welcomed));
+}
+
+/// How many of a member's conversations have unread messages.
+async fn badge(app: &TestApp, auth: &Auth) -> i64 {
+    let reply = app.get("/api/v1/me/messages/unread-count", auth).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["unread"].as_i64().unwrap()
+}
+
+/// The rows a run read of messages were brought or left out for a reason.
+#[track_caller]
+fn balanced_messages(report: &Report) {
+    balanced_messages_of(report, &["talk", "jot", "convo", "convo_message"]);
+}
+
+#[track_caller]
+fn balanced_messages_of(report: &Report, kinds: &[&str]) {
+    for kind in kinds {
+        let c = counts(report, kind);
+        assert_eq!(
+            c.imported + c.skipped.values().sum::<u64>(),
+            c.read,
+            "{kind}: {c:?}"
+        );
+    }
+}
+
+/// A member UNA took out of a talk, or who deleted a conversation there,
+/// loses it on the next run of any kind, its history with it, and its
+/// change stream says it is gone; UNA letting them back in brings it
+/// back. One who left here stays out whatever UNA says.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn who_left_or_deleted_gets_nothing(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "left", None).await;
+    cyrus_signs_in(&source).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let cyrus = sign_in(&app, "cyrus@example.test", "correct horse").await;
+    let cursor = stream(&app, &brook, None).await["cursor"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // In UNA Brook is taken out of the crew's talk, and deletes his
+    // conversation with Ada and Cyrus for good.
+    for change in [
+        "UPDATE bx_messenger_lots SET participants = '3' WHERE id = 3",
+        "DELETE FROM bx_convos_conv2folder WHERE conv_id = 1 AND collaborator = 2",
+    ] {
+        source.run(change).await;
+    }
+    // And Cyrus leaves the thread here.
+    assert_eq!(
+        app.delete(&format!("/api/v1/conversations/{}", talk(5)), &cyrus)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    let report = import(&app, &source.url(), false).await;
+    balanced_messages(&report);
+    for id in [talk(3), convo(1)] {
+        for path in [
+            format!("/api/v1/conversations/{id}"),
+            format!("/api/v1/conversations/{id}/messages"),
+        ] {
+            assert_eq!(
+                app.get(&path, &brook).await.status,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+    }
+    assert_eq!(
+        inbox(&app, &brook)
+            .await
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        [talk(2)]
+    );
+    let gone = stream(&app, &brook, Some(&cursor)).await;
+    let mut tombstones = vec![(talk(3), true), (convo(1), true)];
+    tombstones.sort();
+    assert_eq!(conversations_in(&gone), tombstones, "{gone}");
+    // Those who stay see one fewer member.
+    assert_eq!(inbox(&app, &ada).await[&talk(3)]["member_count"], 2);
+
+    // Full runs too; and Cyrus stays out of the thread UNA still has him in.
+    import(&app, &source.url(), true).await;
+    assert_eq!(
+        app.get(&format!("/api/v1/conversations/{}", talk(3)), &brook)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(!inbox(&app, &cyrus).await.contains_key(&talk(5)));
+
+    // UNA lets Brook back in: the importer took him out, so he comes back.
+    source
+        .run("UPDATE bx_messenger_lots SET participants = '2,3' WHERE id = 3")
+        .await;
+    import(&app, &source.url(), false).await;
+    assert!(inbox(&app, &brook).await.contains_key(&talk(3)));
+    assert!(!inbox(&app, &cyrus).await.contains_key(&talk(5)));
+}
+
+/// What a member changed here holds through runs of every kind: an edit,
+/// a deletion, an unmute, a read to the end; what they left as it was
+/// follows UNA, a star UNA gave.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_members_changes_hold(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "member_changes", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let edited = app
+        .patch(
+            &format!("/api/v1/messages/{}", jot(3)),
+            &ada,
+            serde_json::json!({ "text": "See you at ten" }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    assert_eq!(
+        app.delete(&format!("/api/v1/messages/{}", jot(2)), &brook)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    let unmuted = app
+        .patch(
+            &format!("/api/v1/conversations/{}", talk(2)),
+            &brook,
+            serde_json::json!({ "muted": false }),
+        )
+        .await;
+    assert_eq!(unmuted.status, StatusCode::OK, "{}", unmuted.body);
+    let read = app
+        .post(
+            &format!("/api/v1/conversations/{}/read", talk(3)),
+            &ada,
+            serde_json::json!({ "message_id": jot(8) }),
+        )
+        .await;
+    assert_eq!(read.status, StatusCode::NO_CONTENT, "{}", read.body);
+    // UNA edits both messages, still has Brook's talk muted and Ada's
+    // crew unread, and Ada stars her talk with Brook.
+    for change in [
+        "UPDATE bx_messenger_jots SET message = 'See you at eight', last_edit = 1751700000 WHERE id = 3",
+        "UPDATE bx_messenger_jots SET message = 'Yes, at nine sharp', last_edit = 1751700100 WHERE id = 2",
+        "INSERT INTO bx_messenger_users_info (lot_id, user_id, params, star) VALUES (2, 1, '', 1)",
+    ] {
+        source.run(change).await;
+    }
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        balanced_messages(&report);
+        let two = texts(&app, &ada, &talk(2)).await;
+        let of = |id: String| two.iter().find(|m| m.0 == id).unwrap().clone();
+        assert_eq!(of(jot(3)).1, "See you at ten", "full: {full}");
+        assert_eq!(
+            (of(jot(2)).1.as_str(), of(jot(2)).2),
+            ("", true),
+            "full: {full}"
+        );
+        let his = inbox(&app, &brook).await;
+        assert_eq!(his[&talk(2)]["viewer"]["muted"], false, "full: {full}");
+        let mine = inbox(&app, &ada).await;
+        assert_eq!(mine[&talk(3)]["unread"], 0, "full: {full}");
+        assert_eq!(mine[&talk(2)]["viewer"]["starred"], true, "full: {full}");
+    }
+}
+
+/// A second run writes nothing, and nor does a full one: no row of a
+/// conversation, member, message, file or record is touched.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn conversations_import_again_unchanged(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    import(&app, &fixture, false).await;
+    let before = messages_snapshot(&pool).await;
+    for full in [false, true] {
+        let report = import(&app, &fixture, full).await;
+        balanced_messages(&report);
+        unchanged(
+            &messages_snapshot(&pool).await,
+            &before,
+            if full { "a full run" } else { "a second run" },
+        );
+    }
+}
+
+/// Every run takes back a talk UNA removed whole; a full run also the
+/// messages and replies it removed from what it still has, and follows its
+/// edits and deletions, which a run that reads only what is new doesn't. A
+/// talk someone wrote in here stays, with what was written here alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_full_run_takes_back_what_una_removed(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "messages_removed", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let sent = app
+        .post(
+            &format!("/api/v1/conversations/{}/messages", talk(2)),
+            &ada,
+            serde_json::json!({ "text": "Written here" }),
+        )
+        .await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+    for change in [
+        "DELETE FROM bx_messenger_jots WHERE id = 8",
+        "DELETE FROM bx_messenger_lots WHERE id = 5",
+        "DELETE FROM bx_messenger_jots WHERE id = 11",
+        "DELETE FROM bx_convos_cmts WHERE cmt_id = 2",
+        "UPDATE bx_messenger_jots SET message = 'Coffee at the slipway?', last_edit = 1751700000 WHERE id = 6",
+        "UPDATE bx_messenger_jots SET trash = 1, last_edit = 1751700100 WHERE id = 7",
+        "DELETE FROM bx_messenger_lots WHERE id = 2",
+        "DELETE FROM bx_messenger_jots WHERE lot_id = 2",
+    ] {
+        source.run(change).await;
+    }
+    // Every run knows which talks UNA has: the thread is gone, and the
+    // talk Ada wrote in here keeps her message alone. Messages UNA removed
+    // from talks it still has, and its edits, wait for a full run.
+    let before = texts(&app, &ada, &talk(3)).await;
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(texts(&app, &ada, &talk(3)).await, before, "an ordinary run");
+    assert_eq!(counts(&report, "talk").removed, 1, "{report}");
+    assert_eq!(counts(&report, "jot").removed, 6, "{report}");
+    assert!(!inbox(&app, &ada).await.contains_key(&talk(5)));
+
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&report, "jot").removed, 1, "{report}");
+    assert_eq!(counts(&report, "talk").removed, 0, "{report}");
+    assert_eq!(counts(&report, "convo_message").removed, 1, "{report}");
+    let now = texts(&app, &ada, &talk(3)).await;
+    assert!(!now.iter().any(|m| m.0 == jot(8)), "{now:?}");
+    let of = |id: String| now.iter().find(|m| m.0 == id).unwrap().clone();
+    assert_eq!(of(jot(6)).1, "Coffee at the slipway?");
+    assert_eq!((of(jot(7)).1.as_str(), of(jot(7)).2), ("", true));
+    let mine = inbox(&app, &ada).await;
+    assert!(!mine.contains_key(&talk(5)));
+    // The talk Ada wrote in here stays, with her message alone.
+    let two: Vec<String> = texts(&app, &ada, &talk(2))
+        .await
+        .into_iter()
+        .map(|m| m.1)
+        .collect();
+    assert_eq!(two, ["Written here"]);
+    let supper: Vec<String> = texts(&app, &ada, &convo(1))
+        .await
+        .into_iter()
+        .map(|m| m.1)
+        .collect();
+    assert_eq!(supper, ["Supper menu?", "Soup, please."]);
+    // The crew's last message moved back to what is left.
+    assert_eq!(mine[&talk(3)]["last_message"]["id"], jot(7).as_str());
+    if std::env::var_os("UNA_IMPORT_FILES").is_some() {
+        // A file of a message UNA deleted is let go.
+        let held: i64 = sqlx::query_scalar("SELECT count(*) FROM message_media")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(held, 2);
+    }
+}
+
+/// Counts the statements this thread sends about messages, to UNA and to
+/// una-rs.
+struct MessageStatements(Arc<std::sync::atomic::AtomicUsize>);
+
+impl tracing::Subscriber for MessageStatements {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.target() == "sqlx::query"
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Statement(bool);
+        impl tracing::field::Visit for Statement {
+            fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+                const NAMES: [&str; 7] = [
+                    "bx_messenger",
+                    "messages",
+                    "conversation",
+                    "import_ids",
+                    "message_media",
+                    "INTO media",
+                    "INTO jobs",
+                ];
+                if field.name() == "db.statement" && NAMES.iter().any(|t| value.contains(t)) {
+                    self.0 = true;
+                }
+            }
+
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.record_str(field, &format!("{value:?}"));
+            }
+        }
+        let mut statement = Statement(false);
+        event.record(&mut statement);
+        if statement.0 {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+/// A batch of messages costs a fixed number of statements, on both sides:
+/// forty new messages, each with a file, and a change of what a member has
+/// read, cost what four do, on runs that read what is new and on full
+/// runs.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_batch_of_messages_costs_a_fixed_number_of_statements(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "message_statements", None).await;
+    let app = app(&pool).await;
+    let statements = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _second = tracing::Dispatch::new(MessageStatements(Arc::default()));
+    let counted = async |full: bool| {
+        let before = statements.load(std::sync::atomic::Ordering::Relaxed);
+        let guard = tracing::subscriber::set_default(MessageStatements(statements.clone()));
+        let report = import(&app, &source.url(), full).await;
+        drop(guard);
+        (
+            statements.load(std::sync::atomic::Ordering::Relaxed) - before,
+            report,
+        )
+    };
+    let (first, _) = counted(false).await;
+    assert!(first > 10, "the statements are counted: {first}");
+    let add = |from: i64, n: i64| {
+        [
+            format!(
+                "SET SESSION sql_mode = '';
+                 INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id)
+                 SELECT {from} + seq, 3, CONCAT('Note ', seq), 1751800000 + {from} + seq, 1 + seq MOD 3 FROM seq_1_to_{n}"
+            ),
+            format!(
+                "INSERT INTO bx_messenger_files (id, profile_id, jot_id, remote_id, path, file_name, mime_type, ext, size,
+                                                 dimensions, added, modified, private)
+                 SELECT {from} + seq, 1 + seq MOD 3, {from} + seq, CONCAT('jotfile', {from} + seq), 'a/b/rope.png',
+                        CONCAT('note-', seq, '.png'), 'image/png', 'png', 90, '12x12', 1751800000 + {from} + seq,
+                        1751800000 + {from} + seq, 1
+                 FROM seq_1_to_{n}"
+            ),
+            format!(
+                "UPDATE bx_messenger_unread_jots SET first_jot_id = {from} + 1, unread_count = {n}
+                 WHERE lot_id = 3 AND user_id = 1"
+            ),
+        ]
+    };
+    let apply = async |changes: [String; 3]| {
+        for change in changes {
+            source.run(&change).await;
+        }
+    };
+    apply(add(100, 4)).await;
+    let (few, report) = counted(false).await;
+    assert_eq!(counts(&report, "jot").imported, 4, "{report}");
+    apply(add(200, 40)).await;
+    let (many, report) = counted(false).await;
+    assert_eq!(counts(&report, "jot").imported, 40, "{report}");
+    assert_eq!(many, few, "forty new messages cost what four do");
+    // Full runs read every message; forty more cost nothing more either.
+    let (full_few, _) = counted(true).await;
+    apply(add(300, 40)).await;
+    counted(false).await;
+    let (full_many, report) = counted(true).await;
+    balanced_messages(&report);
+    assert_eq!(full_many, full_few, "a full run's batch costs the same");
+}
+
+/// A site without the messenger, the conversations module or events
+/// imports cleanly: their entities are absent from the report, and
+/// whichever module it has comes alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_site_without_messages_or_events_imports_cleanly(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::without(
+        &fixture,
+        "no_messages",
+        &["bx_messenger", "bx_convos", "bx_events"],
+    )
+    .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    for absent in [
+        "talk",
+        "jot",
+        "convo",
+        "convo_message",
+        "event",
+        "event_comment",
+        "event_activity",
+        "event_rsvp",
+        "event_cover",
+        "event_picture",
+        "message_file",
+        "convo_file",
+    ] {
+        assert!(!report.entities.contains_key(absent), "{absent}: {report}");
+    }
+    assert!(!report.not_imported.contains_key("message_reactions"));
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM conversations) + (SELECT count(*) FROM events)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows, 0);
+    let report = import(&app, &source.url(), true).await;
+    balanced(&report);
+}
+
+/// A site with UNA's conversations module and not its messenger has its
+/// conversations, and no talks.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn conversations_come_without_the_messenger(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::without(&fixture, "convos_only", &["bx_messenger"]).await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    assert!(!report.entities.contains_key("talk"), "{report}");
+    assert!(!report.entities.contains_key("jot"), "{report}");
+    assert_eq!(counts(&report, "convo").imported, 3, "{report}");
+    balanced_messages_of(&report, &["convo", "convo_message"]);
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    assert_eq!(
+        unread(&inbox(&app, &ada).await),
+        ids_with(&[(convo(1), 2), (convo(2), 0), (convo(4), 0)])
+    );
+    // Ada and Cyrus's is direct here: no talk of theirs took the pair.
+    assert_eq!(inbox(&app, &ada).await[&convo(2)]["kind"], "direct");
+}
+
+/// A direct conversation is between its two alone. UNA adding someone to a
+/// talk of two, or taking one of a conversation's two out, makes it a
+/// group here: a direct message sent here between the two afterwards
+/// starts a direct conversation of theirs that reaches nobody else.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_direct_conversation_una_changes_becomes_a_group(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "regrouped", None).await;
+    cyrus_signs_in(&source).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let cyrus = sign_in(&app, "cyrus@example.test", "correct horse").await;
+    assert_eq!(inbox(&app, &ada).await[&talk(2)]["kind"], "direct");
+    assert_eq!(inbox(&app, &ada).await[&convo(2)]["kind"], "direct");
+    // UNA adds Cyrus to Ada and Brook's talk, where he hasn't read Ada's
+    // last two, and Cyrus deletes his conversation with Ada.
+    for change in [
+        "UPDATE bx_messenger_lots SET participants = '1,2,3' WHERE id = 2",
+        "INSERT INTO bx_messenger_unread_jots (lot_id, first_jot_id, unread_count, user_id) VALUES (2, 3, 2, 3)",
+        "DELETE FROM bx_convos_conv2folder WHERE conv_id = 2 AND collaborator = 3",
+    ] {
+        source.run(change).await;
+    }
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        counts(&report, "talk").notes.get("direct_became_group"),
+        Some(&1),
+        "{report}"
+    );
+    assert_eq!(
+        counts(&report, "convo").notes.get("direct_became_group"),
+        Some(&1),
+        "{report}"
+    );
+    let mine = inbox(&app, &ada).await;
+    assert_eq!(mine[&talk(2)]["kind"], "group");
+    assert_eq!(mine[&talk(2)]["member_count"], 3);
+    assert_eq!(mine[&talk(2)]["viewer"]["role"], "owner");
+    assert_eq!(mine[&convo(2)]["kind"], "group");
+    assert_eq!(mine[&convo(2)]["member_count"], 1);
+    // Cyrus has the whole talk, as UNA gives an added member, read as UNA
+    // has it: unread from jot 3 on, Brook's deleted one not counted.
+    assert_eq!(texts(&app, &cyrus, &talk(2)).await.len(), 5);
+    let his = &inbox(&app, &cyrus).await[&talk(2)];
+    assert_eq!(his["unread"], 2, "{his}");
+    assert_eq!(his["viewer"]["last_read_message_id"], jot(2).as_str());
+    // Brook, there all along with nothing new, keeps his count.
+    assert_eq!(inbox(&app, &brook).await[&talk(2)]["unread"], 1);
+
+    // Ada writes to Brook directly here, and to Cyrus: each a direct
+    // conversation of the two, new, and nobody else's.
+    for (to, other) in [(member(BROOK), &cyrus), (member(CYRUS), &brook)] {
+        let started = app
+            .post(
+                "/api/v1/conversations",
+                &ada,
+                serde_json::json!({ "member_ids": [to.to_string()], "text": "Just us" }),
+            )
+            .await;
+        assert_eq!(started.status, StatusCode::CREATED, "{}", started.body);
+        let id = started.body["id"].as_str().unwrap().to_owned();
+        assert!(id != talk(2) && id != convo(2), "{id}");
+        assert_eq!(started.body["kind"], "direct");
+        assert_eq!(started.body["member_count"], 2);
+        assert!(!inbox(&app, other).await.contains_key(&id));
+        let mut members: Vec<String> = started.body["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].as_str().unwrap().to_owned())
+            .collect();
+        members.sort();
+        let mut pair = vec![member(ADA).to_string(), to.to_string()];
+        pair.sort();
+        assert_eq!(members, pair);
+    }
+    // Later runs leave it so.
+    import(&app, &source.url(), true).await;
+    assert_eq!(inbox(&app, &ada).await[&talk(2)]["kind"], "group");
+}
+
+/// UNA shows a timeline post only to whoever may see the profile whose
+/// timeline it is on: one on an event's timeline is its author's alone
+/// here, and one on the timeline of someone whose profile is for their
+/// friends is its author's alone too.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_post_on_a_timeline_is_never_wider_than_the_timeline(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    let report = import(&app, &fixture, false).await;
+    let posts = counts(&report, "feed_post");
+    assert_eq!(
+        posts.notes.get("event_context_made_private"),
+        Some(&1),
+        "{posts:?}"
+    );
+    assert_eq!(
+        posts.notes.get("owner_profile_narrowed"),
+        Some(&1),
+        "{posts:?}"
+    );
+    let zed = app.member("zed").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let slipway = format!(
+        "/api/v1/feed-posts/{}",
+        Entity::FeedPost.id(24, 1_751_301_000).get()
+    );
+    let loaf = format!(
+        "/api/v1/feed-posts/{}",
+        Entity::FeedPost.id(25, 1_751_302_000).get()
+    );
+    for path in [&slipway, &loaf] {
+        assert_eq!(
+            app.get(path, &Auth::None).await.status,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+        assert_eq!(
+            app.get(path, &zed.auth).await.status,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    assert_eq!(app.get(&slipway, &brook).await.status, StatusCode::OK);
+    // Brook, whose timeline it is, isn't its author.
+    assert_eq!(app.get(&loaf, &brook).await.status, StatusCode::NOT_FOUND);
+}
+
+/// UNA gives the id of a deleted talk to a new one, and of a deleted jot
+/// to a new jot, as an older MySQL does after a restart: the new ones are
+/// brought as new, into the conversation that is theirs, and the old ones,
+/// gone in UNA, are taken back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn ids_una_gives_out_again_are_new_rows(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "reused_ids", None).await;
+    cyrus_signs_in(&source).await;
+    // The last jot is one the import brings, so that the next run starts
+    // after it.
+    source
+        .run("INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id) VALUES (15, 2, 'Last for now', 1751700000, 1)")
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let cyrus = sign_in(&app, "cyrus@example.test", "correct horse").await;
+    let last = Entity::Jot.id(15, 1_751_700_000).to_string();
+    assert!(
+        texts(&app, &ada, &talk(2))
+            .await
+            .iter()
+            .any(|m| m.0 == last)
+    );
+    // The thread and jot 15 go; a new talk of Ada and Brook takes the
+    // thread's id, and a jot in it jot 15's.
+    for change in [
+        "DELETE FROM bx_messenger_lots WHERE id = 5",
+        "DELETE FROM bx_messenger_jots WHERE id IN (11, 15)",
+        "INSERT INTO bx_messenger_lots (id, title, type, created, author, participants, hash)
+         VALUES (5, 'Second talk', 2, 1751900000, 2, '1,2', 'gggggggggg')",
+        "INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id) VALUES (15, 5, 'In the new talk', 1751900100, 2)",
+    ] {
+        source.run(change).await;
+    }
+    let report = import(&app, &source.url(), false).await;
+    balanced_messages(&report);
+    let second = Entity::Talk.id(5, 1_751_900_000).to_string();
+    let mine = inbox(&app, &ada).await;
+    assert!(!mine.contains_key(&talk(5)), "the old thread is gone");
+    assert!(!inbox(&app, &cyrus).await.contains_key(&talk(5)));
+    assert_eq!(mine[&second]["title"], "Second talk");
+    let new: Vec<String> = texts(&app, &brook, &second)
+        .await
+        .into_iter()
+        .map(|m| m.1)
+        .collect();
+    assert_eq!(new, ["In the new talk"]);
+    assert!(
+        !texts(&app, &ada, &talk(2))
+            .await
+            .iter()
+            .any(|m| m.0 == last)
+    );
+    // And again, writing nothing.
+    let before = messages_snapshot(&pool).await;
+    import(&app, &source.url(), false).await;
+    unchanged(&messages_snapshot(&pool).await, &before, "a second run");
+}
+
+/// An older messenger: its members' settings without stars, and no table
+/// of what each hasn't read. The mutes come; UNA showed nothing unread, so
+/// everything is read, and the report says so.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_older_messenger_reads_as_all_read(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::without(&fixture, "old_messenger", &["bx_messenger_unread_jots"]).await;
+    source
+        .alter("ALTER TABLE bx_messenger_users_info DROP COLUMN star")
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    balanced_messages(&report);
+    assert_eq!(
+        counts(&report, "talk").notes.get("no_unread_state"),
+        Some(&3),
+        "{report}"
+    );
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let his = inbox(&app, &brook).await;
+    assert_eq!(his[&talk(2)]["viewer"]["muted"], true);
+    assert_eq!(his[&talk(3)]["unread"], 0);
+    let mine = inbox(&app, &ada).await;
+    assert_eq!(mine[&talk(2)]["unread"], 0);
+    assert_eq!(mine[&talk(3)]["unread"], 0);
+    assert_eq!(mine[&talk(3)]["viewer"]["starred"], false);
+    // Conversations keep their own read state.
+    assert_eq!(mine[&convo(1)]["unread"], 2);
+}
+
+/// UNA keeps an event's times as UTC instants, with its zone to show them
+/// in: an event in summer arrives at the instant UNA stored, whatever the
+/// zone's offset then, and is shown in its zone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn event_times_are_unas_instants(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "event_times", None).await;
+    // Saved in January for a July morning in London: 04:53:20 UTC, 05:53
+    // British Summer Time.
+    source
+        .run("INSERT INTO sys_profiles (id, account_id, type, content_id, status) VALUES (18, 1, 'bx_events', 16, 'active')")
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_events_data (id, author, added, changed, published, event_name, event_desc, date_start, date_end, timezone, allow_view_to)
+             VALUES (16, 1, 1751340000, 1751340000, 1751340000, 'Dawn swim', '', 1815800000, 1815803600, 'Europe/London', '3')",
+        )
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let swim = app
+        .get(
+            &format!(
+                "/api/v1/events/{}",
+                Entity::Event.id(16, 1_751_340_000).get()
+            ),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(swim.status, StatusCode::OK, "{}", swim.body);
+    assert_eq!(swim.body["starts_at"], "2027-07-17T04:53:20Z");
+    assert_eq!(swim.body["ends_at"], "2027-07-17T05:53:20Z");
+    assert_eq!(swim.body["timezone"], "Europe/London");
+}
+
+/// Once someone wrote in a conversation here, UNA's changes of who is in it
+/// stop applying: whoever UNA adds doesn't read what was written here, and
+/// whoever UNA takes out keeps it and what they wrote. From then on who is
+/// in it here isn't UNA's list, and UNA's later jots, written for its
+/// list, aren't brought, a member's neither.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_conversation_written_in_here_keeps_its_members(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "written_here", None).await;
+    cyrus_signs_in(&source).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let cyrus = sign_in(&app, "cyrus@example.test", "correct horse").await;
+    for id in [talk(2), talk(3)] {
+        let sent = app
+            .post(
+                &format!("/api/v1/conversations/{id}/messages"),
+                &ada,
+                serde_json::json!({ "text": "Between us, here" }),
+            )
+            .await;
+        assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+    }
+    // In UNA: Cyrus is added to Ada and Brook's talk and writes there,
+    // Brook writes too; Brook is taken out of the crew's talk, and Eli is
+    // let in.
+    for change in [
+        "UPDATE bx_messenger_lots SET participants = '1,2,3' WHERE id = 2",
+        "UPDATE bx_messenger_lots SET participants = '3,5' WHERE id = 3",
+        "INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id) VALUES
+           (20, 2, 'Hello both', 1751700000, 3), (21, 2, 'Hi Cyrus', 1751700100, 2)",
+    ] {
+        source.run(change).await;
+    }
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        balanced_messages(&report);
+        let talks = counts(&report, "talk");
+        assert!(
+            talks
+                .notes
+                .get("written_in_una_rs")
+                .is_some_and(|n| *n >= 3),
+            "{talks:?}"
+        );
+        assert!(
+            !inbox(&app, &cyrus).await.contains_key(&talk(2)),
+            "full: {full}"
+        );
+        assert_eq!(
+            app.get(&format!("/api/v1/conversations/{}", talk(2)), &cyrus)
+                .await
+                .status,
+            StatusCode::NOT_FOUND
+        );
+        let two = inbox(&app, &ada).await;
+        assert_eq!(two[&talk(2)]["kind"], "direct", "full: {full}");
+        assert_eq!(two[&talk(3)]["member_count"], 3, "full: {full}");
+        // Brook keeps the crew's talk and what he wrote in it.
+        let his = texts(&app, &brook, &talk(3)).await;
+        assert!(his.iter().any(|m| m.1 == "Me too"), "full: {full}");
+        assert!(his.iter().any(|m| m.1 == "Between us, here"));
+        let theirs: Vec<String> = texts(&app, &brook, &talk(2))
+            .await
+            .into_iter()
+            .map(|m| m.1)
+            .collect();
+        assert!(!theirs.contains(&"Hi Cyrus".to_owned()), "{theirs:?}");
+        assert!(
+            theirs.contains(&"Between us, here".to_owned()),
+            "{theirs:?}"
+        );
+        assert!(!theirs.contains(&"Hello both".to_owned()), "{theirs:?}");
+    }
+    let eli: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM conversation_members WHERE profile_id = $1")
+            .bind(member(ELI))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(eli, 0);
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&report, "jot").read, 0, "{report}");
+}
+
+/// A run reads each source row once: rows a run read and left out (jots
+/// of a page's or a group's talk, a draft) aren't read again by the next
+/// one.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn rows_left_out_are_not_read_again(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "read_once", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    for change in [
+        "INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id) VALUES
+           (30, 4, 'On the front page', 1751800000, 1), (31, 6, 'With the walkers', 1751800100, 3),
+           (32, 4, 'Again', 1751800200, 1)",
+        "INSERT INTO bx_convos_conversations (id, author, added, changed, text) VALUES (5, 2, 1751800300, 1751800300, 'A draft')",
+        "INSERT INTO bx_convos_conv2folder (id, conv_id, folder_id, collaborator, read_comments) VALUES (9, 5, 2, 2, 0)",
+    ] {
+        source.run(change).await;
+    }
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&report, "jot").read, 3, "{report}");
+    assert_eq!(counts(&report, "convo_message").read, 1, "{report}");
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&report, "jot").read, 0, "{report}");
+    assert_eq!(counts(&report, "convo_message").read, 0, "{report}");
+}
+
+/// A member UNA takes out of a conversation written in here stays in it
+/// here, so what UNA's remaining members write to each other later isn't
+/// brought: he would read it. It is counted, and what the conversation has
+/// here stays as it is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn una_messages_after_the_lists_part_stay_out(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "diverged", None).await;
+    cyrus_signs_in(&source).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let cyrus = sign_in(&app, "cyrus@example.test", "correct horse").await;
+    let sent = app
+        .post(
+            &format!("/api/v1/conversations/{}/messages", talk(3)),
+            &ada,
+            serde_json::json!({ "text": "Crew, here" }),
+        )
+        .await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+    let before = texts(&app, &cyrus, &talk(3)).await;
+    // In UNA Ada takes Cyrus out and goes on with Brook.
+    for change in [
+        "UPDATE bx_messenger_lots SET participants = '2' WHERE id = 3",
+        "INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id) VALUES
+           (20, 3, 'Just the two of us now', 1751700000, 1), (21, 3, 'Good', 1751700100, 2)",
+    ] {
+        source.run(change).await;
+    }
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        balanced_messages(&report);
+        if !full {
+            assert_eq!(
+                counts(&report, "jot").skipped.get("diverged_in_una_rs"),
+                Some(&2),
+                "{report}"
+            );
+        }
+        assert_eq!(texts(&app, &cyrus, &talk(3)).await, before, "full: {full}");
+        assert_eq!(texts(&app, &ada, &talk(3)).await, before, "full: {full}");
+    }
 }

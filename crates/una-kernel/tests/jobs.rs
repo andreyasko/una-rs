@@ -428,3 +428,45 @@ async fn a_worker_out_of_reserved_ids_claims_nothing(pool: PgPool) {
     while tasks.join_next().await.is_some() {}
     assert!(done, "the job never ran once ids were back");
 }
+
+/// Several jobs queue in one statement: one of two sharing a unique key,
+/// counted, with one wake-up for the workers; a second call whose keys are
+/// taken queues nothing and wakes nobody. The jobs run as any do.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn send_all_queues_a_batch_in_one_go(pool: PgPool) {
+    common::create_log(&pool).await;
+    let kernel = common::kernel(&pool, vec![Arc::new(TestModule)]).await;
+    let ids = kernel.state().ids();
+    let mut listener = sqlx::postgres::PgListener::connect_with(&pool)
+        .await
+        .unwrap();
+    listener.listen("una_jobs").await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    let batch = || {
+        vec![
+            record("a").unique_key("same"),
+            record("b").unique_key("same"),
+            record("c"),
+        ]
+    };
+    let queued = Enqueue::send_all(batch(), &mut conn, ids).await.unwrap();
+    assert_eq!(queued, 2);
+    let woken = tokio::time::timeout(Duration::from_secs(2), listener.recv()).await;
+    assert!(matches!(woken, Ok(Ok(_))), "the workers are woken");
+    assert_eq!(
+        Enqueue::send_all(vec![record("d").unique_key("same")], &mut conn, ids)
+            .await
+            .unwrap(),
+        0
+    );
+    let quiet = tokio::time::timeout(Duration::from_millis(300), listener.recv()).await;
+    assert!(quiet.is_err(), "nothing queued, nobody woken");
+    assert_eq!(
+        Enqueue::send_all(Vec::new(), &mut conn, ids).await.unwrap(),
+        0
+    );
+    assert_eq!(kernel.run_pending().await.unwrap(), 2);
+    let mut entries = common::entries(&pool).await;
+    entries.sort();
+    assert_eq!(entries, ["a", "c"]);
+}

@@ -156,6 +156,12 @@ pub(crate) fn placement(
         Privacy::InGroup(group) => {
             match (import.id(Entity::Profile, group), import.groups.get(&group)) {
                 (Some(id), Some(visibility)) => (Some(id), map::audience_in_group(visibility)),
+                // Posted in an event's context. An event is an item here,
+                // which holds no items: kept to its author.
+                _ if import.event_profiles.contains_key(&group) => {
+                    import.report.note(entity, "event_context_made_private");
+                    (None, Audience::Private)
+                }
                 _ => {
                     import.report.note(entity, "group_missing_made_private");
                     (None, Audience::Private)
@@ -584,6 +590,7 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
             Entity::FileComment => Some(Entity::File),
             Entity::AlbumComment => Some(Entity::Album),
             Entity::AlbumMediaComment => Some(Entity::AlbumMedia),
+            Entity::EventComment => Some(Entity::Event),
             // The timeline's: whatever its event is.
             _ => None,
         };
@@ -920,6 +927,7 @@ pub(crate) async fn recount(import: &mut Import<'_>) -> anyhow::Result<()> {
         Entity::File,
         Entity::Album,
         Entity::AlbumMedia,
+        Entity::Event,
     ];
     if import.full {
         entities.push(Entity::FeedPost);

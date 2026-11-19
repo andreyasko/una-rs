@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content c SET audience = u.audience, state = u.state, moderation = u.moderation\n                 FROM UNNEST($1::bigint[], $2::audience[], $3::content_state[], $4::moderation_state[])\n                     AS u (id, audience, state, moderation)\n                 WHERE c.id = u.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        {
+          "Custom": {
+            "name": "audience[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "audience",
+                  "kind": {
+                    "Enum": [
+                      "public",
+                      "members",
+                      "followers",
+                      "friends",
+                      "context",
+                      "private"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "content_state[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "content_state",
+                  "kind": {
+                    "Enum": [
+                      "draft",
+                      "scheduled",
+                      "processing",
+                      "published",
+                      "hidden",
+                      "deleted"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "moderation_state[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "moderation_state",
+                  "kind": {
+                    "Enum": [
+                      "approved",
+                      "pending",
+                      "rejected"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ba6075b1ce2f5b5d478a192fdff20a7df1ac1999b6f9c718b11aba0a70621b50"
+}

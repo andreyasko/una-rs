@@ -80,6 +80,25 @@ pub enum Entity {
     /// An open report (`*_reports_track`): its tables share the lane in
     /// parts (see `marks`).
     Report,
+    /// An event (`bx_events_data`), an item here (see `events`).
+    Event,
+    /// A comment on an event (`bx_events_cmts`).
+    EventComment,
+    /// An event's `posted` activity.
+    EventActivity,
+    /// A talk of UNA's messenger (`bx_messenger_lots`), a conversation
+    /// here (see `messages`).
+    Talk,
+    /// A message of a talk (`bx_messenger_jots`). Its records aren't held
+    /// in memory: a site has more of them than of anything else.
+    Jot,
+    /// A conversation of UNA's conversations module
+    /// (`bx_convos_conversations`).
+    Convo,
+    /// A message of a conversation: its opening text and its replies
+    /// (`bx_convos_cmts`), in two parts of the lane. Not held in memory
+    /// either.
+    ConvoMessage,
 }
 
 /// The nodes that are shared out in lanes: all but the last, which is
@@ -94,7 +113,7 @@ impl Entity {
     // New entities go last: an entity's place here is its node and lane
     // (see the type's documentation), and an entity that moved would make
     // other ids for the rows it already brought.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 41] = [
         Self::Account,
         Self::Profile,
         Self::PostCategory,
@@ -129,6 +148,13 @@ impl Entity {
         Self::Upload,
         Self::FeedComment,
         Self::Report,
+        Self::Event,
+        Self::EventComment,
+        Self::EventActivity,
+        Self::Talk,
+        Self::Jot,
+        Self::Convo,
+        Self::ConvoMessage,
     ];
 
     pub fn name(self) -> &'static str {
@@ -167,7 +193,22 @@ impl Entity {
             Self::Upload => "upload",
             Self::FeedComment => "feed_comment",
             Self::Report => "report",
+            Self::Event => "event",
+            Self::EventComment => "event_comment",
+            Self::EventActivity => "event_activity",
+            Self::Talk => "talk",
+            Self::Jot => "jot",
+            Self::Convo => "convo",
+            Self::ConvoMessage => "convo_message",
         }
+    }
+
+    /// Whether a run holds where this entity's rows went in memory, read
+    /// at its start. The files of profiles and items are kept apart, with
+    /// what holds each, and messages are looked up a batch at a time:
+    /// there can be millions.
+    pub fn held_in_memory(self) -> bool {
+        !matches!(self, Self::Upload | Self::Jot | Self::ConvoMessage)
     }
 
     /// The una-rs table this entity's ids are the key of: where two ids
@@ -193,7 +234,9 @@ impl Entity {
             | Self::FileComment
             | Self::AlbumComment
             | Self::AlbumMediaComment
-            | Self::FeedComment => "content",
+            | Self::FeedComment
+            | Self::Event
+            | Self::EventComment => "content",
             Self::PostActivity
             | Self::DiscussionActivity
             | Self::FeedPostActivity
@@ -201,13 +244,16 @@ impl Entity {
             | Self::PhotoActivity
             | Self::VideoActivity
             | Self::FileActivity
-            | Self::AlbumActivity => "activities",
+            | Self::AlbumActivity
+            | Self::EventActivity => "activities",
             Self::Poll => "polls",
             Self::PollOption => "poll_options",
             Self::Invite => "invites",
             Self::InviteRequest => "invite_requests",
             Self::Upload => "media",
             Self::Report => "reports",
+            Self::Talk | Self::Convo => "conversations",
+            Self::Jot | Self::ConvoMessage => "messages",
         }
     }
 
@@ -355,6 +401,70 @@ pub fn profile_audience(
         "1" | "2" => (FieldAudience::Private, None),
         "c" if organization => (FieldAudience::Friends, Some("closed_made_friends")),
         _ => (FieldAudience::Private, NARROWED),
+    }
+}
+
+/// The audience of a timeline post on `owner`'s timeline. UNA shows one
+/// only to whoever may see the owner's profile too
+/// (`BxTimelineModule::isAllowedView`), so it is never wider than the
+/// profile is here. Members are anyone's; someone's followers or friends
+/// are theirs, so a post on another's timeline that only the owner's
+/// followers or friends may see is the author's alone (`own` is false).
+pub fn under_owner(audience: Audience, owner: FieldAudience, own: bool) -> Audience {
+    let rank = |a: Audience| match a {
+        Audience::Public => 4,
+        Audience::Members => 3,
+        Audience::Followers => 2,
+        Audience::Friends => 1,
+        Audience::Context | Audience::Private => 0,
+    };
+    let owner = match owner {
+        FieldAudience::Public => return audience,
+        FieldAudience::Members => Audience::Members,
+        FieldAudience::Followers if own => Audience::Followers,
+        FieldAudience::Friends if own => Audience::Friends,
+        FieldAudience::Followers | FieldAudience::Friends | FieldAudience::Private => {
+            return Audience::Private;
+        }
+    };
+    match audience {
+        // A group's members are members.
+        Audience::Context if owner == Audience::Members => Audience::Context,
+        Audience::Context => Audience::Private,
+        _ if rank(audience) <= rank(owner) => audience,
+        _ => owner,
+    }
+}
+
+/// The narrower of two audiences of one item: who may see it here and who
+/// UNA lets. They nest: public, members, followers (the author's followers
+/// and friends, as `una_content::visibility` reads it), friends, the
+/// author. Members include a group's; anything else that two audiences
+/// can't both say is its author's alone.
+pub fn narrower(here: Audience, una: Audience) -> Audience {
+    let rank = |a: Audience| match a {
+        Audience::Public => Some(4),
+        Audience::Members => Some(3),
+        Audience::Followers => Some(2),
+        Audience::Friends => Some(1),
+        Audience::Private => Some(0),
+        Audience::Context => None,
+    };
+    if here == una {
+        return here;
+    }
+    match (rank(here), rank(una)) {
+        (Some(h), Some(u)) => {
+            if h <= u {
+                here
+            } else {
+                una
+            }
+        }
+        // A group's members are among members and anyone.
+        (None, Some(u)) if u >= 3 => here,
+        (Some(0), None) => here,
+        _ => Audience::Private,
     }
 }
 
@@ -701,6 +811,51 @@ mod tests {
         assert_eq!(group_visibility("c"), "closed");
         assert_eq!(group_visibility("s"), "secret");
         assert_eq!(audience_in_group("closed"), Audience::Context);
+    }
+
+    /// A timeline post is never wider than the profile whose timeline it
+    /// is on.
+    #[test]
+    fn a_post_is_seen_only_by_who_may_see_its_timeline() {
+        use Audience as A;
+        use FieldAudience as F;
+        for own in [false, true] {
+            assert_eq!(under_owner(A::Public, F::Public, own), A::Public);
+            assert_eq!(under_owner(A::Friends, F::Public, own), A::Friends);
+            assert_eq!(under_owner(A::Public, F::Members, own), A::Members);
+            assert_eq!(under_owner(A::Friends, F::Members, own), A::Friends);
+            assert_eq!(under_owner(A::Public, F::Private, own), A::Private);
+        }
+        // The author's own friends are the owner's.
+        assert_eq!(under_owner(A::Public, F::Friends, true), A::Friends);
+        assert_eq!(under_owner(A::Members, F::Followers, true), A::Followers);
+        // Friends are within followers-and-friends (see
+        // `the_narrower_audience_is_never_wider_than_either`).
+        assert_eq!(under_owner(A::Friends, F::Followers, true), A::Friends);
+        assert_eq!(under_owner(A::Followers, F::Friends, true), A::Friends);
+        // Another's friends aren't.
+        assert_eq!(under_owner(A::Public, F::Friends, false), A::Private);
+        assert_eq!(under_owner(A::Friends, F::Followers, false), A::Private);
+        assert_eq!(under_owner(A::Context, F::Members, false), A::Context);
+        assert_eq!(under_owner(A::Context, F::Friends, true), A::Private);
+    }
+
+    #[test]
+    fn the_narrower_audience_is_never_wider_than_either() {
+        use Audience as A;
+        assert_eq!(narrower(A::Public, A::Members), A::Members);
+        assert_eq!(narrower(A::Friends, A::Public), A::Friends);
+        assert_eq!(narrower(A::Members, A::Private), A::Private);
+        assert_eq!(narrower(A::Context, A::Public), A::Context);
+        assert_eq!(narrower(A::Context, A::Friends), A::Private);
+        assert_eq!(narrower(A::Public, A::Context), A::Private);
+        assert_eq!(narrower(A::Private, A::Context), A::Private);
+        // una-rs's followers audience is the author's followers and
+        // friends (`una_content::visibility`: a follow or a friendship;
+        // `una_identity::privacy::Relation::sees`: friends see what
+        // followers do), so friends are within it and are the narrower.
+        assert_eq!(narrower(A::Followers, A::Friends), A::Friends);
+        assert_eq!(narrower(A::Friends, A::Followers), A::Friends);
     }
 
     #[test]

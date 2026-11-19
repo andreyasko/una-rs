@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversations SET kind = 'group', direct_low = NULL, direct_high = NULL, updated_at = now()\n             WHERE id = ANY($1) AND kind = 'direct'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6373e06c5299be0b9e04183e11097a08ffb8fdd0a4b89648e5698061b286f534"
+}

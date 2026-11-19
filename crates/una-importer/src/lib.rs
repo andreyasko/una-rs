@@ -36,6 +36,14 @@
 //! for notification emails and news; each follows UNA on later runs only
 //! until someone changes it in una-rs.
 //!
+//! Events come as items after posts and discussions (see `events`): UNA's
+//! event is a profile with fans, una-rs's an item with answers, so its
+//! fans are answers (`marks`), and what names it as a profile (a follow,
+//! content in its context) is counted or kept to its author, never shown
+//! wider. Private messages of UNA's messenger and of its conversations
+//! module, whichever a site has, come as conversations with exactly UNA's
+//! members, read state and files, announcing nothing (see `messages`).
+//!
 //! What members did to content and to each other comes last of all (see
 //! `marks`): comments on everything, timeline posts too; likes and
 //! reactions as reactions, one of a member on an item; scores as votes;
@@ -46,7 +54,9 @@
 //! batch.
 //!
 //! Not imported yet: the pictures of comments and of link previews, lists
-//! of favorites and marks on profiles (counted, see `Report::not_imported`),
+//! of favorites and marks on profiles, events' repeats, sessions and
+//! tickets, reactions to messages and saved ones (counted, see
+//! `Report::not_imported`),
 //! the notifications themselves (the list starts empty) and the wording of
 //! emails (edited templates are counted), pages and menus (the starting
 //! site stays). Sessions never are: people sign in again, and their UNA
@@ -61,12 +71,14 @@
 
 mod attachments;
 mod content;
+mod events;
 mod extras;
 mod fields;
 mod languages;
 pub mod map;
 mod marks;
 mod media;
+mod messages;
 pub mod notify;
 mod people;
 pub mod php;
@@ -90,7 +102,8 @@ pub struct Options {
     /// Read every row, and remove what the source no longer has.
     pub full: bool,
     /// UNA's `storage/` directory, for the files of photos, videos, files
-    /// and albums, and of profiles, posts, discussions and timeline posts.
+    /// and albums, and of profiles, posts, discussions, timeline posts,
+    /// events and messages.
     /// Without it the first are skipped and the rest come without their
     /// files, which a later run with it brings. A path that isn't a
     /// directory with UNA's storages in it is refused.
@@ -321,6 +334,10 @@ pub(crate) struct Import<'a> {
     pub(crate) report: Report,
     /// Imported groups by legacy profile id: their visibility.
     pub(crate) groups: HashMap<i64, &'static str>,
+    /// UNA's events as profiles (`sys_profiles` of type `bx_events`): the
+    /// event's `bx_events_data` id by its profile id. An event is an item
+    /// here, so what names it as a profile is told apart (see `events`).
+    pub(crate) event_profiles: HashMap<i64, i64>,
     /// Legacy profile id to legacy account id.
     pub(crate) profile_accounts: HashMap<i64, i64>,
     /// Activities written this run, for fan-out.
@@ -377,6 +394,12 @@ impl Import<'_> {
         .await?;
         self.ids.insert((entity, legacy), id);
         Ok(())
+    }
+
+    /// Notes where a legacy row went that the caller remembers itself, in
+    /// the transaction that writes the row.
+    pub(crate) fn known(&mut self, entity: Entity, legacy: i64, id: Id) {
+        self.ids.insert((entity, legacy), id);
     }
 
     pub(crate) fn legacy_ids(&self, entity: Entity) -> Vec<(i64, Id)> {
@@ -456,6 +479,21 @@ impl Import<'_> {
         )
     }
 
+    /// Sets where the last run of `key` got to, lower than before too: for
+    /// a mark found to be past rows UNA gave its ids to again.
+    pub(crate) async fn set_mark_exact(&self, key: &str, mark: i64) -> anyhow::Result<()> {
+        sqlx::query!(
+            "INSERT INTO import_marks (entity, mark) VALUES ($1, $2)
+             ON CONFLICT (entity) DO UPDATE SET mark = EXCLUDED.mark, updated_at = now()
+                 WHERE import_marks.mark IS DISTINCT FROM EXCLUDED.mark",
+            key,
+            mark,
+        )
+        .execute(self.state.db().rw())
+        .await?;
+        Ok(())
+    }
+
     pub(crate) async fn set_mark(&self, key: &str, mark: i64) -> anyhow::Result<()> {
         sqlx::query!(
             "INSERT INTO import_marks (entity, mark) VALUES ($1, $2)
@@ -487,7 +525,8 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     // values' bookkeeping, a row per notification choice) are read by the
     // steps that keep them, a batch at a time.
     // The files of profiles and items are kept apart, with what holds each.
-    let entities = || Entity::ALL.iter().filter(|e| **e != Entity::Upload);
+    // Messages are looked up a batch at a time.
+    let entities = || Entity::ALL.iter().filter(|e| e.held_in_memory());
     let by_name: HashMap<&str, Entity> = entities().map(|e| (e.name(), *e)).collect();
     let names: Vec<String> = entities().map(|e| e.name().to_owned()).collect();
     let rows = sqlx::query!(
@@ -539,6 +578,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
             ..Report::default()
         },
         groups: HashMap::new(),
+        event_profiles: HashMap::new(),
         profile_accounts: HashMap::new(),
         new_activities: Vec::new(),
         uploads,
@@ -566,15 +606,21 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     content::categories(&mut import).await?;
     content::posts(&mut import).await?;
     content::discussions(&mut import).await?;
+    events::events(&mut import).await?;
     attachments::item_files(&mut import).await?;
     media::items(&mut import).await?;
     media::albums(&mut import).await?;
     timeline::activities(&mut import).await?;
+    // Private messages, with their files, which the files' sweep below
+    // leaves to them.
+    messages::talks(&mut import).await?;
+    messages::convos(&mut import).await?;
     attachments::remove_dropped(&mut import).await?;
     // Comments and marks come after everything they can be on, timeline
     // posts too.
     content::comments(&mut import).await?;
     marks::content(&mut import).await?;
+    marks::rsvps(&mut import).await?;
     marks::reports(&mut import).await?;
     content::recount(&mut import).await?;
     extras::polls(&mut import).await?;
@@ -758,6 +804,27 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         ),
         (Entity::Invite, "SELECT COUNT(*) FROM bx_inv_invites"),
         (Entity::InviteRequest, "SELECT COUNT(*) FROM bx_inv_requests"),
+        (Entity::Event, "SELECT COUNT(*) FROM bx_events_data"),
+        (Entity::EventComment, "SELECT COUNT(*) FROM bx_events_cmts"),
+        (Entity::Talk, "SELECT COUNT(*) FROM bx_messenger_lots"),
+        (Entity::Jot, "SELECT COUNT(*) FROM bx_messenger_jots"),
+        (Entity::Convo, "SELECT COUNT(*) FROM bx_convos_conversations"),
+        // A conversation's opening text and its replies.
+        (
+            Entity::ConvoMessage,
+            "SELECT (SELECT COUNT(*) FROM bx_convos_conversations) + (SELECT COUNT(*) FROM bx_convos_cmts)",
+        ),
+    ];
+    // Of a module a site may lack: absent from the report when there is
+    // nothing of it on either side.
+    let optional = [
+        Entity::Event,
+        Entity::EventComment,
+        Entity::EventActivity,
+        Entity::Talk,
+        Entity::Jot,
+        Entity::Convo,
+        Entity::ConvoMessage,
     ];
     // The files of profiles and items are one entity's rows, and each of
     // their kinds has its totals.
@@ -779,6 +846,13 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         )
         .fetch_one(import.state.db().rw())
         .await?;
+        if optional.contains(&entity)
+            && source == 0
+            && imported == 0
+            && !import.report.entities.contains_key(entity.name())
+        {
+            continue;
+        }
         let counts = import.report.counts(entity.name());
         counts.source_total = source;
         counts.imported_total = imported;

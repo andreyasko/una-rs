@@ -119,9 +119,11 @@ pub(crate) enum Kind {
     Follow,
     Friend,
     FriendRequest,
+    /// An answer to an event: UNA's fan of it, `going`.
+    Rsvp,
 }
 
-const KINDS: [Kind; 8] = [
+const KINDS: [Kind; 9] = [
     Kind::Reaction,
     Kind::Vote,
     Kind::Favorite,
@@ -130,6 +132,7 @@ const KINDS: [Kind; 8] = [
     Kind::Follow,
     Kind::Friend,
     Kind::FriendRequest,
+    Kind::Rsvp,
 ];
 
 impl Kind {
@@ -145,6 +148,7 @@ impl Kind {
             Self::Follow => "follow",
             Self::Friend => "friend",
             Self::FriendRequest => "friend_request",
+            Self::Rsvp => "event_rsvp",
         }
     }
 
@@ -153,9 +157,14 @@ impl Kind {
         matches!(self, Self::Reaction | Self::Vote | Self::Favorite)
     }
 
+    /// Whether it is on an item: none is brought onto one deleted here.
+    const fn on_item(self) -> bool {
+        self.on_content() || matches!(self, Self::Rsvp)
+    }
+
     /// Whether its tables are read whole on every run (see `ties`).
     const fn read_whole(self) -> bool {
-        matches!(self, Self::Ban | Self::Mute)
+        matches!(self, Self::Ban | Self::Mute | Self::Rsvp)
     }
 
     /// Whether it ties two profiles that a block between them forbids.
@@ -192,6 +201,9 @@ enum Says {
     Like,
     Reaction,
     Score,
+    /// Whether UNA's fan is one (`mutual`): an event's member, or someone
+    /// asking to be.
+    Fan,
     Nothing,
 }
 
@@ -219,7 +231,7 @@ const fn source(code: i64, kind: Kind, table: &'static str, on: On, says: Says) 
 /// Every table read, in the order they are: of a kind, the sources whose
 /// marks stand before the others' come first.
 #[rustfmt::skip]
-const SOURCES: [Source; 38] = [
+const SOURCES: [Source; 43] = [
     source(1, Kind::Reaction, "bx_posts_reactions_track", On::Item(Entity::Post), Says::Reaction),
     source(2, Kind::Reaction, "bx_forum_reactions_track", On::Item(Entity::Discussion), Says::Reaction),
     source(3, Kind::Reaction, "bx_photos_reactions_track", On::Item(Entity::Photo), Says::Reaction),
@@ -228,6 +240,7 @@ const SOURCES: [Source; 38] = [
     source(6, Kind::Reaction, "bx_albums_reactions_track", On::Item(Entity::Album), Says::Reaction),
     source(7, Kind::Reaction, "bx_timeline_reactions_track", On::Event, Says::Reaction),
     source(8, Kind::Reaction, "sys_cmts_reactions_track", On::Comment, Says::Reaction),
+    source(9, Kind::Reaction, "bx_events_reactions_track", On::Item(Entity::Event), Says::Reaction),
     source(11, Kind::Reaction, "bx_posts_votes_track", On::Item(Entity::Post), Says::Like),
     source(12, Kind::Reaction, "bx_forum_votes_track", On::Item(Entity::Discussion), Says::Like),
     source(13, Kind::Reaction, "bx_photos_votes_track", On::Item(Entity::Photo), Says::Like),
@@ -237,6 +250,7 @@ const SOURCES: [Source; 38] = [
     source(17, Kind::Reaction, "bx_albums_votes_media_track", On::Item(Entity::AlbumMedia), Says::Like),
     source(18, Kind::Reaction, "bx_timeline_votes_track", On::Event, Says::Like),
     source(19, Kind::Reaction, "sys_cmts_votes_track", On::Comment, Says::Like),
+    source(20, Kind::Reaction, "bx_events_votes_track", On::Item(Entity::Event), Says::Like),
     source(21, Kind::Vote, "bx_posts_scores_track", On::Item(Entity::Post), Says::Score),
     source(22, Kind::Vote, "bx_forum_scores_track", On::Item(Entity::Discussion), Says::Score),
     source(23, Kind::Vote, "bx_photos_scores_track", On::Item(Entity::Photo), Says::Score),
@@ -246,6 +260,7 @@ const SOURCES: [Source; 38] = [
     source(27, Kind::Vote, "bx_albums_scores_media_track", On::Item(Entity::AlbumMedia), Says::Score),
     source(28, Kind::Vote, "bx_timeline_scores_track", On::Event, Says::Score),
     source(29, Kind::Vote, "sys_cmts_scores_track", On::Comment, Says::Score),
+    source(30, Kind::Vote, "bx_events_scores_track", On::Item(Entity::Event), Says::Score),
     source(31, Kind::Favorite, "bx_posts_favorites_track", On::Item(Entity::Post), Says::Nothing),
     source(32, Kind::Favorite, "bx_forum_favorites_track", On::Item(Entity::Discussion), Says::Nothing),
     source(33, Kind::Favorite, "bx_photos_favorites_track", On::Item(Entity::Photo), Says::Nothing),
@@ -253,12 +268,16 @@ const SOURCES: [Source; 38] = [
     source(35, Kind::Favorite, "bx_files_favorites_track", On::Item(Entity::File), Says::Nothing),
     source(36, Kind::Favorite, "bx_albums_favorites_track", On::Item(Entity::Album), Says::Nothing),
     source(37, Kind::Favorite, "bx_albums_favorites_media_track", On::Item(Entity::AlbumMedia), Says::Nothing),
+    source(38, Kind::Favorite, "bx_events_favorites_track", On::Item(Entity::Event), Says::Nothing),
     source(41, Kind::Ban, "sys_profiles_conn_bans", On::Profile, Says::Nothing),
     // 42 was the bans of persons, as blocks: not brought any more.
     source(43, Kind::Mute, "bx_timeline_mute", On::Profile, Says::Nothing),
     source(51, Kind::Follow, "sys_profiles_conn_subscriptions", On::Profile, Says::Nothing),
     source(52, Kind::Friend, "sys_profiles_conn_friends", On::Profile, Says::Nothing),
     source(53, Kind::FriendRequest, "sys_profiles_conn_friends", On::Profile, Says::Nothing),
+    // The member's side of a fan of an event: the row whose content is the
+    // event's profile.
+    source(61, Kind::Rsvp, "bx_events_fans", On::Item(Entity::Event), Says::Fan),
 ];
 
 impl Source {
@@ -278,9 +297,15 @@ impl Source {
         let says = match self.says {
             Says::Reaction => ", t.reaction AS said",
             Says::Score => ", t.type AS said",
+            Says::Fan => ", t.mutual AS said",
             Says::Like | Says::Nothing => "",
         };
         match (self.on, self.kind) {
+            // A fan is of the event's profile; the event is its data row.
+            (On::Item(_), Kind::Rsvp) => (
+                format!("t.id, p.content_id AS object_id, t.initiator AS author_id, t.added AS date{says}"),
+                format!("{table} t JOIN sys_profiles p ON p.id = t.content AND p.type = 'bx_events' WHERE 1 = 1"),
+            ),
             (On::Item(_) | On::Event, _) => (
                 format!("t.id, t.object_id, t.author_id, t.date{says}"),
                 format!("{table} t WHERE 1 = 1"),
@@ -525,7 +550,7 @@ pub(crate) struct CommentSystems {
 }
 
 /// The comment tables the importer reads, with their entities.
-pub(crate) const COMMENTS: [(Entity, &str); 8] = [
+pub(crate) const COMMENTS: [(Entity, &str); 9] = [
     (Entity::PostComment, "bx_posts_cmts"),
     (Entity::ForumComment, "bx_forum_cmts"),
     (Entity::PhotoComment, "bx_photos_cmts"),
@@ -534,6 +559,7 @@ pub(crate) const COMMENTS: [(Entity, &str); 8] = [
     (Entity::AlbumComment, "bx_albums_cmts"),
     (Entity::AlbumMediaComment, "bx_albums_cmts_media"),
     (Entity::FeedComment, "bx_timeline_comments"),
+    (Entity::EventComment, "bx_events_cmts"),
 ];
 
 impl CommentSystems {
@@ -624,6 +650,7 @@ pub(crate) async fn events(
                 ("bx_videos", "added") => Some(Entity::Video),
                 ("bx_files", "added") => Some(Entity::File),
                 ("bx_albums", "added") => Some(Entity::Album),
+                ("bx_events", "added") => Some(Entity::Event),
                 ("timeline_common_post", _) => Some(Entity::FeedPost),
                 ("timeline_common_repost", _) => {
                     found.insert(int(&row, "id"), Event::Repost);
@@ -705,6 +732,14 @@ fn mark(
             _ => return Err("not_imported_module"),
         }
     }
+    // UNA's events are profiles, and items here: following one, or a tie
+    // with one, has nothing to be.
+    if connection
+        && (import.event_profiles.contains_key(&legacy)
+            || import.event_profiles.contains_key(&int(row, "author_id")))
+    {
+        return Err("event_profile");
+    }
     let Some(mut on) = import.id(entity, legacy) else {
         return Err(if connection {
             "no_profile"
@@ -759,6 +794,10 @@ fn mark(
             "down" => "-1".to_owned(),
             _ => return Err("unknown_value"),
         },
+        // A fan is going; one who asked to be and wasn't let in yet, where
+        // the event asks to approve its members, isn't.
+        Says::Fan if int(row, "said") == 0 => return Err("pending_in_una"),
+        Says::Fan => "going".to_owned(),
     };
     let key = key(entity, legacy, author).ok_or("id_out_of_range")?;
     // A row without a date is given the second its item was made in: the
@@ -856,6 +895,16 @@ async fn held(
                       (EXTRACT(EPOCH FROM m.created_at) * 1000000)::bigint AS "at!"
                FROM friend_requests m JOIN UNNEST($1::bigint[], $2::bigint[]) AS u (a, b)
                  ON m.from_id = u.a AND m.to_id = u.b"#
+        ),
+        // Changing an answer here keeps the time it was first given, and
+        // UNA has no `maybe`: a `maybe` is the member's, so it is read a
+        // microsecond off whatever time it has, which no record holds.
+        Kind::Rsvp => rows!(
+            r#"SELECT m.event_id AS a, m.profile_id AS b, m.status::text AS "says!",
+                      ((EXTRACT(EPOCH FROM m.created_at) * 1000000)::bigint
+                       + CASE WHEN m.status = 'going' THEN 0 ELSE 1 END) AS "at!"
+               FROM event_attendees m JOIN UNNEST($1::bigint[], $2::bigint[]) AS u (a, b)
+                 ON m.event_id = u.a AND m.profile_id = u.b"#
         ),
     })
 }
@@ -1044,6 +1093,25 @@ async fn write(
                    RETURNING from_id AS a, to_id AS b)
                SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
         ),
+        // An answer is `going`, as UNA's fans are; the event's count
+        // follows the rows (`events_attendees_counted`).
+        Kind::Rsvp => written!(
+            r#"WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])
+                                 AS u (a, b, says, at, was)),
+               changed AS (
+                   UPDATE event_attendees m SET created_at = to_timestamp(u.at) FROM u
+                   WHERE m.event_id = u.a AND m.profile_id = u.b AND m.status = 'going'
+                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'
+                   RETURNING m.event_id AS a, m.profile_id AS b),
+               added AS (
+                   INSERT INTO event_attendees (event_id, profile_id, status, created_at)
+                   SELECT u.a, u.b, 'going', to_timestamp(u.at)
+                   FROM u JOIN events e ON e.id = u.a JOIN profiles p ON p.id = u.b
+                   WHERE u.was IS NULL
+                   ON CONFLICT (event_id, profile_id) DO NOTHING
+                   RETURNING event_id AS a, profile_id AS b)
+               SELECT a AS "a!", b AS "b!" FROM changed UNION ALL SELECT a, b FROM added"#
+        ),
     };
     let on: Vec<i64> = done.iter().map(|p| p.0.get()).collect();
     let by: Vec<i64> = done.iter().map(|p| p.1.get()).collect();
@@ -1131,6 +1199,11 @@ async fn remove(
         Kind::FriendRequest => delete!(
             "DELETE FROM friend_requests m USING UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (a, b, at)
              WHERE m.from_id = u.a AND m.to_id = u.b AND m.created_at = 'epoch'::timestamptz + u.at * interval '1 microsecond'"
+        ),
+        Kind::Rsvp => delete!(
+            "DELETE FROM event_attendees m USING UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (a, b, at)
+             WHERE m.event_id = u.a AND m.profile_id = u.b AND m.status = 'going'
+               AND m.created_at = 'epoch'::timestamptz + u.at * interval '1 microsecond'"
         ),
     })
 }
@@ -1319,7 +1392,7 @@ async fn batch(import: &mut Import<'_>, source: &Source, rows: &[MySqlRow]) -> a
         return Ok(());
     }
     // Marks on what someone deleted here aren't brought.
-    let deleted: HashSet<Id> = if kind.on_content() {
+    let deleted: HashSet<Id> = if kind.on_item() {
         let on: Vec<i64> = marks.iter().map(|m| m.on.get()).collect();
         sqlx::query_scalar!(
             r#"SELECT id AS "id: Id" FROM content WHERE id = ANY($1) AND state = 'deleted'"#,
@@ -1642,6 +1715,18 @@ pub(crate) async fn graph(import: &mut Import<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Answers to events: UNA's fans of them, read whole on every run as bans
+/// are, so that one who joins or leaves an event in UNA, or whom it lets
+/// in, is followed on the next run of any kind, where the answer is still
+/// as the importer wrote it.
+pub(crate) async fn rsvps(import: &mut Import<'_>) -> anyhow::Result<()> {
+    sweep(import, Kind::Rsvp).await?;
+    for source in sources(Kind::Rsvp) {
+        pass(import, source).await?;
+    }
+    Ok(())
+}
+
 /// Reactions and likes, votes and favorites, on items and on comments.
 pub(crate) async fn content(import: &mut Import<'_>) -> anyhow::Result<()> {
     for kind in [Kind::Reaction, Kind::Vote, Kind::Favorite] {
@@ -1664,7 +1749,7 @@ struct Reports {
 }
 
 const REPORT_PARTS: u8 = 16;
-const REPORTS: [Reports; 9] = [
+const REPORTS: [Reports; 10] = [
     Reports {
         part: 0,
         table: "bx_posts_reports_track",
@@ -1709,6 +1794,11 @@ const REPORTS: [Reports; 9] = [
         part: 8,
         table: "sys_cmts_reports_track",
         on: On::Comment,
+    },
+    Reports {
+        part: 9,
+        table: "bx_events_reports_track",
+        on: On::Item(Entity::Event),
     },
 ];
 
@@ -1938,7 +2028,7 @@ async fn count(import: &Import<'_>, sql: String) -> anyhow::Result<i64> {
 
 /// What UNA has of this kind that una-rs has no place for, by what it is,
 /// with the tables that are counted.
-const NOT_IMPORTED: [(&str, &[&str]); 6] = [
+const NOT_IMPORTED: [(&str, &[&str]); 17] = [
     (
         "favorite_lists",
         &[
@@ -1948,8 +2038,33 @@ const NOT_IMPORTED: [(&str, &[&str]); 6] = [
             "bx_videos_favorites_lists",
             "bx_files_favorites_lists",
             "bx_albums_favorites_lists",
+            "bx_events_favorites_lists",
         ],
     ),
+    // An event comes as its first time; the times it repeats at don't.
+    ("event_repeats", &["bx_events_intervals"]),
+    ("event_sessions", &["bx_events_sessions"]),
+    (
+        "event_questionnaires",
+        &["bx_events_qnr_questions", "bx_events_qnr_answers"],
+    ),
+    ("event_tickets", &["bx_events_prices"]),
+    ("event_check_ins", &["bx_events_check_in"]),
+    ("event_invitations", &["bx_events_invites"]),
+    // Fans an event made administrators or moderators: they answer, and
+    // the event is its author's to edit.
+    ("event_roles", &["bx_events_admins"]),
+    ("moderator_notes", &["bx_events_cmts_notes"]),
+    // una-rs's messages have no reactions, bookmarks or calls.
+    (
+        "message_reactions",
+        &[
+            "bx_messenger_jot_reactions",
+            "bx_messenger_jots_rvotes_track",
+        ],
+    ),
+    ("saved_messages", &["bx_messenger_saved_jots"]),
+    ("calls", &["bx_messenger_jvc_track"]),
     ("comment_pictures", &["sys_cmts_images2entries"]),
     (
         "star_ratings",
@@ -1992,6 +2107,14 @@ pub(crate) async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         )
         .fetch_one(import.state.db().rw())
         .await?;
+        // A site without events has no answers to them, nor a row for them.
+        if kind == Kind::Rsvp
+            && total == 0
+            && remembered == 0
+            && !import.report.entities.contains_key(kind.name())
+        {
+            continue;
+        }
         let counts = import.report.counts(kind.name());
         counts.source_total = total;
         counts.imported_total = remembered;

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id AS \"id: Id\" FROM messages m JOIN import_ids i ON i.id = m.id AND i.entity = $2\n               WHERE m.conversation_id = ANY($1)\n                 AND m.edited_at IS NOT DISTINCT FROM to_timestamp(NULLIF((i.written->>0)::bigint, 0))\n                 AND m.deleted_at IS NOT DISTINCT FROM to_timestamp(NULLIF((i.written->>1)::bigint, 0))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c03ec534b7937507755295702e6148048656982a270f412966c937468450dad7"
+}

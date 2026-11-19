@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO conversation_members (conversation_id, profile_id, role, joined_at, last_message_at,\n                                               muted, starred, hidden_at)\n             SELECT u.c, u.p, u.role::conversation_role, COALESCE(to_timestamp(NULLIF(u.at, 0)), now()),\n                    c.last_message_at, u.muted, u.starred,\n                    CASE WHEN u.hidden THEN COALESCE(to_timestamp(NULLIF(u.at, 0)), now()) END\n             FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bool[], $5::bool[], $6::bool[], $7::bigint[])\n                 AS u (c, p, role, muted, starred, hidden, at)\n             JOIN conversations c ON c.id = u.c JOIN profiles p ON p.id = u.p\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "BoolArray",
+        "BoolArray",
+        "BoolArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1bcda5cbae5d33fd9701fd34dd2a94c9b6b1a7e40d66fc724f80d541300274f3"
+}

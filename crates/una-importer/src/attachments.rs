@@ -60,7 +60,7 @@ const PICTURES_PER_BODY: usize = 100;
 /// UNA's storages the importer reads the files of profiles and items
 /// from. A storage's place is part of its files' una-rs ids, so new ones go
 /// last; there is room for 64.
-pub(crate) const STORAGES: [&str; 16] = [
+pub(crate) const STORAGES: [&str; 19] = [
     "bx_persons_pictures",
     "bx_organizations_pics",
     "bx_groups_pics",
@@ -77,7 +77,17 @@ pub(crate) const STORAGES: [&str; 16] = [
     "bx_timeline_videos",
     "bx_timeline_files",
     EDITOR,
+    EVENTS,
+    MESSENGER,
+    CONVOS,
 ];
+
+/// The storage of events' pictures and covers.
+const EVENTS: &str = "bx_events_pics";
+/// The storage of the files of talks' messages.
+pub(crate) const MESSENGER: &str = "bx_messenger_files";
+/// The storage of conversations' files.
+pub(crate) const CONVOS: &str = "bx_convos_files";
 
 /// What a file is to una-rs. Every kind is a row of the report, and all of
 /// them are rows of one entity in `import_ids` (`Entity::Upload`), told
@@ -92,11 +102,17 @@ pub(crate) enum Kind {
     DiscussionAttachment,
     FeedPostAttachment,
     EmbeddedPicture,
+    EventCover,
+    EventPicture,
+    /// A file of a talk's message.
+    MessageFile,
+    /// A file of a conversation, its opening message's.
+    ConvoFile,
 }
 
 impl Kind {
     // A kind's place is part of its keys: new ones go last.
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::ProfilePicture,
         Self::ProfileCover,
         Self::PostCover,
@@ -104,6 +120,10 @@ impl Kind {
         Self::DiscussionAttachment,
         Self::FeedPostAttachment,
         Self::EmbeddedPicture,
+        Self::EventCover,
+        Self::EventPicture,
+        Self::MessageFile,
+        Self::ConvoFile,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -115,7 +135,17 @@ impl Kind {
             Self::DiscussionAttachment => "discussion_attachment",
             Self::FeedPostAttachment => "feed_post_attachment",
             Self::EmbeddedPicture => "embedded_picture",
+            Self::EventCover => "event_cover",
+            Self::EventPicture => "event_picture",
+            Self::MessageFile => "message_file",
+            Self::ConvoFile => "convo_file",
         }
+    }
+
+    /// Whether a message holds it, not an item or a profile: its files are
+    /// the messages' own to follow (see `messages`).
+    pub(crate) fn of_messages(self) -> bool {
+        matches!(self, Self::MessageFile | Self::ConvoFile)
     }
 
     /// The legacy keys of the kind's rows: `from` up to `to`.
@@ -254,7 +284,7 @@ impl Refs {
         storages: &[&'static str],
         items: &[(i64, i64)],
     ) -> anyhow::Result<()> {
-        if items.is_empty() {
+        if items.is_empty() || storages.is_empty() {
             return Ok(());
         }
         let order = ghost_order(import).await?;
@@ -1187,6 +1217,7 @@ enum Slot {
     Avatar,
     ProfileCover,
     PostCover,
+    EventCover,
 }
 
 impl Slot {
@@ -1195,7 +1226,13 @@ impl Slot {
             Self::Avatar => Kind::ProfilePicture,
             Self::ProfileCover => Kind::ProfileCover,
             Self::PostCover => Kind::PostCover,
+            Self::EventCover => Kind::EventCover,
         }
+    }
+
+    /// Whether the slot is an item's, whose picture the item holds.
+    fn of_item(self) -> bool {
+        matches!(self, Self::PostCover | Self::EventCover)
     }
 
     async fn set(self, conn: &mut PgConnection, owner: Id, media: Id) -> anyhow::Result<()> {
@@ -1214,6 +1251,11 @@ impl Slot {
             ),
             Self::PostCover => sqlx::query!(
                 "UPDATE posts SET cover_media_id = $2 WHERE id = $1",
+                owner.get(),
+                media.get(),
+            ),
+            Self::EventCover => sqlx::query!(
+                "UPDATE events SET cover_media_id = $2 WHERE id = $1",
                 owner.get(),
                 media.get(),
             ),
@@ -1272,6 +1314,19 @@ impl Slot {
             .into_iter()
             .map(|r| (r.id, r.media))
             .collect(),
+            Self::EventCover => sqlx::query!(
+                r#"UPDATE events e SET cover_media_id = NULL
+                   FROM UNNEST($1::bigint[], $2::bigint[]) AS u (owner, media)
+                   WHERE e.id = u.owner AND e.cover_media_id = u.media
+                   RETURNING e.id, u.media AS "media!""#,
+                owners,
+                media,
+            )
+            .fetch_all(conn)
+            .await?
+            .into_iter()
+            .map(|r| (r.id, r.media))
+            .collect(),
         })
     }
 
@@ -1293,7 +1348,7 @@ impl Slot {
                    AND NOT EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = m.id)",
                 &media,
             ),
-            Self::PostCover => sqlx::query!(
+            Self::PostCover | Self::EventCover => sqlx::query!(
                 "UPDATE media m SET content_id = NULL, expires_at = now() + interval '1 hour'
                  FROM UNNEST($1::bigint[], $2::bigint[]) AS u (owner, media)
                  WHERE m.id = u.media AND m.content_id = u.owner",
@@ -1352,7 +1407,7 @@ async fn prepare_slot(
         import.report.counts(name).read += 1;
         return Ok(None);
     }
-    let content = (slot == Slot::PostCover).then_some(owner.id);
+    let content = slot.of_item().then_some(owner.id);
     let planned = |id: Id, stored: &Stored, position: i16, step: Step| Planned {
         wanted: *wanted,
         key,
@@ -1478,7 +1533,7 @@ async fn fill(
     plan: &SlotPlan,
 ) -> anyhow::Result<()> {
     let slot = plan.slot;
-    let content = (slot == Slot::PostCover).then_some(owner.id);
+    let content = slot.of_item().then_some(owner.id);
     let (account, profile) = (owner.account, owner.profile);
     write(
         import, conn, &plan.file, account, profile, content, owner.id,
@@ -1626,32 +1681,32 @@ pub(crate) async fn profile_pictures(import: &mut Import<'_>) -> anyhow::Result<
 }
 
 /// A module whose items carry files as UNA's text modules do: a `thumb`
-/// and ghosts.
+/// and ghosts, or as its events do: a cover and a picture.
 struct Family {
     item: Entity,
     attachment: Kind,
     /// Reads rows changed since a time, after an id: `id`, `changed`,
-    /// `author`, `thumb` and `text`.
+    /// `author`, `thumb`, `picture` and `text`.
     sql: &'static str,
     mark: &'static str,
-    /// The storage `thumb` is a file of.
+    /// The storage `thumb` and `picture` are files of.
     covers: &'static str,
-    /// Whether una-rs's items of the kind have a cover; otherwise UNA's is
-    /// the first attachment.
-    has_cover: bool,
+    /// The slot of una-rs's items of the kind that `thumb` fills; without
+    /// one, UNA's is the first attachment.
+    cover: Option<Slot>,
     /// The storages whose ghosts UNA lists under an item, in its order.
     ghosts: &'static [&'static str],
 }
 
-const FAMILIES: [Family; 2] = [
+const FAMILIES: [Family; 3] = [
     Family {
         item: Entity::Post,
         attachment: Kind::PostAttachment,
-        sql: "SELECT id, changed, author, thumb, text FROM bx_posts_posts
+        sql: "SELECT id, changed, author, thumb, 0 AS picture, text FROM bx_posts_posts
               WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
         mark: "post_files:changed",
         covers: "bx_posts_covers",
-        has_cover: true,
+        cover: Some(Slot::PostCover),
         ghosts: &[
             "bx_posts_photos",
             "bx_posts_videos",
@@ -1662,14 +1717,26 @@ const FAMILIES: [Family; 2] = [
     Family {
         item: Entity::Discussion,
         attachment: Kind::DiscussionAttachment,
-        sql: "SELECT id, changed, author, thumb, text FROM bx_forum_discussions
+        sql: "SELECT id, changed, author, thumb, 0 AS picture, text FROM bx_forum_discussions
               WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
         mark: "discussion_files:changed",
         covers: "bx_forum_covers",
-        has_cover: false,
+        cover: None,
         // `bx_forum_files_cmts` keeps comments' files in the same table;
         // a ghost's `object` tells them apart.
         ghosts: &["bx_forum_photos", "bx_forum_videos", "bx_forum_files"],
+    },
+    // An event's cover is its cover, and its picture (a profile's, in UNA)
+    // its first attachment.
+    Family {
+        item: Entity::Event,
+        attachment: Kind::EventPicture,
+        sql: "SELECT id, changed, author, cover AS thumb, picture, event_desc AS text FROM bx_events_data
+              WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
+        mark: "event_files:changed",
+        covers: EVENTS,
+        cover: Some(Slot::EventCover),
+        ghosts: &[],
     },
 ];
 
@@ -1696,9 +1763,10 @@ pub(crate) async fn items(import: &Import<'_>, ids: &[Id]) -> anyhow::Result<Has
     }
     let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
     Ok(sqlx::query!(
-        r#"SELECT c.id AS "id: Id", c.author_id AS "owner: Id", p.account_id AS "account: Id",
-                  po.cover_media_id AS "cover: Id"
+        r#"SELECT c.id AS "id!: Id", c.author_id AS "owner!: Id", p.account_id AS "account!: Id",
+                  COALESCE(po.cover_media_id, ev.cover_media_id) AS "cover: Id"
            FROM content c JOIN profiles p ON p.id = c.author_id LEFT JOIN posts po ON po.id = c.id
+           LEFT JOIN events ev ON ev.id = c.id
            WHERE c.id = ANY($1) AND c.state <> 'deleted'"#,
         &ids,
     )
@@ -1731,6 +1799,13 @@ pub(crate) async fn item_files(import: &mut Import<'_>) -> anyhow::Result<()> {
                     .get::<una_posts::PostsSettings>()
                     .max_attachments as usize
             }
+            Entity::Event => {
+                import
+                    .state
+                    .settings()
+                    .get::<una_events::EventsSettings>()
+                    .max_attachments as usize
+            }
             _ => una_discussions::MAX_ATTACHMENTS,
         };
         let own: Vec<&'static str> = std::iter::once(family.covers)
@@ -1740,12 +1815,19 @@ pub(crate) async fn item_files(import: &mut Import<'_>) -> anyhow::Result<()> {
         let mut newest = since;
         let mut after = 0_i64;
         loop {
-            let rows = sqlx::query(family.sql)
+            let rows = match sqlx::query(family.sql)
                 .bind(since)
                 .bind(after)
                 .bind(BATCH)
                 .fetch_all(&import.source)
-                .await?;
+                .await
+            {
+                Ok(rows) => rows,
+                // A site without the module (events are one a site may
+                // lack).
+                Err(e) if missing_table(&e) => break,
+                Err(e) => return Err(e.into()),
+            };
             let Some(last) = rows.last().map(|r| int(r, "id")) else {
                 break;
             };
@@ -1760,21 +1842,29 @@ pub(crate) async fn item_files(import: &mut Import<'_>) -> anyhow::Result<()> {
             for row in &rows {
                 newest = newest.max(int(row, "changed"));
                 let thumb = int(row, "thumb");
-                if thumb <= 0 {
-                    continue;
+                if thumb > 0 {
+                    if let Some(slot) = family.cover {
+                        let cover = Wanted {
+                            kind: slot.kind(),
+                            storage: family.covers,
+                            file: thumb,
+                        };
+                        refs.covers.insert(int(row, "id"), cover);
+                    } else {
+                        let first = Wanted {
+                            kind: family.attachment,
+                            storage: family.covers,
+                            file: thumb,
+                        };
+                        refs.push(int(row, "id"), first);
+                    }
                 }
-                if family.has_cover {
-                    let cover = Wanted {
-                        kind: Kind::PostCover,
-                        storage: family.covers,
-                        file: thumb,
-                    };
-                    refs.covers.insert(int(row, "id"), cover);
-                } else {
+                let picture = int(row, "picture");
+                if picture > 0 {
                     let first = Wanted {
                         kind: family.attachment,
                         storage: family.covers,
-                        file: thumb,
+                        file: picture,
                     };
                     refs.push(int(row, "id"), first);
                 }
@@ -1817,14 +1907,13 @@ pub(crate) async fn item_files(import: &mut Import<'_>) -> anyhow::Result<()> {
                     profile: item.owner,
                     current: item.cover,
                 };
-                let cover = match refs.covers.get(&legacy) {
-                    Some(cover) => {
+                let cover = match (refs.covers.get(&legacy), family.cover) {
+                    (Some(cover), Some(slot)) => {
                         let stored = refs.stored.get(&(cover.storage, cover.file));
-                        let slot = Slot::PostCover;
                         prepare_slot(import, slot, &owner, cover, stored, &mut held, Some(max))
                             .await?
                     }
-                    None => None,
+                    _ => None,
                 };
                 let target = Target {
                     legacy,
@@ -1941,11 +2030,18 @@ pub(crate) async fn remove_dropped(import: &mut Import<'_>) -> anyhow::Result<()
     for (key, brought) in &import.uploads {
         if !import.seen.contains(key)
             && let Some(kind) = Kind::of(*key)
+            // A message's files are the messages' to follow.
+            && !kind.of_messages()
         {
             gone.entry(kind).or_default().push((*key, *brought));
         }
     }
-    for slot in [Slot::Avatar, Slot::ProfileCover, Slot::PostCover] {
+    for slot in [
+        Slot::Avatar,
+        Slot::ProfileCover,
+        Slot::PostCover,
+        Slot::EventCover,
+    ] {
         let kind = slot.kind();
         for chunk in gone
             .remove(&kind)
@@ -1999,7 +2095,7 @@ pub(crate) async fn remove_dropped(import: &mut Import<'_>) -> anyhow::Result<()
 /// is brought, or skipped with a reason. A site without one of the tables
 /// has none there. A ghost counts when its uploader is the item's owner,
 /// as UNA lists it. Pictures in the text have no rows to count.
-const SOURCE_TOTALS: [(Kind, &str); 13] = [
+const SOURCE_TOTALS: [(Kind, &str); 17] = [
     (
         Kind::ProfilePicture,
         "SELECT COUNT(*) FROM sys_profiles p JOIN bx_persons_data d ON d.id = p.content_id
@@ -2065,7 +2161,320 @@ const SOURCE_TOTALS: [(Kind, &str); 13] = [
         "SELECT COUNT(*) FROM bx_timeline_files2events l JOIN bx_timeline_events e ON e.id = l.event_id
          WHERE e.type = 'timeline_common_post'",
     ),
+    (
+        Kind::EventCover,
+        "SELECT COUNT(*) FROM bx_events_data WHERE cover > 0",
+    ),
+    (
+        Kind::EventPicture,
+        "SELECT COUNT(*) FROM bx_events_data WHERE picture > 0",
+    ),
+    // Each file of a message that is there.
+    (
+        Kind::MessageFile,
+        "SELECT COUNT(*) FROM bx_messenger_files f JOIN bx_messenger_jots j ON j.id = f.jot_id",
+    ),
+    // The files UNA lists under a conversation: its author's ghosts.
+    (
+        Kind::ConvoFile,
+        "SELECT COUNT(*) FROM bx_convos_conversations c
+         JOIN sys_storage_ghosts g ON g.profile_id = c.author AND g.content_id = c.id
+         WHERE g.object = 'bx_convos_files'",
+    ),
 ];
+
+/// A file of a message, read and stored: [`record_message_file`] writes
+/// its rows in the message's transaction.
+pub(crate) struct MessageFile {
+    /// The message that holds it, here.
+    pub(crate) message: Id,
+    planned: Planned,
+    account: Id,
+    owner: Id,
+}
+
+/// Reads and stores the files of a batch of messages that weren't brought
+/// before. `files` are each a message here, the legacy profile of its
+/// author and a file of `storage`, in the order the message shows them.
+/// A file is brought only for the member who uploaded it, as a message's
+/// author: UNA's link from a file to a message proves nothing else. Its
+/// row holds no item, as a message's uploads don't (`message_media` lists
+/// them), and is served to the conversation's members with the message.
+/// One query for the storage rows and one for what una-rs holds of them,
+/// however many files; the bytes are read and stored with no transaction
+/// open.
+pub(crate) async fn message_files(
+    import: &mut Import<'_>,
+    kind: Kind,
+    storage: &'static str,
+    files: &[(Id, i64, i64)],
+) -> anyhow::Result<Vec<MessageFile>> {
+    let name = kind.name();
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<i64> = files.iter().map(|f| f.2).collect();
+    let stored = stored(import, storage, &ids).await?;
+    let wanted = |file: i64| Wanted {
+        kind,
+        storage,
+        file,
+    };
+    let mut candidates: Vec<i64> = files
+        .iter()
+        .filter_map(|(_, _, file)| Some(wanted(*file).id(stored.get(file)?).get()))
+        .collect();
+    candidates.extend(
+        files
+            .iter()
+            .filter_map(|(_, _, file)| import.uploads.get(&wanted(*file).key()))
+            .map(|b| b.media.get()),
+    );
+    let mut held = Held::default();
+    held.existing(import, &candidates).await?;
+    // The messages that hold them already, for a file a run stored and
+    // attached but didn't record.
+    let unrecorded: Vec<i64> = held
+        .media
+        .iter()
+        .filter(|(_, e)| !e.recorded && e.content.is_none())
+        .map(|(id, _)| id.get())
+        .collect();
+    let holders: HashMap<Id, Id> = if unrecorded.is_empty() {
+        HashMap::new()
+    } else {
+        sqlx::query!(
+            r#"SELECT media_id AS "media: Id", message_id AS "message: Id" FROM message_media
+               WHERE media_id = ANY($1)"#,
+            &unrecorded,
+        )
+        .fetch_all(import.state.db().rw())
+        .await?
+        .into_iter()
+        .map(|r| (r.media, r.message))
+        .collect()
+    };
+    let mut brought = Vec::new();
+    let mut positions: HashMap<Id, i16> = HashMap::new();
+    for (message, author, file) in files {
+        let wanted = wanted(*file);
+        let key = wanted.key();
+        if import.uploads.contains_key(&key) {
+            // Brought already, and the message's to follow.
+            import.report.counts(name).read += 1;
+            continue;
+        }
+        let Some(file) = stored.get(file) else {
+            let reason = if import.files.is_some() {
+                "no_stored_file"
+            } else {
+                "no_files_dir"
+            };
+            skip(import, name, reason);
+            continue;
+        };
+        if !same_member(import, file.profile, *author) {
+            skip(import, name, "other_member");
+            continue;
+        }
+        let (Some(account), Some(owner)) = (
+            crate::media::account_of(import, file.profile),
+            import.id(Entity::Profile, file.profile),
+        ) else {
+            skip(import, name, "no_profile");
+            continue;
+        };
+        let id = wanted.id(file);
+        let step = match held.media.get(&id) {
+            Some(existing) if !existing.is(&wanted, file) => {
+                skip(import, name, "id_taken");
+                continue;
+            }
+            Some(existing) if existing.recorded || existing.content.is_some() => {
+                skip(import, name, "in_another_item");
+                continue;
+            }
+            // Stored and attached by a run that didn't record it.
+            Some(_) if holders.get(&id) == Some(message) => Step::Record,
+            Some(_) if holders.contains_key(&id) => {
+                skip(import, name, "in_another_item");
+                continue;
+            }
+            // Stored by a run that stopped before it was recorded.
+            Some(_) => Step::Adopt,
+            None => {
+                let bytes = match media::read(import, storage, Some(file)).await {
+                    Ok(bytes) => bytes,
+                    Err(reason) => {
+                        skip(import, name, reason);
+                        continue;
+                    }
+                };
+                match una_media::store_imported(import.state, id, bytes).await? {
+                    Some(object) => Step::New(object),
+                    None => {
+                        skip(import, name, "unsupported_type");
+                        continue;
+                    }
+                }
+            }
+        };
+        held.put(id, None, &wanted, file);
+        let position = positions.entry(*message).or_default();
+        brought.push(MessageFile {
+            message: *message,
+            planned: Planned {
+                wanted,
+                key,
+                id,
+                name: file.name.clone(),
+                added: file.added,
+                position: *position,
+                step,
+            },
+            account,
+            owner,
+        });
+        *position = position.saturating_add(1);
+    }
+    Ok(brought)
+}
+
+/// Writes a batch of messages' files: their rows, what the importer
+/// remembers of them (the message holds each) and their places among the
+/// messages' uploads, in the caller's transaction, after the messages'
+/// rows. A fixed number of statements however many files.
+pub(crate) async fn record_message_files(
+    import: &mut Import<'_>,
+    conn: &mut PgConnection,
+    files: &[&MessageFile],
+) -> anyhow::Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let new: Vec<(ImportedFile<'_>, &ImportedObject)> = files
+        .iter()
+        .filter_map(|f| match &f.planned.step {
+            Step::New(object) => Some((
+                ImportedFile {
+                    id: f.planned.id,
+                    account_id: f.account,
+                    owner_id: f.owner,
+                    original_name: &f.planned.name,
+                    content_id: None,
+                    position: f.planned.position,
+                    created_at: time(f.planned.added),
+                },
+                object,
+            )),
+            _ => None,
+        })
+        .collect();
+    una_media::record_imported_all(&mut *conn, import.state, &new).await?;
+    // Kept again: a row that was let go was about to be deleted.
+    let adopted: Vec<&&MessageFile> = files
+        .iter()
+        .filter(|f| matches!(f.planned.step, Step::Adopt))
+        .collect();
+    if !adopted.is_empty() {
+        let ids: Vec<i64> = adopted.iter().map(|f| f.planned.id.get()).collect();
+        let positions: Vec<i16> = adopted.iter().map(|f| f.planned.position).collect();
+        let done = sqlx::query!(
+            "UPDATE media m SET content_id = NULL, position = u.position, expires_at = NULL
+             FROM UNNEST($1::bigint[], $2::smallint[]) AS u (id, position) WHERE m.id = u.id",
+            &ids,
+            &positions,
+        )
+        .execute(&mut *conn)
+        .await?;
+        // The uploads' cleanup may have deleted one since it was seen.
+        anyhow::ensure!(
+            done.rows_affected() == ids.len() as u64,
+            "a stored copy of a message's file was removed while it was being taken up; run the import again"
+        );
+    }
+    let keys: Vec<i64> = files.iter().map(|f| f.planned.key).collect();
+    let media: Vec<i64> = files.iter().map(|f| f.planned.id.get()).collect();
+    let messages: Vec<i64> = files.iter().map(|f| f.message.get()).collect();
+    let positions: Vec<i16> = files.iter().map(|f| f.planned.position).collect();
+    let written: Vec<String> = files
+        .iter()
+        .map(|f| {
+            serde_json::json!({
+                "holder": f.message.get().to_string(),
+                "storage": f.planned.wanted.storage,
+                "file": f.planned.wanted.file,
+            })
+            .to_string()
+        })
+        .collect();
+    sqlx::query!(
+        "INSERT INTO import_ids (entity, legacy_id, id, written)
+         SELECT $1, u.key, u.id, u.written::jsonb
+         FROM UNNEST($2::bigint[], $3::bigint[], $4::text[]) AS u (key, id, written)
+         ON CONFLICT (entity, legacy_id) DO UPDATE
+             SET id = EXCLUDED.id, written = EXCLUDED.written, imported_at = now()",
+        Entity::Upload.name(),
+        &keys,
+        &media,
+        &written,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO message_media (message_id, media_id, position)
+         SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::smallint[])
+         ON CONFLICT DO NOTHING",
+        &messages,
+        &media,
+        &positions,
+    )
+    .execute(conn)
+    .await?;
+    for file in files {
+        import.uploads.insert(
+            file.planned.key,
+            Brought {
+                media: file.planned.id,
+                holder: file.message,
+            },
+        );
+        let counts = import.report.counts(file.planned.wanted.kind.name());
+        counts.read += 1;
+        counts.imported += 1;
+    }
+    Ok(())
+}
+
+/// Lets go of the files of messages the importer removes: they expire as
+/// a deleted message's do, and are forgotten.
+pub(crate) async fn release_message_files(
+    import: &mut Import<'_>,
+    conn: &mut PgConnection,
+    messages: &HashSet<Id>,
+) -> anyhow::Result<()> {
+    if messages.is_empty() {
+        return Ok(());
+    }
+    let gone: Vec<(i64, Id)> = import
+        .uploads
+        .iter()
+        .filter(|(key, b)| {
+            messages.contains(&b.holder) && Kind::of(**key).is_some_and(Kind::of_messages)
+        })
+        .map(|(key, b)| (*key, b.media))
+        .collect();
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let media: Vec<Id> = gone.iter().map(|g| g.1).collect();
+    una_media::release(&mut *conn, &media).await?;
+    let keys: Vec<i64> = gone.iter().map(|g| g.0).collect();
+    for key in &keys {
+        import.uploads.remove(key);
+    }
+    import.forget_in(conn, Entity::Upload, &keys).await
+}
 
 /// Fills in each kind's source and una-rs totals.
 pub(crate) async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
@@ -2086,6 +2495,19 @@ pub(crate) async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         )
         .fetch_one(import.state.db().rw())
         .await?;
+        // The files of a module a site may lack: absent from the report
+        // when there are none on either side.
+        let optional = matches!(
+            kind,
+            Kind::EventCover | Kind::EventPicture | Kind::MessageFile | Kind::ConvoFile
+        );
+        if optional
+            && source == 0
+            && imported == 0
+            && !import.report.entities.contains_key(kind.name())
+        {
+            continue;
+        }
         let counts = import.report.counts(kind.name());
         counts.source_total = source;
         counts.imported_total = imported;

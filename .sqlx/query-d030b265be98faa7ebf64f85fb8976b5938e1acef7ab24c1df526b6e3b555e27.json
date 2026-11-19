@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members m SET last_read_message_id = r.read\n                 FROM (SELECT u.c, u.p, COALESCE(\n                              (SELECT x.id FROM messages x\n                               WHERE x.conversation_id = u.c\n                                 AND EXISTS (SELECT 1 FROM import_ids i WHERE i.id = x.id AND i.entity = $4)\n                               ORDER BY x.id OFFSET u.n LIMIT 1),\n                              (SELECT x.id FROM messages x\n                               WHERE x.conversation_id = u.c\n                                 AND EXISTS (SELECT 1 FROM import_ids i WHERE i.id = x.id AND i.entity = $4)\n                               ORDER BY x.id DESC LIMIT 1)) AS read\n                       FROM UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (c, p, n)) r\n                 WHERE m.conversation_id = r.c AND m.profile_id = r.p AND m.left_at IS NULL\n                   AND r.read > coalesce(m.last_read_message_id, 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d030b265be98faa7ebf64f85fb8976b5938e1acef7ab24c1df526b6e3b555e27"
+}

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO events (id, title, summary, body_html, body_text, starts_at, ends_at, timezone, location)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n                 ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary,\n                     body_html = EXCLUDED.body_html, body_text = EXCLUDED.body_text,\n                     starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at,\n                     timezone = EXCLUDED.timezone, location = EXCLUDED.location\n                 WHERE (events.title, events.summary, events.body_html, events.body_text, events.starts_at,\n                        events.ends_at, events.timezone, events.location)\n                       IS DISTINCT FROM\n                       (EXCLUDED.title, EXCLUDED.summary, EXCLUDED.body_html, EXCLUDED.body_text,\n                        EXCLUDED.starts_at, EXCLUDED.ends_at, EXCLUDED.timezone, EXCLUDED.location)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0cee19e9795a4c3c1421219aaee65f672e01959398e42ed601add354ad1b967"
+}

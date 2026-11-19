@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO messages (id, conversation_id, author_id, body_html, body_text, created_at, edited_at, deleted_at)\n           SELECT u.id, u.c, u.a, u.html, u.text, COALESCE(to_timestamp(NULLIF(u.at, 0)), now()),\n                  to_timestamp(NULLIF(u.e, 0)), to_timestamp(NULLIF(u.d, 0))\n           FROM UNNEST($1::bigint[], $2::bigint[], $3::bigint[], $4::text[], $5::text[], $6::bigint[],\n                       $7::bigint[], $8::bigint[]) AS u (id, c, a, html, text, at, e, d)\n           JOIN conversations c ON c.id = u.c JOIN profiles p ON p.id = u.a\n           ON CONFLICT (id) DO NOTHING\n           RETURNING id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9f6d8ce50971755602b2658b9fc0fa9ea20a7b8d56e4bfef9bb91025b0206b94"
+}

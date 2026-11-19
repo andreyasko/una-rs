@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE import_ids i SET written = jsonb_set(COALESCE(i.written, '{}'::jsonb), '{read}', to_jsonb(u.read))\n             FROM UNNEST($2::bigint[], $3::bigint[]) AS u (legacy, read)\n             WHERE i.entity = $1 AND i.legacy_id = u.legacy\n               AND (i.written->>'read')::bigint IS DISTINCT FROM u.read",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bb84a61abc7181538a8697f21e48e28a910b1947a388f107a5827adff60ff06d"
+}

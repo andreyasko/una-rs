@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])\n                                 AS u (a, b, says, at, was)),\n               changed AS (\n                   UPDATE event_attendees m SET created_at = to_timestamp(u.at) FROM u\n                   WHERE m.event_id = u.a AND m.profile_id = u.b AND m.status = 'going'\n                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'\n                   RETURNING m.event_id AS a, m.profile_id AS b),\n               added AS (\n                   INSERT INTO event_attendees (event_id, profile_id, status, created_at)\n                   SELECT u.a, u.b, 'going', to_timestamp(u.at)\n                   FROM u JOIN events e ON e.id = u.a JOIN profiles p ON p.id = u.b\n                   WHERE u.was IS NULL\n                   ON CONFLICT (event_id, profile_id) DO NOTHING\n                   RETURNING event_id AS a, profile_id AS b)\n               SELECT a AS \"a!\", b AS \"b!\" FROM changed UNION ALL SELECT a, b FROM added",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "a!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "b!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "7070be052ad8958d84990c7ad3aa126c03ef052d9045b71649186e4bc500e2aa"
+}

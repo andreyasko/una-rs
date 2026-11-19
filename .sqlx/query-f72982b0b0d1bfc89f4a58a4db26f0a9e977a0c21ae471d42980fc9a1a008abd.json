@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state,\n                            content_id, position, created_at)\n         SELECT u.id, u.account, u.owner, u.kind, u.mime, u.size, u.name, u.key, u.state, u.content,\n                u.position, COALESCE(u.created, now())\n         FROM UNNEST($1::bigint[], $2::bigint[], $3::bigint[], $4::media_kind[], $5::text[], $6::bigint[],\n                     $7::text[], $8::text[], $9::media_state[], $10::bigint[], $11::smallint[],\n                     $12::timestamptz[])\n             AS u (id, account, owner, kind, mime, size, name, key, state, content, position, created)\n         ON CONFLICT (id) DO NOTHING\n         RETURNING id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        {
+          "Custom": {
+            "name": "media_kind[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "media_kind",
+                  "kind": {
+                    "Enum": [
+                      "image",
+                      "video",
+                      "audio",
+                      "file"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "TextArray",
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        {
+          "Custom": {
+            "name": "media_state[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "media_state",
+                  "kind": {
+                    "Enum": [
+                      "processing",
+                      "ready",
+                      "failed"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "Int8Array",
+        "Int2Array",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f72982b0b0d1bfc89f4a58a4db26f0a9e977a0c21ae471d42980fc9a1a008abd"
+}

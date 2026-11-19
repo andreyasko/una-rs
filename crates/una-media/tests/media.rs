@@ -428,3 +428,93 @@ async fn roles_limit_storage(pool: PgPool) {
         StatusCode::CREATED
     );
 }
+
+/// The importer's files are written a batch at a time: an image and a video
+/// wait for processing and have a job each, a file is ready and has none;
+/// a second call with the same files writes and queues nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn imported_files_are_recorded_a_batch_at_a_time(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let state = app.state();
+    let mp4 = {
+        let mut bytes = vec![0, 0, 0, 0x18];
+        bytes.extend(b"ftypisom");
+        bytes.extend([0, 0, 2, 0]);
+        bytes.extend(b"isomiso2mp41");
+        bytes.extend([0; 64]);
+        bytes
+    };
+    let pdf = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n".to_vec();
+    let files = [
+        ("harbour.jpg", jpeg(40, 30)),
+        ("tide.mp4", mp4),
+        ("chart.pdf", pdf),
+    ];
+    let mut objects = Vec::new();
+    for (name, bytes) in files.iter() {
+        let id = state.new_id().unwrap();
+        let object = una_media::store_imported(state, id, bytes.clone())
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("{name} is an upload"));
+        objects.push((id, *name, object));
+    }
+    let record = async || {
+        let batch: Vec<(una_media::ImportedFile<'_>, &una_media::ImportedObject)> = objects
+            .iter()
+            .map(|(id, name, object)| {
+                let file = una_media::ImportedFile {
+                    id: *id,
+                    account_id: ana.account_id,
+                    owner_id: ana.profile_id,
+                    original_name: name,
+                    content_id: None,
+                    position: 0,
+                    created_at: None,
+                };
+                (file, object)
+            })
+            .collect();
+        let mut tx = pool.begin().await.unwrap();
+        una_media::record_imported_all(&mut tx, state, &batch)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    record().await;
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT original_name, kind::text, state::text FROM media ORDER BY original_name",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("chart.pdf".into(), "file".into(), "ready".into()),
+            ("harbour.jpg".into(), "image".into(), "processing".into()),
+            ("tide.mp4".into(), "video".into(), "processing".into()),
+        ]
+    );
+    let jobs = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT kind FROM jobs WHERE kind LIKE 'media.process_%' ORDER BY kind",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(jobs().await, ["media.process_image", "media.process_video"]);
+    let versions: Vec<String> = sqlx::query_scalar("SELECT xmin::text FROM media ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    record().await;
+    assert_eq!(jobs().await, ["media.process_image", "media.process_video"]);
+    let again: Vec<String> = sqlx::query_scalar("SELECT xmin::text FROM media ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(again, versions);
+}

@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"id: Id\", c.direct_low AS \"low!\", c.direct_high AS \"high!\"\n           FROM conversations c JOIN UNNEST($1::bigint[], $2::bigint[]) AS u (low, high)\n             ON c.direct_low = u.low AND c.direct_high = u.high\n           WHERE c.kind = 'direct'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "low!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "direct_low"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "high!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "direct_high"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "6deddd3a7e7d740e863d48a291e8c9a0e5e6ef04090b2a0f753bfe70a434b154"
+}

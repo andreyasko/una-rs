@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members m SET\n                 muted = u.muted, starred = u.starred,\n                 hidden_at = CASE WHEN u.hidden THEN COALESCE(m.hidden_at, now()) END,\n                 left_at = CASE WHEN u.gone THEN COALESCE(m.left_at, now()) END,\n                 role = CASE WHEN u.gone THEN 'member' ELSE m.role END\n             FROM UNNEST($1::bigint[], $2::bigint[], $3::bool[], $4::bool[], $5::bool[], $6::bool[],\n                         $7::bool[], $8::bool[], $9::bool[], $10::bool[])\n                 AS u (c, p, muted, starred, hidden, gone, was_muted, was_starred, was_hidden, was_gone)\n             WHERE m.conversation_id = u.c AND m.profile_id = u.p\n               AND (m.muted, m.starred, m.hidden_at IS NOT NULL, m.left_at IS NOT NULL)\n                   = (u.was_muted, u.was_starred, u.was_hidden, u.was_gone)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "BoolArray",
+        "BoolArray",
+        "BoolArray",
+        "BoolArray",
+        "BoolArray",
+        "BoolArray",
+        "BoolArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7202ac64ac86be7d817f876535f63f94cd47ed7efd861bf16a0288f8c760305a"
+}

@@ -346,6 +346,16 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
             .profile_accounts
             .insert(int(&row, "id"), int(&row, "account_id"));
     }
+    // Events are items here, but UNA's are profiles too, which follows,
+    // bans and content in their context name.
+    for row in sqlx::query("SELECT id, content_id FROM sys_profiles WHERE type = 'bx_events'")
+        .fetch_all(&import.source)
+        .await?
+    {
+        import
+            .event_profiles
+            .insert(int(&row, "id"), int(&row, "content_id"));
+    }
     for row in sqlx::query(
         "SELECT p.id, d.allow_view_to FROM sys_profiles p JOIN bx_groups_data d ON d.id = p.content_id
          WHERE p.type = 'bx_groups'",

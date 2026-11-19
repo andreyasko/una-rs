@@ -735,6 +735,90 @@ pub async fn record_imported(
     .await
 }
 
+/// Writes the rows of several files stored with [`store_imported`] and
+/// queues their processing, in the importer's transaction: one statement
+/// for the rows and one for the jobs, however many files. A file whose row
+/// exists already is left as it is, and isn't processed again.
+pub async fn record_imported_all(
+    conn: &mut PgConnection,
+    state: &AppState,
+    files: &[(ImportedFile<'_>, &ImportedObject)],
+) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<i64> = files.iter().map(|(f, _)| f.id.get()).collect();
+    let accounts: Vec<i64> = files.iter().map(|(f, _)| f.account_id.get()).collect();
+    let owners: Vec<i64> = files.iter().map(|(f, _)| f.owner_id.get()).collect();
+    let kinds: Vec<MediaKind> = files.iter().map(|(_, o)| o.kind).collect();
+    let mimes: Vec<String> = files.iter().map(|(_, o)| o.mime.to_owned()).collect();
+    let sizes: Vec<i64> = files.iter().map(|(_, o)| o.size).collect();
+    let names: Vec<String> = files
+        .iter()
+        .map(|(f, _)| file_name(f.original_name))
+        .collect();
+    let keys: Vec<String> = files.iter().map(|(_, o)| o.key.clone()).collect();
+    let states: Vec<MediaState> = files
+        .iter()
+        .map(|(_, o)| {
+            if matches!(o.kind, MediaKind::Image | MediaKind::Video) {
+                MediaState::Processing
+            } else {
+                MediaState::Ready
+            }
+        })
+        .collect();
+    let contents: Vec<Option<i64>> = files
+        .iter()
+        .map(|(f, _)| f.content_id.map(Id::get))
+        .collect();
+    let positions: Vec<i16> = files.iter().map(|(f, _)| f.position).collect();
+    let created: Vec<Option<chrono::DateTime<Utc>>> =
+        files.iter().map(|(f, _)| f.created_at).collect();
+    let written: std::collections::HashSet<Id> = sqlx::query_scalar!(
+        r#"INSERT INTO media (id, account_id, owner_id, kind, mime, size, original_name, storage_key, state,
+                            content_id, position, created_at)
+         SELECT u.id, u.account, u.owner, u.kind, u.mime, u.size, u.name, u.key, u.state, u.content,
+                u.position, COALESCE(u.created, now())
+         FROM UNNEST($1::bigint[], $2::bigint[], $3::bigint[], $4::media_kind[], $5::text[], $6::bigint[],
+                     $7::text[], $8::text[], $9::media_state[], $10::bigint[], $11::smallint[],
+                     $12::timestamptz[])
+             AS u (id, account, owner, kind, mime, size, name, key, state, content, position, created)
+         ON CONFLICT (id) DO NOTHING
+         RETURNING id AS "id: Id""#,
+        &ids,
+        &accounts,
+        &owners,
+        &kinds as &[MediaKind],
+        &mimes,
+        &sizes,
+        &names,
+        &keys,
+        &states as &[MediaState],
+        &contents as &[Option<i64>],
+        &positions,
+        &created as &[Option<chrono::DateTime<Utc>>],
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let mut jobs = Vec::new();
+    for (file, object) in files.iter().filter(|(f, _)| written.contains(&f.id)) {
+        match object.kind {
+            MediaKind::Image => jobs.push(una_kernel::Enqueue::new(&process::ProcessImage {
+                media_id: file.id,
+            })?),
+            MediaKind::Video => jobs.push(una_kernel::Enqueue::new(&video::ProcessVideo {
+                media_id: file.id,
+            })?),
+            MediaKind::Audio | MediaKind::File => {}
+        }
+    }
+    una_kernel::Enqueue::send_all(jobs, conn, state.ids()).await?;
+    Ok(())
+}
+
 /// A file's name as an imported file's row keeps it.
 pub fn imported_name(name: &str) -> String {
     file_name(name)

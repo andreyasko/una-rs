@@ -1,6 +1,6 @@
-//! Timeline activities: one `posted` per imported post and discussion,
-//! UNA's own timeline posts, and reposts. Events of modules una-rs doesn't
-//! have are counted, not imported.
+//! Timeline activities: one `posted` per imported post, discussion, photo,
+//! video, file, album and event, UNA's own timeline posts, and reposts.
+//! Events of modules una-rs doesn't have are counted, not imported.
 //!
 //! A timeline post brings its photos, videos and files (see
 //! `attachments`), and one that is only those, or only a poll, is a post
@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use una_content::html::sanitize;
 use una_content::{ContentState, Moderation};
 use una_core::Id;
+use una_identity::FieldAudience;
 use una_kernel::publish;
 use una_timeline::TimelineSettings;
 use una_timeline::events::ActivityCreated;
@@ -58,6 +59,9 @@ struct Extras {
     polls: HashSet<i64>,
     /// The posts someone deleted in una-rs.
     deleted: HashSet<Id>,
+    /// Who may see each timeline the batch's posts are on, by the owner's
+    /// legacy profile id.
+    owners: HashMap<i64, FieldAudience>,
 }
 
 /// What the timeline posts among `rows` refer to, and what una-rs holds of
@@ -94,11 +98,27 @@ async fn post_extras(
             Err(e) => return Err(e.into()),
         }
     }
+    let owners: HashMap<Id, i64> = posts
+        .iter()
+        .map(|r| int(r, "owner_id"))
+        .filter_map(|owner| Some((import.id(Entity::Profile, owner)?, owner)))
+        .collect();
+    let ids: Vec<i64> = owners.keys().map(|id| id.get()).collect();
+    let owners = sqlx::query!(
+        r#"SELECT id AS "id: Id", visible_to AS "visible_to: FieldAudience" FROM profiles WHERE id = ANY($1)"#,
+        &ids,
+    )
+    .fetch_all(import.state.db().rw())
+    .await?
+    .into_iter()
+    .filter_map(|r| Some((*owners.get(&r.id)?, r.visible_to)))
+    .collect();
     Ok(Extras {
         refs,
         held,
         polls,
         deleted,
+        owners,
     })
 }
 
@@ -114,7 +134,7 @@ pub(crate) async fn activities(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut marks: HashMap<(String, i64), Marks> = HashMap::new();
     for row in sqlx::query(
         "SELECT type, object_id, pinned, sticked, promoted FROM bx_timeline_events
-         WHERE type IN ('bx_posts', 'bx_forum', 'bx_photos', 'bx_videos', 'bx_files', 'bx_albums')
+         WHERE type IN ('bx_posts', 'bx_forum', 'bx_photos', 'bx_videos', 'bx_files', 'bx_albums', 'bx_events')
            AND action = 'added' AND (pinned > 0 OR sticked > 0 OR promoted > 0)",
     )
     .fetch_all(&import.source)
@@ -136,6 +156,7 @@ pub(crate) async fn activities(import: &mut Import<'_>) -> anyhow::Result<()> {
         (Entity::Video, "bx_videos", Entity::VideoActivity),
         (Entity::File, "bx_files", Entity::FileActivity),
         (Entity::Album, "bx_albums", Entity::AlbumActivity),
+        (Entity::Event, "bx_events", Entity::EventActivity),
     ] {
         let items = import.legacy_ids(source);
         for chunk in items.chunks(BATCH as usize) {
@@ -214,7 +235,8 @@ async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
                 POST => feed_post(import, row, &mut extras).await?,
                 REPOST => repost(import, row).await?,
                 // These items came with their own rows.
-                "bx_posts" | "bx_forum" | "bx_photos" | "bx_videos" | "bx_files" | "bx_albums" => {}
+                "bx_posts" | "bx_forum" | "bx_photos" | "bx_videos" | "bx_files" | "bx_albums"
+                | "bx_events" => {}
                 other => {
                     *import
                         .report
@@ -358,13 +380,18 @@ async fn feed_post(
     let author = int(row, "object_id");
     let owner = int(row, "owner_id");
     let mut privacy = text(row, "object_privacy_view");
-    // Written on a group's timeline: it belongs to the group.
-    if import.groups.contains_key(&owner) && !privacy.starts_with('-') {
+    // Written on a group's timeline: it belongs to the group. One on an
+    // event's is in the event's context, which no item holds: its
+    // author's alone (`placement`).
+    let context_owner =
+        import.groups.contains_key(&owner) || import.event_profiles.contains_key(&owner);
+    if context_owner && !privacy.starts_with('-') {
         privacy = format!("-{owner}");
     } else if owner != author && owner > 0 && !privacy.starts_with('-') {
         import.report.note(name, "other_timeline_moved_to_author");
     }
-    let Some((author_id, _, context, audience)) = placement(import, name, author, &privacy) else {
+    let Some((author_id, _, context, mut audience)) = placement(import, name, author, &privacy)
+    else {
         extras.refs.keep(import, legacy, id);
         extras.refs.skip_item(import, legacy, "no_item");
         return Ok(());
@@ -380,6 +407,20 @@ async fn feed_post(
     if body.text.is_empty() && !has_files && !has_poll {
         import.report.skip(name, "empty");
         return Ok(());
+    }
+    // On a person's or an organization's timeline, UNA shows it only to
+    // whoever may see that profile.
+    if owner > 0 && !context_owner && context.is_none() {
+        let visible = extras
+            .owners
+            .get(&owner)
+            .copied()
+            .unwrap_or(FieldAudience::Private);
+        let narrowed = map::under_owner(audience, visible, owner == author.abs());
+        if narrowed != audience {
+            import.report.note(name, "owner_profile_narrowed");
+            audience = narrowed;
+        }
     }
     let (state, _) = map::content_state(&text(row, "status"), at, import.now);
     let moderation = map::moderation(&text(row, "status_admin"));
@@ -505,6 +546,7 @@ async fn repost(import: &mut Import<'_>, row: &sqlx::mysql::MySqlRow) -> anyhow:
     let object = match kind.as_str() {
         "bx_posts" => import.id(Entity::Post, original),
         "bx_forum" => import.id(Entity::Discussion, original),
+        "bx_events" => import.id(Entity::Event, original),
         POST => import.id(Entity::FeedPost, original),
         _ => None,
     };

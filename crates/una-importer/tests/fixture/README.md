@@ -1,6 +1,6 @@
 # UNA fixture for the importer tests
 
-A small UNA MariaDB database for `tests/import.rs`: `schema.sql` has the tables the importer reads, `seed.sql` has synthetic rows (invented people, text and files, nothing from a real site) for every kind of row it imports, plus some it should skip and explain, and `storage/` has the files of its photos, files and album media, and of its profiles, posts, discussions and timeline posts.
+A small UNA MariaDB database for `tests/import.rs`: `schema.sql` has the tables the importer reads, `seed.sql` has synthetic rows (invented people, text and files, nothing from a real site) for every kind of row it imports, plus some it should skip and explain, and `storage/` has the files of its photos, files and album media, of its profiles, posts, discussions and timeline posts, and of its events and messages.
 
 Load it into the compose file's MariaDB (`docker compose up -d --wait`) and point the tests at it. Loading again starts it over.
 
@@ -90,3 +90,45 @@ Organizations 11 and 12 are Brook's and exist for this alone; their privacy also
 The fixture's mute is between people the tests don't sign in as (Dana and Cyrus), so that the other tests' feeds and lists stay as they were; the tests add bans and mutes of Ada, Brook and Cyrus to a copy.
 
 The tests change a copy of the fixture for what it can't hold at once: a member's own picture and edited post, new files and dropped ones in UNA, a run without the directory or with a wrong one, a file that turns up later, a lower limit of attachments, paths out of the storage, a file over the upload size, two files that would get one id, the state an aborted run or an earlier version left, and timeline posts of a poll or a link alone.
+
+## Events
+
+`bx_events_data` 11 to 15, whose profiles are `sys_profiles` 13 to 17 (type `bx_events`). Ids start at 11 so that the rows that stood for a module una-rs didn't have (timeline event 14 and repost 13 of event 1, comment 1 of comment system 9) still have no target.
+
+| Event | What it is | Imported as |
+|---|---|---|
+| 11 Harbour clean-up | Ada's, public, cover and picture in `bx_events_pics`, a place in `bx_events_meta_locations`, a weekly repeat, Ada, Brook and Cyrus fans, Brook's comment, its timeline event (23) | an event with its cover, the picture as an attachment, three going; the repeat counted (`event_repeats`) |
+| 12 Bakers' supper | Brook's, members, approves who joins: Dana asked (`mutual` 0); no zone; its place only in the serialized `location`; Brook its administrator | members only, UTC, `Porthleven, GB`, Brook going; Dana `pending_in_una`; the role counted (`event_roles`) |
+| 13 Lighthouse keepers | Ada's, closed (`c`), Ada and Brook fans | Ada's alone (`closed_made_private`) |
+| 14 Saturday walk | Ada's, in the public group (`-8`) | the group's, public |
+| 15 Ghost meeting | Ghost's | `no_author`; Ghost's fan row too |
+
+Timeline post 24 is Brook's on the clean-up's timeline (`owner_id` 13), for anyone: his alone here (`event_context_made_private`). Timeline post 25 is Cyrus's on Brook's timeline, for anyone, and Brook's profile is for his friends: Cyrus's alone here (`owner_profile_narrowed`).
+
+Marks on events, a follow of an event's profile and a post in an event's context are added by the tests to a copy.
+
+## Private messages
+
+Messenger (`bx_messenger_*`):
+
+| Talk | What it is | Imported as |
+|---|---|---|
+| 1 | the site's set of members (type 3) | `other_talk` |
+| 2 | Ada and Brook, private, two | direct. Brook replies to Ada (jot 2), deletes one (4, in UNA's trash with its text), Ada edits one (5); a call (12) is left out. Brook muted it; he hasn't read Ada's last (`bx_messenger_unread_jots`) |
+| 3 Pier crew | Ada's, with Brook and Cyrus (`participants` lists only them: the author is always one) | a group, Ada the owner and its star. Jot 6 has a photo (`bx_messenger_files`); Eli wrote 9 and isn't in it any more; a GIF (13) and Ghost's (14) are left out. Ada hasn't read from 7 on, Brook from 6 on |
+| 4 | a page's (type 1) | `public_talk`, with its jot |
+| 5 | a thread of jot 6, Ada and Cyrus | a group of its own |
+| 6 | a group's (type 4) | `context_talk` |
+
+A reaction (`bx_messenger_jot_reactions`) and a saved jot are counted.
+
+Conversations (`bx_convos_*`):
+
+| Conversation | What it is | Imported as |
+|---|---|---|
+| 1 | Brook's to Ada and Cyrus, two replies and a third a moderator holds back (`sys_cmts_ids`, system 10); Ada never opened it, Cyrus has it in the trash | a group; the held reply `held_in_una`; hidden for Cyrus |
+| 2 | Ada's to Cyrus, with a file (her ghost of `bx_convos_files`) | direct, the file on its first message |
+| 3 | Ada's draft, which she edited: Brook has a row in her folder, drafts | `draft` |
+| 4 | Ada's to Dana, who deleted it | Ada's alone |
+
+The tests give Cyrus Ada's password in a copy to sign in as him, and take members out, add messages and remove what UNA removes there.

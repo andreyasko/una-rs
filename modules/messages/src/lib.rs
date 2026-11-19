@@ -43,6 +43,7 @@ use una_kernel::{
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
+pub use messages::{MAX_MEDIA, imported_body};
 pub use view::{
     Conversation, ConversationKind, ConversationLastMessage, ConversationRole, ConversationViewer,
     Message, MessageReply, MessageViewer,

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM event_attendees m USING UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (a, b, at)\n             WHERE m.event_id = u.a AND m.profile_id = u.b AND m.status = 'going'\n               AND m.created_at = 'epoch'::timestamptz + u.at * interval '1 microsecond'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "296098608e4ee53b5de6c826379003f0638bbb2d9b15b187c6d60f766d4f72d5"
+}

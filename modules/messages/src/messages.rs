@@ -21,7 +21,7 @@ use crate::view::{self, ConversationKind, Message, MessageRow};
 use crate::{MessagesSettings, kinds, permissions};
 
 /// Uploads one message may carry.
-const MAX_MEDIA: usize = 10;
+pub const MAX_MEDIA: usize = 10;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -69,6 +69,22 @@ fn body(settings: &MessagesSettings, text: Option<&str>) -> Result<(String, Stri
         return Ok((String::new(), String::new()));
     }
     Ok((rich.html, rich.text))
+}
+
+/// A message another site's members sent, as `sendMessage` makes one:
+/// plain text as paragraphs, rich text sanitized; its HTML and its words,
+/// both empty when blank. Not held to `max_length`: what was sent there
+/// stays whole.
+pub fn imported_body(text: &str) -> (String, String) {
+    let text = text.trim();
+    if text.is_empty() {
+        return (String::new(), String::new());
+    }
+    let rich = sanitize(&to_html(text));
+    if rich.text.trim().is_empty() {
+        return (String::new(), String::new());
+    }
+    (rich.html, rich.text)
 }
 
 /// The text and uploads, checked; `None` when there's neither.

@@ -372,7 +372,8 @@ INSERT INTO bx_timeline_events (id, owner_id, `system`, type, action, object_id,
   (11, 3, 0, 'timeline_common_repost', '', 3, 3, '3', 'a:4:{s:4:"type";s:8:"bx_posts";s:6:"action";s:5:"added";s:9:"object_id";i:1;s:5:"rdata";b:0;}', '', '', 1750470000, 1750470000, 1750470000, 'active', 'active', 0, 0, 0),
   (12, 2, 0, 'timeline_common_repost', '', 2, 2, '3', 'a:4:{s:4:"type";s:20:"timeline_common_post";s:6:"action";s:0:"";s:9:"object_id";i:4;s:5:"rdata";b:0;}', '', '', 1750480000, 1750480000, 1750480000, 'active', 'active', 0, 0, 0),
   (13, 1, 0, 'timeline_common_repost', '', 1, 1, '3', 'a:4:{s:4:"type";s:9:"bx_events";s:6:"action";s:5:"added";s:9:"object_id";i:1;s:5:"rdata";b:0;}', '', '', 1750490000, 1750490000, 1750490000, 'active', 'active', 0, 0, 0),
-  -- Events of modules una-rs doesn't have: counted, not imported.
+  -- Events of modules una-rs doesn't have: counted, not imported. The
+  -- first is of an event the fixture doesn't have: no item's.
   (14, 1, 1, 'bx_events', 'added', 1, 1, '3', 'a:0:{}', '', '', 1750500000, 1750500000, 1750500000, 'active', 'active', 0, 0, 0),
   (15, 1, 1, 'sys_profiles_friends', 'connection_added', 2, 1, '3', 'a:0:{}', '', '', 1750003500, 1750003500, 1750003500, 'active', 'active', 0, 0, 0),
   (16, 1, 1, 'bx_photos', 'added', 1, 1, '3', 'a:0:{}', '', '', 1750300000, 1750300000, 1750300000, 'active', 'active', 0, 0, 0),
@@ -1098,7 +1099,8 @@ INSERT INTO bx_timeline_comments (cmt_id, cmt_parent_id, cmt_object_id, cmt_auth
 UPDATE bx_timeline_events SET views = 31 WHERE id = 4;
 
 -- UNA's comment systems, and its ids of comments across them, which the
--- marks on comments name. System 9 is a module una-rs doesn't have.
+-- marks on comments name. System 9 is events': its comment 1 is on an
+-- event the fixture doesn't have, and stays without a target.
 -- Timeline comment 3 waits for a moderator.
 INSERT INTO sys_objects_cmts (ID, Name, Module, `Table`) VALUES
   (1, 'bx_posts', 'bx_posts', 'bx_posts_cmts'),
@@ -1222,3 +1224,166 @@ INSERT INTO sys_cmts_reports_track (id, object_id, author_id, type, text, date, 
 -- A picture in a comment: una-rs's comments hold none, so it is counted.
 INSERT INTO sys_cmts_images2entries (id, system_id, cmt_id, image_id) VALUES
   (1, 3, 1, 1);
+
+-- Events. UNA's are profiles too (13 to 16 here); una-rs's are items.
+--   11: Ada's harbour clean-up, public, with a cover, a picture, a place,
+--       a repeat (counted) and Brook and Cyrus going;
+--   12: Brook's supper for members, which approves who joins: Dana asked
+--       and wasn't let in yet; no zone, so UTC;
+--   13: Ada's closed event, for her and Brook alone in UNA: private here;
+--   14: Ada's walk in the public group;
+--   15: by Ghost, who wasn't imported.
+INSERT INTO sys_profiles (id, account_id, type, content_id, status) VALUES
+  (13, 1, 'bx_events', 11, 'active'),
+  (14, 2, 'bx_events', 12, 'active'),
+  (15, 1, 'bx_events', 13, 'active'),
+  (16, 1, 'bx_events', 14, 'active'),
+  (17, 6, 'bx_events', 15, 'active');
+
+INSERT INTO bx_events_data (id, author, added, changed, published, picture, cover, event_name, event_desc, date_start, date_end, timezone, location, join_confirmation, allow_view_to, views) VALUES
+  (11, 1, 1751300000, 1751300000, 1751300000, 2, 1, 'Harbour clean-up', '<p>Bring <b>gloves</b>; we start at the slipway.</p>', 1800000000, 1800007200, 'Europe/London', '', 0, '3', 12),
+  (12, 2, 1751310000, 1751310000, 1751310000, 0, 0, 'Bakers'' supper', 'Soup and the last loaves.', 1800100000, 1800100000, '', 'a:2:{s:13:"location_city";s:10:"Porthleven";s:16:"location_country";s:2:"GB";}', 1, '4', 0),
+  (13, 1, 1751320000, 1751320000, 1751320000, 0, 0, 'Lighthouse keepers', 'Closed to its fans.', 1800200000, 1800203600, 'Europe/London', '', 0, 'c', 0),
+  (14, 1, 1751330000, 1751330000, 1751330000, 0, 0, 'Saturday walk', 'With the walkers.', 1800300000, 1800310000, 'Europe/London', '', 0, '-8', 0),
+  (15, 6, 1751340000, 1751340000, 1751340000, 0, 0, 'Ghost meeting', '', 1800400000, 1800400000, 'UTC', '', 0, '3', 0);
+
+INSERT INTO bx_events_meta_locations (object_id, country, state, city, zip, street, street_number) VALUES
+  (11, 'GB', '', 'Porthleven', 'TR13', 'Harbour Road', '2');
+
+INSERT INTO bx_events_intervals (interval_id, event_id, repeat_year, repeat_month, repeat_week_of_month, repeat_day_of_month, repeat_day_of_week, repeat_stop) VALUES
+  (1000, 11, 0, 0, 0, 0, 6, 0);
+
+-- Fans: a row each way once a member is in; one row, not mutual, while
+-- they ask. Brook is an administrator of his supper (counted).
+INSERT INTO bx_events_fans (id, initiator, content, mutual, added) VALUES
+  (1, 1, 13, 1, 1751300000),
+  (2, 13, 1, 1, 1751300000),
+  (3, 2, 13, 1, 1751301000),
+  (4, 13, 2, 1, 1751301000),
+  (5, 3, 13, 1, 1751302000),
+  (6, 13, 3, 1, 1751302000),
+  (7, 2, 14, 1, 1751310000),
+  (8, 14, 2, 1, 1751310000),
+  (9, 4, 14, 0, 1751311000),
+  (10, 1, 15, 1, 1751320000),
+  (11, 15, 1, 1, 1751320000),
+  (12, 2, 15, 1, 1751321000),
+  (13, 15, 2, 1, 1751321000),
+  -- Skipped: Ghost isn't imported.
+  (14, 6, 13, 1, 1751303000),
+  (15, 13, 6, 1, 1751303000);
+
+INSERT INTO bx_events_admins (id, group_profile_id, fan_id, role, added) VALUES
+  (1, 14, 2, 1, 1751310000);
+
+INSERT INTO bx_events_pics (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'eventpic0001', 'a/b/cleanup-cover.png', 'slipway.png', 'image/png', 'png', 90, '12x12', 1751300010, 1751300010, 0),
+  (2, 1, 'eventpic0002', 'a/b/cleanup-picture.png', 'gloves.png', 'image/png', 'png', 90, '12x12', 1751300020, 1751300020, 0);
+
+INSERT INTO bx_events_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+  (2, 0, 11, 2, 0, 'I will bring bin bags.', 1751305000);
+
+INSERT INTO bx_timeline_events (id, owner_id, `system`, type, action, object_id, object_owner_id, object_privacy_view, content, title, description, date, published, reacted, status, status_admin, pinned, sticked, promoted) VALUES
+  (23, 1, 1, 'bx_events', 'added', 11, 1, '3', 'a:0:{}', '', '', 1751300000, 1751300000, 1751300000, 'active', 'active', 0, 0, 0),
+  -- Brook's post on the clean-up's timeline, for anyone: UNA shows it to
+  -- whoever may see the event, and here it is his alone.
+  (24, 13, 0, 'timeline_common_post', '', 2, 2, '3', 'a:1:{s:4:"text";s:23:"Meet at the slipway, 9.";}', 'Meet at the slipway, 9.', '', 1751301000, 1751301000, 1751301000, 'active', 'active', 0, 0, 0),
+  -- Cyrus's on Brook's timeline, for anyone: Brook's profile is for his
+  -- friends, so UNA shows it to them alone; here it is Cyrus's alone.
+  (25, 2, 0, 'timeline_common_post', '', 3, 3, '3', 'a:1:{s:4:"text";s:17:"Best loaf in town";}', 'Best loaf in town', '', 1751302000, 1751302000, 1751302000, 'active', 'active', 0, 0, 0);
+
+-- Messenger. Talk 1 is the site's own (a set), 4 a page's and 6 a
+-- group's: none has a list of who reads it. Talk 2 is Ada and Brook's,
+-- direct; 3 is Ada's "Pier crew" with Brook and Cyrus; 5 a thread of jot 6,
+-- for Ada and Cyrus.
+INSERT INTO bx_messenger_lots (id, title, url, type, created, updated, author, participants, class, parent_jot, hash) VALUES
+  (1, '_bx_messenger_lots_class_my_members', '', 3, 1751400000, 1751400000, 0, '', 'members', 0, 'aaaaaaaaaa'),
+  (2, '', '', 2, 1751500000, 1751500600, 1, '1,2', 'custom', 0, 'bbbbbbbbbb'),
+  (3, 'Pier crew', '', 2, 1751510000, 1751510300, 1, '2,3', 'custom', 0, 'cccccccccc'),
+  (4, 'Front page', 'i=index', 1, 1751520000, 1751520000, 1, '1,3', 'custom', 0, 'dddddddddd'),
+  (5, '', '', 2, 1751515000, 1751515000, 1, '1,3', 'custom', 6, 'eeeeeeeeee'),
+  (6, 'Walkers', 'i=view-group-profile&id=1', 4, 1751530000, 1751530000, 1, '1,3', 'custom', 0, 'ffffffffff');
+
+-- Jots. In talk 2: Brook replies to Ada, deletes one (UNA's trash keeps
+-- its text) and Ada edits one; a call and a GIF have nothing una-rs shows.
+-- In talk 3: Ada's has a photo; Eli wrote before he left; Ghost isn't
+-- imported.
+INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id, attachment_type, attachment, last_edit, edit_by, trash, vc, reply) VALUES
+  (1, 2, 'Coffee at the pier?', 1751500100, 1, '', '', 0, 0, 0, 0, 0),
+  (2, 2, 'Yes, at <b>nine</b>.<br/>I''ll be early.', 1751500200, 2, '', '', 0, 0, 0, 0, 1),
+  (3, 2, 'See you there', 1751500300, 1, '', '', 0, 0, 0, 0, 0),
+  (4, 2, 'Wrong chat, sorry', 1751500400, 2, '', '', 1751500450, 2, 1, 0, 0),
+  (5, 2, 'Bring the tide table', 1751500500, 1, '', '', 1751500600, 1, 0, 0, 0),
+  (6, 3, 'Crew meeting on Friday', 1751510000, 1, '', 'a:1:{s:5:"files";a:1:{i:0;s:8:"rope.png";}}', 0, 0, 0, 0, 0),
+  (7, 3, 'I''ll bring rope', 1751510100, 3, '', '', 0, 0, 0, 0, 0),
+  (8, 3, 'Me too', 1751510200, 2, '', '', 0, 0, 0, 0, 0),
+  (9, 3, 'Count me out after this one', 1751510050, 5, '', '', 0, 0, 0, 0, 0),
+  (10, 4, 'Hello, everyone', 1751520100, 1, '', '', 0, 0, 0, 0, 0),
+  (11, 5, 'Which rope?', 1751515100, 3, '', '', 0, 0, 0, 0, 0),
+  (12, 2, '', 1751500700, 1, '', '', 0, 0, 0, 1, 0),
+  (13, 3, '', 1751510250, 1, '', 'a:1:{s:5:"giphy";s:6:"abc123";}', 0, 0, 0, 0, 0),
+  (14, 3, 'Boo', 1751510260, 6, '', '', 0, 0, 0, 0, 0);
+
+INSERT INTO bx_messenger_files (id, profile_id, jot_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 6, 'jotfile0001', 'a/b/rope.png', 'rope.png', 'image/png', 'png', 90, '12x12', 1751510000, 1751510000, 1);
+
+-- Brook muted talk 2; Ada starred talk 3.
+INSERT INTO bx_messenger_users_info (lot_id, user_id, params, star) VALUES
+  (2, 2, 'a:1:{s:12:"notification";i:1;}', 0),
+  (3, 1, '', 1);
+
+-- Unread: Brook hasn't read Ada's last in talk 2; in talk 3 Ada hasn't
+-- read from jot 7 on, Brook from jot 6. No row: read to the end.
+INSERT INTO bx_messenger_unread_jots (id, lot_id, first_jot_id, unread_count, user_id) VALUES
+  (1, 2, 5, 1, 2),
+  (2, 3, 7, 2, 1),
+  (3, 3, 6, 3, 2);
+
+INSERT INTO bx_messenger_jot_reactions (id, jot_id, native, emoji_id, user_id, added) VALUES
+  (1, 1, '👍', '+1', 2, 1751500150);
+
+INSERT INTO bx_messenger_saved_jots (jot_id, profile_id) VALUES
+  (6, 2);
+
+-- Conversations. 1: Brook's to Ada and Cyrus, who has it in the trash;
+-- 2: Ada's to Cyrus, direct, with a file; 3: Ada's draft; 4: Ada's to
+-- Dana, who deleted it. Brook's reply 3 waits for a moderator.
+INSERT INTO bx_convos_conversations (id, author, added, changed, text, comments, last_reply_timestamp, last_reply_profile_id) VALUES
+  (1, 2, 1751600000, 1751600000, '<p>Supper menu?</p>', 2, 1751600200, 2),
+  (2, 1, 1751610000, 1751610000, 'Map for Sunday attached.', 0, 1751610000, 1),
+  (3, 1, 1751620000, 1751620000, 'Not sent yet', 0, 1751620000, 1),
+  (4, 1, 1751630000, 1751630000, 'Are you coming?', 0, 1751630000, 1);
+
+INSERT INTO bx_convos_conv2folder (id, conv_id, folder_id, collaborator, read_comments) VALUES
+  (1, 1, 1, 2, 0),
+  (2, 1, 1, 1, -1),
+  (3, 1, 4, 3, 1),
+  (4, 2, 1, 1, 0),
+  (5, 2, 1, 3, 0),
+  (6, 3, 2, 1, 0),
+  (7, 4, 1, 1, 0),
+  -- Ada edited her draft: its recipient got a row in her folder, drafts,
+  -- and never saw it.
+  (8, 3, 2, 2, -1);
+
+INSERT INTO bx_convos_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+  (1, 0, 1, 1, 0, 'Soup, please.', 1751600100),
+  (2, 0, 1, 2, 0, 'Bread too.', 1751600200),
+  (3, 0, 1, 2, 0, 'And cake?', 1751600300);
+
+INSERT INTO bx_convos_files (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+  (1, 1, 'convofile0001', 'a/b/sunday-map.png', 'sunday-map.png', 'image/png', 'png', 90, '12x12', 1751610000, 1751610000, 0);
+
+INSERT INTO sys_storage_ghosts (id, profile_id, object, content_id, created, `order`) VALUES
+  (1, 1, 'bx_convos_files', 2, 1751610000, 0);
+
+INSERT INTO sys_objects_cmts (ID, Name, Module, `Table`) VALUES
+  (10, 'bx_convos', 'bx_convos', 'bx_convos_cmts');
+
+INSERT INTO sys_cmts_ids (id, system_id, cmt_id, author_id, status_admin) VALUES
+  (8, 10, 3, 2, 'pending');
+
+INSERT INTO sys_objects_storage (object, engine, params, token_life, cache_control, levels, table_files, ext_mode, ext_allow, ext_deny, quota_size, current_size, quota_number, current_number, max_file_size, ts) VALUES
+  ('bx_events_pics', 'Local', '', 360, 2592000, 3, 'bx_events_pics', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_messenger_files', 'Local', '', 360, 2592000, 3, 'bx_messenger_files', 'deny-allow', '', '', 0, 0, 0, 0, 0, 0),
+  ('bx_convos_files', 'Local', '', 360, 2592000, 3, 'bx_convos_files', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0);

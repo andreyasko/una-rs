@@ -25,6 +25,7 @@ is a fix or a deliberate simplification, not an omission.
 | Selected friends, relations, custom privacy | supported | not yet; imported items with them are private to their author |
 | Group content after closing a group | kept its old audience | narrowed to members at once |
 | Anonymous posts | author visible in some feeds and APIs | never shown, never on the author's timeline, never sent to followers |
+| A timeline post on a profile's timeline | shown only to whoever may see that profile too (`BxTimelineModule::isAllowedView`) | imported never wider than the profile is here: for members on a profile for members; for the author's own friends or followers on their own profile for them; the author's alone on someone else's profile for friends or followers, or one for its owner alone (`owner_profile_narrowed`) |
 
 ## Features
 
@@ -71,12 +72,16 @@ points at UNA's storage directory, and so do profiles (picture and cover),
 posts (cover and attachments), discussions and timeline posts
 (attachments). What members did to content and to each other comes too:
 comments, reactions and likes, votes, favorites, follows and friendships,
-groups' bans, mutes and open reports (see "Marks" below). Not imported: the pictures of comments and of
+groups' bans, mutes and open reports (see "Marks" below). Events come as
+items with their answers, and private messages of the messenger and of
+the conversations module as conversations (see "Events" and "Private
+messages" below). Not imported: the pictures of comments and of
 link previews, lists of favorites, star ratings, marks and comments on
 profiles, relations between members, who viewed what, notifications,
-events, messages, settings, pages and menus (the starting site stays),
-sessions, and every module una-rs doesn't have; the import report counts
-their timeline events, and what of the first six UNA has (`not imported`).
+settings, pages and menus (the starting site stays), sessions, and every
+module una-rs doesn't have; the import report counts their timeline
+events, and what of the first six UNA has, and of events and messages
+what has no place here (`not imported`).
 Content with a custom privacy list arrives private to its author.
 
 ### Marks
@@ -295,3 +300,181 @@ picture and cover have a lasting address (`/api/v1/images/{id}`) that asks
 for no sign-in, as UNA's are public files; a profile that isn't public
 doesn't name its cover to those it is closed to, and the address still
 answers whoever has it.
+
+The report's rows `event_cover`, `event_picture`, `message_file` and
+`convo_file` count the files of events and messages the same way.
+
+### Events
+
+UNA's event is a profile (`sys_profiles` of type `bx_events`, with its row
+in `bx_events_data`) that members join; una-rs's is an item, as a post is,
+that members answer. A site without the events module has none of these
+rows in its report.
+
+| In UNA | Read from | In una-rs |
+|---|---|---|
+| An event | `bx_events_data` | an event (`GET /events/{id}`): `event_name` as its title (`Untitled` when empty), `event_desc` sanitized, its summary taken from it |
+| Its times | `date_start`, `date_end` (UTC seconds), `timezone` | `starts_at`, `ends_at`, `timezone`: the instants UNA stored and shows, in its zone. UNA's form turns the time typed into UTC with the zone's offset at the moment of saving, not at the event's date (`BxEventsFormEntry::fixTimezone`), so an event saved in one half of the year for the other is an hour off what was typed; UNA shows that instant, and so does una-rs. UNA writes an end equal to the start when none was given: that is no end here. An empty zone is UTC, as UNA reads it; one that isn't a zone's name is UTC too (`timezone_made_utc`). An event without a start isn't brought (`no_date`) |
+| Its place | `bx_events_meta_locations`, else the serialized `location` column | `location`, in one line: street and number, city, state and zip, country |
+| Who sees it | `allow_view_to` | public, members, friends or the author alone, as content's; `-` and a group's profile id is the group's, with the group's audience. A closed event (`c`), whose card UNA shows to all and the rest to its fans, and a secret one (`s`), shown to its fans alone, are the author's alone here (`closed_made_private`, `secret_made_private`): una-rs has no audience of an event's answerers. Never wider |
+| Its state | `status`, `status_admin`, and the event profile's `sys_profiles.status` | as content's: `awaiting` with a later `published` is scheduled. A pending profile waits for a moderator (`profile_pending`), a suspended one is hidden (`profile_suspended`) |
+| Its cover and picture | `cover` and `picture`, files of `bx_events_pics` | the event's cover, and its first attachment; pictures UNA's editor put in the text follow it, as a post's do |
+| Its fans | `bx_events_fans`: a row each way once a member is in (`mutual`), one row while they ask | answers, `going` (report `event_rsvp`, read from the member's row, whose `content` is the event's profile). One who asked to join an event that approves its members and wasn't let in yet isn't going (`pending_in_una`); the other side's rows aren't read. UNA has no "maybe" |
+| Comments, likes, reactions, scores, favorites, reports | `bx_events_cmts`, `bx_events_votes_track`, `bx_events_reactions_track`, `bx_events_scores_track`, `bx_events_favorites_track`, `bx_events_reports_track` | as every item's (see "Marks") |
+| Its timeline event | `bx_timeline_events` of type `bx_events`, `added` | the event's `posted` activity; a repost of it is a repost |
+
+What has no place, counted in `not imported`: repeats (`event_repeats`,
+`bx_events_intervals`: an event comes as its first time), sessions
+(`event_sessions`), questionnaires (`event_questionnaires`), tickets
+(`event_tickets`), check-ins (`event_check_ins`), invitations
+(`event_invitations`), fans' roles (`event_roles`, `bx_events_admins`:
+an administrator answers like anyone, and the event is its author's to
+edit), moderators' notes on comments (`moderator_notes`) and lists of
+favorites. Reminders have no rows. UNA's `threshold` is a radius for
+checking in, not a capacity: imported events have none, and no online
+link, and aren't all-day.
+
+UNA's event is a profile, which other rows name as one. None of them
+widens or vanishes unsaid:
+
+- A follow of an event is counted `event_profile` (una-rs follows
+  profiles); so is any tie between people with an event for one side. A
+  ban by an event is a module's una-rs has no bans for
+  (`not_imported_module`).
+- Content posted in an event's context (`allow_view_to` of `-` and the
+  event's profile id), and a timeline post on an event's timeline
+  (`owner_id` the event's profile), is kept to its author
+  (`event_context_made_private`): an item holds no items, and nothing is
+  shown wider than UNA showed it.
+- A messenger talk of an event (type `events`) is counted
+  (`context_talk`), see below.
+
+Later runs:
+
+- An event follows UNA while it is as the importer wrote it: its
+  `updated_at` is UNA's `changed` the importer wrote, which `import_ids`
+  remembers. One edited, moderated or approved here keeps what was done
+  (`changed_in_una_rs`), but never stays wider than UNA has it: when UNA
+  narrows who sees it, hides it, holds it back for a moderator or rejects
+  it, or suspends its profile, that is applied (`narrowed_as_in_una`) and
+  its text and times stay the member's. UNA widening it again doesn't
+  widen it here. One deleted here stays deleted (`deleted_in_una_rs`). Events are read again when UNA changed them;
+  `--full` reads all of them and removes the importer's events UNA no
+  longer has.
+- Fans are read whole on every run, as bans are: one UNA lets in arrives,
+  one who leaves goes, on the next run of any kind, where the answer is
+  still as the importer wrote it (going, at UNA's date). An answer
+  withdrawn here stays withdrawn, and a `maybe` given here stays (UNA has
+  no `maybe`, so one is always the member's).
+- Answers announce nothing: the event's `going_count` follows the rows.
+
+### Private messages
+
+UNA has two modules for them, and a site may have either, both or
+neither: each is found by its tables, and one that isn't there has no row
+in the report. Both become una-rs's conversations (`modules/messages`).
+
+| In UNA | Read from | In una-rs |
+|---|---|---|
+| A messenger talk of type *private* | `bx_messenger_lots`, `type = 2` | a conversation (`talk`). A talk of two that isn't a thread is direct, unless the pair already has a direct conversation here (made here or from a conversation of the other module), which makes it a group of two (`direct_taken_made_group`). Any other is a group, its title the talk's (a title of UNA's own, a language key, is none), its author the owner |
+| A thread | a talk with `parent_jot` | a group of its own, with its own members: UNA copies the talk's participants into it once, and the lists part ways from then on |
+| Talks of a page, a group or an event, broadcasts, sets | `type` 1, 4 and 5, 6, 3 | not brought (`public_talk`, `context_talk`, `broadcast`, `other_talk`), with their messages (`no_conversation`): who reads them is whoever the page, group or event lets in, which no list says, and a conversation's members are a list |
+| Members | `participants` (a comma list), and the talk's author, who is always one | members. A profile that wasn't imported is left out (`member_not_imported`) |
+| Mute and star | `bx_messenger_users_info`: `params` (serialized, `notification` 1 is muted) and `star` | the member's mute and star |
+| Messages | `bx_messenger_jots` | messages (`jot`): `message` is HTML (Quill's, `<br/>` for lines), sanitized as a message sent here is; `reply` (or an older version's `reply` attachment) is what it replies to, in the same conversation; `last_edit` is the time of edit |
+| A message in UNA's trash | `trash = 1` (UNA keeps its text there) | deleted, at its `last_edit`: a tombstone without text or files, as a deletion here leaves |
+| Files | `bx_messenger_files` by `jot_id` (storage `bx_messenger_files`) | the message's uploads, ten at most (`over_limit`), each only if its message's author uploaded it (`other_member`). They hold no item: only the conversation's members see them, with the message, and their uploader |
+| A call, a GIF, a repost | `vc`, `attachment` (serialized: `giphy`, `repost`) | nothing here: a message that is nothing else is left out (`call`, `no_content`), and one with text is noted (`giphy_not_imported`, `repost_not_imported`) |
+| What a member hadn't read | `bx_messenger_unread_jots`: none is read to the end, one is unread from `first_jot_id` on | the member's read marker, so the unread count is UNA's. After a partial read UNA writes the jot just read there, so one more message may read as unread than UNA counted |
+| A conversation | `bx_convos_conversations` | a conversation (`convo`): direct when it has two collaborators (as above), else a group, its author the owner, without a title |
+| Its members | `bx_convos_conv2folder`: a row in any folder is one | members. A draft (its author's row in *drafts*, whoever else has a row: editing a draft gives its recipients rows in the author's folder, which they never see) isn't brought (`draft`). One who has it only in *spam* or *trash* has it hidden, as UNA leaves those out of its unread count; one who deleted it from the trash has no row and isn't a member |
+| Its messages | its `text`, by its author at `added`, and its comments `bx_convos_cmts` in order | messages (`convo_message`): the text first. A comment UNA's moderators held back or hid isn't brought (`held_in_una`): its members never saw it |
+| Its files | its author's ghosts of `bx_convos_files` | the first message's uploads. Pictures in comments aren't brought |
+| What a member had read | `read_comments`: `-1` none, else how many after the first | the read marker. UNA counts only the shown comments; one held back before others puts the marker one early |
+
+Exactly who UNA showed a conversation to, and never one more:
+
+- Members are UNA's list on every run, read whole. One who left or was
+  taken out in UNA after a run brought them, or deleted a conversation
+  there, has left it here on the next run of any kind: it goes from their
+  list and change stream (a tombstone), and its history with it, as
+  leaving does here. Someone UNA never listed is never a member, whatever
+  messages they wrote while they were one (theirs stay, as in UNA).
+- One who left or was removed here stays out whatever UNA says; one the
+  importer took out who is back in UNA's list comes back, as UNA shows
+  them the talk again.
+- Once someone wrote in a conversation here, UNA's changes of who is in it
+  stop applying to it, direct or group: whoever UNA adds isn't let in, and
+  whoever UNA takes out stays in, with what they wrote here
+  (`written_in_una_rs`). A message UNA gets later from someone who isn't a
+  member here isn't brought (`not_a_member_here`); a member's comes while
+  who is in it here is still UNA's list. Once the two lists part (UNA
+  added or took someone out, or someone left here), none of UNA's later
+  messages is brought (`diverged_in_una_rs`): they were written for UNA's
+  list, and one UNA took out would read them here. Members
+  read a conversation's whole history, so following UNA would show what was
+  written here to someone nobody here let in, and taking a member out would
+  take away what they wrote. This only happens while both sites are in use
+  at once, which the runbook avoids by switching UNA off first.
+- A direct conversation is between its two alone: when UNA adds someone
+  to a talk of two, or one of a conversation's two leaves it there, it
+  becomes a group here (`direct_became_group`), its owner the talk's
+  author, whatever was written in it here. So a direct message one of the
+  two sends the other here starts a direct conversation of theirs, which
+  nobody else reads, and nobody is kept from one.
+- A talk or conversation whose id UNA gave out again (an older MySQL does
+  after a restart) is told from the one before it by its date: the new one
+  is new, and the old one, gone in UNA, is taken back. So is a message
+  whose id was given out again, and reading new messages goes back to the
+  last one that is still the one remembered.
+- Only members read a conversation (and staff with `messages.moderate`,
+  as for any conversation). Messages aren't indexed for search: the
+  messages module keeps no index.
+
+Quiet: rows are written as the module's own shapes, never through its
+handlers. No `messages.sent` event is published, so no email, push or
+standing notification; no realtime message goes to anyone. Member rows
+stamp their transaction, as every change to them does, so a member's
+change stream says the conversation changed. Read markers are written in
+the transaction that writes the messages, and move only forward and only
+over imported messages: at every point of a run a conversation reads as
+UNA showed it, and what a member read here stays read.
+
+Later runs:
+
+- Every message is remembered in `import_ids` (`jot`, `convo_message`)
+  with the times of edit and deletion it was written with, and is the
+  importer's while it still has them. Runs read the messages added since
+  the last one; `--full` reads them all: edits and deletions UNA made
+  since are made here, and the importer's messages UNA no longer has are
+  removed, with their files let go. A message edited or deleted here
+  stays as its member left it.
+- Every run removes a conversation UNA no longer has, or that is no
+  conversation any more (a draft again), with its messages, unless someone
+  wrote in it here (`kept_written_in_una_rs`): that one loses the
+  importer's messages still as it wrote them, and is its members' from
+  then on.
+- A member's mute, star and hidden state and a group's title follow UNA
+  while they are as the importer wrote them (the conversation's record
+  says what that was); a change here holds. Read markers move to where UNA
+  has them, never back: with every batch of messages, and on later runs
+  for the conversations whose read state in UNA changed (the record keeps
+  a digest of it), or all of them on a full run.
+- An older messenger without `bx_messenger_unread_jots` (none of UNA's
+  versions in its repository lacks the table) had no unread state to show:
+  everything is read (`no_unread_state`). Members' settings without `star`
+  bring the mutes alone.
+- A member UNA adds later, or lets back in, has the conversation's last
+  messages and their read marker set on the same run, as UNA has them:
+  their unread count is UNA's.
+- Messages are read once: the next run goes on after the last row read
+  while UNA still has it with its date, so rows left out (other talks'
+  jots, calls, drafts) aren't read again; only when that row is gone or
+  its id was given out again does a run go back, to rows older than it.
+- A batch of messages costs a fixed number of statements on both sides,
+  however many it holds, with their files and read markers, and the conversations' last messages and the
+  members' copies of them are made equal to the messages in the batch's
+  transaction.
+
+Not imported, counted: reactions to messages (`message_reactions`, both of
+UNA's tables), saved messages (`saved_messages`), calls (`calls`).

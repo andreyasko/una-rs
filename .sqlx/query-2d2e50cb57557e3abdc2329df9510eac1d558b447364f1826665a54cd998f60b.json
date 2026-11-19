@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversations c SET last_message_id = l.id, last_message_at = l.at\n         FROM (SELECT x.id AS conv, lm.id, COALESCE(lm.created_at, cc.created_at) AS at\n               FROM UNNEST($1::bigint[]) AS x (id) JOIN conversations cc ON cc.id = x.id\n               LEFT JOIN LATERAL (SELECT id, created_at FROM messages\n                                  WHERE conversation_id = x.id ORDER BY id DESC LIMIT 1) lm ON true) l\n         WHERE c.id = l.conv AND (c.last_message_id, c.last_message_at) IS DISTINCT FROM (l.id, l.at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d2e50cb57557e3abdc2329df9510eac1d558b447364f1826665a54cd998f60b"
+}

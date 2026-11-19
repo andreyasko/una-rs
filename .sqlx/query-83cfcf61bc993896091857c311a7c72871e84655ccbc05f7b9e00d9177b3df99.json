@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE messages m SET body_html = u.html, body_text = u.text,\n                   edited_at = to_timestamp(NULLIF(u.e, 0)), deleted_at = to_timestamp(NULLIF(u.d, 0))\n               FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::bigint[], $5::bigint[], $6::bigint[], $7::bigint[])\n                   AS u (id, html, text, e, d, was_e, was_d)\n               WHERE m.id = u.id\n                 AND (EXTRACT(EPOCH FROM m.edited_at) * 1000000)::bigint IS NOT DISTINCT FROM u.was_e\n                 AND (EXTRACT(EPOCH FROM m.deleted_at) * 1000000)::bigint IS NOT DISTINCT FROM u.was_d\n               RETURNING m.id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "83cfcf61bc993896091857c311a7c72871e84655ccbc05f7b9e00d9177b3df99"
+}

@@ -4458,6 +4458,7 @@ dependencies = [
  "una-core",
  "una-db",
  "una-discussions",
+ "una-events",
  "una-fields",
  "una-files",
  "una-graph",

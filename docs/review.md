@@ -138,8 +138,8 @@ What blocks a real site from cutting over, in order:
    not. There is no payment code at all.
 4. **Importer holes.** The files of profiles and posts come over (I1).
    So do comments on timeline posts, likes, reactions, votes, favorites,
-   bans, mutes and reports (I2). Events, messages, pages, menus and
-   edited language strings are not imported.
+   bans, mutes and reports (I2), and events and private messages (I3).
+   Pages, menus and edited language strings are not imported.
    Custom privacy becomes private.
 5. **Privacy.** Six audiences, and a person's or organization's profile has
    its own (`visible_to`, `contactable_by`; P1). No per-item lists of
@@ -912,6 +912,31 @@ have lanes, room for 217 more kinds. Not done: star ratings, marks,
 comments and reports on profiles, relations, favorite lists and comment
 pictures (counted); a UNA approval of a comment held here isn't
 followed; nothing measured at scale.
+
+I3 (19 November) brings events and private messages. A UNA event, a
+profile there, is an event item here: its dates as the instants UNA
+stored, its zone, place, cover and pictures, comments and marks, and its
+accepted fans as Going. Closed and secret events, and whatever was
+posted in an event's context or on its timeline, are kept to their
+authors, una-rs having no audience of an event's answerers; a post on
+anyone's timeline is no wider than that profile is. Private talks of the
+messenger and the conversations module's conversations become
+conversations: members as UNA lists them (read whole every run, so
+whoever UNA took out or who deleted it there is out on the next run),
+read markers as UNA counted unread, mute and star; talks of pages,
+groups and events, drafts (also an edited one, which UNA gives its
+recipients rows), calls and moderated comments stay out. A direct
+conversation UNA adds someone to becomes a group, so the pair's next
+direct message isn't read by a third. Once someone has written in a
+conversation here, UNA's changes to its members stop applying, and once
+the two lists differ UNA's new messages stay out, so nothing written
+here reaches someone new and nothing UNA stopped showing someone
+reaches them here. An event edited here still narrows when UNA narrows
+it. Nothing is sent: no notification, email, push or outbox row. Ids
+UNA hands out again (older MySQL) are new rows. Not done: repeats,
+sessions, questionnaires, tickets, check-ins, event roles, message
+reactions, saved messages and calls (counted); UNA's edits of older
+messages arrive with `--full`; nothing measured at scale.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO message_media (message_id, media_id, position)\n         SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::smallint[])\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "32c85446e8eaadba9c6fb80629b97f3ebb4e169485a03189cade49da2b5919fe"
+}

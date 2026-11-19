@@ -1625,3 +1625,194 @@ CREATE TABLE `bx_timeline_mute` (
   UNIQUE KEY `initiator` (`initiator`,`content`),
   KEY `content` (`content`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- Events: a profile (`sys_profiles` of type `bx_events`) and its data row.
+CREATE TABLE `bx_events_data` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `author` int(10) NOT NULL,
+  `added` int(11) NOT NULL,
+  `changed` int(11) NOT NULL,
+  `published` int(11) NOT NULL DEFAULT 0,
+  `picture` int(11) NOT NULL DEFAULT 0,
+  `cover` int(11) NOT NULL DEFAULT 0,
+  `cover_data` varchar(50) NOT NULL DEFAULT '',
+  `event_name` varchar(255) NOT NULL,
+  `event_cat` int(11) NOT NULL DEFAULT 0,
+  `event_desc` text NOT NULL,
+  `hashtag` varchar(32) NOT NULL DEFAULT '',
+  `date_start` int(11) DEFAULT NULL,
+  `date_end` int(11) DEFAULT NULL,
+  `date_max` int(11) DEFAULT NULL,
+  `timezone` varchar(255) DEFAULT NULL,
+  `labels` text NOT NULL DEFAULT '',
+  `location` text NOT NULL DEFAULT '',
+  `threshold` int(11) unsigned NOT NULL DEFAULT 0,
+  `members` int(11) NOT NULL DEFAULT 0,
+  `views` int(11) NOT NULL DEFAULT 0,
+  `featured` int(11) NOT NULL DEFAULT 0,
+  `cf` int(11) NOT NULL DEFAULT 1,
+  `join_confirmation` tinyint(4) NOT NULL DEFAULT 0,
+  `reminder` int(11) NOT NULL DEFAULT 1,
+  `allow_view_to` varchar(16) NOT NULL DEFAULT '3',
+  `allow_post_to` varchar(16) NOT NULL DEFAULT '3',
+  `status` enum('active','awaiting','hidden') NOT NULL DEFAULT 'active',
+  `status_admin` enum('active','hidden','pending') NOT NULL DEFAULT 'active',
+  PRIMARY KEY (`id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_events_fans` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `initiator` int(11) NOT NULL,
+  `content` int(11) NOT NULL,
+  `mutual` tinyint(4) NOT NULL,
+  `added` int(10) unsigned NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `initiator` (`initiator`,`content`),
+  KEY `content` (`content`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_events_admins` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `group_profile_id` int(10) unsigned NOT NULL,
+  `fan_id` int(10) unsigned NOT NULL,
+  `role` int(10) unsigned NOT NULL DEFAULT 0,
+  `order` varchar(32) NOT NULL DEFAULT '',
+  `added` int(11) unsigned NOT NULL DEFAULT 0,
+  `expired` int(11) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `admin` (`group_profile_id`,`fan_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_events_intervals` (
+  `interval_id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `event_id` int(10) unsigned NOT NULL,
+  `repeat_year` int(11) NOT NULL,
+  `repeat_month` int(11) NOT NULL,
+  `repeat_week_of_month` int(11) NOT NULL,
+  `repeat_day_of_month` int(11) NOT NULL,
+  `repeat_day_of_week` int(11) NOT NULL,
+  `repeat_stop` int(10) unsigned NOT NULL,
+  PRIMARY KEY (`interval_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_events_meta_locations` (
+  `object_id` int(10) unsigned NOT NULL,
+  `lat` double NOT NULL DEFAULT 0,
+  `lng` double NOT NULL DEFAULT 0,
+  `country` varchar(2) NOT NULL DEFAULT '',
+  `state` varchar(255) NOT NULL DEFAULT '',
+  `city` varchar(255) NOT NULL DEFAULT '',
+  `zip` varchar(255) NOT NULL DEFAULT '',
+  `street` varchar(255) NOT NULL DEFAULT '',
+  `street_number` varchar(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (`object_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_events_cmts` LIKE `bx_timeline_comments`;
+CREATE TABLE `bx_events_votes_track` LIKE `bx_posts_votes_track`;
+CREATE TABLE `bx_events_reactions_track` LIKE `bx_timeline_reactions_track`;
+CREATE TABLE `bx_events_scores_track` LIKE `bx_posts_scores_track`;
+CREATE TABLE `bx_events_favorites_track` LIKE `bx_posts_favorites_track`;
+CREATE TABLE `bx_events_reports_track` LIKE `bx_posts_reports_track`;
+CREATE TABLE `bx_events_pics` LIKE `bx_persons_pictures`;
+-- UNA's messenger: talks, their messages and files, read and unread.
+CREATE TABLE `bx_messenger_lots` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `title` varchar(255) NOT NULL DEFAULT '',
+  `url` varchar(255) NOT NULL DEFAULT '',
+  `type` tinyint(3) NOT NULL DEFAULT 1,
+  `created` int(11) NOT NULL DEFAULT 0,
+  `updated` int(11) NOT NULL DEFAULT 0,
+  `author` int(11) unsigned NOT NULL DEFAULT 0,
+  `participants` text NOT NULL DEFAULT '',
+  `class` varchar(20) NOT NULL DEFAULT 'custom',
+  `parent_jot` int(11) unsigned NOT NULL DEFAULT 0,
+  `visibility` tinyint(1) NOT NULL DEFAULT 0,
+  `hash` varchar(32) NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_messenger_jots` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `lot_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `message` text NOT NULL,
+  `created` int(11) NOT NULL DEFAULT 0,
+  `user_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `attachment_type` varchar(255) NOT NULL DEFAULT '',
+  `attachment` text NOT NULL DEFAULT '',
+  `last_edit` int(11) NOT NULL DEFAULT 0,
+  `edit_by` int(11) unsigned NOT NULL DEFAULT 0,
+  `trash` tinyint(1) unsigned NOT NULL DEFAULT 0,
+  `vc` int(11) NOT NULL DEFAULT 0,
+  `reply` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `lot_id` (`lot_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_messenger_files` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `profile_id` int(10) unsigned NOT NULL,
+  `jot_id` int(10) unsigned NOT NULL,
+  `remote_id` varchar(128) NOT NULL,
+  `path` varchar(255) NOT NULL,
+  `file_name` varchar(255) NOT NULL,
+  `mime_type` varchar(128) NOT NULL,
+  `ext` varchar(32) NOT NULL,
+  `size` bigint(20) NOT NULL,
+  `dimensions` varchar(24) NOT NULL,
+  `added` int(11) NOT NULL,
+  `modified` int(11) NOT NULL,
+  `private` int(11) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `remote_id` (`remote_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_messenger_unread_jots` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `lot_id` int(11) NOT NULL DEFAULT 0,
+  `first_jot_id` int(11) NOT NULL DEFAULT 0,
+  `unread_count` int(11) NOT NULL DEFAULT 0,
+  `user_id` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `lot_user` (`lot_id`,`user_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_messenger_users_info` (
+  `lot_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `user_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `params` text NOT NULL,
+  `star` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`lot_id`,`user_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_messenger_jot_reactions` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `jot_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `native` varchar(10) NOT NULL,
+  `emoji_id` varchar(50) NOT NULL,
+  `user_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `added` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_messenger_saved_jots` (
+  `jot_id` int(11) NOT NULL DEFAULT 0,
+  `profile_id` int(11) NOT NULL DEFAULT 0,
+  UNIQUE KEY `id` (`jot_id`,`profile_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- UNA's conversations: a text and its comments, and each collaborator's
+-- folder and how much of it they read.
+CREATE TABLE `bx_convos_conversations` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `author` int(10) unsigned NOT NULL,
+  `added` int(11) NOT NULL,
+  `changed` int(11) NOT NULL,
+  `text` text NOT NULL,
+  `allow_edit` tinyint(4) NOT NULL DEFAULT 0,
+  `views` int(11) NOT NULL DEFAULT 0,
+  `comments` int(11) NOT NULL DEFAULT 0,
+  `last_reply_timestamp` int(11) NOT NULL DEFAULT 0,
+  `last_reply_profile_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `last_reply_comment_id` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_convos_conv2folder` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `conv_id` int(10) unsigned NOT NULL,
+  `folder_id` int(10) unsigned NOT NULL,
+  `collaborator` int(10) unsigned NOT NULL,
+  `read_comments` int(11) NOT NULL DEFAULT -1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `collaborator` (`collaborator`,`folder_id`,`conv_id`),
+  KEY `conv_id` (`conv_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `bx_convos_cmts` LIKE `bx_timeline_comments`;
+CREATE TABLE `bx_convos_files` LIKE `bx_persons_pictures`;

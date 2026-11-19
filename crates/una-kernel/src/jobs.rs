@@ -178,6 +178,51 @@ impl Enqueue {
         }
         Ok(id)
     }
+
+    /// Queues several jobs on `conn` in one statement, as [`Enqueue::send`]
+    /// queues one: a batch's jobs cost what one does. Returns how many were
+    /// queued (a taken unique key queues nothing).
+    pub async fn send_all(
+        jobs: Vec<Self>,
+        conn: &mut PgConnection,
+        ids: &IdGenerator,
+    ) -> una_core::Result<u64> {
+        if jobs.is_empty() {
+            return Ok(0);
+        }
+        let mut new_ids = Vec::with_capacity(jobs.len());
+        for _ in &jobs {
+            new_ids.push(crate::node::patient_id(ids).await?.get());
+        }
+        let kinds: Vec<String> = jobs.iter().map(|j| j.kind.to_string()).collect();
+        let payloads: Vec<Value> = jobs.iter().map(|j| j.payload.clone()).collect();
+        let run_at: Vec<Option<DateTime<Utc>>> = jobs.iter().map(|j| j.run_at).collect();
+        let attempts: Vec<i32> = jobs.iter().map(|j| j.max_attempts).collect();
+        let keys: Vec<Option<String>> = jobs.iter().map(|j| j.unique_key.clone()).collect();
+        let queued = sqlx::query!(
+            "INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key)
+             SELECT u.id, u.kind, u.payload, COALESCE(u.run_at, now()), u.attempts, u.key
+             FROM UNNEST($1::bigint[], $2::text[], $3::jsonb[], $4::timestamptz[], $5::int[], $6::text[])
+                 AS u (id, kind, payload, run_at, attempts, key)
+             ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'
+             DO NOTHING",
+            &new_ids,
+            &kinds,
+            &payloads,
+            &run_at as &[Option<DateTime<Utc>>],
+            &attempts,
+            &keys as &[Option<String>],
+        )
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        if queued > 0 {
+            sqlx::query("SELECT pg_notify('una_jobs', '')")
+                .execute(&mut *conn)
+                .await?;
+        }
+        Ok(queued)
+    }
 }
 
 #[derive(Debug)]

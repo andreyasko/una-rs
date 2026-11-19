@@ -271,6 +271,7 @@ pub(crate) async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
         let mut tx = import.state.db().rw().begin().await?;
         let mut remember: Vec<(i64, Id, Written)> = Vec::new();
         let mut narrowed: Vec<(Id, Now)> = Vec::new();
+        let mut picked: Vec<(Id, una_content::Picks)> = Vec::new();
         for row in &rows {
             import.report.counts(name).read += 1;
             let legacy = int(row, "id");
@@ -330,7 +331,25 @@ pub(crate) async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
             if let Some(held) = changed.get(&id) {
                 // Theirs now, but never wider than UNA has it.
                 let was = was.unwrap_or(now);
-                if let Some(to) = narrowing(*held, (audience, state, moderation), &was) {
+                if let Some(mut to) = narrowing(*held, (audience, state, moderation), &was) {
+                    // Members or anyone here, UNA's picks there: UNA's
+                    // picks, written with it; none left, its author's.
+                    if to.0 == Audience::Selected && held.0 != Audience::Selected {
+                        let source = crate::picks::Source {
+                            object: "bx_events_allow_view_to",
+                            legacy,
+                            owner: int(row, "author"),
+                            privacy: &privacy,
+                            roles: true,
+                        };
+                        let (picks, _) =
+                            crate::picks::una_picks(import, &mut tx, author, source).await?;
+                        if picks.is_empty() {
+                            to.0 = Audience::Private;
+                        } else {
+                            picked.push((id, picks));
+                        }
+                    }
                     narrowed.push((id, to));
                     import.report.note(name, "narrowed_as_in_una");
                 }
@@ -358,8 +377,25 @@ pub(crate) async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
                 added,
                 changed: at_change,
                 allowed_roles: None,
+                selected_roles: Vec::new(),
             };
+            let mut item = item;
+            let settled = crate::picks::settle(
+                import,
+                &mut tx,
+                name,
+                &mut item,
+                crate::picks::Source {
+                    object: "bx_events_allow_view_to",
+                    legacy,
+                    owner: int(row, "author"),
+                    privacy: &privacy,
+                    roles: true,
+                },
+            )
+            .await?;
             upsert_item(&mut tx, &item).await?;
+            crate::picks::write(&mut tx, item.id, &settled).await?;
             let body = sanitize(&text(row, "event_desc"));
             let title = clip(text(row, "event_name").trim(), 200);
             let title = if title.is_empty() {
@@ -436,7 +472,8 @@ pub(crate) async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
             let states: Vec<ContentState> = narrowed.iter().map(|n| n.1.1).collect();
             let moderations: Vec<Moderation> = narrowed.iter().map(|n| n.1.2).collect();
             sqlx::query!(
-                "UPDATE content c SET audience = u.audience, state = u.state, moderation = u.moderation
+                "UPDATE content c SET audience = u.audience, state = u.state, moderation = u.moderation,
+                     selected_roles = CASE WHEN u.audience = 'selected' THEN c.selected_roles ELSE '{}' END
                  FROM UNNEST($1::bigint[], $2::audience[], $3::content_state[], $4::moderation_state[])
                      AS u (id, audience, state, moderation)
                  WHERE c.id = u.id",
@@ -447,6 +484,17 @@ pub(crate) async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
             .execute(&mut *tx)
             .await?;
+        }
+        // The picks of events narrowed to UNA's.
+        for (id, picks) in &picked {
+            sqlx::query!(
+                "UPDATE content SET selected_roles = $2 WHERE id = $1",
+                id.get(),
+                &picks.roles,
+            )
+            .execute(&mut *tx)
+            .await?;
+            una_content::set_picked_profiles(&mut tx, *id, &picks.profiles).await?;
         }
         // Remembered with the rows, so the two never disagree.
         if !remember.is_empty() {

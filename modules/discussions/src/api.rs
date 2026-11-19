@@ -47,6 +47,13 @@ pub struct NewDiscussion {
     #[serde(default = "public")]
     #[schema(default = "public")]
     pub audience: Audience,
+    /// With the audience `selected`: friends of the author to show it to.
+    #[serde(default)]
+    pub selected_profiles: Vec<Id>,
+    /// With the audience `selected`: roles whose holders see it
+    /// (`listAudienceRoles`).
+    #[serde(default)]
+    pub selected_roles: Vec<String>,
     /// A question that can be marked resolved.
     #[serde(default)]
     pub resolvable: bool,
@@ -173,8 +180,18 @@ async fn create_discussion(
 ) -> ApiResult<(StatusCode, Json<Discussion>)> {
     let author = viewer.require_profile()?;
     let text = validate_text(&input.title, &input.body_html)?;
-    let audience =
-        kind::resolve_audience(&state, &SPEC, author, input.context_id, input.audience).await?;
+    let shared = kind::resolve_audience(
+        &state,
+        &SPEC,
+        author,
+        input.context_id,
+        input.audience,
+        kind::Requested {
+            profiles: &input.selected_profiles,
+            roles: &input.selected_roles,
+        },
+    )
+    .await?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     if let Some(poll) = &input.poll {
         una_social::check_poll(poll, "poll")?;
@@ -209,13 +226,14 @@ async fn create_discussion(
         author_id: author,
         anonymous: false,
         context_id: input.context_id,
-        audience,
+        audience: shared.audience,
         state: ContentState::Published,
         moderation,
         publish_at: None,
         comments_enabled: true,
     };
     una_content::insert(&mut tx, id, &new).await?;
+    una_content::insert_picks(&mut tx, id, &shared.picks).await?;
     if limit.is_some() {
         una_content::set_allowed_roles(&mut tx, &[id], limit.as_deref()).await?;
     }
@@ -278,6 +296,12 @@ pub struct DiscussionChanges {
     #[schema(value_type = Option<Id>)]
     pub category_id: Option<Option<Id>>,
     pub audience: Option<Audience>,
+    /// With the audience `selected`: friends of the author to show it to,
+    /// in place of those picked before. Omitted: the picks stay.
+    pub selected_profiles: Option<Vec<Id>>,
+    /// With the audience `selected`: roles whose holders see it, in place
+    /// of those picked before. Omitted: the picks stay.
+    pub selected_roles: Option<Vec<String>>,
     /// Turning this off also clears a resolution.
     pub resolvable: Option<bool>,
 }
@@ -322,13 +346,15 @@ async fn update_discussion(
         changes.title.as_deref().unwrap_or(&current.title),
         changes.body_html.as_deref().unwrap_or(&current.body_html),
     )?;
-    let audience = match changes.audience {
-        Some(requested) => {
-            kind::resolve_audience(&state, &SPEC, item.author_id, item.context_id, requested)
-                .await?
-        }
-        None => item.audience,
-    };
+    let shared = kind::resolve_change(
+        &state,
+        &SPEC,
+        &item,
+        changes.audience,
+        changes.selected_profiles.as_deref(),
+        changes.selected_roles.as_deref(),
+    )
+    .await?;
     let resolvable = changes.resolvable.unwrap_or(current.resolvable);
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
@@ -353,7 +379,15 @@ async fn update_discussion(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    una_content::set_shared(&mut tx, id, audience, item.comments_enabled).await?;
+    una_content::set_shared(
+        &mut tx,
+        &state,
+        id,
+        shared.audience,
+        &shared.picks,
+        item.comments_enabled,
+    )
+    .await?;
     if text_changed {
         kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;

@@ -64,6 +64,9 @@ pub struct Discussion {
     pub body_html: Option<String>,
     pub author: Option<Profile>,
     pub audience: Audience,
+    /// With the audience `selected`, who it is shown to: for its author
+    /// and staff alone, `null` for everyone else.
+    pub selected: Option<una_social::kind::Selected>,
     /// The group it was started in.
     pub context_id: Option<Id>,
     pub category: Option<CategoryRef>,
@@ -121,6 +124,7 @@ impl Row {
             id: self.id,
             author_id: self.author_id,
             context_id: self.context_id,
+            audience: self.audience,
         }
     }
 }
@@ -240,6 +244,7 @@ pub(crate) async fn hydrate(
                 body_html: with_body.then_some(r.body_html),
                 author: loaded.profile(r.author_id),
                 audience: r.audience,
+                selected: loaded.selected(r.id),
                 context_id: r.context_id,
                 category: r
                     .category_id

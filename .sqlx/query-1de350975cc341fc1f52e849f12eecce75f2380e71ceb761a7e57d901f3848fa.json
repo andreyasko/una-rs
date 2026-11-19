@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO import_picks (content_id, audience, profiles, roles) VALUES ($1, $2, $3, $4)\n                 ON CONFLICT (content_id) DO UPDATE SET audience = EXCLUDED.audience,\n                     profiles = EXCLUDED.profiles, roles = EXCLUDED.roles\n                 WHERE (import_picks.audience, import_picks.profiles, import_picks.roles)\n                       IS DISTINCT FROM (EXCLUDED.audience, EXCLUDED.profiles, EXCLUDED.roles)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private",
+                "selected"
+              ]
+            }
+          }
+        },
+        "Int8Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1de350975cc341fc1f52e849f12eecce75f2380e71ceb761a7e57d901f3848fa"
+}

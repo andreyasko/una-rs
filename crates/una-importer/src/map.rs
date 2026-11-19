@@ -361,8 +361,12 @@ const _: () = assert!(Entity::ALL.len() <= LANED_NODES + 1 + LANED_NODES * (LANE
 pub enum Privacy {
     Known(Audience),
     InGroup(i64),
-    /// Selected friends, relations, custom lists: no equivalent yet, so
-    /// the item is kept to its author.
+    /// Specific friends (6) or specific membership levels (9): the item is
+    /// `selected`, with the picks UNA kept for it (`picks`).
+    Picked,
+    /// Relations and specific relations (7, 8; una-rs has no relations), a
+    /// custom group (99, which UNA itself shows to nobody but the author
+    /// and admins), and anything unknown: kept to its author.
     Unsupported,
 }
 
@@ -373,6 +377,7 @@ pub fn privacy(raw: &str) -> Privacy {
         "4" => Privacy::Known(Audience::Members),
         "5" => Privacy::Known(Audience::Friends),
         "1" | "2" => Privacy::Known(Audience::Private),
+        "6" | "9" => Privacy::Picked,
         _ => match raw.parse::<i64>() {
             Ok(n) if n < 0 => Privacy::InGroup(-n),
             _ => Privacy::Unsupported,
@@ -434,7 +439,7 @@ pub fn under_owner(audience: Audience, owner: FieldAudience, own: bool) -> Audie
         Audience::Members => 3,
         Audience::Followers => 2,
         Audience::Friends => 1,
-        Audience::Context | Audience::Private => 0,
+        Audience::Context | Audience::Private | Audience::Selected => 0,
     };
     let owner = match owner {
         FieldAudience::Public => return audience,
@@ -449,6 +454,11 @@ pub fn under_owner(audience: Audience, owner: FieldAudience, own: bool) -> Audie
         // A group's members are members.
         Audience::Context if owner == Audience::Members => Audience::Context,
         Audience::Context => Audience::Private,
+        // Picked people are signed in, and picked friends are the owner's
+        // friends and followers when the owner is the author; picked
+        // roles under such an owner are left out (`picks`).
+        Audience::Selected if owner == Audience::Members || own => Audience::Selected,
+        Audience::Selected => Audience::Private,
         _ if rank(audience) <= rank(owner) => audience,
         _ => owner,
     }
@@ -457,8 +467,10 @@ pub fn under_owner(audience: Audience, owner: FieldAudience, own: bool) -> Audie
 /// The narrower of two audiences of one item: who may see it here and who
 /// UNA lets. They nest: public, members, followers (the author's followers
 /// and friends, as `una_content::visibility` reads it), friends, the
-/// author. Members include a group's; anything else that two audiences
-/// can't both say is its author's alone.
+/// author. Members include a group's, and people picked (`selected`) are
+/// among members and anyone, so against those UNA's picks are the
+/// narrower, written with them; anything else that two audiences can't
+/// both say is its author's alone.
 pub fn narrower(here: Audience, una: Audience) -> Audience {
     let rank = |a: Audience| match a {
         Audience::Public => Some(4),
@@ -466,7 +478,7 @@ pub fn narrower(here: Audience, una: Audience) -> Audience {
         Audience::Followers => Some(2),
         Audience::Friends => Some(1),
         Audience::Private => Some(0),
-        Audience::Context => None,
+        Audience::Context | Audience::Selected => None,
     };
     if here == una {
         return here;
@@ -479,8 +491,11 @@ pub fn narrower(here: Audience, una: Audience) -> Audience {
                 una
             }
         }
-        // A group's members are among members and anyone.
+        // A group's members, or people picked here, are among members and
+        // anyone.
         (None, Some(u)) if u >= 3 => here,
+        // Members or anyone here, UNA's picks there: UNA's picks.
+        (Some(h), None) if una == Audience::Selected && h >= 3 => una,
         (Some(0), None) => here,
         _ => Audience::Private,
     }
@@ -887,7 +902,10 @@ mod tests {
         assert_eq!(privacy("4"), Privacy::Known(Audience::Members));
         assert_eq!(privacy("2"), Privacy::Known(Audience::Private));
         assert_eq!(privacy("-12"), Privacy::InGroup(12));
-        assert_eq!(privacy("6"), Privacy::Unsupported);
+        assert_eq!(privacy("6"), Privacy::Picked);
+        assert_eq!(privacy("9"), Privacy::Picked);
+        assert_eq!(privacy("7"), Privacy::Unsupported);
+        assert_eq!(privacy("8"), Privacy::Unsupported);
         assert_eq!(privacy("99"), Privacy::Unsupported);
         assert_eq!(group_visibility("c"), "closed");
         assert_eq!(group_visibility("s"), "secret");
@@ -931,6 +949,11 @@ mod tests {
         assert_eq!(narrower(A::Context, A::Friends), A::Private);
         assert_eq!(narrower(A::Public, A::Context), A::Private);
         assert_eq!(narrower(A::Private, A::Context), A::Private);
+        assert_eq!(narrower(A::Members, A::Selected), A::Selected);
+        assert_eq!(narrower(A::Public, A::Selected), A::Selected);
+        assert_eq!(narrower(A::Selected, A::Members), A::Selected);
+        assert_eq!(narrower(A::Friends, A::Selected), A::Private);
+        assert_eq!(narrower(A::Context, A::Selected), A::Private);
         // una-rs's followers audience is the author's followers and
         // friends (`una_content::visibility`: a follow or a friendship;
         // `una_identity::privacy::Relation::sees`: friends see what

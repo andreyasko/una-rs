@@ -15,7 +15,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Postgres, QueryBuilder};
 use una_acl::{Acl, RoleSet};
-use una_content::{Audience, ContentMeta, Contexts, Moderation, ViewerCtx};
+use una_content::{Audience, ContentMeta, Contexts, Moderation, Picks, ViewerCtx};
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::AppState;
@@ -108,27 +108,196 @@ pub async fn viewer_ctx(state: &AppState, viewer: &Viewer) -> Result<(MaybeViewe
 
 /// The audience an item gets: in a group, what the group allows its author;
 /// elsewhere what was asked for, which can't be the members of no group.
+/// With `selected`, its picks too (see [`check_picks`]).
 pub async fn resolve_audience(
     state: &AppState,
     spec: &KindSpec,
     author: Id,
     context: Option<Id>,
     requested: Audience,
-) -> Result<Audience> {
-    match context {
+    picks: Requested<'_>,
+) -> Result<Shared> {
+    let audience = match context {
         Some(context) => {
             state
                 .ext::<Contexts>()
                 .posting_audience(state, author, context, requested)
-                .await
+                .await?
         }
-        None if requested == Audience::Context => Err(Error::invalid(
-            "audience",
-            "context_required",
-            format!("Members-only {} need a group.", spec.plural),
-        )),
-        None => Ok(requested),
+        None if requested == Audience::Context => {
+            return Err(Error::invalid(
+                "audience",
+                "context_required",
+                format!("Members-only {} need a group.", spec.plural),
+            ));
+        }
+        None => requested,
+    };
+    let picks = check_picks(state, author, audience, picks, &Picks::default()).await?;
+    Ok(Shared { audience, picks })
+}
+
+/// The audience and picks after an edit of item `item`: what the edit asks
+/// for, and what the item has where it asks for nothing. Picks that stay
+/// aren't checked again; a friend picked before who isn't one any more
+/// stays picked and sees nothing until they are friends again.
+pub async fn resolve_change(
+    state: &AppState,
+    spec: &KindSpec,
+    item: &ContentMeta,
+    audience: Option<Audience>,
+    profiles: Option<&[Id]>,
+    roles: Option<&[String]>,
+) -> Result<Shared> {
+    let current = if item.audience == Audience::Selected {
+        una_content::picks_of(state.db(), &[item.id])
+            .await?
+            .remove(&item.id)
+            .unwrap_or_default()
+    } else {
+        Picks::default()
+    };
+    let requested = audience.unwrap_or(item.audience);
+    let keep = requested == Audience::Selected && item.audience == Audience::Selected;
+    let picks = Requested {
+        profiles: profiles.unwrap_or(if keep { &current.profiles } else { &[] }),
+        roles: roles.unwrap_or(if keep { &current.roles } else { &[] }),
+    };
+    let audience = match (audience, item.context_id) {
+        (Some(requested), Some(context)) => {
+            state
+                .ext::<Contexts>()
+                .posting_audience(state, item.author_id, context, requested)
+                .await?
+        }
+        (Some(Audience::Context), None) => {
+            return Err(Error::invalid(
+                "audience",
+                "context_required",
+                format!("Members-only {} need a group.", spec.plural),
+            ));
+        }
+        (Some(requested), None) => requested,
+        (None, _) => item.audience,
+    };
+    let picks = check_picks(state, item.author_id, audience, picks, &current).await?;
+    Ok(Shared { audience, picks })
+}
+
+/// An item's audience and, with `selected`, who was picked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shared {
+    pub audience: Audience,
+    /// Empty unless the audience is `selected`.
+    pub picks: Picks,
+}
+
+/// The picks a write asks for, as its body names them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Requested<'a> {
+    pub profiles: &'a [Id],
+    pub roles: &'a [String],
+}
+
+/// Checks picks for an item of `author` with `audience`: only `selected`
+/// takes any, and it takes at least one and at most `max_selected`
+/// (`social` settings). A profile newly picked (not in `current`) must be
+/// the author's friend, or the write is refused with `403
+/// selected_not_friend`, which says nothing of a profile the author can't
+/// see; the author picking themselves is left out. A role must exist
+/// (`unknown_role`) and be one a member is given rather than one of
+/// [`una_content::UNPICKABLE_ROLES`] (`role_not_selectable`).
+async fn check_picks(
+    state: &AppState,
+    author: Id,
+    audience: Audience,
+    requested: Requested<'_>,
+    current: &Picks,
+) -> Result<Picks> {
+    if audience != Audience::Selected {
+        if !requested.profiles.is_empty() {
+            return Err(Error::invalid(
+                "selected_profiles",
+                "not_selected",
+                "Pick people only for the audience `selected`.",
+            ));
+        }
+        if !requested.roles.is_empty() {
+            return Err(Error::invalid(
+                "selected_roles",
+                "not_selected",
+                "Pick roles only for the audience `selected`.",
+            ));
+        }
+        return Ok(Picks::default());
     }
+    let picks = Picks::new(
+        requested
+            .profiles
+            .iter()
+            .copied()
+            .filter(|p| *p != author)
+            .collect(),
+        requested.roles.to_vec(),
+    );
+    if picks.is_empty() {
+        return Err(Error::invalid(
+            "selected_profiles",
+            "selected_empty",
+            "Pick at least one friend or role.",
+        ));
+    }
+    let max = state.settings().get::<crate::SocialSettings>().max_selected as usize;
+    if picks.profiles.len() + picks.roles.len() > max {
+        return Err(Error::invalid(
+            "selected_profiles",
+            "too_many",
+            format!("Pick at most {max} friends and roles."),
+        ));
+    }
+    if picks
+        .roles
+        .iter()
+        .any(|r| una_content::UNPICKABLE_ROLES.contains(&r.as_str()))
+    {
+        return Err(Error::invalid(
+            "selected_roles",
+            "role_not_selectable",
+            "Guests, members and restricted accounts can't be picked.",
+        ));
+    }
+    if !picks.roles.is_empty() {
+        let known = sqlx::query_scalar!("SELECT key FROM roles WHERE key = ANY($1)", &picks.roles)
+            .fetch_all(state.db().ro())
+            .await?;
+        if known.len() != picks.roles.len() {
+            return Err(Error::invalid(
+                "selected_roles",
+                "unknown_role",
+                "Pick roles the site has.",
+            ));
+        }
+    }
+    let added: Vec<i64> = picks
+        .profiles
+        .iter()
+        .filter(|p| !current.profiles.contains(p))
+        .map(|p| p.get())
+        .collect();
+    if !added.is_empty() {
+        let friends = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM friendships
+               WHERE (a_id = $1 AND b_id = ANY($2)) OR (b_id = $1 AND a_id = ANY($2))"#,
+            author.get(),
+            &added,
+        )
+        .fetch_one(state.db().ro())
+        .await?;
+        if friends != added.len() as i64 {
+            return Err(Error::forbidden("selected_not_friend"));
+        }
+    }
+    Ok(picks)
 }
 
 /// The item `id` of this kind, if the viewer may see it. Another kind's
@@ -439,6 +608,79 @@ pub struct Subject {
     pub id: Id,
     pub author_id: Id,
     pub context_id: Option<Id>,
+    pub audience: Audience,
+}
+
+/// Who an item with the audience `selected` is shown to, as its author
+/// picked. Told to the author and staff alone: nobody else learns who
+/// else was picked, and cards, which every viewer shares, never hold it.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = SelectedAudience)]
+pub struct Selected {
+    /// The picked profiles. One who is no longer the author's friend stays
+    /// listed and sees the item again if they become friends again.
+    pub profiles: Vec<Profile>,
+    /// Roles whose holders see it.
+    pub roles: Vec<String>,
+}
+
+/// The picks of the items among `items` (id, author, audience) that the
+/// viewer may be told of: with the audience `selected`, and theirs or the
+/// viewer staff. See [`selected_of`].
+pub async fn selected_for(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    items: impl IntoIterator<Item = (Id, Id, Audience)>,
+) -> Result<HashMap<Id, Selected>> {
+    let ids: Vec<Id> = items
+        .into_iter()
+        .filter(|(_, author, audience)| may_see_picks(ctx, *author, *audience))
+        .map(|(id, _, _)| id)
+        .collect();
+    selected_of(state, &ids).await
+}
+
+/// Whether the viewer is told whom an item of `author` with `audience` is
+/// shown to: its author and staff are, when it is `selected`.
+pub fn may_see_picks(ctx: &ViewerCtx, author: Id, audience: Audience) -> bool {
+    audience == Audience::Selected && (ctx.staff || ctx.owns(author))
+}
+
+/// The picks of the items among `ids` with the audience `selected`,
+/// whoever asks: callers decide who is told ([`may_see_picks`]). No query
+/// for no ids, else two at most for any number (the picks, then the
+/// picked profiles, which come from memory when they can).
+pub async fn selected_of(state: &AppState, ids: &[Id]) -> Result<HashMap<Id, Selected>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let picks = una_content::picks_of(state.db(), ids).await?;
+    let mut wanted: Vec<Id> = picks.values().flat_map(|p| p.profiles.clone()).collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    let profiles: HashMap<Id, Profile> = if wanted.is_empty() {
+        HashMap::new()
+    } else {
+        una_identity::load_profiles_by_ids(state, &wanted)
+            .await?
+            .into_iter()
+            .map(|p| (p.id, p))
+            .collect()
+    };
+    Ok(picks
+        .into_iter()
+        .map(|(id, p)| {
+            let selected = Selected {
+                profiles: p
+                    .profiles
+                    .iter()
+                    .filter_map(|id| profiles.get(id).cloned())
+                    .collect(),
+                roles: p.roles,
+            };
+            (id, selected)
+        })
+        .collect())
 }
 
 /// What a page's items show from the shared tables, besides their authors
@@ -451,7 +693,8 @@ pub struct Needs {
 }
 
 /// What a page of items shows beyond its own rows: authors, attachments,
-/// polls, link previews, and what the viewer has done and may do. Loaded
+/// polls, link previews, who `selected` items are shown to (for their
+/// authors and staff), and what the viewer has done and may do. Loaded
 /// once for the page by [`load`], whatever the page's length.
 pub struct Loaded<'a> {
     ctx: &'a ViewerCtx,
@@ -462,6 +705,7 @@ pub struct Loaded<'a> {
     polls: HashMap<Id, Poll>,
     links: HashMap<Id, Vec<LinkPreview>>,
     marks: ViewerMarks,
+    selected: HashMap<Id, Selected>,
 }
 
 /// Loads what `subjects` show. `profiles` names profiles to load besides
@@ -485,12 +729,17 @@ pub async fn load<'a>(
             Ok(HashMap::new())
         }
     };
-    let (profiles, media, polls, links, marks) = futures::try_join!(
+    let (profiles, media, polls, links, marks, selected) = futures::try_join!(
         una_identity::load_profiles_by_ids(state, &profile_ids),
         media,
         crate::polls_for(state, ctx, if needs.polls { &ids } else { none }),
         crate::links_for(state, if needs.links { &ids } else { none }),
         ViewerMarks::load(state, ctx, &ids),
+        selected_for(
+            state,
+            ctx,
+            subjects.iter().map(|s| (s.id, s.author_id, s.audience))
+        ),
     )?;
     Ok(Loaded {
         ctx,
@@ -501,6 +750,7 @@ pub async fn load<'a>(
         polls,
         links,
         marks,
+        selected,
     })
 }
 
@@ -520,6 +770,12 @@ impl Loaded<'_> {
 
     pub fn links(&mut self, id: Id) -> Vec<LinkPreview> {
         self.links.remove(&id).unwrap_or_default()
+    }
+
+    /// Who the item is shown to, for its author and staff, when its
+    /// audience is `selected`. It can be taken once.
+    pub fn selected(&mut self, id: Id) -> Option<Selected> {
+        self.selected.remove(&id)
     }
 
     /// Whether the viewer wrote the item.

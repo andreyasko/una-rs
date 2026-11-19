@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN a_id = $1 THEN b_id ELSE a_id END AS \"id!: Id\" FROM friendships\n               WHERE (a_id = $1 AND b_id = ANY($2)) OR (b_id = $1 AND a_id = ANY($2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f508c8b803a83fe7f5ffd1013b77be94982df96ccd8c32d95d1bffb6c6d2e00d"
+}

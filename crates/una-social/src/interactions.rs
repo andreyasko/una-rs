@@ -25,6 +25,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(summary))
         .routes(routes!(reaction_kinds))
+        .routes(routes!(audience_roles))
         .routes(routes!(react, unreact))
         .routes(routes!(reacted_people))
         .routes(routes!(vote, unvote))
@@ -84,6 +85,36 @@ async fn reaction_kinds(State(state): State<AppState>) -> ApiResult<Json<Vec<Str
     Ok(Json(
         state.settings().get::<SocialSettings>().reactions.clone(),
     ))
+}
+
+/// A role an item with the audience `selected` may be shown to.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AudienceRole {
+    pub key: String,
+    /// As the site's admins named it.
+    pub title: String,
+    /// A Lucide icon name, such as `crown`.
+    pub icon: Option<String>,
+}
+
+/// The roles an author may pick for the audience `selected` (UNA's
+/// "Specific membership levels"), in the site's order: every role but
+/// those the platform gives by standing (guests, `member`, and the
+/// restricted `unconfirmed`, `pending` and `suspended`).
+#[utoipa::path(get, path = "/content/audience-roles", tag = "social", operation_id = "listAudienceRoles", responses((status = 200, body = Vec<AudienceRole>)))]
+async fn audience_roles(
+    State(state): State<AppState>,
+    _viewer: Viewer,
+) -> ApiResult<Json<Vec<AudienceRole>>> {
+    let roles = sqlx::query_as!(
+        AudienceRole,
+        "SELECT key, title, icon FROM roles WHERE key <> ALL($1) ORDER BY position, created_at, key",
+        &una_content::UNPICKABLE_ROLES.map(str::to_owned) as &[String],
+    )
+    .fetch_all(state.db().ro())
+    .await
+    .map_err(Error::from)?;
+    Ok(Json(roles))
 }
 
 /// Counters for an item and the viewer's own reaction, vote and favorite.

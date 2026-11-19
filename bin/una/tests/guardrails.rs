@@ -492,6 +492,7 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listAgentProviders", "set up by admins"),
     ("listAgentTools", "compiled in"),
     ("listAgents", "set up by admins"),
+    ("listAudienceRoles", "the site's roles; set up by admins"),
     ("listBlockTypes", "compiled in"),
     ("listChatAgents", "set up by admins; at most 100"),
     ("listDiscussionCategories", "set up by admins"),

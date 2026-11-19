@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE content c SET audience = u.audience, state = u.state, moderation = u.moderation\n                 FROM UNNEST($1::bigint[], $2::audience[], $3::content_state[], $4::moderation_state[])\n                     AS u (id, audience, state, moderation)\n                 WHERE c.id = u.id",
+  "query": "UPDATE content c SET audience = u.audience, state = u.state, moderation = u.moderation,\n                     selected_roles = CASE WHEN u.audience = 'selected' THEN c.selected_roles ELSE '{}' END\n                 FROM UNNEST($1::bigint[], $2::audience[], $3::content_state[], $4::moderation_state[])\n                     AS u (id, audience, state, moderation)\n                 WHERE c.id = u.id",
   "describe": {
     "columns": [],
     "parameters": {
@@ -20,7 +20,8 @@
                       "followers",
                       "friends",
                       "context",
-                      "private"
+                      "private",
+                      "selected"
                     ]
                   }
                 }
@@ -73,5 +74,5 @@
     },
     "nullable": []
   },
-  "hash": "ba6075b1ce2f5b5d478a192fdff20a7df1ac1999b6f9c718b11aba0a70621b50"
+  "hash": "57c067968dd900021e0168fd74ee44261b1e38829717ba0b4d17da84739bc5c5"
 }

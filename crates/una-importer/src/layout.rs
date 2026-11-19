@@ -478,7 +478,7 @@ async fn strings(
 
 /// UNA's membership levels; the nine it installs when it has no table of
 /// them.
-async fn acl_levels(import: &Import<'_>) -> anyhow::Result<Vec<i64>> {
+pub(crate) async fn acl_levels(import: &Import<'_>) -> anyhow::Result<Vec<i64>> {
     match sqlx::query("SELECT ID FROM sys_acl_levels")
         .fetch_all(&import.source)
         .await

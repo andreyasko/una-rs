@@ -43,6 +43,13 @@ pub struct NewFeedPost {
     #[serde(default = "public")]
     #[schema(default = "public")]
     pub audience: Audience,
+    /// With the audience `selected`: friends of the author to show it to.
+    #[serde(default)]
+    pub selected_profiles: Vec<Id>,
+    /// With the audience `selected`: roles whose holders see it
+    /// (`listAudienceRoles`).
+    #[serde(default)]
+    pub selected_roles: Vec<String>,
     /// A group to post into; the author must be allowed to post there.
     pub context_id: Option<Id>,
     /// A poll; a post with one needs no text.
@@ -144,12 +151,16 @@ async fn create_feed_post(
     if let Some(poll) = &input.poll {
         una_social::check_poll(poll, "poll")?;
     }
-    let audience = una_social::kind::resolve_audience(
+    let shared = una_social::kind::resolve_audience(
         &state,
         &crate::SPEC,
         author,
         input.context_id,
         input.audience,
+        una_social::kind::Requested {
+            profiles: &input.selected_profiles,
+            roles: &input.selected_roles,
+        },
     )
     .await?;
     state
@@ -183,7 +194,7 @@ async fn create_feed_post(
             author_id: author,
             anonymous: false,
             context_id: input.context_id,
-            audience,
+            audience: shared.audience,
             state: ContentState::Published,
             moderation,
             publish_at: None,
@@ -191,6 +202,7 @@ async fn create_feed_post(
         },
     )
     .await?;
+    una_content::insert_picks(&mut tx, id, &shared.picks).await?;
     sqlx::query!(
         "INSERT INTO feed_posts (id, body_html, body_text) VALUES ($1, $2, $3)",
         id.get(),

@@ -376,7 +376,8 @@ async fn update_group(
     .await
     .map_err(Error::from)?;
     if visibility != Visibility::Public {
-        sqlx::query!("UPDATE content SET audience = 'context' WHERE context_id = $1 AND audience <> 'context'", id.get())
+        // Picked members stay picked: that is narrower than all of them.
+        sqlx::query!("UPDATE content SET audience = 'context' WHERE context_id = $1 AND audience NOT IN ('context', 'selected')", id.get())
             .execute(&mut *tx)
             .await
             .map_err(Error::from)?;

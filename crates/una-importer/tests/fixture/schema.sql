@@ -927,6 +927,25 @@ CREATE TABLE `sys_acl_levels_members` (
   `TransactionID` varchar(16) NOT NULL DEFAULT '',
   PRIMARY KEY (`IDMember`,`IDLevel`,`DateStarts`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_privacy_groups_custom` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `profile_id` int(11) NOT NULL DEFAULT 0,
+  `content_id` int(11) NOT NULL DEFAULT 0,
+  `object` varchar(64) NOT NULL DEFAULT '',
+  `group_id` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `content_privacy` (`profile_id`,`content_id`,`object`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_privacy_groups_custom_members` (
+  `group_id` int(11) NOT NULL DEFAULT 0,
+  `member_id` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`group_id`,`member_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_privacy_groups_custom_memberships` (
+  `group_id` int(11) NOT NULL DEFAULT 0,
+  `membership_id` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`group_id`,`membership_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `sys_email_templates` (
   `ID` int(11) unsigned NOT NULL AUTO_INCREMENT,
   `Module` varchar(32) NOT NULL,

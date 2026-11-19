@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM content_picks WHERE content_id = $1 AND profile_id = $2) AS \"picked!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "picked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a381a48895c7ce924cfd1f88a166ef9fd0396aaccb98c7261517610c9f3f16f5"
+}

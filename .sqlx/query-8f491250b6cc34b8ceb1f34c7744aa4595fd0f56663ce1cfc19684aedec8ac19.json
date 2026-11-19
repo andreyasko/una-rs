@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.actor_id AS \"actor_id: Id\", a.actor_hidden, a.context_id AS \"context_id: Id\",\n                  c.audience AS \"audience: Audience\"\n           FROM activities a JOIN content c ON c.id = a.object_id WHERE a.id = $1",
+  "query": "SELECT a.actor_id AS \"actor_id: Id\", a.actor_hidden, a.context_id AS \"context_id: Id\",\n                  a.object_id AS \"object_id: Id\", c.audience AS \"audience: Audience\",\n                  c.selected_roles <> '{}' AS \"picked_roles!\"\n           FROM activities a JOIN content c ON c.id = a.object_id WHERE a.id = $1",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,17 @@
       },
       {
         "ordinal": 3,
+        "name": "object_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "activities",
+            "name": "object_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "audience: Audience",
         "type_info": {
           "Custom": {
@@ -49,7 +60,8 @@
                 "followers",
                 "friends",
                 "context",
-                "private"
+                "private",
+                "selected"
               ]
             }
           }
@@ -60,6 +72,12 @@
             "name": "audience"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "picked_roles!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -71,8 +89,10 @@
       false,
       false,
       true,
-      false
+      false,
+      false,
+      null
     ]
   },
-  "hash": "0875fb11828d2e4b3e91e66923a6787696949c8f758025a4ee98995406f5b205"
+  "hash": "8f491250b6cc34b8ceb1f34c7744aa4595fd0f56663ce1cfc19684aedec8ac19"
 }

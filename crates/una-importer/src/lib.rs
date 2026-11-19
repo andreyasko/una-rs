@@ -90,6 +90,7 @@ mod messages;
 pub mod notify;
 mod people;
 pub mod php;
+mod picks;
 mod source;
 mod timeline;
 
@@ -448,6 +449,8 @@ pub(crate) struct Import<'a> {
     pub(crate) page_paths: HashMap<String, String>,
     /// UNA's `uri` of every page the site made, brought or not.
     pub(crate) custom_page_uris: HashSet<String>,
+    /// UNA's membership levels, once they were read (`picks`).
+    pub(crate) una_levels: Option<Vec<i64>>,
 }
 
 impl Import<'_> {
@@ -679,6 +682,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
             .await?,
         comment_systems: None,
         layout_keys: HashSet::new(),
+        una_levels: None,
         page_paths: HashMap::new(),
         custom_page_uris: HashSet::new(),
     };

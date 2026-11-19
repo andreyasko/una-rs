@@ -53,3 +53,16 @@ impl ItemPublished {
 impl DomainEvent for ItemPublished {
     const TYPE: &'static str = "content.item_published";
 }
+
+/// Profiles were added to the picks of an item with the audience
+/// `selected` by an edit. The timeline gives them the item in their home
+/// feeds, as fan-out gave it to those picked when it was published.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PicksAdded {
+    pub item_id: Id,
+    pub profiles: Vec<Id>,
+}
+
+impl DomainEvent for PicksAdded {
+    const TYPE: &'static str = "content.picks_added";
+}

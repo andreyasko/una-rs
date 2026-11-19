@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)\n           SELECT k.profile_id, a.id, a.actor_id, a.context_id, 'followed' FROM activities a\n           JOIN content c ON c.id = a.object_id\n           JOIN content_picks k ON k.content_id = a.object_id AND k.profile_id = ANY($2)\n           JOIN friendships f ON f.a_id = LEAST(k.profile_id, a.actor_id) AND f.b_id = GREATEST(k.profile_id, a.actor_id)\n           JOIN profiles p ON p.id = k.profile_id\n           JOIN accounts ac ON ac.id = p.account_id\n           WHERE a.object_id = $1 AND a.verb = 'posted' AND NOT a.actor_hidden AND c.audience = 'selected'\n             AND ac.active_at > now() - make_interval(days => $3)\n           ON CONFLICT DO NOTHING RETURNING profile_id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "feed_inbox",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1141d14adba11031cc072b2d6f84ac94f945bd535afed3abfe4d00c7954346bc"
+}

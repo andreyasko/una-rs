@@ -1550,6 +1550,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/content/audience-roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The roles an author may pick for the audience `selected` (UNA's
+         *     "Specific membership levels"), in the site's order: every role but
+         *     those the platform gives by standing (guests, `member`, and the
+         *     restricted `unconfirmed`, `pending` and `suspended`).
+         */
+        get: operations["listAudienceRoles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/content/{id}/comments": {
         parameters: {
             query?: never;
@@ -4788,6 +4810,7 @@ export interface components {
             preview: components["schemas"]["Media"][];
             author: components["schemas"]["Profile"] | null;
             audience: components["schemas"]["Audience"];
+            selected: components["schemas"]["SelectedAudience"] | null;
             context_id: components["schemas"]["Id"] | null;
             state: components["schemas"]["ContentState"];
             moderation: components["schemas"]["Moderation"];
@@ -4812,6 +4835,16 @@ export interface components {
             title?: string | null;
             text_html?: string | null;
             audience?: components["schemas"]["Audience"] | null;
+            /**
+             * @description With the audience `selected`: friends of the author to show it to,
+             *     in place of those picked before. Omitted: the picks stay.
+             */
+            selected_profiles?: components["schemas"]["Id"][] | null;
+            /**
+             * @description With the audience `selected`: roles whose holders see it, in place
+             *     of those picked before. Omitted: the picks stay.
+             */
+            selected_roles?: string[] | null;
             comments_enabled?: boolean | null;
         };
         AlbumStats: {
@@ -4850,7 +4883,7 @@ export interface components {
             expires_at: string | null;
         };
         /** @enum {string} */
-        Audience: "public" | "members" | "followers" | "friends" | "context" | "private";
+        Audience: "public" | "members" | "followers" | "friends" | "context" | "private" | "selected";
         /**
          * @description Who may see a field's value, chosen with the field: the value's
          *     `audience` (UNA's per-field privacy). An edit form's current choice is
@@ -4861,6 +4894,14 @@ export interface components {
             default: string;
             /** @description What may be chosen, each worded by the catalog's `form.audience.<value>`. */
             choices: string[];
+        };
+        /** @description A role an item with the audience `selected` may be shown to. */
+        AudienceRole: {
+            key: string;
+            /** @description As the site's admins named it. */
+            title: string;
+            /** @description A Lucide icon name, such as `crown`. */
+            icon: string | null;
         };
         AuditEntry: {
             id: components["schemas"]["Id"];
@@ -5361,6 +5402,7 @@ export interface components {
             body_html: string | null;
             author: components["schemas"]["Profile"] | null;
             audience: components["schemas"]["Audience"];
+            selected: components["schemas"]["SelectedAudience"] | null;
             context_id: components["schemas"]["Id"] | null;
             category: components["schemas"]["CategoryRef"] | null;
             pinned: boolean;
@@ -5420,6 +5462,16 @@ export interface components {
             body_html?: string | null;
             category_id?: components["schemas"]["Id"] | null;
             audience?: components["schemas"]["Audience"] | null;
+            /**
+             * @description With the audience `selected`: friends of the author to show it to,
+             *     in place of those picked before. Omitted: the picks stay.
+             */
+            selected_profiles?: components["schemas"]["Id"][] | null;
+            /**
+             * @description With the audience `selected`: roles whose holders see it, in place
+             *     of those picked before. Omitted: the picks stay.
+             */
+            selected_roles?: string[] | null;
             /** @description Turning this off also clears a resolution. */
             resolvable?: boolean | null;
         };
@@ -5465,6 +5517,7 @@ export interface components {
             author: components["schemas"]["Profile"] | null;
             context_id: components["schemas"]["Id"] | null;
             audience: components["schemas"]["Audience"];
+            selected: components["schemas"]["SelectedAudience"] | null;
             state: components["schemas"]["ContentState"];
             moderation: components["schemas"]["Moderation"];
             cover: components["schemas"]["Media"] | null;
@@ -5523,6 +5576,16 @@ export interface components {
             /** Format: int32 */
             capacity?: number | null;
             audience?: components["schemas"]["Audience"] | null;
+            /**
+             * @description With the audience `selected`: friends of the author to show it to,
+             *     in place of those picked before. Omitted: the picks stay.
+             */
+            selected_profiles?: components["schemas"]["Id"][] | null;
+            /**
+             * @description With the audience `selected`: roles whose holders see it, in place
+             *     of those picked before. Omitted: the picks stay.
+             */
+            selected_roles?: string[] | null;
             cover_media_id?: components["schemas"]["Id"] | null;
             media_ids?: components["schemas"]["Id"][] | null;
             comments_enabled?: boolean | null;
@@ -5788,6 +5851,7 @@ export interface components {
             album_id: components["schemas"]["Id"] | null;
             author: components["schemas"]["Profile"] | null;
             audience: components["schemas"]["Audience"];
+            selected: components["schemas"]["SelectedAudience"] | null;
             context_id: components["schemas"]["Id"] | null;
             /** @description `processing` while a video is transcoded. */
             state: components["schemas"]["ContentState"];
@@ -5813,6 +5877,18 @@ export interface components {
             title?: string | null;
             text_html?: string | null;
             audience?: components["schemas"]["Audience"] | null;
+            /**
+             * @description With the audience `selected`: friends of the author to show it to,
+             *     in place of those picked before. Omitted: the picks stay. Album
+             *     media refuse this too.
+             */
+            selected_profiles?: components["schemas"]["Id"][] | null;
+            /**
+             * @description With the audience `selected`: roles whose holders see it, in place
+             *     of those picked before. Omitted: the picks stay. Album media refuse
+             *     this too.
+             */
+            selected_roles?: string[] | null;
             comments_enabled?: boolean | null;
         };
         FileStats: {
@@ -6070,6 +6146,7 @@ export interface components {
             author: components["schemas"]["Profile"] | null;
             anonymous: boolean;
             audience: components["schemas"]["Audience"];
+            selected: components["schemas"]["SelectedAudience"] | null;
             context_id: components["schemas"]["Id"] | null;
             card: components["schemas"]["Card"];
             media: components["schemas"]["Media"][];
@@ -6547,6 +6624,13 @@ export interface components {
              * @default public
              */
             audience?: components["schemas"]["Audience"];
+            /** @description With the audience `selected`: friends of the author to show it to. */
+            selected_profiles?: components["schemas"]["Id"][];
+            /**
+             * @description With the audience `selected`: roles whose holders see it
+             *     (`listAudienceRoles`).
+             */
+            selected_roles?: string[];
             context_id?: components["schemas"]["Id"] | null;
             /** @default true */
             comments_enabled?: boolean;
@@ -6587,6 +6671,13 @@ export interface components {
              * @default public
              */
             audience?: components["schemas"]["Audience"];
+            /** @description With the audience `selected`: friends of the author to show it to. */
+            selected_profiles?: components["schemas"]["Id"][];
+            /**
+             * @description With the audience `selected`: roles whose holders see it
+             *     (`listAudienceRoles`).
+             */
+            selected_roles?: string[];
             /** @description A question that can be marked resolved. */
             resolvable?: boolean;
             poll?: components["schemas"]["NewPoll"] | null;
@@ -6622,6 +6713,13 @@ export interface components {
              * @default public
              */
             audience?: components["schemas"]["Audience"];
+            /** @description With the audience `selected`: friends of the author to show it to. */
+            selected_profiles?: components["schemas"]["Id"][];
+            /**
+             * @description With the audience `selected`: roles whose holders see it
+             *     (`listAudienceRoles`).
+             */
+            selected_roles?: string[];
             context_id?: components["schemas"]["Id"] | null;
             cover_media_id?: components["schemas"]["Id"] | null;
             /** @description Uploads to attach, in display order. */
@@ -6642,6 +6740,13 @@ export interface components {
              * @default public
              */
             audience?: components["schemas"]["Audience"];
+            /** @description With the audience `selected`: friends of the author to show it to. */
+            selected_profiles?: components["schemas"]["Id"][];
+            /**
+             * @description With the audience `selected`: roles whose holders see it
+             *     (`listAudienceRoles`).
+             */
+            selected_roles?: string[];
             context_id?: components["schemas"]["Id"] | null;
             poll?: components["schemas"]["NewPoll"] | null;
         };
@@ -6685,6 +6790,13 @@ export interface components {
             text_html?: string | null;
             /** @default public */
             audience?: components["schemas"]["Audience"];
+            /** @description With the audience `selected`: friends of the author to show it to. */
+            selected_profiles?: components["schemas"]["Id"][];
+            /**
+             * @description With the audience `selected`: roles whose holders see it
+             *     (`listAudienceRoles`).
+             */
+            selected_roles?: string[];
             context_id?: components["schemas"]["Id"] | null;
             /** @default true */
             comments_enabled?: boolean;
@@ -6774,6 +6886,13 @@ export interface components {
              * @default public
              */
             audience?: components["schemas"]["Audience"];
+            /** @description With the audience `selected`: friends of the author to show it to. */
+            selected_profiles?: components["schemas"]["Id"][];
+            /**
+             * @description With the audience `selected`: roles whose holders see it
+             *     (`listAudienceRoles`).
+             */
+            selected_roles?: string[];
             context_id?: components["schemas"]["Id"] | null;
             /** @default true */
             comments_enabled?: boolean;
@@ -6801,6 +6920,13 @@ export interface components {
              * @default public
              */
             audience?: components["schemas"]["Audience"];
+            /** @description With the audience `selected`: friends of the author to show it to. */
+            selected_profiles?: components["schemas"]["Id"][];
+            /**
+             * @description With the audience `selected`: roles whose holders see it
+             *     (`listAudienceRoles`).
+             */
+            selected_roles?: string[];
             context_id?: components["schemas"]["Id"] | null;
             category_id?: components["schemas"]["Id"] | null;
             cover_media_id?: components["schemas"]["Id"] | null;
@@ -6862,6 +6988,13 @@ export interface components {
             text_html?: string | null;
             /** @default public */
             audience?: components["schemas"]["Audience"];
+            /** @description With the audience `selected`: friends of the author to show it to. */
+            selected_profiles?: components["schemas"]["Id"][];
+            /**
+             * @description With the audience `selected`: roles whose holders see it
+             *     (`listAudienceRoles`).
+             */
+            selected_roles?: string[];
             context_id?: components["schemas"]["Id"] | null;
             /** @default true */
             comments_enabled?: boolean;
@@ -7457,6 +7590,7 @@ export interface components {
             anonymous: boolean;
             context_id: components["schemas"]["Id"] | null;
             audience: components["schemas"]["Audience"];
+            selected: components["schemas"]["SelectedAudience"] | null;
             state: components["schemas"]["ContentState"];
             moderation: components["schemas"]["Moderation"];
             category: components["schemas"]["PostCategory"] | null;
@@ -7502,6 +7636,16 @@ export interface components {
             summary?: string | null;
             body_html?: string | null;
             audience?: components["schemas"]["Audience"] | null;
+            /**
+             * @description With the audience `selected`: friends of the author to show it to,
+             *     in place of those picked before. Omitted: the picks stay.
+             */
+            selected_profiles?: components["schemas"]["Id"][] | null;
+            /**
+             * @description With the audience `selected`: roles whose holders see it, in place
+             *     of those picked before. Omitted: the picks stay.
+             */
+            selected_roles?: string[] | null;
             category_id?: components["schemas"]["Id"] | null;
             cover_media_id?: components["schemas"]["Id"] | null;
             media_ids?: components["schemas"]["Id"][] | null;
@@ -7546,7 +7690,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -7945,6 +8089,20 @@ export interface components {
          * @enum {string}
          */
         Screen: "phone" | "tablet" | "desktop" | "mobile-app";
+        /**
+         * @description Who an item with the audience `selected` is shown to, as its author
+         *     picked. Told to the author and staff alone: nobody else learns who
+         *     else was picked, and cards, which every viewer shares, never hold it.
+         */
+        SelectedAudience: {
+            /**
+             * @description The picked profiles. One who is no longer the author's friend stays
+             *     listed and sees the item again if they become friends again.
+             */
+            profiles: components["schemas"]["Profile"][];
+            /** @description Roles whose holders see it. */
+            roles: string[];
+        };
         ServerInfo: {
             version: string;
             /**
@@ -15614,6 +15772,41 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAudienceRoles: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudienceRole"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

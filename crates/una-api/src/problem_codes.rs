@@ -101,6 +101,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "role_in_use",
     "role_taken",
     "role_too_high",
+    "selected_not_friend",
     "slug_taken",
     "spam",
     "staff_profile",

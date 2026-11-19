@@ -41,6 +41,9 @@ pub struct Album {
     pub preview: Vec<Media>,
     pub author: Option<Profile>,
     pub audience: Audience,
+    /// With the audience `selected`, who it is shown to: for its author
+    /// and staff alone, `null` for everyone else.
+    pub selected: Option<una_social::kind::Selected>,
     pub context_id: Option<Id>,
     pub state: ContentState,
     pub moderation: Moderation,
@@ -83,6 +86,7 @@ impl Row {
             id: self.id,
             author_id: self.author_id,
             context_id: self.context_id,
+            audience: self.audience,
         }
     }
 }
@@ -203,6 +207,7 @@ pub(crate) async fn hydrate(
                 preview,
                 author: loaded.profile(r.author_id),
                 audience: r.audience,
+                selected: loaded.selected(r.id),
                 context_id: r.context_id,
                 state: r.state,
                 moderation: r.moderation,

@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT audience AS \"audience: Audience\", profiles, roles FROM import_picks WHERE content_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "audience: Audience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private",
+                "selected"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "import_picks",
+            "name": "audience"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "profiles",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "import_picks",
+            "name": "profiles"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "roles",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "import_picks",
+            "name": "roles"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "03538959b686713d48033607c5b7ef2841457d98d340fc0613e974e1e1d251a0"
+}

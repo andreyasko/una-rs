@@ -22,7 +22,8 @@ is a fix or a deliberate simplification, not an omission.
 |---|---|---|
 | Lists | filtered in PHP after the query, so pages came back short | filtered in SQL; pages are always full |
 | Restricted forum categories | hidden on two pages only | hidden everywhere: lists, search, comments, notifications |
-| Selected friends, relations, custom privacy | supported | not yet; imported items with them are private to their author |
+| Specific friends and membership levels (privacy groups 6 and 9) | a privacy group per item; a picked friend must still be one | the audience `selected`, the same rule; in a group only its members among the picked; imported with UNA's picks, never wider (picked people must be imported and the author's friends here, levels need a role here) |
+| Relations, specific relationships, custom privacy (7, 8, 99) | relations between members; group 99 shows the item to nobody but its author and admins | no relations; imported items with them are private to their author |
 | Group content after closing a group | kept its old audience | narrowed to members at once |
 | Anonymous posts | author visible in some feeds and APIs | never shown, never on the author's timeline, never sent to followers |
 | A timeline post on a profile's timeline | shown only to whoever may see that profile too (`BxTimelineModule::isAllowedView`) | imported never wider than the profile is here: for members on a profile for members; for the author's own friends or followers on their own profile for them; the author's alone on someone else's profile for friends or followers, or one for its owner alone (`owner_profile_narrowed`) |

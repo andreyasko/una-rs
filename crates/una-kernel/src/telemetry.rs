@@ -214,7 +214,7 @@ pub const METRICS: &[MetricSpec] = &[
         "una_timeline_inbox_rows_total",
         MetricKind::Counter,
         &["reason"],
-        "Home inbox rows fan-out wrote, by why the recipient gets the activity: `self` (its author), `followed` or `context` (a member of its group). A row is counted once however often the job runs.",
+        "Home inbox rows fan-out wrote, by why the recipient gets the activity: `self` (its author), `followed`, `picked` (a friend its author showed it to) or `context` (a member of its group). A row is counted once however often the job runs.",
     ),
     metric(
         "una_realtime_connections",

@@ -47,7 +47,7 @@ The names and labels below are what dashboards and alerts are built on. A releas
 | `una_cache_entries` | gauge | `cache` | Entries the cache holds in this process. |
 | `una_cache_evictions_total` | counter | `cache` | Entries dropped because the cache was full; a full cache starts over. Entries forgotten because their row changed aren't counted. |
 | `una_timeline_fan_out_lag_seconds` | histogram | - | Time from an activity being recorded to its last home inbox row being committed, in seconds. Recorded once for each run of the fan-out job, so a run that is retried or delivered twice counts again. |
-| `una_timeline_inbox_rows_total` | counter | `reason` | Home inbox rows fan-out wrote, by why the recipient gets the activity: `self` (its author), `followed` or `context` (a member of its group). A row is counted once however often the job runs. |
+| `una_timeline_inbox_rows_total` | counter | `reason` | Home inbox rows fan-out wrote, by why the recipient gets the activity: `self` (its author), `followed`, `picked` (a friend its author showed it to) or `context` (a member of its group). A row is counted once however often the job runs. |
 | `una_realtime_connections` | gauge | - | WebSocket connections open on this process. |
 | `una_realtime_refused_total` | counter | `reason` | WebSocket connections this process turned away: `node` when it held `realtime.max_connections` (the handshake answered `503 overloaded`), `profile` when the profile had `realtime.max_connections_per_profile` (closed with 1013). |
 | `una_realtime_outbox_rows` | gauge | - | Realtime messages waiting in the database to be relayed over Valkey; 0 without Valkey. The count stops at 100000. |

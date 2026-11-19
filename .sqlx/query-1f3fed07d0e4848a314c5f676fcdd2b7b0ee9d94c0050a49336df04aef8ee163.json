@@ -17,7 +17,8 @@
                 "followers",
                 "friends",
                 "context",
-                "private"
+                "private",
+                "selected"
               ]
             }
           }

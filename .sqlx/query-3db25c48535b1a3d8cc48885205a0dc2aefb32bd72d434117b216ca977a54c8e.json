@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE content SET audience = $2, updated_at = now()\n             WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)",
+  "query": "UPDATE content SET audience = $2, selected_roles = $3, comments_enabled = $4, updated_at = now()\n         WHERE id = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -16,14 +16,17 @@
                 "followers",
                 "friends",
                 "context",
-                "private"
+                "private",
+                "selected"
               ]
             }
           }
-        }
+        },
+        "TextArray",
+        "Bool"
       ]
     },
     "nullable": []
   },
-  "hash": "2f028b4036ce57ba924b42813eed0384f89b3ee5ec445582cb008a07922241ee"
+  "hash": "3db25c48535b1a3d8cc48885205a0dc2aefb32bd72d434117b216ca977a54c8e"
 }

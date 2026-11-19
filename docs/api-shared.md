@@ -390,10 +390,67 @@ their own `visibility` and are always `public` here.
   picture. The cover's image (`/api/v1/images/{id}`) answers whoever has
   its URL.
 - **Not there**: UNA's lists of selected friends, relations and
-  membership levels (imported as `private`), an organization's "closed"
+  membership levels for a profile (imported as `private`; items have
+  them, see "Selected audiences"), an organization's "closed"
   and "secret" (imported as `friends` and `private`), and "Who can post
   to my profile" (`allow_post_to`), una-rs having no posting on someone
   else's timeline.
+
+## Selected audiences
+
+An item may be for people its author picks: the audience `selected`,
+UNA's privacy groups 6 ("Specific friends") and 9 ("Specific membership
+levels") in one. Posts, discussions, events, photos, videos, files,
+albums and feed posts take it.
+
+- **Picks.** A write sends `audience: "selected"` with
+  `selected_profiles` (ids of the author's friends) and `selected_roles`
+  (role keys from `GET /content/audience-roles`), together at least one
+  and at most `social.max_selected` (200 unless the site changes it). A
+  profile newly picked must be the author's friend (`403
+  selected_not_friend`); the author is left out of their own picks.
+  Picks are the item's own, as UNA's are; there are no named lists yet.
+- **What a picked role means.** Everyone who holds the role now sees the
+  item, friend of the author or not: UNA's "Specific membership levels",
+  a level being a role here. Only roles a member is given (`premium`,
+  `moderator`, `admin` and a site's own) can be picked; those the
+  platform gives by standing can't (`422 role_not_selectable`): `guest`
+  (anyone), `member` (everyone in good standing: the audience `members`
+  says that) and `unconfirmed`, `pending` and `suspended` (accounts the
+  platform restricts). A role the site lacks is `422 unknown_role`. A
+  role an admin deletes is taken out of every item that picks it in the
+  same statement; an item left with no pick is seen by its author and
+  staff alone. A check on the table refuses the roles given by standing
+  to SQL run outside the API too.
+- **Who sees it.** The author and staff; a picked profile while it is
+  the author's friend (UNA checks the friendship again too, so one who
+  unfriends sees nothing, and sees it again as a friend again); the
+  holder of a picked role, friend or not. Everything else the rule asks
+  holds as for any item: published and approved, no block either way,
+  `allowed_roles`. In a group, only its members among them, whatever the
+  group's visibility; a closed or secret group doesn't widen it to all
+  its members. Comments, reactions and reports go with the item.
+- **Who is told whom.** `selected` (`SelectedAudience`: the picked
+  `profiles` and `roles`) is in the item's answers, lists and feed items
+  for the author and staff, `null` for everyone else. Cards, which every
+  viewer shares, never hold it.
+- **Edits.** `selected_profiles` and `selected_roles` replace the picks;
+  left out, the picks stay. Another audience takes them away, and picks
+  sent with it are refused (`422 not_selected`). An album's photos and
+  videos have the album's audience and picks.
+- **Taking a pick away** reaches held copies at once: a connection that
+  holds the item re-renders it, and one that may no longer see it gets it
+  `gone`, as `POST /sync` does.
+- **Home feeds and notifications.** A new item reaches the home feeds of
+  the picked friends, not of the author's followers; with roles picked,
+  the followers' too, where those without a picked role don't see it. A
+  friend picked by a later edit gets it in their home feed then, without
+  being told.
+  Notifications (mentions, comments, reactions) reach only those who may
+  see the item.
+- **Not there**: UNA's relations and "Specific relationships" (7 and 8:
+  una-rs has no relations; imported as `private`), and picks for a
+  profile's own `visible_to` and `contactable_by`.
 
 ## Blocks
 

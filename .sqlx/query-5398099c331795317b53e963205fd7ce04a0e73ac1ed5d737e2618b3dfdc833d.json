@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM content_picks WHERE content_id = $1 AND profile_id <> ALL($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5398099c331795317b53e963205fd7ce04a0e73ac1ed5d737e2618b3dfdc833d"
+}

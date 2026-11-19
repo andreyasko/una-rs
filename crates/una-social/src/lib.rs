@@ -243,6 +243,9 @@ pub struct SocialSettings {
     pub reactions: Vec<String>,
     /// Deepest reply level; replies below it attach to the deepest level.
     pub max_comment_depth: u8,
+    /// Friends and roles one item with the audience `selected` may be
+    /// shown to, together.
+    pub max_selected: u32,
 }
 
 impl Default for SocialSettings {
@@ -252,6 +255,7 @@ impl Default for SocialSettings {
                 .map(String::from)
                 .to_vec(),
             max_comment_depth: 4,
+            max_selected: 200,
         }
     }
 }
@@ -279,6 +283,13 @@ impl SettingsGroup for SocialSettings {
                 "max_comment_depth",
                 "out_of_range",
                 "Must be 0 to 8.",
+            ));
+        }
+        if !(1..=5_000).contains(&self.max_selected) {
+            errors.push(FieldError::new(
+                "max_selected",
+                "out_of_range",
+                "Must be 1 to 5000.",
             ));
         }
         if errors.is_empty() {

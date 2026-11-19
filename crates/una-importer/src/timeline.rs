@@ -410,12 +410,14 @@ async fn feed_post(
     }
     // On a person's or an organization's timeline, UNA shows it only to
     // whoever may see that profile.
+    let mut roles = true;
     if owner > 0 && !context_owner && context.is_none() {
         let visible = extras
             .owners
             .get(&owner)
             .copied()
             .unwrap_or(FieldAudience::Private);
+        roles = matches!(visible, FieldAudience::Public | FieldAudience::Members);
         let narrowed = map::under_owner(audience, visible, owner == author.abs());
         if narrowed != audience {
             import.report.note(name, "owner_profile_narrowed");
@@ -440,6 +442,7 @@ async fn feed_post(
         added: at,
         changed: at,
         allowed_roles: None,
+        selected_roles: Vec::new(),
     };
     // Its files are read and stored before the transaction, which is the
     // rows'.
@@ -466,7 +469,23 @@ async fn feed_post(
         return Ok(());
     }
     let mut tx = pool.begin().await?;
+    let mut item = item;
+    let settled = crate::picks::settle(
+        import,
+        &mut tx,
+        name,
+        &mut item,
+        crate::picks::Source {
+            object: "bx_timeline_privacy_view",
+            legacy,
+            owner,
+            privacy: &privacy,
+            roles,
+        },
+    )
+    .await?;
     upsert_item(&mut tx, &item).await?;
+    crate::picks::write(&mut tx, item.id, &settled).await?;
     sqlx::query!(
         "INSERT INTO feed_posts (id, body_html, body_text) VALUES ($1, $2, $3)
          ON CONFLICT (id) DO UPDATE SET body_html = EXCLUDED.body_html, body_text = EXCLUDED.body_text

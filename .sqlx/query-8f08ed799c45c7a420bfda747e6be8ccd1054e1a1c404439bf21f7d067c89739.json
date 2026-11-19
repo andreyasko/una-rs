@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM content_picks p WHERE p.content_id = ANY($2)\n           AND NOT EXISTS (SELECT 1 FROM content_picks f WHERE f.content_id = $1 AND f.profile_id = p.profile_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8f08ed799c45c7a420bfda747e6be8ccd1054e1a1c404439bf21f7d067c89739"
+}

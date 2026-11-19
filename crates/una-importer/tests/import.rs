@@ -10146,3 +10146,246 @@ async fn menu_items_survive_a_studio_save(pool: PgPool) {
         assert_eq!(labels[0], "Regatta archive");
     }
 }
+
+/// `(audience, picked profiles, picked roles)` of an item.
+async fn picks(pool: &PgPool, id: i64) -> (String, Vec<i64>, Vec<String>) {
+    sqlx::query_as(
+        "SELECT c.audience::text, ARRAY(SELECT p.profile_id FROM content_picks p WHERE p.content_id = c.id
+                                        ORDER BY p.profile_id),
+                c.selected_roles
+         FROM content c WHERE c.id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+fn picked(audience: &str, profiles: &[i64], roles: &[&str]) -> (String, Vec<i64>, Vec<String>) {
+    let mut profiles = profiles.to_vec();
+    profiles.sort_unstable();
+    (
+        audience.to_owned(),
+        profiles,
+        roles.iter().map(|r| (*r).to_owned()).collect(),
+    )
+}
+
+/// UNA's "Specific friends" (6) and "Specific membership levels" (9) are
+/// the audience `selected` with UNA's picks, never wider: people who are
+/// the author's friends here, levels that have a role here. Relations and
+/// custom groups stay the author's. A run follows UNA while an item is as
+/// it was written, and a member's change here holds.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn specific_friends_and_levels_come_as_picks(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "picks", None).await;
+    // Ada's posts: 11 for moderators and premium members; 12 for a level
+    // of the site's own; 13 a custom group, which UNA shows to nobody but
+    // her; 14 for specific relations; 15 for standard and premium members;
+    // 16 for standard members alone. The standard level is `member` here,
+    // which can't be picked: it would reach moderators and admins, whom
+    // UNA left out. 15 keeps premium; 16 has nothing left.
+    for change in [
+        "INSERT INTO bx_posts_posts (id, author, added, changed, published, thumb, thumb_data, title, cat, multicat, abstract, text, labels, location, views, featured, allow_view_to, allow_comments, status, status_admin) VALUES
+           (11, 1, 1750110000, 1750110000, 1750110000, 0, '', 'Crew and patrons', 1, '', '', '<p>Levels.</p>', '', '', 0, 0, '9', 1, 'active', 'active'),
+           (12, 1, 1750120000, 1750120000, 1750120000, 0, '', 'Sponsors only', 1, '', '', '<p>A level of our own.</p>', '', '', 0, 0, '9', 1, 'active', 'active'),
+           (13, 1, 1750130000, 1750130000, 1750130000, 0, '', 'Custom', 1, '', '', '<p>Custom.</p>', '', '', 0, 0, '99', 1, 'active', 'active'),
+           (14, 1, 1750140000, 1750140000, 1750140000, 0, '', 'Family', 1, '', '', '<p>Relations.</p>', '', '', 0, 0, '8', 1, 'active', 'active'),
+           (15, 1, 1750150000, 1750150000, 1750150000, 0, '', 'Standard and premium', 1, '', '', '<p>Levels.</p>', '', '', 0, 0, '9', 1, 'active', 'active'),
+           (16, 1, 1750160000, 1750160000, 1750160000, 0, '', 'Standard', 1, '', '', '<p>Levels.</p>', '', '', 0, 0, '9', 1, 'active', 'active')",
+        "INSERT INTO sys_privacy_groups_custom (id, profile_id, content_id, object, group_id) VALUES
+           (2, 1, 11, 'bx_posts_allow_view_to', 9), (3, 1, 12, 'bx_posts_allow_view_to', 9),
+           (4, 1, 13, 'bx_posts_allow_view_to', 99), (5, 1, 14, 'bx_posts_allow_view_to', 8),
+           (6, 1, 15, 'bx_posts_allow_view_to', 9), (7, 1, 16, 'bx_posts_allow_view_to', 9)",
+        "INSERT INTO sys_privacy_groups_custom_memberships (group_id, membership_id) VALUES
+           (2, 7), (2, 9), (3, 10), (6, 3), (6, 9), (7, 3)",
+        "INSERT INTO sys_privacy_groups_custom_members (group_id, member_id) VALUES (4, 2), (5, 2)",
+    ] {
+        source.run(change).await;
+    }
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    let posts = counts(&report, "post");
+    // 8 keeps Brook, 15 premium members.
+    assert_eq!(posts.notes.get("picks_narrowed"), Some(&2), "{report}");
+    // 12, 13, 14 and 16.
+    assert_eq!(
+        posts.notes.get("privacy_made_private"),
+        Some(&4),
+        "{report}"
+    );
+    assert_eq!(
+        picks(&pool, post(8)).await,
+        picked("selected", &[of(BROOK)], &[])
+    );
+    assert_eq!(
+        picks(&pool, post(11)).await,
+        picked("selected", &[], &["moderator", "premium"])
+    );
+    assert_eq!(
+        picks(&pool, post(15)).await,
+        picked("selected", &[], &["premium"])
+    );
+    for legacy in [12, 13, 14, 16] {
+        assert_eq!(
+            picks(&pool, post(legacy)).await,
+            picked("private", &[], &[]),
+            "{legacy}"
+        );
+    }
+    // Brook, Ada's friend and a premium member, sees both; a guest neither.
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    for legacy in [8, 11] {
+        let path = format!("/api/v1/posts/{}", post(legacy));
+        assert_eq!(
+            app.get(&path, &brook).await.status,
+            StatusCode::OK,
+            "{legacy}"
+        );
+        assert_eq!(
+            app.get(&path, &Auth::None).await.status,
+            StatusCode::NOT_FOUND,
+            "{legacy}"
+        );
+    }
+
+    // Settled: a run writes nothing more.
+    let snapshot = || async {
+        sqlx::query_as::<_, (i64, String, chrono::DateTime<chrono::Utc>)>(
+            "SELECT id, audience::text, updated_at FROM content WHERE kind = 'post' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let settled = (snapshot().await, picks(&pool, post(8)).await);
+    for full in [false, true] {
+        import(&app, &source.url(), full).await;
+        assert_eq!(
+            (snapshot().await, picks(&pool, post(8)).await),
+            settled,
+            "full: {full}"
+        );
+    }
+
+    // Unchanged here, an item follows UNA: Cyrus becomes Ada's friend.
+    let (a, b) = (of(ADA).min(of(CYRUS)), of(ADA).max(of(CYRUS)));
+    sqlx::query("INSERT INTO friendships (a_id, b_id) VALUES ($1, $2)")
+        .bind(a)
+        .bind(b)
+        .execute(&pool)
+        .await
+        .unwrap();
+    import(&app, &source.url(), true).await;
+    assert_eq!(
+        picks(&pool, post(8)).await,
+        picked("selected", &[of(BROOK), of(CYRUS)], &[])
+    );
+
+    // Ada narrows post 11 to premium members; UNA adds admins later. Hers
+    // holds, on every run.
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let edited = app
+        .patch(
+            &format!("/api/v1/posts/{}", post(11)),
+            &ada,
+            serde_json::json!({ "selected_roles": ["premium"] }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    source
+        .run("INSERT INTO sys_privacy_groups_custom_memberships (group_id, membership_id) VALUES (2, 8)")
+        .await;
+    source
+        .run("UPDATE bx_posts_posts SET changed = 1760000000 WHERE id = 11")
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        assert_eq!(
+            picks(&pool, post(11)).await,
+            picked("selected", &[], &["premium"]),
+            "full: {full}"
+        );
+        assert_eq!(
+            counts(&report, "post")
+                .notes
+                .get("audience_changed_in_una_rs"),
+            Some(&1),
+            "full: {full}"
+        );
+    }
+
+    // UNA takes its picks back: nobody is left, and the post is Ada's.
+    source
+        .run("DELETE FROM sys_privacy_groups_custom_members WHERE group_id = 1")
+        .await;
+    import(&app, &source.url(), true).await;
+    assert_eq!(picks(&pool, post(8)).await, picked("private", &[], &[]));
+
+    // As an import before picks left it: private and nothing remembered.
+    // The next full run brings the picks.
+    source
+        .run("INSERT INTO sys_privacy_groups_custom_members (group_id, member_id) VALUES (1, 2)")
+        .await;
+    sqlx::query("DELETE FROM import_picks")
+        .execute(&pool)
+        .await
+        .unwrap();
+    import(&app, &source.url(), true).await;
+    assert_eq!(
+        picks(&pool, post(8)).await,
+        picked("selected", &[of(BROOK)], &[])
+    );
+}
+
+/// An event a member opened to members here, which UNA then keeps to
+/// specific friends: UNA's picks are the narrower, and come with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_event_opened_here_narrows_to_unas_picks(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "event_picks", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let cleanup = format!("/api/v1/events/{}", event(11));
+    let edited = app
+        .patch(&cleanup, &ada, serde_json::json!({ "audience": "members" }))
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    for change in [
+        "INSERT INTO sys_privacy_groups_custom (id, profile_id, content_id, object, group_id) VALUES
+           (2, 1, 11, 'bx_events_allow_view_to', 6)",
+        "INSERT INTO sys_privacy_groups_custom_members (group_id, member_id) VALUES (2, 2), (2, 3)",
+        "UPDATE bx_events_data SET allow_view_to = '6', changed = 1751500000 WHERE id = 11",
+    ] {
+        source.run(change).await;
+    }
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        counts(&report, "event").notes.get("narrowed_as_in_una"),
+        Some(&1),
+        "{report}"
+    );
+    // Brook, Ada's friend, is picked; Cyrus, who isn't, isn't.
+    assert_eq!(
+        picks(&pool, event(11)).await,
+        picked("selected", &[of(BROOK)], &[])
+    );
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    assert_eq!(app.get(&cleanup, &brook).await.status, StatusCode::OK);
+    assert_eq!(
+        app.get(&cleanup, &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // Settled: a full run leaves it so.
+    import(&app, &source.url(), true).await;
+    assert_eq!(
+        picks(&pool, event(11)).await,
+        picked("selected", &[of(BROOK)], &[])
+    );
+}

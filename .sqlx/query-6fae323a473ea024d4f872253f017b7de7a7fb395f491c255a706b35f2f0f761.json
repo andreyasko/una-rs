@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.audience AS \"audience: Audience\", c.selected_roles,\n                  ARRAY(SELECT p.profile_id FROM content_picks p WHERE p.content_id = c.id\n                        ORDER BY p.profile_id) AS \"profiles!\"\n           FROM content c WHERE c.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "audience: Audience",
+        "type_info": {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private",
+                "selected"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "audience"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "selected_roles",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "selected_roles"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "profiles!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "6fae323a473ea024d4f872253f017b7de7a7fb395f491c255a706b35f2f0f761"
+}

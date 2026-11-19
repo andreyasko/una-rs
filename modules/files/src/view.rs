@@ -42,6 +42,9 @@ pub struct FileItem {
     pub album_id: Option<Id>,
     pub author: Option<Profile>,
     pub audience: Audience,
+    /// With the audience `selected`, who it is shown to: for its author
+    /// and staff alone, `null` for everyone else.
+    pub selected: Option<una_social::kind::Selected>,
     pub context_id: Option<Id>,
     /// `processing` while a video is transcoded.
     pub state: ContentState,
@@ -88,6 +91,7 @@ impl Row {
             id: self.id,
             author_id: self.author_id,
             context_id: self.context_id,
+            audience: self.audience,
         }
     }
 }
@@ -154,6 +158,7 @@ pub(crate) async fn hydrate(
                 album_id: r.album_id,
                 author: loaded.profile(r.author_id),
                 audience: r.audience,
+                selected: loaded.selected(r.id),
                 context_id: r.context_id,
                 state: r.state,
                 moderation: r.moderation,

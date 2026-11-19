@@ -40,6 +40,8 @@ struct Source {
     sql: &'static str,
     storage: &'static str,
     count: &'static str,
+    /// Its privacy object, which UNA keeps picks by (`picks`).
+    privacy_object: &'static str,
 }
 
 /// The storage directories the files of photos, videos, files and album
@@ -59,6 +61,7 @@ const SOURCES: [Source; 3] = [
                      status, status_admin, '' AS embed, 'file' AS type
               FROM bx_photos_entries WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
         storage: "bx_photos_photos",
+        privacy_object: "bx_photos_allow_view_to",
         count: "SELECT id FROM bx_photos_entries",
     },
     Source {
@@ -69,6 +72,7 @@ const SOURCES: [Source; 3] = [
                      status, status_admin, IF(video_source = 'embed', video_embed, '') AS embed, 'file' AS type
               FROM bx_videos_entries WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
         storage: "bx_videos_videos",
+        privacy_object: "bx_videos_allow_view_to",
         count: "SELECT id FROM bx_videos_entries",
     },
     Source {
@@ -78,6 +82,7 @@ const SOURCES: [Source; 3] = [
                      status, status_admin, '' AS embed, type
               FROM bx_files_main WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
         storage: "bx_files_files",
+        privacy_object: "bx_files_allow_view_to",
         count: "SELECT id FROM bx_files_main WHERE type = 'file'",
     },
 ];
@@ -361,8 +366,26 @@ async fn item(
         added,
         changed: int(row, "changed"),
         allowed_roles: None,
+        selected_roles: Vec::new(),
     };
+    let mut item = item;
+    let privacy = text(row, "allow_view_to");
+    let settled = crate::picks::settle(
+        import,
+        &mut *tx,
+        name,
+        &mut item,
+        crate::picks::Source {
+            object: source.privacy_object,
+            legacy,
+            owner: author_legacy,
+            privacy: &privacy,
+            roles: true,
+        },
+    )
+    .await?;
     upsert_item(&mut *tx, &item).await?;
+    crate::picks::write(&mut *tx, item.id, &settled).await?;
     let file_name = stored_file.map(|f| f.name.clone()).unwrap_or_default();
     let mut media = None;
     if let Some(bytes) = bytes {
@@ -477,6 +500,7 @@ pub(crate) async fn albums(import: &mut Import<'_>) -> anyhow::Result<()> {
                 added,
                 changed: int(row, "changed"),
                 allowed_roles: None,
+                selected_roles: Vec::new(),
             };
             // An album waiting for media in UNA is shown here as it is.
             let item = Item {
@@ -487,7 +511,24 @@ pub(crate) async fn albums(import: &mut Import<'_>) -> anyhow::Result<()> {
                 },
                 ..item
             };
+            let mut item = item;
+            let privacy = text(row, "allow_view_to");
+            let settled = crate::picks::settle(
+                import,
+                &mut tx,
+                name,
+                &mut item,
+                crate::picks::Source {
+                    object: "bx_albums_allow_view_to",
+                    legacy,
+                    owner: int(row, "author"),
+                    privacy: &privacy,
+                    roles: true,
+                },
+            )
+            .await?;
             upsert_item(&mut tx, &item).await?;
+            crate::picks::write(&mut tx, item.id, &settled).await?;
             let body = sanitize(&text(row, "text"));
             let title = title_or_name(&text(row, "title"), "");
             sqlx::query!(
@@ -538,6 +579,7 @@ struct AlbumRow {
     id: Id,
     author_id: Id,
     audience: Audience,
+    selected_roles: Vec<String>,
     context_id: Option<Id>,
     state: ContentState,
     moderation: Moderation,
@@ -570,7 +612,7 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
         let albums: HashMap<Id, AlbumRow> = sqlx::query_as!(
             AlbumRow,
             r#"SELECT id AS "id: Id", author_id AS "author_id: Id", audience AS "audience: Audience",
-                      context_id AS "context_id: Id", state AS "state: ContentState",
+                      selected_roles, context_id AS "context_id: Id", state AS "state: ContentState",
                       moderation AS "moderation: Moderation"
                FROM content WHERE id = ANY($1)"#,
             &album_ids,
@@ -655,8 +697,13 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
                 added,
                 changed: added,
                 allowed_roles: None,
+                selected_roles: album.selected_roles.clone(),
             };
             upsert_item(&mut tx, &item).await?;
+            // An album's media are picked as the album is.
+            if album.audience == Audience::Selected {
+                una_content::copy_shared(&mut tx, album.id, &[item.id]).await?;
+            }
             let imported = ImportedFile {
                 id: item.id,
                 account_id: account,

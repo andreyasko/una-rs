@@ -1587,7 +1587,7 @@ fn field_audience(audience: Audience) -> Option<FieldAudience> {
         Audience::Followers => Some(FieldAudience::Followers),
         Audience::Friends => Some(FieldAudience::Friends),
         Audience::Private => Some(FieldAudience::Private),
-        Audience::Context => None,
+        Audience::Context | Audience::Selected => None,
     }
 }
 

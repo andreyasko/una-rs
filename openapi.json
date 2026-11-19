@@ -9071,6 +9071,65 @@
         ]
       }
     },
+    "/content/audience-roles": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "The roles an author may pick for the audience `selected` (UNA's\n\"Specific membership levels\"), in the site's order: every role but\nthose the platform gives by standing (guests, `member`, and the\nrestricted `unconfirmed`, `pending` and `suspended`).",
+        "operationId": "listAudienceRoles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AudienceRole"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
     "/content/{id}/comments": {
       "get": {
         "tags": [
@@ -25347,6 +25406,7 @@
           "updated_at",
           "text_html",
           "author",
+          "selected",
           "context_id",
           "viewer",
           "published_at"
@@ -25388,6 +25448,17 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience"
+          },
+          "selected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SelectedAudience",
+                "description": "With the audience `selected`, who it is shown to: for its author\nand staff alone, `null` for everyone else."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "context_id": {
             "oneOf": [
@@ -25474,6 +25545,26 @@
                 "type": "null"
               }
             ]
+          },
+          "selected_profiles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to,\nin place of those picked before. Omitted: the picks stay."
+          },
+          "selected_roles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it, in place\nof those picked before. Omitted: the picks stay."
           },
           "comments_enabled": {
             "type": [
@@ -25576,7 +25667,8 @@
           "followers",
           "friends",
           "context",
-          "private"
+          "private",
+          "selected"
         ]
       },
       "AudienceHint": {
@@ -25597,6 +25689,31 @@
               "type": "string"
             },
             "description": "What may be chosen, each worded by the catalog's `form.audience.<value>`."
+          }
+        }
+      },
+      "AudienceRole": {
+        "type": "object",
+        "description": "A role an item with the audience `selected` may be shown to.",
+        "required": [
+          "key",
+          "title",
+          "icon"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "As the site's admins named it."
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Lucide icon name, such as `crown`."
           }
         }
       },
@@ -27008,6 +27125,7 @@
           "updated_at",
           "body_html",
           "author",
+          "selected",
           "context_id",
           "category",
           "answer_id",
@@ -27045,6 +27163,17 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience"
+          },
+          "selected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SelectedAudience",
+                "description": "With the audience `selected`, who it is shown to: for its author\nand staff alone, `null` for everyone else."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "context_id": {
             "oneOf": [
@@ -27284,6 +27413,26 @@
               }
             ]
           },
+          "selected_profiles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to,\nin place of those picked before. Omitted: the picks stay."
+          },
+          "selected_roles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it, in place\nof those picked before. Omitted: the picks stay."
+          },
           "resolvable": {
             "type": [
               "boolean",
@@ -27382,6 +27531,7 @@
           "body_html",
           "author",
           "context_id",
+          "selected",
           "cover",
           "ends_at",
           "location",
@@ -27430,6 +27580,17 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience"
+          },
+          "selected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SelectedAudience",
+                "description": "With the audience `selected`, who it is shown to: for its author\nand staff alone, `null` for everyone else."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/ContentState"
@@ -27631,6 +27792,26 @@
                 "type": "null"
               }
             ]
+          },
+          "selected_profiles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to,\nin place of those picked before. Omitted: the picks stay."
+          },
+          "selected_roles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it, in place\nof those picked before. Omitted: the picks stay."
           },
           "cover_media_id": {
             "oneOf": [
@@ -28381,6 +28562,7 @@
           "embed_url",
           "album_id",
           "author",
+          "selected",
           "context_id",
           "viewer",
           "published_at"
@@ -28448,6 +28630,17 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience"
+          },
+          "selected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SelectedAudience",
+                "description": "With the audience `selected`, who it is shown to: for its author\nand staff alone, `null` for everyone else."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "context_id": {
             "oneOf": [
@@ -28536,6 +28729,26 @@
                 "type": "null"
               }
             ]
+          },
+          "selected_profiles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to,\nin place of those picked before. Omitted: the picks stay. Album\nmedia refuse this too."
+          },
+          "selected_roles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it, in place\nof those picked before. Omitted: the picks stay. Album media refuse\nthis too."
           },
           "comments_enabled": {
             "type": [
@@ -29267,6 +29480,7 @@
           "links",
           "stats",
           "author",
+          "selected",
           "context_id",
           "poll",
           "published_at",
@@ -29296,6 +29510,17 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience"
+          },
+          "selected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SelectedAudience",
+                "description": "With the audience `selected`, who it is shown to: for its author\nand staff alone, `null` for everyone else."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "context_id": {
             "oneOf": [
@@ -30698,6 +30923,20 @@
             "description": "With `context_id`, the group's visibility may narrow this to its\nmembers. The album's media share it.",
             "default": "public"
           },
+          "selected_profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to."
+          },
+          "selected_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
+          },
           "context_id": {
             "oneOf": [
               {
@@ -30815,6 +31054,20 @@
             "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
             "default": "public"
           },
+          "selected_profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to."
+          },
+          "selected_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
+          },
           "resolvable": {
             "type": "boolean",
             "description": "A question that can be marked resolved."
@@ -30900,6 +31153,20 @@
             "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
             "default": "public"
           },
+          "selected_profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to."
+          },
+          "selected_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
+          },
           "context_id": {
             "oneOf": [
               {
@@ -30957,6 +31224,20 @@
             "$ref": "#/components/schemas/Audience",
             "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
             "default": "public"
+          },
+          "selected_profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to."
+          },
+          "selected_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
           },
           "context_id": {
             "oneOf": [
@@ -31099,6 +31380,20 @@
           "audience": {
             "$ref": "#/components/schemas/Audience",
             "default": "public"
+          },
+          "selected_profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to."
+          },
+          "selected_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
           },
           "context_id": {
             "oneOf": [
@@ -31334,6 +31629,20 @@
             "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
             "default": "public"
           },
+          "selected_profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to."
+          },
+          "selected_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
+          },
           "context_id": {
             "oneOf": [
               {
@@ -31401,6 +31710,20 @@
             "$ref": "#/components/schemas/Audience",
             "description": "With `context_id`, the group's visibility may narrow this to its\nmembers.",
             "default": "public"
+          },
+          "selected_profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to."
+          },
+          "selected_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
           },
           "context_id": {
             "oneOf": [
@@ -31610,6 +31933,20 @@
           "audience": {
             "$ref": "#/components/schemas/Audience",
             "default": "public"
+          },
+          "selected_profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to."
+          },
+          "selected_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
           },
           "context_id": {
             "oneOf": [
@@ -33145,6 +33482,7 @@
           "body_html",
           "author",
           "context_id",
+          "selected",
           "category",
           "cover",
           "poll",
@@ -33196,6 +33534,17 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience"
+          },
+          "selected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SelectedAudience",
+                "description": "With the audience `selected`, who it is shown to: for its author\nand staff alone, `null` for everyone else."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/ContentState"
@@ -33367,6 +33716,26 @@
                 "type": "null"
               }
             ]
+          },
+          "selected_profiles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "With the audience `selected`: friends of the author to show it to,\nin place of those picked before. Omitted: the picks stay."
+          },
+          "selected_roles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "With the audience `selected`: roles whose holders see it, in place\nof those picked before. Omitted: the picks stay."
           },
           "category_id": {
             "oneOf": [
@@ -33615,6 +33984,7 @@
           "role_in_use",
           "role_taken",
           "role_too_high",
+          "selected_not_friend",
           "slug_taken",
           "spam",
           "staff_profile",
@@ -34862,6 +35232,30 @@
           "desktop",
           "mobile-app"
         ]
+      },
+      "SelectedAudience": {
+        "type": "object",
+        "description": "Who an item with the audience `selected` is shown to, as its author\npicked. Told to the author and staff alone: nobody else learns who\nelse was picked, and cards, which every viewer shares, never hold it.",
+        "required": [
+          "profiles",
+          "roles"
+        ],
+        "properties": {
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Profile"
+            },
+            "description": "The picked profiles. One who is no longer the author's friend stays\nlisted and sees the item again if they become friends again."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles whose holders see it."
+          }
+        }
       },
       "ServerInfo": {
         "type": "object",

@@ -143,10 +143,12 @@ What blocks a real site from cutting over, in order:
    in the report: blocks with no kind here, changes to UNA's stock pages
    and menus, edited strings and email templates.
    Custom privacy becomes private.
-5. **Privacy.** Six audiences, and a person's or organization's profile has
-   its own (`visible_to`, `contactable_by`; P1). No per-item lists of
-   selected friends, no relations or level lists, and no posting on another
-   person's timeline, so nothing for UNA's `allow_post_to` to gate.
+5. **Privacy.** Seven audiences, and a person's or organization's profile
+   has its own (`visible_to`, `contactable_by`; P1). Items may be for
+   specific friends and roles (`selected`, UNA's groups 6 and 9; P2). No
+   relations, no named reusable lists, no picks for a profile's own
+   privacy, and no posting on another person's timeline, so nothing for
+   UNA's `allow_post_to` to gate.
 6. **Languages.** A site adds and words its own languages (L1): languages
    as rows, every key searchable, overrides, custom keys, export and import
    of a whole language, a member's language on the account, and a
@@ -982,6 +984,23 @@ NEO's buttons, the Blocked tab and its wording; a grouped notification
 ("Bob and 4 others") stays as it is; what the blocked side can still
 infer (counts against lists, silence in a shared group, the signed-out
 view) is listed in `docs/api-shared.md`.
+
+P2 (20 November) adds UNA's specific friends and levels as an audience,
+`selected`: an item shown to friends its author picks, to holders of
+roles it picks, or both. A picked person still has to be the author's
+friend when they look, as UNA checks; the author and staff always see
+it. Who was picked is told to the author and staff only, never kept in
+the cards every viewer shares; an un-picked viewer's copy goes at once,
+and a new item reaches the picked people's home feeds, also those
+picked in a later edit. Roles that everyone signed in or restricted
+accounts hold can't be picked (`role_not_selectable`), the database
+refuses them too, and a deleted role leaves every item's picks. The
+importer brings UNA's groups 6 and 9 as picks, never wider: picks who
+aren't friends here, and levels with no role or a role anyone holds, drop
+out, and an item with nothing left stays private. Relations (7, 8) stay
+private, and so does UNA's custom group, which UNA itself shows to
+nobody. Not done: NEO's picker (`docs/neo-pending-privacy-lists.md`);
+reusable lists such as close friends; profiles can't be `selected`.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

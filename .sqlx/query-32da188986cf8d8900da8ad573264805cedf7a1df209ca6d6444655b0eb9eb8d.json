@@ -150,7 +150,8 @@
                 "followers",
                 "friends",
                 "context",
-                "private"
+                "private",
+                "selected"
               ]
             }
           }
@@ -175,7 +176,8 @@
                 "followers",
                 "friends",
                 "context",
-                "private"
+                "private",
+                "selected"
               ]
             }
           }

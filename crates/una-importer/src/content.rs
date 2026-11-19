@@ -10,6 +10,7 @@ use una_core::Id;
 
 use crate::map::{self, Entity, Privacy};
 use crate::marks;
+use crate::picks;
 use crate::source::{clip, int, text, time};
 use crate::{BATCH, Import};
 
@@ -138,6 +139,8 @@ pub(crate) struct Item {
     pub(crate) added: i64,
     pub(crate) changed: i64,
     pub(crate) allowed_roles: Option<Vec<String>>,
+    /// With the audience `selected`, the picked roles (`picks`).
+    pub(crate) selected_roles: Vec<String>,
 }
 
 /// The author, group and audience of an item, or why it can't be imported.
@@ -168,6 +171,8 @@ pub(crate) fn placement(
                 }
             }
         }
+        // Settled with its picks (`picks::settle`): private if none stay.
+        Privacy::Picked => (None, Audience::Selected),
         Privacy::Unsupported => {
             import.report.note(entity, "privacy_made_private");
             (None, Audience::Private)
@@ -211,21 +216,23 @@ pub(crate) async fn deleted_here(
 pub(crate) async fn upsert_item(conn: &mut PgConnection, item: &Item) -> anyhow::Result<()> {
     sqlx::query!(
         "INSERT INTO content (id, kind, author_id, anonymous, context_id, audience, state, moderation, publish_at,
-                              published_at, featured_at, comments_enabled, allowed_roles, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, now()), COALESCE($15, $14, now()))
+                              published_at, featured_at, comments_enabled, allowed_roles, created_at, updated_at,
+                              selected_roles)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, now()), COALESCE($15, $14, now()),
+                 $16)
          ON CONFLICT (id) DO UPDATE SET
              author_id = EXCLUDED.author_id, anonymous = EXCLUDED.anonymous, context_id = EXCLUDED.context_id,
              audience = EXCLUDED.audience, state = EXCLUDED.state, moderation = EXCLUDED.moderation,
              publish_at = EXCLUDED.publish_at, published_at = EXCLUDED.published_at, featured_at = EXCLUDED.featured_at,
              comments_enabled = EXCLUDED.comments_enabled, allowed_roles = EXCLUDED.allowed_roles,
-             updated_at = EXCLUDED.updated_at
+             updated_at = EXCLUDED.updated_at, selected_roles = EXCLUDED.selected_roles
          WHERE (content.author_id, content.anonymous, content.context_id, content.audience, content.state,
                 content.moderation, content.publish_at, content.published_at, content.featured_at,
-                content.comments_enabled, content.allowed_roles, content.updated_at)
+                content.comments_enabled, content.allowed_roles, content.updated_at, content.selected_roles)
                IS DISTINCT FROM
                (EXCLUDED.author_id, EXCLUDED.anonymous, EXCLUDED.context_id, EXCLUDED.audience, EXCLUDED.state,
                 EXCLUDED.moderation, EXCLUDED.publish_at, EXCLUDED.published_at, EXCLUDED.featured_at,
-                EXCLUDED.comments_enabled, EXCLUDED.allowed_roles, EXCLUDED.updated_at)",
+                EXCLUDED.comments_enabled, EXCLUDED.allowed_roles, EXCLUDED.updated_at, EXCLUDED.selected_roles)",
         item.id.get(),
         item.kind,
         item.author.get(),
@@ -243,6 +250,7 @@ pub(crate) async fn upsert_item(conn: &mut PgConnection, item: &Item) -> anyhow:
         item.allowed_roles.as_deref() as Option<&[String]>,
         time(item.added),
         time(item.changed),
+        &item.selected_roles,
     )
     .execute(&mut *conn)
     .await?;
@@ -315,8 +323,26 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
                 added,
                 changed: int(row, "changed"),
                 allowed_roles: None,
+                selected_roles: Vec::new(),
             };
+            let mut item = item;
+            let privacy = text(row, "allow_view_to");
+            let settled = picks::settle(
+                import,
+                &mut tx,
+                name,
+                &mut item,
+                picks::Source {
+                    object: "bx_posts_allow_view_to",
+                    legacy,
+                    owner: int(row, "author"),
+                    privacy: &privacy,
+                    roles: true,
+                },
+            )
+            .await?;
             upsert_item(&mut tx, &item).await?;
+            picks::write(&mut tx, item.id, &settled).await?;
             let body = sanitize(&text(row, "text"));
             let title = clip(text(row, "title").trim(), 200);
             let title = if title.is_empty() {
@@ -457,8 +483,26 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
                 added,
                 changed,
                 allowed_roles: category.and_then(|c| limits.get(&c).cloned().flatten()),
+                selected_roles: Vec::new(),
             };
+            let mut item = item;
+            let privacy = text(row, "allow_view_to");
+            let settled = picks::settle(
+                import,
+                &mut tx,
+                name,
+                &mut item,
+                picks::Source {
+                    object: "bx_forum_allow_view_to",
+                    legacy,
+                    owner: int(row, "author"),
+                    privacy: &privacy,
+                    roles: true,
+                },
+            )
+            .await?;
             upsert_item(&mut tx, &item).await?;
+            picks::write(&mut tx, item.id, &settled).await?;
             let body = sanitize(&text(row, "text"));
             let title = clip(text(row, "title").trim(), 200);
             let title = if title.is_empty() {

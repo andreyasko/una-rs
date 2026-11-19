@@ -431,11 +431,14 @@ impl ContextProvider for GroupContexts {
 }
 
 /// Content in a public group may be public or for members of the site;
-/// anything else, and everything in closed or secret groups, is for the
-/// group's members.
+/// content in any group may be for people its author picked, of whom
+/// only the group's members see it; anything else, and everything else in
+/// closed or secret groups, is for the group's members.
 pub(crate) fn effective_audience(visibility: Seen, requested: Audience) -> Audience {
     match (visibility, requested) {
         (Seen::Public, Audience::Public | Audience::Members) => requested,
+        // Picked people who are members: narrower than the members.
+        (_, Audience::Selected) => requested,
         _ => Audience::Context,
     }
 }

@@ -48,6 +48,13 @@ pub struct NewAlbum {
     #[serde(default = "public")]
     #[schema(default = "public")]
     pub audience: Audience,
+    /// With the audience `selected`: friends of the author to show it to.
+    #[serde(default)]
+    pub selected_profiles: Vec<Id>,
+    /// With the audience `selected`: roles whose holders see it
+    /// (`listAudienceRoles`).
+    #[serde(default)]
+    pub selected_roles: Vec<String>,
     /// A group to post into; the author must be allowed to post there.
     pub context_id: Option<Id>,
     #[serde(default = "yes")]
@@ -62,6 +69,12 @@ pub struct AlbumChanges {
     pub title: Option<String>,
     pub text_html: Option<String>,
     pub audience: Option<Audience>,
+    /// With the audience `selected`: friends of the author to show it to,
+    /// in place of those picked before. Omitted: the picks stay.
+    pub selected_profiles: Option<Vec<Id>>,
+    /// With the audience `selected`: roles whose holders see it, in place
+    /// of those picked before. Omitted: the picks stay.
+    pub selected_roles: Option<Vec<String>>,
     pub comments_enabled: Option<bool>,
 }
 
@@ -156,8 +169,18 @@ async fn create_album(
     let settings = state.settings().get::<AlbumsSettings>();
     let text = validate_text(&input.title, input.text_html.as_deref())?;
     check_count(&settings, 0, input.media_ids.len())?;
-    let audience =
-        kind::resolve_audience(&state, &SPEC, author, input.context_id, input.audience).await?;
+    let shared = kind::resolve_audience(
+        &state,
+        &SPEC,
+        author,
+        input.context_id,
+        input.audience,
+        kind::Requested {
+            profiles: &input.selected_profiles,
+            roles: &input.selected_roles,
+        },
+    )
+    .await?;
     state
         .ext::<Acl>()
         .consume(
@@ -185,13 +208,14 @@ async fn create_album(
         author_id: author,
         anonymous: false,
         context_id: input.context_id,
-        audience,
+        audience: shared.audience,
         state: ContentState::Published,
         moderation,
         publish_at: None,
         comments_enabled: input.comments_enabled,
     };
     una_content::insert(&mut tx, id, &new).await?;
+    una_content::insert_picks(&mut tx, id, &shared.picks).await?;
     sqlx::query!(
         "INSERT INTO albums (id, title, text_html, text) VALUES ($1, $2, $3, $4)",
         id.get(),
@@ -204,7 +228,7 @@ async fn create_album(
     .map_err(Error::from)?;
     let placement = AlbumPlacement {
         album_id: id,
-        audience,
+        audience: shared.audience,
         context_id: input.context_id,
         moderation,
         comments_enabled: input.comments_enabled,
@@ -274,13 +298,15 @@ async fn update_album(
         changes.title.as_deref().unwrap_or(&current.title),
         Some(changes.text_html.as_deref().unwrap_or(&current.text_html)),
     )?;
-    let audience = match changes.audience {
-        Some(requested) => {
-            kind::resolve_audience(&state, &SPEC, item.author_id, item.context_id, requested)
-                .await?
-        }
-        None => current.audience,
-    };
+    let shared = kind::resolve_change(
+        &state,
+        &SPEC,
+        &item,
+        changes.audience,
+        changes.selected_profiles.as_deref(),
+        changes.selected_roles.as_deref(),
+    )
+    .await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
         "UPDATE albums SET title = $2, text_html = $3, text = $4 WHERE id = $1",
@@ -293,18 +319,24 @@ async fn update_album(
     .await
     .map_err(Error::from)?;
     let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
-    una_content::set_shared(&mut tx, id, audience, comments_enabled).await?;
-    if audience != current.audience {
-        sqlx::query!(
-            "UPDATE content SET audience = $2, updated_at = now()
-             WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)",
-            id.get(),
-            audience as Audience,
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(Error::from)?;
-    }
+    una_content::set_shared(
+        &mut tx,
+        &state,
+        id,
+        shared.audience,
+        &shared.picks,
+        comments_enabled,
+    )
+    .await?;
+    // The album's media share its audience and picks.
+    let items: Vec<Id> = sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM file_items WHERE album_id = $1"#,
+        id.get(),
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    una_content::copy_shared(&mut tx, id, &items).await?;
     if text_changed {
         kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         una_social::index_text(&mut tx, &state, id, item.author_id, &document(&text)).await?;

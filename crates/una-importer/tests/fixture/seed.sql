@@ -175,8 +175,8 @@ INSERT INTO bx_groups_admins (id, group_profile_id, fan_id, role, added) VALUES
   (2, 8, 3, 2, 1750004000);
 
 -- Posts. Guests may see 1 and 6 only: 2 is for members, 3 is in the
--- closed group, 4 awaits a moderator, 5 is scheduled for 2100, 8 used a
--- privacy setting una-rs doesn't have, 9 is for friends and 10 is hidden.
+-- closed group, 4 awaits a moderator, 5 is scheduled for 2100, 8 is for
+-- specific friends, 9 is for friends and 10 is hidden.
 
 INSERT INTO bx_posts_posts (id, author, added, changed, published, title, cat, abstract, text, views, featured, allow_view_to, allow_comments, status, status_admin) VALUES
   (1, 1, 1750010000, 1750010500, 1750010000, 'Walking the north pier', 1, '', '<p>Start at the lighthouse and walk <b>north</b> until the planks end.</p>', 42, 1750011000, '3', 1, 'active', 'active'),
@@ -190,6 +190,13 @@ INSERT INTO bx_posts_posts (id, author, added, changed, published, title, cat, a
   (8, 1, 1750080000, 1750080000, 1750080000, 'Just for a few friends', 1, '', '<p>Shared with a custom list.</p>', 0, 0, '6', 1, 'active', 'active'),
   (9, 2, 1750090000, 1750090000, 1750090000, 'Friends-only kitchen', 2, '', '<p>Recipes for friends.</p>', 0, 0, '5', 1, 'active', 'active'),
   (10, 3, 1750100000, 1750100000, 1750100000, 'Hidden draft', 1, '', '<p>Hidden by its author.</p>', 0, 0, '3', 1, 'hidden', 'active');
+
+-- Post 8's "Specific friends": Brook, Ada's friend; Cyrus, who only asked
+-- to be; Ghost, who isn't imported. Brook alone is picked here.
+INSERT INTO sys_privacy_groups_custom (id, profile_id, content_id, object, group_id) VALUES
+  (1, 1, 8, 'bx_posts_allow_view_to', 6);
+INSERT INTO sys_privacy_groups_custom_members (group_id, member_id) VALUES
+  (1, 2), (1, 3), (1, 6);
 
 INSERT INTO bx_posts_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time, cmt_replies, cmt_pinned) VALUES
   (1, 0, 1, 2, 0, 'Lovely walk, the pier looked great.', 1750011000, 1, 0),

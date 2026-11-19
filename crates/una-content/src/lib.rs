@@ -19,7 +19,7 @@ mod visibility;
 
 pub use cards::{CARDS_CHANGED, Card, CardSource, CardSourceInfo, Cards};
 pub use contexts::{ContextProvider, Contexts, Membership};
-pub use events::ItemPublished;
+pub use events::{ItemPublished, PicksAdded};
 use visibility::ViewerContexts;
 pub use visibility::{
     Ties, VIEWER_COLUMNS, VIEWERS_CHANGED, ViewerCtx, ViewerValues, can_view, push_visible,
@@ -90,16 +90,21 @@ pub enum Audience {
     Context,
     /// Only the author.
     Private,
+    /// People the author picked: friends of the author (while they still
+    /// are), and holders of picked roles. In a group, only its members
+    /// among them. Who was picked is told to the author and staff alone.
+    Selected,
 }
 
 impl Audience {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Public,
         Self::Members,
         Self::Followers,
         Self::Friends,
         Self::Context,
         Self::Private,
+        Self::Selected,
     ];
 }
 
@@ -156,12 +161,16 @@ pub struct ContentMeta {
     pub comments_enabled: bool,
     /// Roles that may see it, on top of its audience; `None` for anyone.
     pub allowed_roles: Option<Vec<String>>,
+    /// With audience `selected`, roles whose holders see it; empty
+    /// otherwise. The picked profiles are in `content_picks`.
+    pub selected_roles: Vec<String>,
     pub published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
 const META_COLUMNS: &str = "c.id, c.kind, c.author_id, c.anonymous, c.context_id, c.audience, c.state, \
-                            c.moderation, c.comments_enabled, c.allowed_roles, c.published_at, c.created_at";
+                            c.moderation, c.comments_enabled, c.allowed_roles, c.selected_roles, c.published_at, \
+                            c.created_at";
 
 #[derive(sqlx::FromRow)]
 struct MetaRow {
@@ -175,6 +184,7 @@ struct MetaRow {
     moderation: Moderation,
     comments_enabled: bool,
     allowed_roles: Option<Vec<String>>,
+    selected_roles: Vec<String>,
     published_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
 }
@@ -192,6 +202,7 @@ impl From<MetaRow> for ContentMeta {
             moderation: r.moderation,
             comments_enabled: r.comments_enabled,
             allowed_roles: r.allowed_roles,
+            selected_roles: r.selected_roles,
             published_at: r.published_at,
             created_at: r.created_at,
         }
@@ -318,23 +329,214 @@ pub async fn set_state(conn: &mut PgConnection, id: Id, state: ContentState) -> 
     Ok(())
 }
 
-/// Saves an edit to what every kind lets its author change: the audience
-/// and whether the item takes comments.
+/// Saves an edit to what every kind lets its author change: the audience,
+/// with its picks, and whether the item takes comments. `picks` are
+/// written only with audience `selected`; any other audience takes the
+/// item's picks away. Profiles newly picked are announced
+/// ([`PicksAdded`]), so they get the item in their home feeds.
 pub async fn set_shared(
     conn: &mut PgConnection,
+    state: &AppState,
     id: Id,
     audience: Audience,
+    picks: &Picks,
     comments_enabled: bool,
 ) -> Result<()> {
+    let none = Picks::default();
+    let picks = if audience == Audience::Selected {
+        picks
+    } else {
+        &none
+    };
     sqlx::query!(
-        "UPDATE content SET audience = $2, comments_enabled = $3, updated_at = now() WHERE id = $1",
+        "UPDATE content SET audience = $2, selected_roles = $3, comments_enabled = $4, updated_at = now()
+         WHERE id = $1",
         id.get(),
         audience as Audience,
+        &picks.roles,
         comments_enabled,
     )
-    .execute(conn)
+    .execute(&mut *conn)
+    .await?;
+    let added = set_picked_profiles(&mut *conn, id, &picks.profiles).await?;
+    if !added.is_empty() {
+        let event = PicksAdded {
+            item_id: id,
+            profiles: added,
+        };
+        una_kernel::publish(conn, state.ids(), &event).await?;
+    }
+    Ok(())
+}
+
+/// Roles that can't be picked for the audience `selected`: those the
+/// platform gives by standing. `guest` is anyone; `member` is everyone in
+/// good standing (the audience `members` is the way to reach them); and
+/// `unconfirmed`, `pending` and `suspended` are accounts the platform
+/// restricts. A check on `content` refuses them too.
+pub const UNPICKABLE_ROLES: [&str; 5] = [
+    una_kernel::roles::GUEST,
+    una_kernel::roles::MEMBER,
+    una_kernel::roles::UNCONFIRMED,
+    una_kernel::roles::PENDING,
+    una_kernel::roles::SUSPENDED,
+];
+
+/// Who an item with audience `selected` is for, as its author picked:
+/// profiles, and roles whose holders see it. Empty for other audiences.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Picks {
+    /// Sorted, without repeats.
+    pub profiles: Vec<Id>,
+    /// Sorted, without repeats.
+    pub roles: Vec<String>,
+}
+
+impl Picks {
+    pub fn new(mut profiles: Vec<Id>, mut roles: Vec<String>) -> Self {
+        profiles.sort_unstable();
+        profiles.dedup();
+        roles.sort_unstable();
+        roles.dedup();
+        Self { profiles, roles }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.profiles.is_empty() && self.roles.is_empty()
+    }
+}
+
+/// Writes the picks of a new item, inserted with audience `selected` in
+/// the same transaction. Nothing for no picks.
+pub async fn insert_picks(conn: &mut PgConnection, id: Id, picks: &Picks) -> Result<()> {
+    if !picks.roles.is_empty() {
+        sqlx::query!(
+            "UPDATE content SET selected_roles = $2 WHERE id = $1",
+            id.get(),
+            &picks.roles,
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    if !picks.profiles.is_empty() {
+        let profiles: Vec<i64> = picks.profiles.iter().map(|p| p.get()).collect();
+        sqlx::query!(
+            "INSERT INTO content_picks (content_id, profile_id) SELECT $1, unnest($2::bigint[])
+             ON CONFLICT DO NOTHING",
+            id.get(),
+            &profiles,
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Makes `profiles` the item's picked profiles, writing only the rows
+/// that change: a pick that stays isn't touched, so held copies aren't
+/// told of a change there wasn't. Answers the profiles it added. For
+/// [`set_shared`] and the importer.
+pub async fn set_picked_profiles(
+    conn: &mut PgConnection,
+    id: Id,
+    profiles: &[Id],
+) -> Result<Vec<Id>> {
+    let profiles: Vec<i64> = profiles.iter().map(|p| p.get()).collect();
+    sqlx::query!(
+        "DELETE FROM content_picks WHERE content_id = $1 AND profile_id <> ALL($2)",
+        id.get(),
+        &profiles,
+    )
+    .execute(&mut *conn)
+    .await?;
+    if profiles.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_scalar!(
+        r#"INSERT INTO content_picks (content_id, profile_id) SELECT $1, unnest($2::bigint[])
+           ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
+        id.get(),
+        &profiles,
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Gives items `ids` the audience and picks of item `from`: an album's
+/// photos and videos have the album's.
+pub async fn copy_shared(conn: &mut PgConnection, from: Id, ids: &[Id]) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    sqlx::query!(
+        "UPDATE content c SET audience = f.audience, selected_roles = f.selected_roles, updated_at = now()
+         FROM content f
+         WHERE f.id = $1 AND c.id = ANY($2)
+           AND (c.audience, c.selected_roles) IS DISTINCT FROM (f.audience, f.selected_roles)",
+        from.get(),
+        &ids,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM content_picks p WHERE p.content_id = ANY($2)
+           AND NOT EXISTS (SELECT 1 FROM content_picks f WHERE f.content_id = $1 AND f.profile_id = p.profile_id)",
+        from.get(),
+        &ids,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO content_picks (content_id, profile_id)
+         SELECT i, f.profile_id FROM content_picks f CROSS JOIN unnest($2::bigint[]) i
+         WHERE f.content_id = $1
+         ON CONFLICT DO NOTHING",
+        from.get(),
+        &ids,
+    )
+    .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// The picks of items among `ids` whose audience is `selected`, in one
+/// query. For their authors and staff: nobody else is told who was picked.
+pub async fn picks_of(db: &Db, ids: &[Id]) -> Result<std::collections::HashMap<Id, Picks>> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let rows = sqlx::query!(
+        r#"SELECT c.id AS "id: Id", c.selected_roles,
+                  ARRAY(SELECT p.profile_id FROM content_picks p WHERE p.content_id = c.id
+                        ORDER BY p.profile_id) AS "profiles!"
+           FROM content c WHERE c.id = ANY($1) AND c.audience = 'selected'"#,
+        &ids,
+    )
+    .fetch_all(db.ro())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let picks = Picks {
+                profiles: r.profiles.into_iter().map(Id::from_raw).collect(),
+                roles: r.selected_roles,
+            };
+            (r.id, picks)
+        })
+        .collect())
+}
+
+/// Whether `profile` is among the profiles item `id`'s author picked.
+pub async fn picked(conn: &mut PgConnection, id: Id, profile: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM content_picks WHERE content_id = $1 AND profile_id = $2) AS "picked!""#,
+        id.get(),
+        profile.get(),
+    )
+    .fetch_one(conn)
+    .await?)
 }
 
 /// Announces a new item ([`ItemPublished`]) if it starts out published and

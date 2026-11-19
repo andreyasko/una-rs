@@ -44,6 +44,9 @@ pub struct Post {
     /// The group it was posted in.
     pub context_id: Option<Id>,
     pub audience: Audience,
+    /// With the audience `selected`, who it is shown to: for its author
+    /// and staff alone, `null` for everyone else.
+    pub selected: Option<una_social::kind::Selected>,
     pub state: ContentState,
     pub moderation: Moderation,
     pub category: Option<Category>,
@@ -97,6 +100,7 @@ impl Row {
             id: self.id,
             author_id: self.author_id,
             context_id: self.context_id,
+            audience: self.audience,
         }
     }
 }
@@ -175,6 +179,7 @@ pub(crate) async fn hydrate(
                 anonymous: r.anonymous,
                 context_id: r.context_id,
                 audience: r.audience,
+                selected: loaded.selected(r.id),
                 state: r.state,
                 moderation: r.moderation,
                 category: r.category_id.and_then(|c| categories.get(&c).cloned()),

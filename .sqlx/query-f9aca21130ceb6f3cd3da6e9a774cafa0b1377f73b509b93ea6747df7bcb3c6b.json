@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", author_id AS \"author_id: Id\", audience AS \"audience: Audience\",\n                      context_id AS \"context_id: Id\", state AS \"state: ContentState\",\n                      moderation AS \"moderation: Moderation\"\n               FROM content WHERE id = ANY($1)",
+  "query": "SELECT id AS \"id: Id\", author_id AS \"author_id: Id\", audience AS \"audience: Audience\",\n                      selected_roles, context_id AS \"context_id: Id\", state AS \"state: ContentState\",\n                      moderation AS \"moderation: Moderation\"\n               FROM content WHERE id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,8 @@
                 "followers",
                 "friends",
                 "context",
-                "private"
+                "private",
+                "selected"
               ]
             }
           }
@@ -52,6 +53,17 @@
       },
       {
         "ordinal": 3,
+        "name": "selected_roles",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "selected_roles"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "context_id: Id",
         "type_info": "Int8",
         "origin": {
@@ -62,7 +74,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "state: ContentState",
         "type_info": {
           "Custom": {
@@ -87,7 +99,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "moderation: Moderation",
         "type_info": {
           "Custom": {
@@ -118,10 +130,11 @@
       false,
       false,
       false,
+      false,
       true,
       false,
       false
     ]
   },
-  "hash": "c7f5d6ea5bf092ec01146f9e060e671f7a925a8c84ac4f12d05fa6a1b3e12908"
+  "hash": "f9aca21130ceb6f3cd3da6e9a774cafa0b1377f73b509b93ea6747df7bcb3c6b"
 }

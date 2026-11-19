@@ -71,6 +71,13 @@ pub struct NewEvent {
     #[serde(default = "public")]
     #[schema(default = "public")]
     pub audience: Audience,
+    /// With the audience `selected`: friends of the author to show it to.
+    #[serde(default)]
+    pub selected_profiles: Vec<Id>,
+    /// With the audience `selected`: roles whose holders see it
+    /// (`listAudienceRoles`).
+    #[serde(default)]
+    pub selected_roles: Vec<String>,
     /// A group to post into; the author must be allowed to post there.
     pub context_id: Option<Id>,
     /// An uploaded image; attached along with `media_ids`.
@@ -120,6 +127,12 @@ pub struct EventChanges {
     #[schema(value_type = Option<i32>)]
     pub capacity: Option<Option<i32>>,
     pub audience: Option<Audience>,
+    /// With the audience `selected`: friends of the author to show it to,
+    /// in place of those picked before. Omitted: the picks stay.
+    pub selected_profiles: Option<Vec<Id>>,
+    /// With the audience `selected`: roles whose holders see it, in place
+    /// of those picked before. Omitted: the picks stay.
+    pub selected_roles: Option<Vec<String>>,
     #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<Id>)]
     pub cover_media_id: Option<Option<Id>>,
@@ -322,8 +335,18 @@ async fn create_event(
         online_url: input.online_url.as_deref(),
         capacity: input.capacity,
     })?;
-    let audience =
-        kind::resolve_audience(&state, &SPEC, author, input.context_id, input.audience).await?;
+    let shared = kind::resolve_audience(
+        &state,
+        &SPEC,
+        author,
+        input.context_id,
+        input.audience,
+        kind::Requested {
+            profiles: &input.selected_profiles,
+            roles: &input.selected_roles,
+        },
+    )
+    .await?;
     let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
     una_media::check_count(media.len(), settings.max_attachments)?;
     let acl = state.ext::<Acl>();
@@ -353,13 +376,14 @@ async fn create_event(
         author_id: author,
         anonymous: false,
         context_id: input.context_id,
-        audience,
+        audience: shared.audience,
         state: state_now,
         moderation,
         publish_at: None,
         comments_enabled: input.comments_enabled,
     };
     una_content::insert(&mut tx, id, &new).await?;
+    una_content::insert_picks(&mut tx, id, &shared.picks).await?;
     una_media::attach(&mut tx, viewer.account_id, id, &media).await?;
     sqlx::query!(
         "INSERT INTO events (id, title, summary, body_html, body_text, cover_media_id, starts_at, ends_at,
@@ -459,7 +483,7 @@ struct EventEdit {
     starts_at: DateTime<Utc>,
     ends_at: Option<DateTime<Utc>>,
     capacity: Option<i32>,
-    audience: Audience,
+    shared: kind::Shared,
     cover: Option<Id>,
     state: ContentState,
 }
@@ -502,13 +526,15 @@ impl EventEdit {
             online_url: online_url.as_deref(),
             capacity,
         })?;
-        let audience = match changes.audience {
-            Some(requested) => {
-                kind::resolve_audience(state, &SPEC, item.author_id, item.context_id, requested)
-                    .await?
-            }
-            None => current.audience,
-        };
+        let shared = kind::resolve_change(
+            state,
+            &SPEC,
+            item,
+            changes.audience,
+            changes.selected_profiles.as_deref(),
+            changes.selected_roles.as_deref(),
+        )
+        .await?;
         let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
         if item.published_at.is_some() && new_state == ContentState::Draft {
             return Err(Error::conflict("already_published"));
@@ -519,7 +545,7 @@ impl EventEdit {
             starts_at,
             ends_at,
             capacity,
-            audience,
+            shared,
             cover: changes.cover_media_id.unwrap_or(current.cover_media_id),
             state: new_state,
         })
@@ -574,7 +600,15 @@ async fn save_edit(
     .execute(&mut *tx)
     .await?;
     let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
-    una_content::set_shared(&mut *tx, id, edit.audience, comments_enabled).await?;
+    una_content::set_shared(
+        &mut *tx,
+        state,
+        id,
+        edit.shared.audience,
+        &edit.shared.picks,
+        comments_enabled,
+    )
+    .await?;
     if edit.state != item.state {
         una_content::set_state(&mut *tx, id, edit.state).await?;
     }

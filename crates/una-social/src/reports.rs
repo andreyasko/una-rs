@@ -150,6 +150,8 @@ async fn hidden_by_own_block(
         .await?
         .remove(&item.author_id)
         .unwrap_or_default();
+    let picked = item.audience == una_content::Audience::Selected
+        && una_content::picked(&mut conn, item.id, me).await?;
     let seen = una_content::can_view(
         ctx,
         &item,
@@ -157,6 +159,7 @@ async fn hidden_by_own_block(
             follows_author: ties.follows,
             friends_with_author: ties.friends,
             blocked: false,
+            picked,
         },
     );
     if !seen {

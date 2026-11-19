@@ -119,6 +119,9 @@ pub struct Ties {
     pub friends_with_author: bool,
     /// Either blocks the other.
     pub blocked: bool,
+    /// The item's author picked the acting profile (`content_picks`);
+    /// asked only of items with audience `selected`.
+    pub picked: bool,
 }
 
 /// The visibility policy for one item.
@@ -151,6 +154,14 @@ pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
             .context_id
             .is_some_and(|c| viewer.contexts.contains(&c)),
         Audience::Private => false,
+        // A picked profile still has to be the author's friend, as UNA
+        // checks for its "Specific friends"; a picked role is enough by
+        // itself. In a group, only its members.
+        Audience::Selected => {
+            item.context_id.is_none_or(|c| viewer.contexts.contains(&c))
+                && ((acting && ties.picked && ties.friends_with_author)
+                    || item.selected_roles.iter().any(|r| viewer.roles.contains(r)))
+        }
     }
 }
 
@@ -311,6 +322,21 @@ pub fn push_visible_as(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: 
     ));
     viewer.push_ids(query, "contexts", |v| &v.contexts);
     query.push("))");
+    // Picked and still a friend, or holding a picked role; in a group,
+    // a member. The pick is found by `content_picks`' primary key.
+    query.push(format!(
+        " OR ({c}.audience = 'selected' AND ({c}.context_id IS NULL OR {c}.context_id = ANY("
+    ));
+    viewer.push_ids(query, "contexts", |v| &v.contexts);
+    query.push(format!(")) AND ({c}.selected_roles && "));
+    viewer.push_roles(query);
+    query.push(format!(
+        " OR (EXISTS (SELECT 1 FROM content_picks p WHERE p.content_id = {c}.id AND p.profile_id = "
+    ));
+    viewer.push_acting(query);
+    query.push(") AND ");
+    push_friendship(query, c, viewer);
+    query.push(")))");
     query.push("))))");
 }
 

@@ -42,6 +42,9 @@ pub struct Item {
     pub author: Option<Profile>,
     pub anonymous: bool,
     pub audience: Audience,
+    /// With the audience `selected`, who it is shown to: for its author
+    /// and staff alone, `null` for everyone else.
+    pub selected: Option<una_social::kind::Selected>,
     pub context_id: Option<Id>,
     pub card: Card,
     pub media: Vec<Media>,
@@ -328,10 +331,22 @@ async fn render_with(
             Live::load(state, &acting, &object_ids).await
         }
     };
-    let (profiles, documents, (live, polls)) = futures::try_join!(
+    // Who `selected` items are shown to, for the viewers told of it.
+    let mut picked: Vec<Id> = batch
+        .iter()
+        .flat_map(|(ctx, rows)| {
+            rows.iter()
+                .filter(|r| una_social::kind::may_see_picks(ctx, r.author_id, r.audience))
+                .map(|r| r.object_id)
+        })
+        .collect();
+    picked.sort_unstable();
+    picked.dedup();
+    let (profiles, documents, (live, polls), selected) = futures::try_join!(
         una_identity::load_profiles_by_ids(state, &profile_ids),
         docs::resolve(state, &wanted),
         live,
+        una_social::kind::selected_of(state, &picked),
     )?;
     // Guests need polls' counts too, when an item has a poll.
     let polls = if acting.is_empty() && documents.values().any(|d| d.poll.is_some()) {
@@ -395,6 +410,9 @@ async fn render_with(
                         author: reveal(r.anonymous, r.author_id),
                         anonymous: r.anonymous,
                         audience: r.audience,
+                        selected: una_social::kind::may_see_picks(ctx, r.author_id, r.audience)
+                            .then(|| selected.get(&r.object_id).cloned())
+                            .flatten(),
                         context_id: r.context_id,
                         card: doc.map(|d| d.card()).unwrap_or_default(),
                         media: doc

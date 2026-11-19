@@ -30,7 +30,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
-use una_content::{Card, CardSource, Cards, ItemPublished};
+use una_content::{Card, CardSource, Cards, ItemPublished, PicksAdded};
 use una_core::{FieldError, Id, IdGenerator, Result};
 use una_graph::events::{Blocked, Unfollowed};
 use una_groups::events::MemberLeft;
@@ -137,6 +137,12 @@ impl Module for TimelineModule {
                     context_id: i.context_id,
                 };
                 record(&state, e.id, posted).await
+            },
+        );
+        r.on(
+            "give_picked",
+            |state: AppState, e: Envelope<PicksAdded>| async move {
+                fanout::give_picked(&state, e.event.item_id, &e.event.profiles).await
             },
         );
         // Posts and discussions announced themselves with their own events

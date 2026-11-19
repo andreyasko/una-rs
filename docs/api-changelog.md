@@ -15,6 +15,35 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: items for people their author picks (UNA's "Specific friends" and
+  "Specific membership levels"; `docs/api-shared.md`, "Selected
+  audiences"). `Audience` has the value `selected`. Every write that
+  takes an `audience` (`createPost`, `updatePost`, `createDiscussion`,
+  `updateDiscussion`, `createEvent`, `updateEvent`, `createPhotos`,
+  `createVideo`, `createFiles`, `updatePhoto`, `updateVideo`,
+  `updateFileItem`, `createAlbum`, `updateAlbum`, `createFeedPost`) takes
+  `selected_profiles` (the author's friends) and `selected_roles`
+  (optional; an edit that leaves them out keeps the picks). With
+  `selected` at least one is needed (`422 selected_empty`) and at most
+  `social.max_selected` together (`422 too_many`); a role must exist
+  (`422 unknown_role`) and not be one the platform gives by standing,
+  `guest`, `member`, `unconfirmed`, `pending` or `suspended` (`422
+  role_not_selectable`); picks with another audience are
+  refused (`422 not_selected`); a profile newly picked that isn't the
+  author's friend is refused with `403 selected_not_friend`, a new code
+  in `ProblemCode`. A picked profile sees the item while it is the
+  author's friend, a holder of a picked role without being one; in a
+  group, only its members among them. Answers carry `selected`
+  (`SelectedAudience`: `profiles`, `roles`), always sent, `null` for
+  anyone but the author and staff; feed items (`Item.selected`) too. `GET
+  /content/audience-roles` (`listAudienceRoles`) lists the roles an author
+  may pick. A friend picked by a later edit gets the item in their home
+  feed. A role an admin deletes is taken out of the items that pick it. A change of picks reaches held copies: one a viewer may no
+  longer see comes back `gone`.
+- **Breaking for generated clients.** `Audience`, which answers carry,
+  has a new value, `selected`; generated Swift and Kotlin clients fail to
+  decode an unknown one (`api-versioning.md`). Allows: `Audience.selected`.
+
 - New: blocks between members are complete (`docs/api-shared.md`,
   "Blocks"). `GET /me/blocks` lists the acting profile's blocks, newest
   first (`Page<Connected>`). `POST /profiles/{id}/block` refuses a

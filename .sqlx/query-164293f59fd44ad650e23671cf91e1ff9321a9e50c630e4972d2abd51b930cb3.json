@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_picks (content_id, profile_id) SELECT $1, unnest($2::bigint[])\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "164293f59fd44ad650e23671cf91e1ff9321a9e50c630e4972d2abd51b930cb3"
+}

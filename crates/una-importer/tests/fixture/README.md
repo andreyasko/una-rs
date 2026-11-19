@@ -56,6 +56,10 @@ Organization 12's row has `changed = 0`, as rows UNA never edited have, so that 
 
 Organizations 11 and 12 are Brook's and exist for this alone; their privacy also keeps their one field value (asking to approve members) out of the fields import. `allow_post_to` ("Who can post to my profile") is in the schema and isn't read: una-rs has no posting on someone else's timeline. Groups' `allow_view_to` is their `visibility`, as before.
 
+## Specific friends and levels
+
+Post 8 is Ada's for "Specific friends" (`allow_view_to` 6): its group in `sys_privacy_groups_custom` names Brook, her friend, Cyrus, who only asked to be one, and Ghost, who isn't imported. It arrives `selected` with Brook alone (`picks_narrowed`). `specific_friends_and_levels_come_as_picks` adds, in a copy, posts for specific levels (9), a custom group (99) and specific relationships (8), and changes them in UNA and in una-rs.
+
 ## Files of profiles, posts, discussions and timeline posts
 
 `sys_objects_storage` says every storage keeps its files locally, so each one that has files has its directory in `storage/`: `bx_posts_videos` and `bx_videos_videos` hold nothing but a placeholder, the one video of each being a file that is missing on purpose.

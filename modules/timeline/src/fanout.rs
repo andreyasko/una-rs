@@ -32,7 +32,8 @@ impl Default for TimelineConfig {
 pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()> {
     let Some(a) = sqlx::query!(
         r#"SELECT a.actor_id AS "actor_id: Id", a.actor_hidden, a.context_id AS "context_id: Id",
-                  c.audience AS "audience: Audience"
+                  a.object_id AS "object_id: Id", c.audience AS "audience: Audience",
+                  c.selected_roles <> '{}' AS "picked_roles!"
            FROM activities a JOIN content c ON c.id = a.object_id WHERE a.id = $1"#,
         activity.get()
     )
@@ -49,7 +50,11 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
     let dormant = i32::try_from(state.settings().get::<IdentitySettings>().dormant_days)?;
     // Read the group's members before the transaction: holding a
     // connection while waiting for another can stall a busy pool.
-    let members = match a.context_id.filter(|_| a.audience != Audience::Private) {
+    // An item for picked people goes to them, not to the group.
+    let members = match a
+        .context_id
+        .filter(|_| !matches!(a.audience, Audience::Private | Audience::Selected))
+    {
         Some(context) => Some(group_members(state, context, limit, batch).await?),
         None => None,
     };
@@ -68,9 +73,13 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
     .await?;
 
     // Private items stay with their author; members-only items go to the
-    // group, not to followers outside it.
-    let mut to_followers =
-        !a.actor_hidden && !matches!(a.audience, Audience::Private | Audience::Context);
+    // group, not to followers outside it. Items for picked people go to
+    // them (below), and to followers only when roles were picked: a
+    // follower without one sees nothing of it, as with friends-only items.
+    let selected = a.audience == Audience::Selected;
+    let mut to_followers = !a.actor_hidden
+        && !matches!(a.audience, Audience::Private | Audience::Context)
+        && (!selected || a.picked_roles);
     if to_followers {
         let followers = sqlx::query_scalar!(
             r#"SELECT COALESCE((SELECT followers FROM profile_stats WHERE profile_id = $1), 0) AS "n!""#,
@@ -104,6 +113,31 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
     hint(&mut tx, &reached).await?;
     tx.commit().await?;
     wrote("self", reached.len());
+
+    // The picked profiles that are still the author's friends: no more
+    // than `social.max_selected`, so one statement.
+    if selected && !a.actor_hidden {
+        let mut tx = state.db().rw().begin().await?;
+        let reached = sqlx::query_scalar!(
+            r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+               SELECT k.profile_id, $1, $2, $3, 'followed' FROM content_picks k
+               JOIN friendships f ON f.a_id = LEAST(k.profile_id, $2) AND f.b_id = GREATEST(k.profile_id, $2)
+               JOIN profiles p ON p.id = k.profile_id
+               JOIN accounts ac ON ac.id = p.account_id
+               WHERE k.content_id = $4 AND ac.active_at > now() - make_interval(days => $5)
+               ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
+            activity.get(),
+            a.actor_id.get(),
+            a.context_id.map(Id::get),
+            a.object_id.get(),
+            dormant,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        hint(&mut tx, &reached).await?;
+        tx.commit().await?;
+        wrote("picked", reached.len());
+    }
 
     // Then the inboxes, a batch per transaction: no statement writes more
     // than a batch of rows, and a retry writes only what is still missing.
@@ -176,6 +210,36 @@ pub(crate) async fn fan_out(state: &AppState, activity: Id) -> anyhow::Result<()
     }
 
     record_lag(state.db().rw(), activity).await;
+    Ok(())
+}
+
+/// Gives profiles picked in an edit of a `selected` item what fan-out gave
+/// those picked when it was published: the item's own activity in their
+/// home inbox, if they are still picked and the author's friends. Quiet:
+/// no hint, as for a row that would have been there. Run again, it adds
+/// nothing. Picks number no more than `social.max_selected`, so one
+/// statement.
+pub(crate) async fn give_picked(state: &AppState, item: Id, profiles: &[Id]) -> anyhow::Result<()> {
+    let dormant = i32::try_from(state.settings().get::<IdentitySettings>().dormant_days)?;
+    let profiles: Vec<i64> = profiles.iter().map(|p| p.get()).collect();
+    let reached = sqlx::query_scalar!(
+        r#"INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+           SELECT k.profile_id, a.id, a.actor_id, a.context_id, 'followed' FROM activities a
+           JOIN content c ON c.id = a.object_id
+           JOIN content_picks k ON k.content_id = a.object_id AND k.profile_id = ANY($2)
+           JOIN friendships f ON f.a_id = LEAST(k.profile_id, a.actor_id) AND f.b_id = GREATEST(k.profile_id, a.actor_id)
+           JOIN profiles p ON p.id = k.profile_id
+           JOIN accounts ac ON ac.id = p.account_id
+           WHERE a.object_id = $1 AND a.verb = 'posted' AND NOT a.actor_hidden AND c.audience = 'selected'
+             AND ac.active_at > now() - make_interval(days => $3)
+           ON CONFLICT DO NOTHING RETURNING profile_id AS "id: Id""#,
+        item.get(),
+        &profiles,
+        dormant,
+    )
+    .fetch_all(state.db().rw())
+    .await?;
+    wrote("picked", reached.len());
     Ok(())
 }
 
@@ -310,17 +374,27 @@ pub(crate) async fn rebuild(
                    JOIN content c ON c.id = a.object_id
                    WHERE a.actor_id IN (SELECT followee_id FROM follows WHERE follower_id = $1)
                      AND a.created_at > $2 AND NOT a.pull_actor AND NOT a.actor_hidden
-                     AND c.audience NOT IN ('private', 'context')
+                     AND (c.audience NOT IN ('private', 'context', 'selected')
+                          OR (c.audience = 'selected' AND c.selected_roles <> '{}'))
                    ORDER BY a.id DESC LIMIT $4
                ), grouped AS (
                    SELECT a.id, a.actor_id, a.context_id FROM activities a
                    JOIN content c ON c.id = a.object_id
                    WHERE a.context_id = ANY($3) AND a.created_at > $2 AND NOT a.pull_context
-                     AND c.audience <> 'private'
+                     AND c.audience NOT IN ('private', 'selected')
+                   ORDER BY a.id DESC LIMIT $4
+               ), picked AS (
+                   SELECT a.id, a.actor_id, a.context_id FROM content_picks k
+                   JOIN activities a ON a.object_id = k.content_id
+                   JOIN content c ON c.id = k.content_id
+                   WHERE k.profile_id = $1 AND c.audience = 'selected' AND a.created_at > $2
+                     AND NOT a.actor_hidden
                    ORDER BY a.id DESC LIMIT $4
                ), added AS (
                    INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
                    SELECT $1, id, actor_id, context_id, 'followed'::feed_reason FROM followed
+                   UNION ALL
+                   SELECT $1, id, actor_id, context_id, 'followed'::feed_reason FROM picked
                    UNION ALL
                    SELECT $1, id, actor_id, context_id, 'context'::feed_reason FROM grouped
                    ON CONFLICT DO NOTHING RETURNING profile_id

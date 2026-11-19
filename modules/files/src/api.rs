@@ -43,6 +43,13 @@ pub struct NewPhotos {
     #[serde(default = "public")]
     #[schema(default = "public")]
     pub audience: Audience,
+    /// With the audience `selected`: friends of the author to show it to.
+    #[serde(default)]
+    pub selected_profiles: Vec<Id>,
+    /// With the audience `selected`: roles whose holders see it
+    /// (`listAudienceRoles`).
+    #[serde(default)]
+    pub selected_roles: Vec<String>,
     /// A group to post into; the author must be allowed to post there.
     pub context_id: Option<Id>,
     #[serde(default = "yes")]
@@ -61,6 +68,13 @@ pub struct NewFiles {
     #[serde(default = "public")]
     #[schema(default = "public")]
     pub audience: Audience,
+    /// With the audience `selected`: friends of the author to show it to.
+    #[serde(default)]
+    pub selected_profiles: Vec<Id>,
+    /// With the audience `selected`: roles whose holders see it
+    /// (`listAudienceRoles`).
+    #[serde(default)]
+    pub selected_roles: Vec<String>,
     pub context_id: Option<Id>,
     #[serde(default = "yes")]
     #[schema(default = true)]
@@ -80,6 +94,13 @@ pub struct NewVideo {
     #[serde(default = "public")]
     #[schema(default = "public")]
     pub audience: Audience,
+    /// With the audience `selected`: friends of the author to show it to.
+    #[serde(default)]
+    pub selected_profiles: Vec<Id>,
+    /// With the audience `selected`: roles whose holders see it
+    /// (`listAudienceRoles`).
+    #[serde(default)]
+    pub selected_roles: Vec<String>,
     pub context_id: Option<Id>,
     #[serde(default = "yes")]
     #[schema(default = true)]
@@ -94,6 +115,14 @@ pub struct FileItemChanges {
     pub text_html: Option<String>,
     /// Album media follow their album's audience and refuse this.
     pub audience: Option<Audience>,
+    /// With the audience `selected`: friends of the author to show it to,
+    /// in place of those picked before. Omitted: the picks stay. Album
+    /// media refuse this too.
+    pub selected_profiles: Option<Vec<Id>>,
+    /// With the audience `selected`: roles whose holders see it, in place
+    /// of those picked before. Omitted: the picks stay. Album media refuse
+    /// this too.
+    pub selected_roles: Option<Vec<String>>,
     pub comments_enabled: Option<bool>,
 }
 
@@ -106,6 +135,8 @@ struct Draft {
     title: Option<String>,
     text_html: Option<String>,
     audience: Audience,
+    selected_profiles: Vec<Id>,
+    selected_roles: Vec<String>,
     context_id: Option<Id>,
     comments_enabled: bool,
 }
@@ -266,6 +297,7 @@ struct NewItem<'a> {
     title: String,
     body: &'a RichText,
     audience: Audience,
+    picks: &'a una_content::Picks,
     context_id: Option<Id>,
     moderation: Moderation,
     comments_enabled: bool,
@@ -300,6 +332,7 @@ async fn insert_item(conn: &mut PgConnection, state: &AppState, item: NewItem<'_
         },
     )
     .await?;
+    una_content::insert_picks(&mut *conn, item.id, item.picks).await?;
     if let Some(upload) = item.upload {
         una_media::attach(&mut *conn, item.account, item.id, &[upload.id]).await?;
     }
@@ -364,12 +397,16 @@ async fn create(
         }
         _ => {}
     }
-    let audience = kind::resolve_audience(
+    let shared = kind::resolve_audience(
         state,
         &family.spec(),
         author,
         draft.context_id,
         draft.audience,
+        kind::Requested {
+            profiles: &draft.selected_profiles,
+            roles: &draft.selected_roles,
+        },
     )
     .await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
@@ -434,7 +471,8 @@ async fn create(
                 embed_url: embed_url.as_deref(),
                 title,
                 body: &text.body,
-                audience,
+                audience: shared.audience,
+                picks: &shared.picks,
                 context_id: draft.context_id,
                 moderation,
                 comments_enabled: draft.comments_enabled,
@@ -479,6 +517,8 @@ pub async fn add_to_album(
     let uploads = lock_uploads(&mut *conn, viewer.account_id, media_ids, "media_ids").await?;
     let mut ids = Vec::with_capacity(uploads.len());
     let empty = sanitize("");
+    // The album's picks are copied below, with its audience.
+    let no_picks = una_content::Picks::default();
     for (i, upload) in uploads.iter().enumerate() {
         let family = Family::for_album(upload.kind).ok_or_else(|| {
             Error::invalid("media_ids", "wrong_kind", "Albums take images and videos.")
@@ -507,6 +547,7 @@ pub async fn add_to_album(
                 title: title_from_name(&upload.original_name),
                 body: &empty,
                 audience: album.audience,
+                picks: &no_picks,
                 context_id: album.context_id,
                 moderation: album.moderation,
                 comments_enabled: album.comments_enabled,
@@ -516,6 +557,7 @@ pub async fn add_to_album(
         .await?;
         ids.push(id);
     }
+    una_content::copy_shared(&mut *conn, album.album_id, &ids).await?;
     Ok(ids)
 }
 
@@ -600,26 +642,26 @@ async fn update(
         Some(changes.text_html.as_deref().unwrap_or(&current.text_html)),
     )?;
     let title = text.title.clone().unwrap_or(current.title);
-    let audience = match changes.audience {
-        Some(_) if current.album_id.is_some() => {
-            return Err(Error::invalid(
-                "audience",
-                "follows_album",
-                "Album media share the album's audience; change it on the album.",
-            ));
-        }
-        Some(requested) => {
-            kind::resolve_audience(
-                state,
-                &family.spec(),
-                item.author_id,
-                item.context_id,
-                requested,
-            )
-            .await?
-        }
-        None => current.audience,
-    };
+    if current.album_id.is_some()
+        && (changes.audience.is_some()
+            || changes.selected_profiles.is_some()
+            || changes.selected_roles.is_some())
+    {
+        return Err(Error::invalid(
+            "audience",
+            "follows_album",
+            "Album media share the album's audience; change it on the album.",
+        ));
+    }
+    let shared = kind::resolve_change(
+        state,
+        &spec,
+        &item,
+        changes.audience,
+        changes.selected_profiles.as_deref(),
+        changes.selected_roles.as_deref(),
+    )
+    .await?;
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
@@ -633,7 +675,15 @@ async fn update(
     .await
     .map_err(Error::from)?;
     let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
-    una_content::set_shared(&mut tx, id, audience, comments_enabled).await?;
+    una_content::set_shared(
+        &mut tx,
+        state,
+        id,
+        shared.audience,
+        &shared.picks,
+        comments_enabled,
+    )
+    .await?;
     if text_changed {
         let doc = document(&title, &text.body, current.embed_url.as_deref());
         if !text.body.text.is_empty() {
@@ -707,6 +757,8 @@ async fn create_photos(
         title: input.title,
         text_html: input.text_html,
         audience: input.audience,
+        selected_profiles: input.selected_profiles,
+        selected_roles: input.selected_roles,
         context_id: input.context_id,
         comments_enabled: input.comments_enabled,
     };
@@ -737,6 +789,8 @@ async fn create_files(
         title: input.title,
         text_html: input.text_html,
         audience: input.audience,
+        selected_profiles: input.selected_profiles,
+        selected_roles: input.selected_roles,
         context_id: input.context_id,
         comments_enabled: input.comments_enabled,
     };
@@ -768,6 +822,8 @@ async fn create_video(
         title: input.title,
         text_html: input.text_html,
         audience: input.audience,
+        selected_profiles: input.selected_profiles,
+        selected_roles: input.selected_roles,
         context_id: input.context_id,
         comments_enabled: input.comments_enabled,
     };

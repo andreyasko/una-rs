@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content c SET audience = f.audience, selected_roles = f.selected_roles, updated_at = now()\n         FROM content f\n         WHERE f.id = $1 AND c.id = ANY($2)\n           AND (c.audience, c.selected_roles) IS DISTINCT FROM (f.audience, f.selected_roles)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "17d56bb6bcf66757b312c127695b8eff0a6b191e9d63c7f0509587abb2850e5e"
+}

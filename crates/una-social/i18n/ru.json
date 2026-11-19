@@ -1,6 +1,7 @@
 {
   "problem.already_reported": "Вы уже пожаловались на это.",
   "problem.comments_closed": "Комментарии закрыты.",
+  "problem.selected_not_friend": "Выбрать можно только своих друзей.",
   "problem.unknown_reaction": "Эта реакция недоступна.",
   "reaction.angry": "Злюсь",
   "reaction.laugh": "Ха-ха",

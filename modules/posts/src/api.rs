@@ -67,6 +67,13 @@ pub struct NewPost {
     #[serde(default = "public")]
     #[schema(default = "public")]
     pub audience: Audience,
+    /// With the audience `selected`: friends of the author to show it to.
+    #[serde(default)]
+    pub selected_profiles: Vec<Id>,
+    /// With the audience `selected`: roles whose holders see it
+    /// (`listAudienceRoles`).
+    #[serde(default)]
+    pub selected_roles: Vec<String>,
     /// A group to post into; the author must be allowed to post there.
     pub context_id: Option<Id>,
     pub category_id: Option<Id>,
@@ -223,8 +230,18 @@ async fn create_post(
     let author = viewer.require_profile()?;
     let settings = state.settings().get::<PostsSettings>();
     let text = validate_text(&input.title, input.summary.as_deref(), &input.body_html)?;
-    let audience =
-        kind::resolve_audience(&state, &SPEC, author, input.context_id, input.audience).await?;
+    let shared = kind::resolve_audience(
+        &state,
+        &SPEC,
+        author,
+        input.context_id,
+        input.audience,
+        kind::Requested {
+            profiles: &input.selected_profiles,
+            roles: &input.selected_roles,
+        },
+    )
+    .await?;
     let publish_at = check_schedule(input.status, input.publish_at, state.clock().now())?;
     if input.status == Status::Hidden {
         return Err(
@@ -267,13 +284,14 @@ async fn create_post(
         author_id: author,
         anonymous: input.anonymous,
         context_id: input.context_id,
-        audience,
+        audience: shared.audience,
         state: state_now,
         moderation,
         publish_at,
         comments_enabled: input.comments_enabled,
     };
     una_content::insert(&mut tx, id, &new).await?;
+    una_content::insert_picks(&mut tx, id, &shared.picks).await?;
     una_media::attach(&mut tx, viewer.account_id, id, &media).await?;
     sqlx::query!(
         "INSERT INTO posts (id, title, summary, body_html, body_text, cover_media_id, category_id, reading_minutes)
@@ -361,6 +379,12 @@ pub struct PostChanges {
     pub summary: Option<String>,
     pub body_html: Option<String>,
     pub audience: Option<Audience>,
+    /// With the audience `selected`: friends of the author to show it to,
+    /// in place of those picked before. Omitted: the picks stay.
+    pub selected_profiles: Option<Vec<Id>>,
+    /// With the audience `selected`: roles whose holders see it, in place
+    /// of those picked before. Omitted: the picks stay.
+    pub selected_roles: Option<Vec<String>>,
     #[serde(default, deserialize_with = "una_core::nullable")]
     #[schema(value_type = Option<Id>)]
     pub category_id: Option<Option<Id>>,
@@ -411,7 +435,7 @@ async fn update_post(
 struct PostEdit {
     text_changed: bool,
     text: Validated,
-    audience: Audience,
+    shared: kind::Shared,
     category: Option<Id>,
     cover: Option<Id>,
     state: ContentState,
@@ -439,13 +463,15 @@ impl PostEdit {
                 }),
             changes.body_html.as_deref().unwrap_or(&current.body_html),
         )?;
-        let audience = match changes.audience {
-            Some(requested) => {
-                kind::resolve_audience(state, &SPEC, item.author_id, item.context_id, requested)
-                    .await?
-            }
-            None => current.audience,
-        };
+        let shared = kind::resolve_change(
+            state,
+            &SPEC,
+            item,
+            changes.audience,
+            changes.selected_profiles.as_deref(),
+            changes.selected_roles.as_deref(),
+        )
+        .await?;
         let category = changes.category_id.unwrap_or(current.category_id);
         check_category(state, category).await?;
         let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
@@ -465,7 +491,7 @@ impl PostEdit {
         Ok(Self {
             text_changed,
             text,
-            audience,
+            shared,
             category,
             cover: changes.cover_media_id.unwrap_or(current.cover_media_id),
             state: new_state,
@@ -519,13 +545,20 @@ async fn save_edit(
     .execute(&mut *tx)
     .await?;
     sqlx::query!(
-        "UPDATE content SET audience = $2, comments_enabled = $3, publish_at = $4, updated_at = now() WHERE id = $1",
+        "UPDATE content SET publish_at = $2 WHERE id = $1",
         id.get(),
-        edit.audience as Audience,
-        changes.comments_enabled.unwrap_or(current.comments_enabled),
         edit.publish_at,
     )
     .execute(&mut *tx)
+    .await?;
+    una_content::set_shared(
+        &mut *tx,
+        state,
+        id,
+        edit.shared.audience,
+        &edit.shared.picks,
+        changes.comments_enabled.unwrap_or(current.comments_enabled),
+    )
     .await?;
     if edit.state != item.state {
         una_content::set_state(&mut *tx, id, edit.state).await?;

@@ -22,10 +22,12 @@ struct Graph {
     follows: HashSet<(i64, i64)>,
     friends: HashSet<(i64, i64)>,
     blocks: HashSet<(i64, i64)>,
+    /// (item, profile) an item's author picked.
+    picks: HashSet<(i64, i64)>,
 }
 
 impl Graph {
-    fn ties(&self, acting: Option<i64>, author: i64) -> Ties {
+    fn ties(&self, acting: Option<i64>, item: i64, author: i64) -> Ties {
         let Some(me) = acting else {
             return Ties::default();
         };
@@ -33,6 +35,7 @@ impl Graph {
             follows_author: self.follows.contains(&(me, author)),
             friends_with_author: self.friends.contains(&(me.min(author), me.max(author))),
             blocked: self.blocks.contains(&(me, author)) || self.blocks.contains(&(author, me)),
+            picked: self.picks.contains(&(item, me)),
         }
     }
 }
@@ -74,7 +77,7 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
     for seed in 0..SCENARIOS {
         let mut rng = StdRng::seed_from_u64(seed);
         // Not `TRUNCATE ... CASCADE`: through media, it would empty `profiles` too.
-        sqlx::query("TRUNCATE follows, friendships, blocks")
+        sqlx::query("TRUNCATE follows, friendships, blocks, content_picks")
             .execute(&pool)
             .await
             .unwrap();
@@ -87,6 +90,7 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
             follows: HashSet::new(),
             friends: HashSet::new(),
             blocks: HashSet::new(),
+            picks: HashSet::new(),
         };
         for a in &authors {
             for b in &authors {
@@ -163,6 +167,30 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                     .await
                     .unwrap();
             }
+            // Picks of any people (friends of the author or not, so the
+            // friendship check matters) and of some roles; a few with
+            // roles alone or people alone.
+            if audience == Audience::Selected {
+                let people: Vec<Id> = authors
+                    .iter()
+                    .filter(|_| rng.random_bool(0.5))
+                    .map(|p| Id::from_raw(*p))
+                    .collect();
+                let roles = pick(
+                    &mut rng,
+                    &[&["premium"][..], &["moderator"], &["admin", "premium"], &[]],
+                );
+                let picks = una_content::Picks::new(
+                    people,
+                    roles.iter().map(|r| (*r).to_owned()).collect(),
+                );
+                for p in &picks.profiles {
+                    graph.picks.insert((id.get(), p.get()));
+                }
+                una_content::insert_picks(&mut conn, id, &picks)
+                    .await
+                    .unwrap();
+            }
             items.push(una_content::load(&mut conn, id).await.unwrap().unwrap());
         }
         drop(conn);
@@ -223,7 +251,7 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                     can_view(
                         viewer,
                         m,
-                        &graph.ties(viewer.acting.map(Id::get), m.author_id.get()),
+                        &graph.ties(viewer.acting.map(Id::get), m.id.get(), m.author_id.get()),
                     )
                 })
                 .map(|m| m.id.get())

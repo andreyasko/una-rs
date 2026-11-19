@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM friend_requests m USING UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (a, b, at)\n             WHERE m.from_id = u.a AND m.to_id = u.b AND m.created_at = 'epoch'::timestamptz + u.at * interval '1 microsecond'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3706893e58dcd084b78d4a1e7bb63dde29dc9c4d4259aa2173984634512f0231"
+}

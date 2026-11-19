@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM follows m USING UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (a, b, at)\n             WHERE m.follower_id = u.a AND m.followee_id = u.b AND m.created_at = 'epoch'::timestamptz + u.at * interval '1 microsecond'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "21b8666bb5648992feec5b0361a72fa4125405a5f2355991a790e681a34cbf69"
+}

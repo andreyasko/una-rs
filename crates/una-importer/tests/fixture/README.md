@@ -75,4 +75,18 @@ Organizations 11 and 12 are Brook's and exist for this alone; their privacy also
 | Timeline posts 20, 21 | a photo and no text; a video and no text, the file missing | post 20 is a post without text; post 21 has nothing to show (`empty`) |
 | Pictures in a text | `<img>` with the editor's transcoder link (`h` is the file's id in `sys_images_editor`) or the stored file's address: file 1 in Ada's post 1 (beside a photo of the post itself and another site's picture) and again in her timeline post 4; file 2 in Brook's discussion 2; file 3 in Cyrus's timeline post 22; file 4, uploaded as Ada's organization, in Ada's discussion 1; file 5 in Brook's post 9 for friends (its `alt` holds a `>`), and named by Cyrus's public post 22 without a signature | an attachment each of post 1, discussions 1 and 2, post 9 and post 22. The photo is one already, the other site's is `not_una_storage`, the one Ada shows twice stays post 1's (`in_another_item`), and Brook's picture isn't brought for Cyrus (`other_member`) |
 
+## What members did
+
+| What | Rows | Imported as |
+|---|---|---|
+| Comments on timeline events | `bx_timeline_comments` 1 to 9 | 1 to 3 on Ada's timeline post 4 (2 a reply; 3 held back, `sys_cmts_ids` says `pending`), 4 on the post in the closed group, 5 on the event of post 1, which is post 1's. Skipped: 6 on a repost, 7 on another module's event, 8 by Ghost, 9 on a post that wasn't imported |
+| Likes, reactions, scores | `bx_posts_votes_track`, `bx_posts_scores_track`, `bx_timeline_votes_track`, `bx_timeline_reactions_track`, `bx_timeline_scores_track`, `sys_cmts_votes_track`, `sys_cmts_reactions_track`, beside the reactions each module had | one reaction of a member on an item: Brook's like of post 1 and of timeline post 4 give way to his reactions, Ada's like of a comment to her reaction, the earlier of Cyrus's two reactions to the later; an emoji una-rs has no kind for is a like; a reaction to the event of post 1 is post 1's. Scores are votes; one is of no known type |
+| Favorites | `bx_posts_favorites_track`, `bx_forum_favorites_track`, a list in `bx_posts_favorites_lists` | Brook keeps post 1 (twice in UNA, once in a list), Ada post 3, Cyrus discussion 1; the list is counted |
+| Bans | `sys_profiles_conn_bans` | the walkers ban Dana and the bakers Cyrus. Skipped: a ban of Ghost, and the three rows whose first party is a person (Eli's of Flo, Ghost's, Ada's of a group), which do nothing in UNA |
+| Mutes | `bx_timeline_mute` | Dana mutes Cyrus; Ghost's is skipped |
+| Reports | `bx_posts_reports_track`, `bx_timeline_reports_track`, `sys_cmts_reports_track` | three open ones (post 6, timeline post 4, Brook's comment on it); one dealt with in UNA and one of a missing post are skipped |
+| A picture in a comment | `sys_cmts_images2entries` | counted as not imported |
+
+The fixture's mute is between people the tests don't sign in as (Dana and Cyrus), so that the other tests' feeds and lists stay as they were; the tests add bans and mutes of Ada, Brook and Cyrus to a copy.
+
 The tests change a copy of the fixture for what it can't hold at once: a member's own picture and edited post, new files and dropped ones in UNA, a run without the directory or with a wrong one, a file that turns up later, a lower limit of attachments, paths out of the storage, a file over the upload size, two files that would get one id, the state an aborted run or an earlier version left, and timeline posts of a poll or a link alone.

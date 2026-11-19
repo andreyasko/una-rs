@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO feed_posts (id, body_html, body_text) VALUES ($1, $2, $3)\n         ON CONFLICT (id) DO UPDATE SET body_html = EXCLUDED.body_html, body_text = EXCLUDED.body_text\n             WHERE (feed_posts.body_html, feed_posts.body_text)\n                   IS DISTINCT FROM (EXCLUDED.body_html, EXCLUDED.body_text)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "65626132084e0487f2aeabe1caba18150f249e351503d20577cc9d78e2e934be"
+}

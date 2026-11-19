@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.content_id AS a, m.profile_id AS b, '' AS \"says!\",\n                      (EXTRACT(EPOCH FROM m.created_at) * 1000000)::bigint AS \"at!\"\n               FROM favorites m JOIN UNNEST($1::bigint[], $2::bigint[]) AS u (a, b)\n                 ON m.content_id = u.a AND m.profile_id = u.b",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "a",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "favorites",
+            "name": "content_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "b",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "favorites",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "says!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "5340c098af7f0a6830060c901e5f075a4c313430471b22e42536ea242032ee88"
+}

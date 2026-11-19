@@ -572,7 +572,9 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
                     sqlx::query!(
                         "INSERT INTO groups (id, visibility, join_policy, created_at)
                          VALUES ($1, $2::text::group_visibility, $3::text::group_join_policy, COALESCE($4, now()))
-                         ON CONFLICT (id) DO UPDATE SET visibility = EXCLUDED.visibility, join_policy = EXCLUDED.join_policy",
+                         ON CONFLICT (id) DO UPDATE SET visibility = EXCLUDED.visibility, join_policy = EXCLUDED.join_policy
+                             WHERE (groups.visibility, groups.join_policy)
+                                   IS DISTINCT FROM (EXCLUDED.visibility, EXCLUDED.join_policy)",
                         id.get(),
                         visibility,
                         join,
@@ -665,117 +667,11 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Follows and friendships; their counters are recomputed afterwards.
+/// Follows, friendships and requests (see `marks::graph`), and then each
+/// profile's counts of them, made equal to the rows. A count that is right
+/// already isn't written.
 pub(crate) async fn graph(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let since = import.mark("follow:id").await?;
-    let mut after = since;
-    loop {
-        let rows = sqlx::query(
-            "SELECT id, initiator, content, added FROM sys_profiles_conn_subscriptions WHERE id > ? ORDER BY id LIMIT ?",
-        )
-        .bind(after)
-        .bind(BATCH)
-        .fetch_all(&import.source)
-        .await?;
-        let Some(last) = rows.last().map(|r| int(r, "id")) else {
-            break;
-        };
-        after = last;
-        let mut tx = import.state.db().rw().begin().await?;
-        for row in &rows {
-            import.report.counts("follow").read += 1;
-            let (Some(a), Some(b)) = (
-                import.id(Entity::Profile, int(row, "initiator")),
-                import.id(Entity::Profile, int(row, "content")),
-            ) else {
-                import.report.skip("follow", "no_profile");
-                continue;
-            };
-            if a == b {
-                continue;
-            }
-            sqlx::query!(
-                "INSERT INTO follows (follower_id, followee_id, created_at) VALUES ($1, $2, COALESCE($3, now()))
-                 ON CONFLICT DO NOTHING",
-                a.get(),
-                b.get(),
-                time(int(row, "added")),
-            )
-            .execute(&mut *tx)
-            .await?;
-            import.report.counts("follow").imported += 1;
-        }
-        tx.commit().await?;
-    }
-    import.set_mark("follow:id", after).await?;
-
-    let since = import.mark("friend:id").await?;
-    let mut after = since;
-    loop {
-        let rows = sqlx::query(
-            "SELECT id, initiator, content, mutual, added FROM sys_profiles_conn_friends WHERE id > ? ORDER BY id LIMIT ?",
-        )
-        .bind(after)
-        .bind(BATCH)
-        .fetch_all(&import.source)
-        .await?;
-        let Some(last) = rows.last().map(|r| int(r, "id")) else {
-            break;
-        };
-        after = last;
-        let mut tx = import.state.db().rw().begin().await?;
-        for row in &rows {
-            import.report.counts("friend").read += 1;
-            let (Some(a), Some(b)) = (
-                import.id(Entity::Profile, int(row, "initiator")),
-                import.id(Entity::Profile, int(row, "content")),
-            ) else {
-                import.report.skip("friend", "no_profile");
-                continue;
-            };
-            if a == b {
-                continue;
-            }
-            let at = time(int(row, "added"));
-            if int(row, "mutual") != 0 {
-                sqlx::query!(
-                    "INSERT INTO friendships (a_id, b_id, created_at) VALUES (LEAST($1::bigint, $2::bigint), GREATEST($1::bigint, $2::bigint), COALESCE($3, now()))
-                     ON CONFLICT DO NOTHING",
-                    a.get(),
-                    b.get(),
-                    at,
-                )
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query!(
-                    "DELETE FROM friend_requests WHERE (from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1)",
-                    a.get(),
-                    b.get()
-                )
-                .execute(&mut *tx)
-                .await?;
-            } else {
-                sqlx::query!(
-                    "INSERT INTO friend_requests (from_id, to_id, created_at)
-                     SELECT $1, $2, COALESCE($3, now())
-                     WHERE NOT EXISTS (SELECT 1 FROM friendships WHERE a_id = LEAST($1::bigint, $2::bigint) AND b_id = GREATEST($1::bigint, $2::bigint))
-                     ON CONFLICT DO NOTHING",
-                    a.get(),
-                    b.get(),
-                    at,
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-            import.report.counts("friend").imported += 1;
-        }
-        tx.commit().await?;
-    }
-    import.set_mark("friend:id", after).await?;
-
-    if import.full {
-        mirror_follows(import).await?;
-    }
+    crate::marks::graph(import).await?;
     let profiles: Vec<i64> = import
         .legacy_ids(Entity::Profile)
         .into_iter()
@@ -790,7 +686,9 @@ pub(crate) async fn graph(import: &mut Import<'_>) -> anyhow::Result<()> {
                     (SELECT count(*) FROM friendships WHERE a_id = p.id OR b_id = p.id)
              FROM profiles p WHERE p.id = ANY($1)
              ON CONFLICT (profile_id) DO UPDATE SET
-                 followers = EXCLUDED.followers, following = EXCLUDED.following, friends = EXCLUDED.friends",
+                 followers = EXCLUDED.followers, following = EXCLUDED.following, friends = EXCLUDED.friends
+             WHERE (profile_stats.followers, profile_stats.following, profile_stats.friends)
+                   IS DISTINCT FROM (EXCLUDED.followers, EXCLUDED.following, EXCLUDED.friends)",
             chunk,
         )
         .execute(import.state.db().rw())
@@ -799,44 +697,10 @@ pub(crate) async fn graph(import: &mut Import<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// On a full run, follows between imported profiles that the source no
-/// longer has are removed.
-async fn mirror_follows(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let mut followers = Vec::new();
-    let mut followees = Vec::new();
-    for row in sqlx::query("SELECT initiator, content FROM sys_profiles_conn_subscriptions")
-        .fetch_all(&import.source)
-        .await?
-    {
-        if let (Some(a), Some(b)) = (
-            import.id(Entity::Profile, int(&row, "initiator")),
-            import.id(Entity::Profile, int(&row, "content")),
-        ) {
-            followers.push(a.get());
-            followees.push(b.get());
-        }
-    }
-    let imported: Vec<i64> = import
-        .legacy_ids(Entity::Profile)
-        .into_iter()
-        .map(|(_, id)| id.get())
-        .collect();
-    let removed = sqlx::query!(
-        "DELETE FROM follows f
-         WHERE f.follower_id = ANY($3) AND f.followee_id = ANY($3)
-           AND NOT EXISTS (SELECT 1 FROM UNNEST($1::bigint[], $2::bigint[]) AS s(a, b)
-                           WHERE s.a = f.follower_id AND s.b = f.followee_id)",
-        &followers,
-        &followees,
-        &imported,
-    )
-    .execute(import.state.db().rw())
-    .await?;
-    import.report.counts("follow").removed += removed.rows_affected();
-    Ok(())
-}
-
-/// Group owners, members, requests and roles.
+/// Group owners, members, requests and roles. Someone banned from a group,
+/// in UNA (`marks::ties`, which runs first and lifts the bans UNA lifted)
+/// or here, stays banned whatever UNA's list of members says. A row that
+/// is already as UNA has it isn't written.
 pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
     let name = "group_member";
     let owners = sqlx::query(
@@ -872,7 +736,8 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
         sqlx::query!(
             "INSERT INTO group_members (group_id, profile_id, role, status, joined_at)
              VALUES ($1, $2, 'owner', 'active', now())
-             ON CONFLICT (group_id, profile_id) DO UPDATE SET role = 'owner', status = 'active'",
+             ON CONFLICT (group_id, profile_id) DO UPDATE SET role = 'owner', status = 'active'
+                 WHERE (group_members.role, group_members.status) IS DISTINCT FROM ('owner', 'active')",
             group.get(),
             owner.get(),
         )
@@ -911,8 +776,9 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
              VALUES ($1, $2, $3::text::group_role, $4::text::membership_status,
                      CASE WHEN $4 = 'active' THEN COALESCE($5, now()) END, COALESCE($5, now()))
              ON CONFLICT (group_id, profile_id) DO UPDATE SET
-                 role = CASE WHEN group_members.role = 'owner' THEN group_members.role ELSE EXCLUDED.role END,
-                 status = CASE WHEN group_members.role = 'owner' THEN group_members.status ELSE EXCLUDED.status END",
+                 role = EXCLUDED.role, status = EXCLUDED.status
+                 WHERE group_members.status <> 'banned' AND group_members.role <> 'owner'
+                   AND (group_members.role, group_members.status) IS DISTINCT FROM (EXCLUDED.role, EXCLUDED.status)",
             group_id.get(),
             member_id.get(),
             role,
@@ -930,8 +796,11 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
         .map(Id::get)
         .collect();
     sqlx::query!(
-        "UPDATE groups g SET member_count = (SELECT count(*) FROM group_members m WHERE m.group_id = g.id AND m.status = 'active')
-         WHERE g.id = ANY($1)",
+        "UPDATE groups g SET member_count = n.members
+         FROM (SELECT x.id, (SELECT count(*) FROM group_members m
+                             WHERE m.group_id = x.id AND m.status = 'active')::int AS members
+               FROM UNNEST($1::bigint[]) AS x (id)) n
+         WHERE g.id = n.id AND g.member_count <> n.members",
         &groups
     )
     .execute(&mut *tx)

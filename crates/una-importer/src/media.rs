@@ -397,7 +397,7 @@ async fn item(
     )
     .await?;
     sqlx::query!(
-        "UPDATE content_stats SET views = GREATEST(views, $2) WHERE content_id = $1",
+        "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
         item.id.get(),
         int(row, "views"),
     )
@@ -514,7 +514,7 @@ pub(crate) async fn albums(import: &mut Import<'_>) -> anyhow::Result<()> {
             .execute(&mut *tx)
             .await?;
             sqlx::query!(
-                "UPDATE content_stats SET views = GREATEST(views, $2) WHERE content_id = $1",
+                "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
                 item.id.get(),
                 int(row, "views"),
             )
@@ -680,7 +680,7 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
             .await?;
             sqlx::query!(
-                "UPDATE content_stats SET views = GREATEST(views, $2) WHERE content_id = $1",
+                "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
                 item.id.get(),
                 int(row, "views"),
             )

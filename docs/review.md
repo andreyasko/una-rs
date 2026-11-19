@@ -137,8 +137,9 @@ What blocks a real site from cutting over, in order:
 3. **Payments and paid levels.** Roles, quotas and expiry exist; purchase does
    not. There is no payment code at all.
 4. **Importer holes.** The files of profiles and posts come over (I1).
-   Feed-post comments and reactions, blocks, votes, favorites, events,
-   messages, pages, menus and edited language strings are not imported.
+   So do comments on timeline posts, likes, reactions, votes, favorites,
+   bans, mutes and reports (I2). Events, messages, pages, menus and
+   edited language strings are not imported.
    Custom privacy becomes private.
 5. **Privacy.** Six audiences, and a person's or organization's profile has
    its own (`visible_to`, `contactable_by`; P1). No per-item lists of
@@ -885,6 +886,32 @@ removing from a discussion, NEO showing a discussion's files, and a run
 against a real UNA site (only the fixture). The 32 node ids imports
 have are used up; the next kinds of row share the last one by parts, as
 the kinds of file do.
+
+I2 (19 November) brings what members did to content and to each other:
+comments on timeline posts (with UNA's moderation), likes, reactions and
+scores on items and comments, favorites, follows, friendships and
+requests, group bans, timeline mutes, open reports and timeline view
+counts. UNA's like becomes the reaction `like` and its score a vote; a
+member keeps one reaction per item, the one UNA's button showed, so a
+count can be lower than UNA's by those who gave both. UNA has no block
+between members: its bans are a group's, and a row a person made, which
+UNA never enforced, is counted rather than made a block. Every mark is
+remembered with what was written, so it follows UNA while it is still
+the importer's, a member's change here holds on every kind of run, and
+`--full` takes back what UNA took back; a row UNA reused the id of is
+told apart by its member and date. Counters are made equal to the rows
+in the transaction that writes each batch, so a run that stops leaves
+none wrong, and unchanged rows are no longer rewritten (cards were
+re-versioned on every run). Bans and mutes are read whole every run, so
+a lifted one goes on the next. Comments a UNA moderator held or hid are
+held or hidden here by `--full`, unless a moderator here decided. Fixed
+on the way: a full run deleted follows made in una-rs and brought back
+friendships ended here, members re-imported as fans were un-banned, and
+link previews re-versioned every card that showed them. Import ids now
+have lanes, room for 217 more kinds. Not done: star ratings, marks,
+comments and reports on profiles, relations, favorite lists and comment
+pictures (counted); a UNA approval of a comment held here isn't
+followed; nothing measured at scale.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

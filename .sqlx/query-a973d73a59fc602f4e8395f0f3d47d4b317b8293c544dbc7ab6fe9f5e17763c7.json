@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH added AS (\n                           INSERT INTO link_previews (id, url, state, title, description, fetched_at)\n                           VALUES ($1, $2, 'ready', $3, $4, COALESCE($5, now()))\n                           ON CONFLICT (url) DO NOTHING\n                           RETURNING id)\n                       SELECT id AS \"id!\" FROM added\n                       UNION ALL SELECT id FROM link_previews WHERE url = $2\n                       LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a973d73a59fc602f4e8395f0f3d47d4b317b8293c544dbc7ab6fe9f5e17763c7"
+}

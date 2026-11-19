@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE comments p SET replies = n.replies\n         FROM (SELECT q.id, (SELECT count(*) FROM comments r JOIN content c ON c.id = r.id\n                             WHERE r.parent_id = q.id AND c.state = 'published')::int AS replies\n               FROM comments q WHERE q.target_id = ANY($1)) n\n         WHERE p.id = n.id AND p.replies <> n.replies",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "daa76a65c101e8f6bdf570c34504e464a584deb3b28aa9e507d1b0505f35ebfb"
+}

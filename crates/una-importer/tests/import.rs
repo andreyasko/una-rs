@@ -5636,3 +5636,2076 @@ async fn what_was_deleted_in_una_rs_stays_deleted(pool: PgPool) {
     import_from(&app, &source.url(), true, Some(&files)).await;
     assert_eq!(app.get(&post_two, &ada).await.status, StatusCode::OK);
 }
+
+/// The una-rs ids of the fixture's comments on timeline events and of its
+/// first comment on post 1.
+fn feed_comment(legacy: i64) -> i64 {
+    let time = match legacy {
+        1 => 1_750_401_000,
+        2 => 1_750_401_100,
+        3 => 1_750_401_200,
+        4 => 1_750_451_000,
+        5 => 1_750_012_500,
+        other => panic!("no fixture timeline comment {other}"),
+    };
+    Entity::FeedComment.id(legacy, time).get()
+}
+
+fn post_comment_one() -> i64 {
+    Entity::PostComment.id(1, 1_750_011_000).get()
+}
+
+const DANA_ADDED: i64 = 1_750_000_400;
+
+/// The bodies of a page of comments, in order.
+fn bodies(reply: &una_testkit::Reply) -> Vec<String> {
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["body"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+async fn comments_of(app: &TestApp, item: i64, auth: &Auth) -> Vec<String> {
+    bodies(
+        &app.get(&format!("/api/v1/content/{item}/comments"), auth)
+            .await,
+    )
+}
+
+async fn social(app: &TestApp, item: i64, auth: &Auth) -> serde_json::Value {
+    let reply = app
+        .get(&format!("/api/v1/content/{item}/social"), auth)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{item}: {}", reply.body);
+    reply.body
+}
+
+/// Every mark and comment the importer brings and what it remembers of
+/// them, with the row versions: unchanged when a run wrote nothing. With
+/// them what a run counts and what it makes of them: counters,
+/// memberships, discussions and the cards of items.
+async fn marks_snapshot(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT concat_ws(' | ',
+            (SELECT string_agg(concat_ws(',', target_id, profile_id, kind, created_at, xmin::text), ';' ORDER BY target_id, profile_id) FROM reactions),
+            (SELECT string_agg(concat_ws(',', target_id, profile_id, value, created_at, xmin::text), ';' ORDER BY target_id, profile_id) FROM votes),
+            (SELECT string_agg(concat_ws(',', content_id, profile_id, created_at, xmin::text), ';' ORDER BY content_id, profile_id) FROM favorites),
+            (SELECT string_agg(concat_ws(',', blocker_id, blocked_id, created_at, xmin::text), ';' ORDER BY blocker_id, blocked_id) FROM blocks),
+            (SELECT string_agg(concat_ws(',', muter_id, muted_id, created_at, xmin::text), ';' ORDER BY muter_id, muted_id) FROM mutes),
+            (SELECT string_agg(concat_ws(',', 'follow', follower_id, followee_id, created_at, xmin::text), ';' ORDER BY follower_id, followee_id) FROM follows),
+            (SELECT string_agg(concat_ws(',', 'friends', a_id, b_id, created_at, xmin::text), ';' ORDER BY a_id, b_id) FROM friendships),
+            (SELECT string_agg(concat_ws(',', 'request', from_id, to_id, created_at, xmin::text), ';' ORDER BY from_id, to_id) FROM friend_requests),
+            (SELECT string_agg(concat_ws(',', 'stats', profile_id, followers, following, friends, xmin::text), ';' ORDER BY profile_id) FROM profile_stats),
+            (SELECT string_agg(concat_ws(',', 'member', group_id, profile_id, role, status, xmin::text), ';' ORDER BY group_id, profile_id) FROM group_members),
+            (SELECT string_agg(concat_ws(',', 'group', id, member_count, xmin::text), ';' ORDER BY id) FROM groups),
+            (SELECT string_agg(concat_ws(',', 'discussion', id, last_reply_id, last_activity_at, xmin::text), ';' ORDER BY id) FROM discussions),
+            (SELECT string_agg(concat_ws(',', 'card', d.content_id, d.version), ';' ORDER BY d.content_id)
+             FROM content_docs d JOIN content c ON c.id = d.content_id WHERE c.kind IN ('discussion', 'post', 'feed_post')),
+            (SELECT string_agg(concat_ws(',', 'item', id, xmin::text), ';' ORDER BY id)
+             FROM content WHERE kind IN ('discussion', 'post', 'feed_post', 'comment')),
+            (SELECT string_agg(concat_ws(',', id, status, xmin::text), ';' ORDER BY id) FROM reports),
+            (SELECT string_agg(concat_ws(',', c.id, c.body, c.replies, c.xmin::text, k.state, k.moderation), ';' ORDER BY c.id)
+             FROM comments c JOIN content k ON k.id = c.id),
+            (SELECT string_agg(concat_ws(',', content_id, comments, reactions, favorites, score_up, score_down, reports, xmin::text), ';' ORDER BY content_id)
+             FROM content_stats),
+            (SELECT string_agg(concat_ws(',', target_id, kind, count, xmin::text), ';' ORDER BY target_id, kind) FROM reaction_counts),
+            (SELECT string_agg(concat_ws(',', entity, legacy_id, id, written, xmin::text), ';' ORDER BY entity, legacy_id)
+             FROM import_ids
+             WHERE entity IN ('reaction', 'vote', 'favorite', 'mute', 'group_ban', 'follow', 'friend', 'friend_request',
+                              'report', 'feed_comment')))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Fails with the rows of two `marks_snapshot`s that differ.
+#[track_caller]
+fn unchanged(now: &str, before: &str, when: &str) {
+    if now == before {
+        return;
+    }
+    let rows = |s: &str| -> Vec<String> {
+        s.split(" | ")
+            .flat_map(|section| section.split(';'))
+            .map(str::to_owned)
+            .collect()
+    };
+    let (now, before) = (rows(now), rows(before));
+    let gone: Vec<&String> = before.iter().filter(|r| !now.contains(r)).collect();
+    let new: Vec<&String> = now.iter().filter(|r| !before.contains(r)).collect();
+    panic!("{when}: was {gone:#?}, is {new:#?}");
+}
+
+/// The kinds of the report that are marks, comments on the timeline and
+/// reports.
+const MARKS: [&str; 10] = [
+    "reaction",
+    "vote",
+    "favorite",
+    "mute",
+    "group_ban",
+    "follow",
+    "friend",
+    "friend_request",
+    "report",
+    "feed_comment",
+];
+
+/// Bans and mutes are read whole on every run; the others once, by id.
+const READ_WHOLE: [&str; 2] = ["mute", "group_ban"];
+
+/// Every row a run read of these kinds was brought or left out for a
+/// reason, on every kind of run.
+#[track_caller]
+fn balanced(report: &Report) {
+    for kind in MARKS {
+        let Some(c) = report.entities.get(kind) else {
+            continue;
+        };
+        assert_eq!(
+            c.imported + c.skipped.values().sum::<u64>(),
+            c.read,
+            "{kind}: {c:?}"
+        );
+    }
+}
+
+/// Comments on timeline posts come with them, under the post they were
+/// on: a reply under its comment, the one a moderator held back held
+/// back, the one on a module item's event on that item, and those of a
+/// post in a closed group for its members alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn timeline_comments_come_with_their_posts(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "feed_comments", None).await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    let brought = counts(&report, "feed_comment");
+    assert_eq!((brought.read, brought.imported), (9, 5), "{brought:?}");
+    assert_eq!(
+        skipped(brought),
+        [("no_author", 1), ("no_target", 2), ("on_a_repost", 1)]
+    );
+    assert_eq!((brought.source_total, brought.imported_total), (9, 5));
+
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let fog = feed_post(4);
+    // Guests see the comment and not the one waiting for a moderator.
+    assert_eq!(
+        comments_of(&app, fog, &Auth::None).await,
+        ["Could barely see the pier."]
+    );
+    let listed = app
+        .get(&format!("/api/v1/content/{fog}/comments"), &Auth::None)
+        .await;
+    let first = &listed.body["items"][0];
+    assert_eq!(first["id"], feed_comment(1).to_string());
+    assert_eq!(first["replies"], 1);
+    assert_eq!(first["author"]["id"], member(BROOK).to_string());
+    assert_eq!(first["created_at"], "2025-06-20T06:30:00Z");
+    let replies = app
+        .get(
+            &format!("/api/v1/comments/{}/replies", feed_comment(1)),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(bodies(&replies), ["It lifted by nine."]);
+    assert_eq!(
+        replies.body["items"][0]["author"]["id"],
+        member(ADA).to_string()
+    );
+    // A moderator sees the held one too.
+    assert_eq!(
+        comments_of(&app, fog, &ada).await,
+        ["Could barely see the pier.", "Cheap watches, ask me."]
+    );
+    let held: (String, String) =
+        sqlx::query_as("SELECT state::text, moderation::text FROM content WHERE id = $1")
+            .bind(feed_comment(3))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(held, ("published".to_owned(), "pending".to_owned()));
+    // The post counts its comments, and shows its views.
+    let fog_social = social(&app, fog, &Auth::None).await;
+    assert_eq!(fog_social["stats"]["comments"], 3, "{fog_social}");
+    assert_eq!(fog_social["stats"]["views"], 31);
+    // The comment UNA kept on post 1's event is post 1's.
+    let on_post = comments_of(&app, post(1), &Auth::None).await;
+    assert!(
+        on_post.contains(&"Seen on the timeline.".to_owned()),
+        "{on_post:?}"
+    );
+    // Three of the post's own, one a reply, and this one.
+    assert_eq!(on_post.len(), 3);
+    let post_social = social(&app, post(1), &Auth::None).await;
+    assert_eq!(post_social["stats"]["comments"], 4);
+    // The closed group's post keeps its comment to the members.
+    let closed = format!("/api/v1/content/{}/comments", feed_post(9));
+    assert_eq!(
+        app.get(&closed, &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(bodies(&app.get(&closed, &ada).await), ["Shaping at five."]);
+    // Nobody is told of an imported comment.
+    app.kernel.run_pending().await.unwrap();
+    let notes: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(notes, 0);
+    assert!(app.emails().await.is_empty());
+
+    // A second run reads and writes nothing.
+    let before = marks_snapshot(&pool).await;
+    let again = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&again, "feed_comment").read, 0);
+    unchanged(&marks_snapshot(&pool).await, &before, "a second run");
+
+    // Ada deletes her reply and Brook rewords his comment; UNA rewords
+    // both, drops the comment in the closed group and gets a new one.
+    let deleted = app
+        .delete(&format!("/api/v1/comments/{}", feed_comment(2)), &ada)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    let edited = app
+        .patch(
+            &format!("/api/v1/comments/{}", feed_comment(1)),
+            &brook,
+            serde_json::json!({ "body": "Could not see the pier at all." }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    source
+        .run("UPDATE bx_timeline_comments SET cmt_text = CONCAT(cmt_text, ' (UNA)') WHERE cmt_id IN (1, 2)")
+        .await;
+    source
+        .run("DELETE FROM bx_timeline_comments WHERE cmt_id = 4")
+        .await;
+    source
+        .run("INSERT INTO bx_timeline_comments (cmt_id, cmt_object_id, cmt_author_id, cmt_text, cmt_time) VALUES (10, 4, 2, 'Clear today.', 1750600000)")
+        .await;
+    let theirs = async |app: &TestApp| {
+        assert_eq!(
+            comments_of(app, fog, &Auth::None).await[0],
+            "Could not see the pier at all."
+        );
+        let replies = app
+            .get(
+                &format!("/api/v1/comments/{}/replies", feed_comment(1)),
+                &Auth::None,
+            )
+            .await;
+        assert!(bodies(&replies).is_empty(), "{}", replies.body);
+    };
+    let next = import(&app, &source.url(), false).await;
+    balanced(&next);
+    assert_eq!(counts(&next, "feed_comment").imported, 1);
+    theirs(&app).await;
+    assert_eq!(
+        comments_of(&app, fog, &Auth::None).await[1..],
+        ["Clear today."]
+    );
+    // Only a full run notices what UNA dropped.
+    assert_eq!(bodies(&app.get(&closed, &ada).await), ["Shaping at five."]);
+    let full = import(&app, &source.url(), true).await;
+    balanced(&full);
+    let brought = counts(&full, "feed_comment");
+    assert_eq!(brought.removed, 1, "{brought:?}");
+    assert_eq!(brought.skipped.get("deleted_in_una_rs"), Some(&1));
+    theirs(&app).await;
+    assert!(bodies(&app.get(&closed, &ada).await).is_empty());
+    // Three shown comments of the four there are: Ada's is deleted.
+    assert_eq!(social(&app, fog, &Auth::None).await["stats"]["comments"], 3);
+    assert_eq!(
+        comments_of(&app, fog, &ada).await.len(),
+        3,
+        "the held one, Brook's and the new one"
+    );
+}
+
+/// UNA's likes and reactions are una-rs's reactions, one of a member on
+/// an item, and its scores una-rs's votes; favorites are favorites. What
+/// someone did in UNA they see done here, and the counts are the rows.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn likes_reactions_scores_and_favorites_arrive(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    let report = import(&app, &fixture, false).await;
+    balanced(&report);
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+
+    // Timeline post 4: Brook loved it and liked it (one mark, the
+    // reaction), Cyrus reacted twice (the later one), Dana liked it, and
+    // Ada's emoji is a like.
+    let fog = feed_post(4);
+    let seen = social(&app, fog, &brook).await;
+    assert_eq!(seen["mine"]["reaction"], "love", "{seen}");
+    assert_eq!(seen["mine"]["vote"], 1);
+    assert_eq!(seen["stats"]["reactions"], 4);
+    assert_eq!(
+        seen["stats"]["reaction_counts"],
+        serde_json::json!({ "like": 2, "love": 1, "wow": 1 })
+    );
+    assert_eq!(seen["stats"]["score_up"], 1);
+    assert_eq!(seen["stats"]["score_down"], 1);
+    assert_eq!(social(&app, fog, &ada).await["mine"]["reaction"], "like");
+    let per_member: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT profile_id, string_agg(kind, ',') FROM reactions WHERE target_id = $1 GROUP BY 1 ORDER BY 1",
+    )
+    .bind(fog)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        per_member,
+        [
+            (member(ADA), "like".to_owned()),
+            (member(BROOK), "love".to_owned()),
+            (member(CYRUS), "wow".to_owned()),
+            (member(DANA), "like".to_owned()),
+        ]
+    );
+    // The time of a mark is UNA's.
+    let at: String = sqlx::query_scalar(
+        "SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') FROM reactions WHERE target_id = $1 AND profile_id = $2",
+    )
+    .bind(fog)
+    .bind(member(BROOK))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(at, "2025-06-20 06:21:40.000000");
+
+    // Post 1: Brook's reaction stands before his like, Ada's like is a
+    // reaction, and Dana's reaction to the post's timeline event is the
+    // post's. Two votes up and one down.
+    let pier = social(&app, post(1), &ada).await;
+    assert_eq!(pier["mine"]["reaction"], "like", "{pier}");
+    assert_eq!(pier["mine"]["favorite"], false);
+    assert_eq!(
+        pier["stats"]["reaction_counts"],
+        serde_json::json!({ "laugh": 1, "like": 1, "love": 1, "sad": 1 })
+    );
+    assert_eq!(pier["stats"]["reactions"], 4);
+    assert_eq!(pier["stats"]["score_up"], 2);
+    assert_eq!(pier["stats"]["score_down"], 1);
+    assert_eq!(pier["stats"]["score"], 1);
+    assert_eq!(pier["stats"]["favorites"], 1);
+    let brooks = social(&app, post(1), &brook).await;
+    assert_eq!(brooks["mine"]["reaction"], "love");
+    assert_eq!(brooks["mine"]["favorite"], true);
+    assert_eq!(brooks["mine"]["vote"], 1);
+    // His favorites: the post once, though UNA had it in a list too.
+    let favorites = app.get("/api/v1/me/favorites", &brook).await;
+    assert_eq!(favorites.status, StatusCode::OK, "{}", favorites.body);
+    let kept: Vec<&str> = favorites.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["content_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(kept, [post(1).to_string()]);
+    // Ada's are the post in the closed group, which she may see.
+    let hers = app.get("/api/v1/me/favorites", &ada).await;
+    assert_eq!(hers.body["items"][0]["content_id"], post(3).to_string());
+
+    // Comments: Ada's like of Brook's comment gives way to her reaction;
+    // his comment on her timeline post has her like and Cyrus's love.
+    let on_comment = social(&app, post_comment_one(), &ada).await;
+    assert_eq!(on_comment["mine"]["reaction"], "laugh", "{on_comment}");
+    assert_eq!(on_comment["stats"]["reactions"], 1);
+    let on_feed_comment = social(&app, feed_comment(1), &ada).await;
+    assert_eq!(on_feed_comment["mine"]["reaction"], "like");
+    assert_eq!(
+        on_feed_comment["stats"]["reaction_counts"],
+        serde_json::json!({ "like": 1, "love": 1 })
+    );
+    // Who reacted, as a client lists them.
+    let people = app
+        .get(
+            &format!("/api/v1/content/{fog}/reactions?kind=love"),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(people.status, StatusCode::OK, "{}", people.body);
+    assert_eq!(people.body["items"].as_array().unwrap().len(), 1);
+
+    // Every row is brought or explained.
+    let reactions = counts(&report, "reaction");
+    let files = std::env::var_os("UNA_IMPORT_FILES").is_some();
+    assert_eq!(reactions.read, 29, "{reactions:?}");
+    assert_eq!(reactions.source_total, 29);
+    assert_eq!(
+        reactions.imported_total + reactions.skipped.values().sum::<u64>() as i64,
+        29,
+        "{reactions:?}"
+    );
+    assert_eq!(reactions.skipped.get("one_per_member"), Some(&4));
+    assert_eq!(reactions.skipped.get("on_a_repost"), Some(&1));
+    assert_eq!(reactions.skipped.get("no_author"), Some(&1));
+    // A post that doesn't exist, an event and a comment of a module
+    // una-rs doesn't have, a comment that wasn't imported; and without
+    // the files the photo and the file aren't either.
+    assert_eq!(
+        reactions.skipped.get("no_target"),
+        Some(&if files { 4 } else { 6 })
+    );
+    assert_eq!(notes(reactions), [("unknown_made_like", 1)]);
+    let votes = counts(&report, "vote");
+    assert_eq!((votes.read, votes.imported), (6, 5), "{votes:?}");
+    assert_eq!(skipped(votes), [("unknown_value", 1)]);
+    let favorites = counts(&report, "favorite");
+    assert_eq!(favorites.imported_total, 3, "{favorites:?}");
+    assert_eq!(
+        skipped(favorites),
+        [("no_author", 1), ("no_target", 1), ("one_per_member", 1)]
+    );
+    assert_eq!(report.not_imported.get("favorite_lists"), Some(&1));
+    assert_eq!(report.not_imported.get("comment_pictures"), Some(&1));
+    // Nobody is told.
+    app.kernel.run_pending().await.unwrap();
+    let notes: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(notes, 0);
+}
+
+/// A mark follows UNA while it is as the importer wrote it. What someone
+/// changed, removed or made here stays through every kind of run; a full
+/// run takes back what UNA took back, and marks on what was deleted here
+/// are counted and not brought.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn marks_follow_una_until_changed_in_una_rs(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "marks", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let fog = feed_post(4);
+
+    // Running again, and again in full, writes nothing.
+    let before = marks_snapshot(&pool).await;
+    let again = import(&app, &source.url(), false).await;
+    for kind in MARKS {
+        let c = counts(&again, kind);
+        assert_eq!(c.removed, 0, "{kind}: {c:?}");
+        if !READ_WHOLE.contains(&kind) {
+            assert_eq!((c.read, c.imported), (0, 0), "{kind}: {c:?}");
+        }
+    }
+    balanced(&again);
+    unchanged(&marks_snapshot(&pool).await, &before, "a second run");
+    let full = import(&app, &source.url(), true).await;
+    unchanged(&marks_snapshot(&pool).await, &before, "a full run");
+    for kind in MARKS {
+        assert_eq!(counts(&full, kind).removed, 0, "{kind}");
+    }
+    balanced(&full);
+    // On a full run too every row is brought or explained.
+    for kind in MARKS {
+        let c = counts(&full, kind);
+        assert_eq!(
+            c.imported_total + c.skipped.values().sum::<u64>() as i64,
+            c.source_total,
+            "{kind}: {c:?}"
+        );
+    }
+
+    // In una-rs: Brook changes his reaction to the timeline post, takes
+    // back his vote on it and no longer keeps post 1; Ada takes back her
+    // like of post 1, likes discussion 1 and keeps discussion 2.
+    let put = async |auth: &Auth, path: String, body: serde_json::Value| {
+        let reply = app.put(&path, auth, body).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::NO_CONTENT,
+            "{path}: {}",
+            reply.body
+        );
+    };
+    let delete = async |auth: &Auth, path: String| {
+        let reply = app.delete(&path, auth).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::NO_CONTENT,
+            "{path}: {}",
+            reply.body
+        );
+    };
+    let wow = serde_json::json!({ "kind": "wow" });
+    put(&brook, format!("/api/v1/content/{fog}/reaction"), wow).await;
+    delete(&brook, format!("/api/v1/content/{fog}/vote")).await;
+    delete(&brook, format!("/api/v1/content/{}/favorite", post(1))).await;
+    delete(&ada, format!("/api/v1/content/{}/reaction", post(1))).await;
+    let like = serde_json::json!({ "kind": "like" });
+    put(
+        &ada,
+        format!("/api/v1/content/{}/reaction", discussion(1)),
+        like,
+    )
+    .await;
+    put(
+        &ada,
+        format!("/api/v1/content/{}/favorite", discussion(2)),
+        serde_json::Value::Null,
+    )
+    .await;
+    // In UNA: Brook's reaction becomes another, Cyrus takes both of his
+    // back and Dana her like; Cyrus no longer keeps discussion 1, and
+    // votes post 1 down where he had voted it up. Cyrus likes discussion 2,
+    // which is new.
+    source
+        .run("DELETE FROM bx_timeline_reactions_track WHERE id IN (1, 2, 3)")
+        .await;
+    source
+        .run("INSERT INTO bx_timeline_reactions_track (id, object_id, author_id, reaction, value, date) VALUES (10, 4, 2, 'anger', 1, 1750700000)")
+        .await;
+    source
+        .run("DELETE FROM bx_timeline_votes_track WHERE id = 2")
+        .await;
+    source
+        .run("DELETE FROM bx_forum_favorites_track WHERE id = 1")
+        .await;
+    source
+        .run("DELETE FROM bx_posts_scores_track WHERE id = 2")
+        .await;
+    source
+        .run("INSERT INTO bx_posts_scores_track (id, object_id, author_id, type, date) VALUES (4, 1, 3, 'down', 1750700100)")
+        .await;
+    source
+        .run("INSERT INTO bx_forum_reactions_track (id, object_id, author_id, reaction, value, date) VALUES (2, 2, 3, 'like', 1, 1750700200)")
+        .await;
+
+    let theirs = async |app: &TestApp| {
+        // Brook's: his own reaction, no vote, no favorite.
+        let seen = social(app, fog, &brook).await;
+        assert_eq!(seen["mine"]["reaction"], "wow", "{seen}");
+        assert!(seen["mine"]["vote"].is_null(), "{seen}");
+        assert_eq!(
+            social(app, post(1), &brook).await["mine"]["favorite"],
+            false
+        );
+        // Ada's: no like on post 1, her own on discussion 1.
+        assert!(social(app, post(1), &ada).await["mine"]["reaction"].is_null());
+        let talk = social(app, discussion(1), &ada).await;
+        assert_eq!(talk["mine"]["reaction"], "like", "{talk}");
+        assert_eq!(
+            social(app, discussion(2), &ada).await["mine"]["favorite"],
+            true
+        );
+    };
+    // A later run brings what is new and follows the change of a vote
+    // that is still the importer's; what UNA took back waits for a full
+    // run.
+    let next = import(&app, &source.url(), false).await;
+    balanced(&next);
+    theirs(&app).await;
+    let reactions = counts(&next, "reaction");
+    assert_eq!(reactions.read, 2, "{reactions:?}");
+    assert_eq!(reactions.imported, 1, "Cyrus's like of discussion 2");
+    assert_eq!(skipped(reactions), [("changed_in_una_rs", 1)]);
+    // (Discussion 2 is in the staff room, which Ada may enter.)
+    assert_eq!(
+        social(&app, discussion(2), &ada).await["stats"]["reactions"],
+        1
+    );
+    let pier = social(&app, post(1), &Auth::None).await;
+    assert_eq!(pier["stats"]["score_up"], 1, "{pier}");
+    assert_eq!(pier["stats"]["score_down"], 2);
+    let seen = social(&app, fog, &Auth::None).await;
+    assert_eq!(seen["stats"]["reactions"], 4, "{seen}");
+
+    let full = import(&app, &source.url(), true).await;
+    balanced(&full);
+    theirs(&app).await;
+    // Cyrus's reaction and Dana's like are gone, Brook's and Ada's stay.
+    let seen = social(&app, fog, &Auth::None).await;
+    assert_eq!(
+        seen["stats"]["reaction_counts"],
+        serde_json::json!({ "like": 1, "wow": 1 }),
+        "{seen}"
+    );
+    assert_eq!(seen["stats"]["reactions"], 2);
+    assert_eq!(seen["stats"]["score_up"], 0);
+    assert_eq!(counts(&full, "reaction").removed, 2);
+    // Brook's reaction in UNA is gone and he changed his here: the mark
+    // is his, and both of UNA's rows for it, the new reaction and his old
+    // like, are left out for that.
+    assert_eq!(
+        counts(&full, "reaction").skipped.get("changed_in_una_rs"),
+        Some(&2),
+        "{:?}",
+        counts(&full, "reaction")
+    );
+    // Cyrus's favorite went with UNA's; Brook's stays gone, Ada's stays.
+    assert_eq!(counts(&full, "favorite").removed, 1);
+    let favorites: Vec<(i64, i64)> =
+        sqlx::query_as("SELECT content_id, profile_id FROM favorites ORDER BY 1, 2")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let mut expected = vec![(post(3), member(ADA)), (discussion(2), member(ADA))];
+    expected.sort_unstable();
+    assert_eq!(favorites, expected);
+    let talk = social(&app, discussion(1), &Auth::None).await;
+    assert_eq!(talk["stats"]["favorites"], 0, "{talk}");
+    // Ada's like there is hers, beside Cyrus's from UNA.
+    assert_eq!(talk["stats"]["reactions"], 2);
+    // Counters are the rows, everywhere.
+    let off: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM content_stats s
+         WHERE s.reactions <> (SELECT count(*) FROM reactions r WHERE r.target_id = s.content_id)
+            OR s.favorites <> (SELECT count(*) FROM favorites f WHERE f.content_id = s.content_id)
+            OR s.score_up <> (SELECT count(*) FROM votes v WHERE v.target_id = s.content_id AND v.value = 1)
+            OR s.score_down <> (SELECT count(*) FROM votes v WHERE v.target_id = s.content_id AND v.value = -1)
+            OR s.reactions <> (SELECT coalesce(sum(count), 0) FROM reaction_counts c WHERE c.target_id = s.content_id)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(off, 0);
+    // A third full run finds nothing more to do.
+    let settled = marks_snapshot(&pool).await;
+    let third = import(&app, &source.url(), true).await;
+    balanced(&third);
+    unchanged(&marks_snapshot(&pool).await, &settled, "a third full run");
+    assert_eq!(counts(&third, "reaction").removed, 0);
+
+    // Ada deletes the timeline post: UNA's new marks on it aren't brought.
+    delete(&ada, format!("/api/v1/feed-posts/{fog}")).await;
+    source
+        .run("INSERT INTO bx_timeline_reactions_track (id, object_id, author_id, reaction, value, date) VALUES (11, 4, 4, 'love', 1, 1750700300)")
+        .await;
+    source
+        .run("INSERT INTO bx_timeline_scores_track (id, object_id, author_id, type, date) VALUES (4, 4, 4, 'up', 1750700400)")
+        .await;
+    let after = import(&app, &source.url(), false).await;
+    balanced(&after);
+    assert_eq!(
+        skipped(counts(&after, "reaction")),
+        [("deleted_in_una_rs", 1)]
+    );
+    assert_eq!(skipped(counts(&after, "vote")), [("deleted_in_una_rs", 1)]);
+    let on_deleted: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM reactions WHERE target_id = $1 AND profile_id = $2",
+    )
+    .bind(fog)
+    .bind(profile(DANA, DANA_ADDED))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(on_deleted, 0);
+}
+
+/// The pairs of a table of two profiles, in order.
+async fn pairs_of(pool: &PgPool, table: &str, a: &str, b: &str) -> Vec<(i64, i64)> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {a}, {b} FROM {table} ORDER BY 1, 2"
+    )))
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Who is banned from which group.
+async fn banned(pool: &PgPool) -> Vec<(i64, i64)> {
+    sqlx::query_as(
+        "SELECT group_id, profile_id FROM group_members WHERE status = 'banned' ORDER BY 1, 2",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+fn sorted(mut pairs: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
+    pairs.sort_unstable();
+    pairs
+}
+
+/// A group's ban in UNA is the member's `banned` row here, and a mute is a
+/// mute. A ban whose first party is a person does nothing in UNA and isn't
+/// brought. Bans hold against what they refuse, come and go with UNA's on
+/// any kind of run, and what someone lifted or placed here stays.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn bans_and_mutes_hold(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "ties", None).await;
+    // The walkers banned Brook too, and the bakers Dana, whose request to
+    // join UNA still lists. Ada and Cyrus each wrote a ban of their own
+    // (of Cyrus, of Brook), as UNA's connections let a member do, to no
+    // effect. Ada mutes Brook.
+    source
+        .run("INSERT INTO sys_profiles_conn_bans (id, module, initiator, content, added) VALUES (10, 'bx_groups', 8, 2, 1750006000), (11, 'bx_persons', 1, 3, 1750006100), (12, 'bx_persons', 3, 2, 1750006200), (13, 'bx_groups', 9, 4, 1750006500)")
+        .await;
+    // A job (a context of a module una-rs doesn't have) banned Brook, and
+    // a group whose profile row is gone banned Ada.
+    source
+        .run("INSERT INTO sys_profiles (id, account_id, type, content_id, status) VALUES (40, 1, 'bx_jobs', 1, 'active')")
+        .await;
+    source
+        .run("INSERT INTO sys_profiles_conn_bans (id, module, initiator, content, added) VALUES (14, 'bx_jobs', 40, 2, 1750006600), (15, 'bx_groups', 41, 1, 1750006700)")
+        .await;
+    source
+        .run("INSERT INTO bx_timeline_mute (id, initiator, content, mutual, added) VALUES (3, 1, 2, 0, 1750006300)")
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    balanced(&report);
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let (walkers, bakers) = (group(WALKERS), group(BAKERS));
+    let dana = profile(DANA, DANA_ADDED);
+
+    let bans = counts(&report, "group_ban");
+    assert_eq!((bans.read, bans.imported), (12, 4), "{bans:?}");
+    assert_eq!(
+        skipped(bans),
+        [
+            ("no_profile", 2),
+            ("not_enforced_in_una", 5),
+            ("not_imported_module", 1)
+        ]
+    );
+    assert_eq!((bans.source_total, bans.imported_total), (12, 4));
+    let mutes = counts(&report, "mute");
+    assert_eq!((mutes.read, mutes.imported), (3, 2), "{mutes:?}");
+    assert_eq!(skipped(mutes), [("no_profile", 1)]);
+    // A person's ban is no block: nobody blocks anybody, and what tied the
+    // two in UNA ties them here (Cyrus follows Ada and asked to be her
+    // friend).
+    assert!(
+        pairs_of(&pool, "blocks", "blocker_id", "blocked_id")
+            .await
+            .is_empty()
+    );
+    assert!(!report.entities.contains_key("block"));
+    let ties: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM follows WHERE follower_id = $1 AND followee_id = $2)
+              + (SELECT count(*) FROM friend_requests WHERE from_id = $1 AND to_id = $2)",
+    )
+    .bind(member(CYRUS))
+    .bind(member(ADA))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ties, 2);
+
+    // The banned can't join, and aren't members. Dana's request to join
+    // the bakers is no request any more.
+    let join = app
+        .post(
+            &format!("/api/v1/groups/{walkers}/membership"),
+            &brook,
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(join.status, StatusCode::FORBIDDEN, "{}", join.body);
+    assert_eq!(join.body["code"], "banned");
+    assert_eq!(
+        banned(&pool).await,
+        sorted(vec![
+            (walkers, member(BROOK)),
+            (walkers, dana),
+            (bakers, member(CYRUS)),
+            (bakers, dana),
+        ])
+    );
+    let relation = async |app: &TestApp, auth: &Auth, other: i64| {
+        let reply = app
+            .get(&format!("/api/v1/profiles/{other}/connections"), auth)
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        (
+            reply.body["viewer"]["blocking"] == true,
+            reply.body["viewer"]["muting"] == true,
+        )
+    };
+    assert_eq!(relation(&app, &ada, member(BROOK)).await, (false, true));
+    assert_eq!(relation(&app, &ada, member(CYRUS)).await, (false, false));
+    // Nobody is told.
+    app.kernel.run_pending().await.unwrap();
+    let notes: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(notes, 0);
+
+    // Again, and in full: nothing is written.
+    let before = marks_snapshot(&pool).await;
+    for full in [false, true] {
+        let again = import(&app, &source.url(), full).await;
+        balanced(&again);
+        unchanged(
+            &marks_snapshot(&pool).await,
+            &before,
+            &format!("full: {full}"),
+        );
+        for kind in ["group_ban", "mute"] {
+            assert_eq!(counts(&again, kind).removed, 0, "{kind}");
+        }
+    }
+
+    // Here: Ada stops muting Brook, lets him back into the walkers and
+    // bans Cyrus from them, who is their moderator in UNA. In UNA: the
+    // walkers let Dana back.
+    let done = |reply: una_testkit::Reply| {
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    };
+    done(
+        app.delete(&format!("/api/v1/profiles/{}/mute", member(BROOK)), &ada)
+            .await,
+    );
+    let brooks_ban = format!("/api/v1/groups/{walkers}/members/{}/ban", member(BROOK));
+    done(app.delete(&brooks_ban, &ada).await);
+    done(
+        app.post(
+            &format!("/api/v1/groups/{walkers}/members/{}/ban", member(CYRUS)),
+            &ada,
+            serde_json::Value::Null,
+        )
+        .await,
+    );
+    source
+        .run("DELETE FROM sys_profiles_conn_bans WHERE id = 1")
+        .await;
+    for full in [false, true] {
+        let next = import(&app, &source.url(), full).await;
+        balanced(&next);
+        // What UNA lifted is lifted on any run; what was lifted here stays
+        // lifted, and what was placed here stays, whatever UNA's list of
+        // members says.
+        assert_eq!(
+            pairs_of(&pool, "mutes", "muter_id", "muted_id").await,
+            [(dana, member(CYRUS))]
+        );
+        assert_eq!(
+            banned(&pool).await,
+            sorted(vec![
+                (walkers, member(CYRUS)),
+                (bakers, member(CYRUS)),
+                (bakers, dana),
+            ]),
+            "full: {full}"
+        );
+        assert_eq!(relation(&app, &ada, member(BROOK)).await, (false, false));
+        assert_eq!(
+            counts(&next, "group_ban").removed,
+            u64::from(!full),
+            "full: {full}"
+        );
+        assert_eq!(counts(&next, "mute").removed, 0);
+    }
+    // Brook may join the walkers again, who count their members without
+    // the banned moderator.
+    let join = app
+        .post(
+            &format!("/api/v1/groups/{walkers}/membership"),
+            &brook,
+            serde_json::json!({}),
+        )
+        .await;
+    assert!(join.status.is_success(), "{}", join.body);
+    let members: i32 = sqlx::query_scalar("SELECT member_count FROM groups WHERE id = $1")
+        .bind(walkers)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(members, 2, "Ada and Brook");
+
+    // Ada bans Brook again, herself this time. UNA then replaces its own
+    // ban of him with a new row, and lifts that: hers is neither UNA's to
+    // write over nor to lift.
+    done(app.post(&brooks_ban, &ada, serde_json::Value::Null).await);
+    let stamp = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT updated_at::text FROM group_members WHERE group_id = $1 AND profile_id = $2 AND status = 'banned'",
+        )
+        .bind(walkers)
+        .bind(member(BROOK))
+        .fetch_optional(&pool)
+        .await
+        .unwrap()
+    };
+    let hers = stamp().await.expect("Brook is banned");
+    source
+        .run("DELETE FROM sys_profiles_conn_bans WHERE id = 10")
+        .await;
+    source
+        .run("INSERT INTO sys_profiles_conn_bans (id, module, initiator, content, added) VALUES (20, 'bx_groups', 8, 2, 1750700000)")
+        .await;
+    let replaced = import(&app, &source.url(), false).await;
+    balanced(&replaced);
+    assert_eq!(
+        counts(&replaced, "group_ban")
+            .skipped
+            .get("changed_in_una_rs"),
+        Some(&1),
+        "{:?}",
+        counts(&replaced, "group_ban")
+    );
+    assert_eq!(stamp().await.as_deref(), Some(hers.as_str()));
+    source
+        .run("DELETE FROM sys_profiles_conn_bans WHERE id = 20")
+        .await;
+    for full in [false, true] {
+        let lifted = import(&app, &source.url(), full).await;
+        balanced(&lifted);
+        assert_eq!(counts(&lifted, "group_ban").removed, 0, "full: {full}");
+        assert_eq!(
+            stamp().await.as_deref(),
+            Some(hers.as_str()),
+            "full: {full}"
+        );
+    }
+
+    // An older MySQL gives the ids of deleted rows out again: the bakers
+    // lift their ban of Cyrus (row 2), and the next ban written, of Flo,
+    // gets its id. And Ghost's account gets an email, so that Ghost is
+    // imported at last, whom the walkers banned long ago and who mutes
+    // Ada.
+    source
+        .run("DELETE FROM sys_profiles_conn_bans WHERE id = 2")
+        .await;
+    source
+        .run("INSERT INTO sys_profiles_conn_bans (id, module, initiator, content, added) VALUES (2, 'bx_groups', 9, 10, 1750800000)")
+        .await;
+    source
+        .run("UPDATE sys_accounts SET email = 'ghost@example.test', changed = 1751000000 WHERE id = 6")
+        .await;
+    let late = import(&app, &source.url(), false).await;
+    balanced(&late);
+    let flo = profile(FLO, 1_750_000_700);
+    let ghost = profile(6, 1_750_000_600);
+    assert_eq!(
+        counts(&late, "group_ban").removed,
+        1,
+        "the bakers' ban of Cyrus"
+    );
+    assert_eq!(
+        banned(&pool).await,
+        sorted(vec![
+            (walkers, member(BROOK)),
+            (walkers, member(CYRUS)),
+            // UNA lists Ghost as a member of the walkers too: the ban
+            // stands before that.
+            (walkers, ghost),
+            (bakers, dana),
+            (bakers, flo),
+        ])
+    );
+    assert_eq!(
+        pairs_of(&pool, "mutes", "muter_id", "muted_id").await,
+        sorted(vec![(dana, member(CYRUS)), (ghost, member(ADA))])
+    );
+    // Only the ban of the group whose profile is gone is still left out.
+    assert_eq!(
+        counts(&late, "group_ban").skipped.get("no_profile"),
+        Some(&1)
+    );
+}
+
+/// A group's ban takes the group out of the banned member's reach: its
+/// items leave their home feed, as they do when a group bans someone
+/// here, and a closed group's items can't be fetched.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_ban_takes_the_group_out_of_the_feed(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "ban_feed", None).await;
+    // The walkers are a closed group here, and Brook is one of them.
+    source
+        .run("UPDATE bx_groups_data SET allow_view_to = 'c' WHERE id = 1")
+        .await;
+    source
+        .run("INSERT INTO bx_groups_fans (id, initiator, content, mutual, added) VALUES (20, 2, 8, 1, 1750004400), (21, 8, 2, 1, 1750004400)")
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    app.kernel.run_pending().await.unwrap();
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let walkers = group(WALKERS);
+    // Cyrus's timeline post in the group, which its members see.
+    let walk = Entity::FeedPost.id(5, 1_750_410_000).get();
+    let fetched = async |app: &TestApp| {
+        app.get(&format!("/api/v1/feed-posts/{walk}"), &brook)
+            .await
+            .status
+    };
+    assert_eq!(fetched(&app).await, StatusCode::OK);
+    // Ada posts in the group now, which reaches its members' home feeds;
+    // and an older item of the group is in Brook's feed as the group's.
+    let posted = app
+        .post(
+            "/api/v1/feed-posts",
+            &ada,
+            serde_json::json!({ "body_html": "<p>Meet at the gate.</p>", "context_id": walkers.to_string() }),
+        )
+        .await;
+    assert_eq!(posted.status, StatusCode::CREATED, "{}", posted.body);
+    app.kernel.run_pending().await.unwrap();
+    sqlx::query(
+        "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
+         VALUES ($1, $2, $3, $4, 'context') ON CONFLICT DO NOTHING",
+    )
+    .bind(member(BROOK))
+    .bind(Entity::FeedPostActivity.id(5, 1_750_410_000).get())
+    .bind(member(CYRUS))
+    .bind(walkers)
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    // The texts of what Brook's home feed shows.
+    let home = async |app: &TestApp| -> Vec<String> {
+        let reply = app.get("/api/v1/feeds/home", &brook).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        reply.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.to_string())
+            .collect::<Vec<String>>()
+            .into_iter()
+            .filter(|a| a.contains("Meet at the gate."))
+            .collect()
+    };
+    assert_eq!(
+        home(&app).await.len(),
+        1,
+        "the group's new post is in his feed"
+    );
+    let of_the_group = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM feed_inbox WHERE profile_id = $1 AND context_id = $2 AND reason = 'context'",
+        )
+        .bind(member(BROOK))
+        .bind(walkers)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert!(of_the_group().await > 0);
+
+    // The walkers ban Brook in UNA, which still lists him as a member.
+    source
+        .run("INSERT INTO sys_profiles_conn_bans (id, module, initiator, content, added) VALUES (10, 'bx_groups', 8, 2, 1750700000)")
+        .await;
+    let told = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notifications WHERE recipient_id = $1")
+            .bind(member(BROOK))
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let told_before = told().await;
+    let report = import(&app, &source.url(), false).await;
+    balanced(&report);
+    app.sync().await;
+    assert_eq!(fetched(&app).await, StatusCode::NOT_FOUND);
+    assert!(home(&app).await.is_empty(), "{:?}", home(&app).await);
+    assert_eq!(of_the_group().await, 0);
+    let members: i32 = sqlx::query_scalar("SELECT member_count FROM groups WHERE id = $1")
+        .bind(walkers)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(members, 2, "Ada and Cyrus");
+    // And nobody was told of the ban.
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(told().await, told_before);
+}
+
+/// The reports UNA's moderators hadn't dealt with are in the moderators'
+/// list here. One dealt with here stays so, and a full run takes back the
+/// open ones UNA has closed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn open_reports_reach_the_moderators(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "reports", None).await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    let brought = counts(&report, "report");
+    assert_eq!((brought.read, brought.imported), (5, 3), "{brought:?}");
+    assert_eq!(skipped(brought), [("handled_in_una", 1), ("no_target", 1)]);
+    assert_eq!((brought.source_total, brought.imported_total), (5, 3));
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let open = async |app: &TestApp| -> Vec<(String, String, String, String)> {
+        let reply = app.get("/api/v1/moderation/reports", &ada).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        let mut reports: Vec<_> = reply.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let text = |key: &str| r[key].as_str().unwrap().to_owned();
+                (
+                    text("target_id"),
+                    text("target_kind"),
+                    text("reason"),
+                    text("note"),
+                )
+            })
+            .collect();
+        reports.sort();
+        reports
+    };
+    let row = |target: i64, kind: &str, reason: &str, note: &str| {
+        (
+            target.to_string(),
+            kind.to_owned(),
+            reason.to_owned(),
+            note.to_owned(),
+        )
+    };
+    let mut expected = vec![
+        row(post(6), "post", "spam", "Looks like an advert."),
+        row(feed_post(4), "feed_post", "other", "Not about the harbour."),
+        row(feed_comment(1), "comment", "illegal", ""),
+    ];
+    expected.sort();
+    assert_eq!(open(&app).await, expected);
+    assert_eq!(social(&app, post(6), &ada).await["stats"]["comments"], 0);
+    let counted: i32 =
+        sqlx::query_scalar("SELECT reports FROM content_stats WHERE content_id = $1")
+            .bind(post(6))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(counted, 1);
+    // Nobody is told of a report that was made long ago.
+    app.kernel.run_pending().await.unwrap();
+    let notes: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(notes, 0);
+    assert!(app.emails().await.is_empty());
+
+    // A run that stopped after writing the reports and before it
+    // remembered them (an earlier version could): the next run takes them
+    // for its own, writes none again, and can still close them.
+    for sql in [
+        "DELETE FROM import_ids WHERE entity = 'report'",
+        "DELETE FROM import_marks WHERE entity LIKE 'report:%'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let rows = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT string_agg(concat_ws(',', id, status, xmin::text), ';' ORDER BY id) FROM reports",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let as_written = rows().await;
+    let taken_up = import(&app, &source.url(), false).await;
+    balanced(&taken_up);
+    let brought = counts(&taken_up, "report");
+    assert_eq!((brought.read, brought.imported), (5, 3), "{brought:?}");
+    assert_eq!(skipped(brought), [("handled_in_una", 1), ("no_target", 1)]);
+    assert_eq!(brought.imported_total, 3);
+    assert_eq!(rows().await, as_written);
+
+    // Ada dismisses the report of post 6; UNA's moderators close the one
+    // of the timeline post.
+    let listed = app.get("/api/v1/moderation/reports", &ada).await;
+    let of_post = listed.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["target_kind"] == "post")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let resolved = app
+        .post(
+            &format!("/api/v1/moderation/reports/{of_post}/resolve"),
+            &ada,
+            serde_json::json!({ "action": "dismiss" }),
+        )
+        .await;
+    assert_eq!(resolved.status, StatusCode::NO_CONTENT, "{}", resolved.body);
+    source
+        .run("UPDATE bx_timeline_reports_track SET status = 2 WHERE id = 1")
+        .await;
+    let next = import(&app, &source.url(), false).await;
+    balanced(&next);
+    assert_eq!(counts(&next, "report").read, 0);
+    assert_eq!(open(&app).await.len(), 2);
+    let full = import(&app, &source.url(), true).await;
+    balanced(&full);
+    assert_eq!(counts(&full, "report").removed, 1);
+    assert_eq!(
+        open(&app).await,
+        [row(feed_comment(1), "comment", "illegal", "")]
+    );
+    let dismissed: String = sqlx::query_scalar("SELECT status::text FROM reports WHERE id = $1")
+        .bind(of_post.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(dismissed, "dismissed");
+    // And again: nothing more.
+    let before = marks_snapshot(&pool).await;
+    let again = import(&app, &source.url(), true).await;
+    unchanged(&marks_snapshot(&pool).await, &before, "another full run");
+    assert_eq!(counts(&again, "report").removed, 0);
+}
+
+/// Reactions an earlier version brought, which remembered nothing of
+/// them: the first run of this one reads them again and remembers the ones
+/// that are still as UNA has them, without writing them; one changed here
+/// since stays as it is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn reactions_of_an_earlier_import_are_taken_up(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "taken_up", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    // As the earlier version left things: the rows, and nothing about
+    // them. Brook has changed his reaction to post 1 since.
+    let changed = app
+        .put(
+            &format!("/api/v1/content/{}/reaction", post(1)),
+            &brook,
+            serde_json::json!({ "kind": "sad" }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::NO_CONTENT, "{}", changed.body);
+    for sql in [
+        "DELETE FROM import_ids WHERE entity = 'reaction'",
+        "DELETE FROM import_marks WHERE entity LIKE 'reaction:%'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let rows = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT string_agg(concat_ws(',', target_id, profile_id, kind, created_at, xmin::text), ';' ORDER BY target_id, profile_id) FROM reactions",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = rows().await;
+    let report = import(&app, &source.url(), false).await;
+    balanced(&report);
+    assert_eq!(rows().await, before);
+    let reactions = counts(&report, "reaction");
+    assert_eq!(reactions.read, 29, "{reactions:?}");
+    // Brook's reaction to post 1 finds his own mark and leaves it, and so
+    // does his like of it; and the earlier of Cyrus's two reactions to the
+    // timeline post finds the later one there, before that is remembered.
+    assert_eq!(reactions.skipped.get("changed_in_una_rs"), Some(&3));
+    let remembered: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM import_ids WHERE entity = 'reaction'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    // All but Brook's; without the files the photo and the file aren't
+    // imported, nor the reactions to them.
+    let files = std::env::var_os("UNA_IMPORT_FILES").is_some();
+    assert_eq!(remembered, if files { 18 } else { 16 });
+    // From here they follow UNA: Cyrus takes his reaction to post 1 back.
+    source
+        .run("DELETE FROM bx_posts_reactions_track WHERE id = 2")
+        .await;
+    let full = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&full, "reaction").removed, 1);
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT kind FROM reactions WHERE target_id = $1 ORDER BY kind")
+            .bind(post(1))
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, ["like", "sad", "sad"]);
+}
+
+/// A run that stops after a batch of marks leaves the counters of what
+/// that batch marked equal to the rows, timeline posts and comments too,
+/// which no later run would count again: the next run reads on from where
+/// the stopped one got to.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn counters_survive_a_run_that_stops(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "stopped", None).await;
+    // The reactions and likes are read, and then the scores of posts
+    // can't be: a view of a table that isn't there is no missing table.
+    sqlx::raw_sql(
+        "RENAME TABLE bx_posts_scores_track TO scores_kept;
+         CREATE TABLE scores_gone LIKE scores_kept;
+         CREATE VIEW bx_posts_scores_track AS SELECT * FROM scores_gone;
+         DROP TABLE scores_gone",
+    )
+    .execute(&source.pool)
+    .await
+    .unwrap();
+    let app = app(&pool).await;
+    let options = Options {
+        source: source.url(),
+        full: false,
+        files: None,
+    };
+    let stopped = una_importer::run(app.state(), &options).await;
+    assert!(stopped.is_err(), "the run stops at the scores");
+    let reactions: i64 = sqlx::query_scalar("SELECT count(*) FROM reactions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(reactions > 10, "the reactions were written: {reactions}");
+    let off = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM content_stats s
+             WHERE s.reactions <> (SELECT count(*) FROM reactions r WHERE r.target_id = s.content_id)
+                OR s.reactions <> (SELECT coalesce(sum(count), 0) FROM reaction_counts c WHERE c.target_id = s.content_id)
+                OR s.favorites <> (SELECT count(*) FROM favorites f WHERE f.content_id = s.content_id)
+                OR s.score_up <> (SELECT count(*) FROM votes v WHERE v.target_id = s.content_id AND v.value = 1)
+                OR s.comments <> (SELECT count(*) FROM comments m JOIN content k ON k.id = m.id
+                                  WHERE m.target_id = s.content_id AND k.state = 'published')
+                OR s.reports <> (SELECT count(*) FROM reports r WHERE r.target_id = s.content_id)
+                OR EXISTS (SELECT 1 FROM comments p WHERE p.target_id = s.content_id
+                           AND p.replies <> (SELECT count(*) FROM comments q JOIN content k ON k.id = q.id
+                                             WHERE q.parent_id = p.id AND k.state = 'published'))",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        off().await,
+        0,
+        "counters are the rows where the run stopped"
+    );
+    let counted = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (i32, i32)>(
+                "SELECT comments, reactions FROM content_stats WHERE content_id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    // The timeline post and a comment on it: marked, and counted.
+    assert_eq!(counted(feed_post(4)).await, (3, 4));
+    assert_eq!(counted(feed_comment(1)).await, (0, 2));
+
+    // The table is back; a plain run goes on.
+    sqlx::raw_sql(
+        "DROP VIEW bx_posts_scores_track; RENAME TABLE scores_kept TO bx_posts_scores_track",
+    )
+    .execute(&source.pool)
+    .await
+    .unwrap();
+    let report = import(&app, &source.url(), false).await;
+    balanced(&report);
+    // The reactions aren't read again, and are still counted.
+    assert_eq!(counts(&report, "reaction").read, 0);
+    assert_eq!(counts(&report, "vote").imported, 5);
+    assert_eq!(off().await, 0);
+    assert_eq!(counted(feed_post(4)).await, (3, 4));
+    assert_eq!(counted(feed_comment(1)).await, (0, 2));
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let seen = social(&app, feed_post(4), &ada).await;
+    assert_eq!(seen["stats"]["reactions"], 4, "{seen}");
+    assert_eq!(seen["stats"]["score_up"], 1);
+    let reports = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i32>("SELECT reports FROM content_stats WHERE content_id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(reports(feed_post(4)).await, 1);
+    let starter = post(3);
+    assert_eq!(counted(starter).await.0, 1);
+
+    // A full run that stops at the reports of comments, after those of
+    // posts and of the timeline: UNA has dropped the one comment on post
+    // 3, which nothing else of the run reads, and its moderators closed
+    // the report of the timeline post.
+    sqlx::raw_sql(
+        "RENAME TABLE sys_cmts_reports_track TO reports_kept;
+         CREATE TABLE reports_gone LIKE reports_kept;
+         CREATE VIEW sys_cmts_reports_track AS SELECT * FROM reports_gone;
+         DROP TABLE reports_gone;
+         DELETE FROM bx_posts_cmts WHERE cmt_id = 7;
+         UPDATE bx_timeline_reports_track SET status = 2 WHERE id = 1",
+    )
+    .execute(&source.pool)
+    .await
+    .unwrap();
+    let options = Options {
+        source: source.url(),
+        full: true,
+        files: None,
+    };
+    let stopped = una_importer::run(app.state(), &options).await;
+    assert!(stopped.is_err(), "the run stops at the reports of comments");
+    assert_eq!(
+        off().await,
+        0,
+        "counters are the rows where the full run stopped"
+    );
+    assert_eq!(counted(starter).await.0, 0, "the comment that went");
+    assert_eq!(reports(feed_post(4)).await, 0, "the report UNA closed");
+    // The table is back; a plain run goes on, and the counters stay.
+    sqlx::raw_sql(
+        "DROP VIEW sys_cmts_reports_track; RENAME TABLE reports_kept TO sys_cmts_reports_track",
+    )
+    .execute(&source.pool)
+    .await
+    .unwrap();
+    let report = import(&app, &source.url(), false).await;
+    balanced(&report);
+    assert_eq!(off().await, 0);
+    assert_eq!(reports(feed_comment(1)).await, 1);
+    assert_eq!(reports(feed_post(4)).await, 0);
+}
+
+/// A comment's moderation follows UNA where that hides it: a full run
+/// holds back the comments an earlier version brought as approved though
+/// UNA held them, and the ones UNA's moderators hid since. What a
+/// moderator here decided stays, and UNA approving later shows nothing
+/// here by itself.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_comments_moderation_follows_una_where_it_hides(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "moderation", None).await;
+    // Another comment UNA holds back, on the same timeline post.
+    source
+        .run("INSERT INTO bx_timeline_comments (cmt_id, cmt_object_id, cmt_author_id, cmt_text, cmt_time) VALUES (11, 4, 4, 'Held as well.', 1750401400)")
+        .await;
+    source
+        .run("INSERT INTO sys_cmts_ids (id, system_id, cmt_id, author_id, status_admin) VALUES (20, 3, 11, 4, 'pending')")
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let fog = feed_post(4);
+    let held_too = Entity::FeedComment.id(11, 1_750_401_400).get();
+    let moderation = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT moderation::text FROM content WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(moderation(feed_comment(3)).await, "pending");
+    assert_eq!(moderation(held_too).await, "pending");
+    // As an earlier version left the first: approved, whatever UNA said,
+    // and never touched since. The second Ada approves, as a moderator.
+    sqlx::query("UPDATE content SET moderation = 'approved' WHERE id = $1")
+        .bind(feed_comment(3))
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let approved = app
+        .post(
+            &format!("/api/v1/moderation/content/{held_too}"),
+            &ada,
+            serde_json::json!({ "decision": "approve" }),
+        )
+        .await;
+    assert_eq!(approved.status, StatusCode::NO_CONTENT, "{}", approved.body);
+    assert_eq!(
+        comments_of(&app, fog, &Auth::None).await,
+        [
+            "Could barely see the pier.",
+            "Cheap watches, ask me.",
+            "Held as well."
+        ]
+    );
+    // UNA's moderators hide Brook's comment, which came approved. They
+    // hide his comment on post 1 too, which Ada was told of here and kept:
+    // she dismissed the report of it, which leaves the comment as it was.
+    source
+        .run("UPDATE sys_cmts_ids SET status_admin = 'hidden' WHERE id IN (1, 3)")
+        .await;
+    let reported = app
+        .post(
+            &format!("/api/v1/content/{}/report", post_comment_one()),
+            &ada,
+            serde_json::json!({ "reason": "spam" }),
+        )
+        .await;
+    assert_eq!(reported.status, StatusCode::ACCEPTED, "{}", reported.body);
+    let open = app.get("/api/v1/moderation/reports", &ada).await;
+    let report_id = open.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["target_id"].as_str() == Some(post_comment_one().to_string().as_str()))
+        .unwrap_or_else(|| panic!("{}", open.body))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let dismissed = app
+        .post(
+            &format!("/api/v1/moderation/reports/{report_id}/resolve"),
+            &ada,
+            serde_json::json!({ "action": "dismiss" }),
+        )
+        .await;
+    assert_eq!(
+        dismissed.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        dismissed.body
+    );
+    // A run that reads nothing again changes nothing.
+    import(&app, &source.url(), false).await;
+    assert_eq!(comments_of(&app, fog, &Auth::None).await.len(), 3);
+
+    let full = import(&app, &source.url(), true).await;
+    balanced(&full);
+    app.sync().await;
+    assert_eq!(
+        notes(counts(&full, "feed_comment")),
+        [("held_as_in_una", 2)]
+    );
+    assert_eq!(moderation(feed_comment(3)).await, "pending");
+    assert_eq!(moderation(feed_comment(1)).await, "rejected");
+    // What Ada decided stays, though UNA still holds that comment.
+    assert_eq!(moderation(held_too).await, "approved");
+    assert_eq!(comments_of(&app, fog, &Auth::None).await, ["Held as well."]);
+    // And what she kept after the report stays shown.
+    assert_eq!(moderation(post_comment_one()).await, "approved");
+
+    // UNA approves both of its own later: that shows nothing here until a
+    // moderator here says so. And a second full run writes nothing.
+    source
+        .run("UPDATE sys_cmts_ids SET status_admin = 'active' WHERE id IN (3, 4)")
+        .await;
+    let before = marks_snapshot(&pool).await;
+    let again = import(&app, &source.url(), true).await;
+    unchanged(&marks_snapshot(&pool).await, &before, "a second full run");
+    assert!(notes(counts(&again, "feed_comment")).is_empty());
+    assert_eq!(moderation(feed_comment(3)).await, "pending");
+    assert_eq!(moderation(feed_comment(1)).await, "rejected");
+}
+
+/// Follows, friendships and requests follow UNA while they are as the
+/// importer wrote them: one made or ended here stays through every kind
+/// of run, a full run takes back what UNA dropped, and none is brought
+/// between two of whom one blocks the other here.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn follows_and_friends_follow_una_until_changed_in_una_rs(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "graph", None).await;
+    // Dana follows Ada and Brook as well.
+    source
+        .run("INSERT INTO sys_profiles_conn_subscriptions (id, initiator, content, added) VALUES (6, 4, 1, 1750003450), (7, 4, 2, 1750003460)")
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    balanced(&report);
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let dana = profile(DANA, DANA_ADDED);
+    let (a, b, c) = (member(ADA), member(BROOK), member(CYRUS));
+
+    let follows = counts(&report, "follow");
+    assert_eq!((follows.read, follows.imported), (7, 6), "{follows:?}");
+    assert_eq!(skipped(follows), [("no_profile", 1)]);
+    assert_eq!((follows.source_total, follows.imported_total), (7, 6));
+    // A friendship is a row each way in UNA and one here.
+    let friends = counts(&report, "friend");
+    assert_eq!((friends.read, friends.imported), (2, 1), "{friends:?}");
+    assert_eq!(skipped(friends), [("other_side", 1)]);
+    assert_eq!((friends.source_total, friends.imported_total), (2, 1));
+    let requests = counts(&report, "friend_request");
+    assert_eq!((requests.read, requests.imported), (1, 1), "{requests:?}");
+    let follows_now = || pairs_of(&pool, "follows", "follower_id", "followee_id");
+    let walkers = group(WALKERS);
+    assert_eq!(
+        follows_now().await,
+        sorted(vec![
+            (b, a),
+            (c, a),
+            (a, b),
+            (c, walkers),
+            (dana, a),
+            (dana, b)
+        ])
+    );
+    assert_eq!(
+        pairs_of(&pool, "friendships", "a_id", "b_id").await,
+        sorted(vec![(a.min(b), a.max(b))])
+    );
+    assert_eq!(
+        pairs_of(&pool, "friend_requests", "from_id", "to_id").await,
+        [(c, a)]
+    );
+    let stats = |profile: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (i32, i32, i32)>(
+                "SELECT followers, following, friends FROM profile_stats WHERE profile_id = $1",
+            )
+            .bind(profile)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(stats(a).await, (3, 1, 1));
+    // The time of a follow is UNA's.
+    let at: String = sqlx::query_scalar(
+        "SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') FROM follows WHERE follower_id = $1 AND followee_id = $2",
+    )
+    .bind(b)
+    .bind(a)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(at, "2025-06-15 15:56:40.000000");
+
+    // Again, and in full: nothing is written, nothing removed.
+    let before = marks_snapshot(&pool).await;
+    for full in [false, true] {
+        let again = import(&app, &source.url(), full).await;
+        balanced(&again);
+        unchanged(
+            &marks_snapshot(&pool).await,
+            &before,
+            &format!("full: {full}"),
+        );
+        for kind in ["follow", "friend", "friend_request"] {
+            assert_eq!(counts(&again, kind).removed, 0, "{kind}");
+        }
+    }
+
+    // The follows an earlier version brought, of which nothing was
+    // remembered: taken up as they are, without a write.
+    for sql in [
+        "DELETE FROM import_ids WHERE entity IN ('follow', 'friend', 'friend_request')",
+        "DELETE FROM import_marks WHERE entity LIKE 'follow:%' OR entity LIKE 'friend%'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let rows = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT concat_ws('|',
+                (SELECT string_agg(concat_ws(',', follower_id, followee_id, created_at, xmin::text), ';' ORDER BY 1) FROM follows),
+                (SELECT string_agg(concat_ws(',', a_id, b_id, created_at, xmin::text), ';' ORDER BY 1) FROM friendships),
+                (SELECT string_agg(concat_ws(',', from_id, to_id, created_at, xmin::text), ';' ORDER BY 1) FROM friend_requests))",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let as_brought = rows().await;
+    let taken_up = import(&app, &source.url(), false).await;
+    balanced(&taken_up);
+    assert_eq!(rows().await, as_brought);
+    assert_eq!(counts(&taken_up, "follow").imported_total, 6);
+    assert_eq!(counts(&taken_up, "friend").imported_total, 1);
+
+    // Here: Ada stops following Brook and follows Cyrus, and ends her
+    // friendship with Brook; Brook blocks Dana, which ends her follow of
+    // him. In UNA: Cyrus stops following Ada, Dana follows Cyrus and Brook
+    // follows Dana, and Ada accepts Cyrus's request.
+    let done = |reply: una_testkit::Reply| {
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    };
+    done(
+        app.delete(&format!("/api/v1/profiles/{b}/friend"), &ada)
+            .await,
+    );
+    done(
+        app.delete(&format!("/api/v1/profiles/{b}/follow"), &ada)
+            .await,
+    );
+    done(
+        app.post(
+            &format!("/api/v1/profiles/{c}/follow"),
+            &ada,
+            serde_json::Value::Null,
+        )
+        .await,
+    );
+    done(
+        app.post(
+            &format!("/api/v1/profiles/{dana}/block"),
+            &brook,
+            serde_json::Value::Null,
+        )
+        .await,
+    );
+    source
+        .run("DELETE FROM sys_profiles_conn_subscriptions WHERE id = 2")
+        .await;
+    source
+        .run("INSERT INTO sys_profiles_conn_subscriptions (id, initiator, content, added) VALUES (8, 4, 3, 1750700000), (9, 2, 4, 1750700100)")
+        .await;
+    source
+        .run("UPDATE sys_profiles_conn_friends SET mutual = 1 WHERE id = 3")
+        .await;
+    source
+        .run("INSERT INTO sys_profiles_conn_friends (id, initiator, content, mutual, added) VALUES (4, 1, 3, 1, 1750700200)")
+        .await;
+    let next = import(&app, &source.url(), false).await;
+    balanced(&next);
+    // What is new came, but for the follow across Brook's block; what UNA
+    // dropped waits for a full run; what was done here stays.
+    let follows = counts(&next, "follow");
+    assert_eq!((follows.read, follows.imported), (2, 1), "{follows:?}");
+    assert_eq!(skipped(follows), [("blocked", 1)]);
+    assert_eq!(
+        follows_now().await,
+        sorted(vec![
+            (b, a),
+            (c, a),
+            (a, c),
+            (c, walkers),
+            (dana, a),
+            (dana, c)
+        ])
+    );
+    // Ada and Cyrus are friends now, with no request left between them.
+    assert_eq!(
+        pairs_of(&pool, "friendships", "a_id", "b_id").await,
+        [(a.min(c), a.max(c))]
+    );
+    assert!(
+        pairs_of(&pool, "friend_requests", "from_id", "to_id")
+            .await
+            .is_empty()
+    );
+
+    for round in 0..2 {
+        let full = import(&app, &source.url(), true).await;
+        balanced(&full);
+        // Cyrus's follow of Ada went with UNA's row. Ada's own follow of
+        // Cyrus stays, her unfollow of Brook and the end of their
+        // friendship stay, and so does what Brook's block ended.
+        assert_eq!(
+            follows_now().await,
+            sorted(vec![(b, a), (a, c), (c, walkers), (dana, a), (dana, c)]),
+            "round {round}"
+        );
+        assert_eq!(
+            pairs_of(&pool, "friendships", "a_id", "b_id").await,
+            [(a.min(c), a.max(c))]
+        );
+        assert!(
+            pairs_of(&pool, "friend_requests", "from_id", "to_id")
+                .await
+                .is_empty()
+        );
+        assert_eq!(counts(&full, "follow").removed, u64::from(round == 0));
+        assert_eq!(counts(&full, "friend").removed, 0);
+        // The request UNA turned into a friendship is no request there.
+        assert_eq!(counts(&full, "friend_request").removed, 0);
+        assert_eq!(stats(a).await, (2, 1, 1), "round {round}");
+        assert_eq!(stats(c).await, (2, 1, 1));
+    }
+    let relation = app
+        .get(&format!("/api/v1/profiles/{b}/connections"), &ada)
+        .await;
+    assert_eq!(
+        relation.body["viewer"]["following"], false,
+        "{}",
+        relation.body
+    );
+    assert_eq!(relation.body["viewer"]["friends"], false);
+}
+
+/// Counts the statements this thread sends about reactions, to UNA and to
+/// una-rs.
+struct MarkStatements(Arc<std::sync::atomic::AtomicUsize>);
+
+impl tracing::Subscriber for MarkStatements {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.target() == "sqlx::query"
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Statement(bool);
+        impl tracing::field::Visit for Statement {
+            fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+                // UNA's tables of reactions and likes, the events they
+                // name, and una-rs's reactions, their counters and what is
+                // remembered of them.
+                const NAMES: [&str; 7] = [
+                    "reactions_track",
+                    "votes_track",
+                    "bx_timeline_events WHERE id IN",
+                    "reactions",
+                    "reaction_counts",
+                    "content_stats",
+                    "import_ids",
+                ];
+                if field.name() == "db.statement" && NAMES.iter().any(|t| value.contains(t)) {
+                    self.0 = true;
+                }
+            }
+
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.record_str(field, &format!("{value:?}"));
+            }
+        }
+        let mut statement = Statement(false);
+        event.record(&mut statement);
+        if statement.0 {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+/// A batch of marks costs a fixed number of statements, of UNA and of
+/// una-rs: sixty more reactions and likes, on timeline posts, on a module
+/// item's event and on a post, by several members, cost none.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_batch_of_marks_costs_a_fixed_number_of_statements(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "mark_statements", None).await;
+    let app = app(&pool).await;
+    let statements = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    // With one subscriber in the process, tracing asks whichever thread
+    // first logs a statement for its own, and the tests beside this one
+    // have none; with two it asks them all.
+    let _second = tracing::Dispatch::new(MarkStatements(Arc::default()));
+    let counted = async |full: bool| {
+        let before = statements.load(std::sync::atomic::Ordering::Relaxed);
+        let guard = tracing::subscriber::set_default(MarkStatements(statements.clone()));
+        let report = import(&app, &source.url(), full).await;
+        drop(guard);
+        (
+            statements.load(std::sync::atomic::Ordering::Relaxed) - before,
+            report,
+        )
+    };
+    let (first, _) = counted(false).await;
+    assert!(first > 10, "the statements are counted: {first}");
+    // Every member reacts to every item the marks below are on, so that
+    // what is remembered comes from the same tables before and after
+    // (a full run asks UNA about each table it remembers rows of).
+    let few = [
+        "INSERT INTO bx_timeline_reactions_track (object_id, author_id, reaction, value, date)
+         SELECT e.id, p.seq, 'anger', 1, {at} + p.seq
+         FROM seq_1_to_4 p, (SELECT 4 AS id UNION SELECT 9 UNION SELECT 1) e",
+        "INSERT INTO bx_posts_votes_track (object_id, author_id, value, date)
+         SELECT 2, seq, 1, {at} + seq FROM seq_1_to_4",
+    ];
+    for change in few {
+        source.run(&change.replace("{at}", "1751000000")).await;
+    }
+    counted(true).await;
+    // A full run with a few new marks, and one with eighty more: reactions
+    // to two timeline posts and to the event of post 1, by the four
+    // members in turn, and likes of post 2.
+    for change in few {
+        source.run(&change.replace("{at}", "1751100000")).await;
+    }
+    let (small, _) = counted(true).await;
+    for change in [
+        "INSERT INTO bx_timeline_reactions_track (object_id, author_id, reaction, value, date)
+         SELECT ELT(1 + seq MOD 3, 4, 9, 1), 1 + seq MOD 4, ELT(1 + seq MOD 2, 'love', 'joy'), 1, 1751200000 + seq
+         FROM seq_1_to_60",
+        "INSERT INTO bx_posts_votes_track (object_id, author_id, value, date)
+         SELECT 2, 1 + seq MOD 4, 1, 1751200000 + seq FROM seq_1_to_20",
+    ] {
+        source.run(change).await;
+    }
+    let (large, report) = counted(true).await;
+    balanced(&report);
+    let reactions = counts(&report, "reaction");
+    assert_eq!(reactions.read, 29 + 16 + 16 + 80, "{reactions:?}");
+    assert_eq!(large, small, "eighty more marks, no more statements");
+    // And of runs that read only what is new: four marks, then forty.
+    source
+        .run(
+            "INSERT INTO bx_timeline_reactions_track (object_id, author_id, reaction, value, date)
+              SELECT 9, seq, 'anger', 1, 1751300000 + seq FROM seq_1_to_4",
+        )
+        .await;
+    let (few, _) = counted(false).await;
+    source
+        .run(
+            "INSERT INTO bx_timeline_reactions_track (object_id, author_id, reaction, value, date)
+              SELECT 9, 1 + seq MOD 4, 'sadness', 1, 1751400000 + seq FROM seq_1_to_40",
+        )
+        .await;
+    let (many, report) = counted(false).await;
+    balanced(&report);
+    assert_eq!(counts(&report, "reaction").read, 40);
+    assert_eq!(many, few, "forty new marks cost what four do");
+}
+
+/// Reactions, follows, friendships and requests that an earlier version
+/// brought from UNA rows without a date, stamping them with the moment of
+/// that import and remembering nothing: the first run of this one takes
+/// them up as they are, without a write, and from then on they follow UNA.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn dateless_marks_of_an_earlier_import_are_taken_up(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "dateless", None).await;
+    // Ada loves post 6, Dana follows Cyrus, Dana and Flo are friends and
+    // Eli asks Ada to be his friend: UNA kept no date of any.
+    for sql in [
+        "INSERT INTO bx_posts_reactions_track (id, object_id, author_id, reaction, value, date) VALUES (10, 6, 1, 'love', 1, 0)",
+        "INSERT INTO sys_profiles_conn_subscriptions (id, initiator, content, added) VALUES (6, 4, 3, 0)",
+        "INSERT INTO sys_profiles_conn_friends (id, initiator, content, mutual, added) VALUES (4, 4, 10, 1, 0), (5, 10, 4, 1, 0), (6, 5, 1, 0, 0)",
+    ] {
+        source.run(sql).await;
+    }
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let (ada, cyrus) = (member(ADA), member(CYRUS));
+    let dana = profile(DANA, DANA_ADDED);
+    let eli = profile(ELI, 1_750_000_500);
+    let flo = profile(FLO, 1_750_000_700);
+    let (low, high) = (dana.min(flo), dana.max(flo));
+    // As the earlier version left them: stamped with the moment it ran,
+    // and nothing remembered of anything of these kinds.
+    let then = "'2026-11-17 10:00:00.123456+00'";
+    for sql in [
+        format!("UPDATE reactions SET created_at = {then} WHERE target_id = {} AND profile_id = {ada}", post(6)),
+        format!("UPDATE follows SET created_at = {then} WHERE follower_id = {dana} AND followee_id = {cyrus}"),
+        format!("UPDATE friendships SET created_at = {then} WHERE a_id = {low} AND b_id = {high}"),
+        format!("UPDATE friend_requests SET created_at = {then} WHERE from_id = {eli} AND to_id = {ada}"),
+        "DELETE FROM import_ids WHERE entity IN ('reaction', 'follow', 'friend', 'friend_request')".to_owned(),
+        "DELETE FROM import_marks WHERE entity LIKE 'reaction:%' OR entity LIKE 'follow:%' OR entity LIKE 'friend%'".to_owned(),
+    ] {
+        let done = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(done.rows_affected() > 0, "{sql}");
+    }
+    app.sync().await;
+    let rows = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT concat_ws('|',
+                (SELECT string_agg(concat_ws(',', target_id, profile_id, kind, created_at, xmin::text), ';' ORDER BY 1) FROM reactions),
+                (SELECT string_agg(concat_ws(',', follower_id, followee_id, created_at, xmin::text), ';' ORDER BY 1) FROM follows),
+                (SELECT string_agg(concat_ws(',', a_id, b_id, created_at, xmin::text), ';' ORDER BY 1) FROM friendships),
+                (SELECT string_agg(concat_ws(',', from_id, to_id, created_at, xmin::text), ';' ORDER BY 1) FROM friend_requests))",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = rows().await;
+    let report = import(&app, &source.url(), false).await;
+    balanced(&report);
+    assert_eq!(rows().await, before, "taken up without a write");
+    for kind in ["reaction", "follow", "friend", "friend_request"] {
+        let c = counts(&report, kind);
+        // Of the reactions, the earlier of Cyrus's two to the timeline
+        // post finds the later there before that is remembered, as in
+        // `reactions_of_an_earlier_import_are_taken_up`; nothing else is
+        // taken for a member's own.
+        let expected = (kind == "reaction").then_some(&1);
+        assert_eq!(
+            c.skipped.get("changed_in_una_rs"),
+            expected,
+            "{kind}: {c:?}"
+        );
+        assert!(!c.notes.contains_key("changed_in_una_rs"), "{kind}: {c:?}");
+    }
+    // Remembered with the time they hold.
+    let stamps: Vec<i64> = sqlx::query_scalar(
+        "SELECT (written->>3)::bigint FROM import_ids
+         WHERE entity IN ('reaction', 'follow', 'friend', 'friend_request')
+           AND (written->>3)::bigint = (EXTRACT(EPOCH FROM timestamptz '2026-11-17 10:00:00.123456+00') * 1000000)::bigint",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stamps.len(), 4, "{stamps:?}");
+    // A second run writes nothing either.
+    let again = import(&app, &source.url(), true).await;
+    balanced(&again);
+    assert_eq!(rows().await, before);
+
+    // UNA drops them all: a full run takes them back, being still as the
+    // importer has them.
+    for sql in [
+        "DELETE FROM bx_posts_reactions_track WHERE id = 10",
+        "DELETE FROM sys_profiles_conn_subscriptions WHERE id = 6",
+        "DELETE FROM sys_profiles_conn_friends WHERE id IN (4, 5, 6)",
+    ] {
+        source.run(sql).await;
+    }
+    let full = import(&app, &source.url(), true).await;
+    balanced(&full);
+    for kind in ["reaction", "follow", "friend", "friend_request"] {
+        assert_eq!(counts(&full, kind).removed, 1, "{kind}");
+    }
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM reactions WHERE target_id = $1 AND profile_id = $2)
+              + (SELECT count(*) FROM follows WHERE follower_id = $3 AND followee_id = $4)
+              + (SELECT count(*) FROM friendships WHERE a_id = $5 AND b_id = $6)
+              + (SELECT count(*) FROM friend_requests WHERE from_id = $7 AND to_id = $2)",
+    )
+    .bind(post(6))
+    .bind(ada)
+    .bind(dana)
+    .bind(cyrus)
+    .bind(low)
+    .bind(high)
+    .bind(eli)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}

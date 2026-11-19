@@ -1074,3 +1074,151 @@ INSERT INTO sys_email_templates (ID, Module, NameSystem, Name, Subject, Body) VA
 
 INSERT INTO bx_notifications_etemplates (id, type, action, subject, body, active) VALUES
   (1, 'bx_posts', 'commentPost', 'A comment on your post', '<p>{content}</p>', 1);
+
+-- What members did to content and to each other.
+--
+-- Comments on timeline events. Comments 1 to 3 are on Ada's timeline post
+-- 4 (the second a reply; the third a moderator holds back, below), 4 on
+-- Brook's post in the closed group, and 5 on the event of post 1, which is
+-- that post's: UNA keeps a module item's comments in the timeline's table
+-- when the module's own are switched off. Skipped: 6 is on a repost, 7 on
+-- the event of a module una-rs doesn't have, 8 by the profile that wasn't
+-- imported, 9 on a timeline post that wasn't.
+INSERT INTO bx_timeline_comments (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time, cmt_replies, cmt_pinned) VALUES
+  (1, 0, 4, 2, 0, 'Could barely see the pier.', 1750401000, 1, 0),
+  (2, 1, 4, 1, 1, 'It lifted by nine.', 1750401100, 0, 0),
+  (3, 0, 4, 3, 0, 'Cheap watches, ask me.', 1750401200, 0, 0),
+  (4, 0, 9, 1, 0, 'Shaping at five.', 1750451000, 0, 0),
+  (5, 0, 1, 3, 0, 'Seen on the timeline.', 1750012500, 0, 0),
+  (6, 0, 12, 1, 0, 'On a repost.', 1750481000, 0, 0),
+  (7, 0, 14, 2, 0, 'On an event of another module.', 1750501000, 0, 0),
+  (8, 0, 4, 6, 0, 'From nobody.', 1750401300, 0, 0),
+  (9, 0, 10, 1, 0, 'On a post that never came.', 1750461000, 0, 0);
+
+UPDATE bx_timeline_events SET views = 31 WHERE id = 4;
+
+-- UNA's comment systems, and its ids of comments across them, which the
+-- marks on comments name. System 9 is a module una-rs doesn't have.
+-- Timeline comment 3 waits for a moderator.
+INSERT INTO sys_objects_cmts (ID, Name, Module, `Table`) VALUES
+  (1, 'bx_posts', 'bx_posts', 'bx_posts_cmts'),
+  (2, 'bx_forum', 'bx_forum', 'bx_forum_cmts'),
+  (3, 'bx_timeline', 'bx_timeline', 'bx_timeline_comments'),
+  (9, 'bx_events', 'bx_events', 'bx_events_cmts');
+
+INSERT INTO sys_cmts_ids (id, system_id, cmt_id, author_id, status_admin) VALUES
+  (1, 1, 1, 2, 'active'),
+  (2, 1, 3, 3, 'active'),
+  (3, 3, 1, 2, 'active'),
+  (4, 3, 3, 3, 'pending'),
+  (5, 9, 1, 1, 'active'),
+  (6, 2, 1, 2, 'active'),
+  (7, 1, 5, 6, 'active');
+
+-- Likes ("votes"), reactions and scores. una-rs holds one reaction of a
+-- member on an item, a like being the reaction `like`:
+--   post 1: Brook's like gives way to his reaction (above), Ada likes it;
+--     Brook and Cyrus vote it up and Dana down;
+--   timeline post 4: Brook loves it and liked it too (the reaction
+--     stands); Cyrus reacted twice, the later one stands; Dana likes it;
+--     Ada picked an emoji una-rs has no kind for, which is a like; Brook
+--     votes it up and Cyrus down, and one score is of no known type;
+--   Ada likes Brook's post in the closed group, and Dana reacted to the
+--     event of post 1, which is post 1's;
+--   comments: Ada likes Brook's comment on post 1 and reacted to it too,
+--     and likes his comment on her timeline post, which Cyrus loves.
+-- Skipped: marks on what wasn't imported (a post, an event of another
+-- module, a comment of one, a comment by Ghost), on a repost, and a
+-- guest's.
+INSERT INTO bx_posts_votes_track (id, object_id, author_id, value, date) VALUES
+  (1, 1, 2, 1, 1750010900),
+  (2, 1, 1, 1, 1750012100),
+  (3, 2, 3, 1, 1750021000);
+
+INSERT INTO bx_posts_scores_track (id, object_id, author_id, type, date) VALUES
+  (1, 1, 2, 'up', 1750012200),
+  (2, 1, 3, 'up', 1750012300),
+  (3, 1, 4, 'down', 1750012400);
+
+INSERT INTO bx_timeline_reactions_track (id, object_id, author_id, reaction, value, date) VALUES
+  (1, 4, 2, 'love', 1, 1750400500),
+  (2, 4, 3, 'like', 1, 1750400600),
+  (3, 4, 3, 'surprise', 1, 1750400700),
+  (4, 9, 1, 'like', 1, 1750450500),
+  (5, 1, 4, 'sadness', 1, 1750012600),
+  (6, 14, 2, 'like', 1, 1750500500),
+  (7, 11, 2, 'like', 1, 1750470500),
+  (8, 4, 0, 'like', 1, 1750400800),
+  (9, 4, 1, 'e_1f525', 1, 1750400900);
+
+INSERT INTO bx_timeline_votes_track (id, object_id, author_id, value, date) VALUES
+  (1, 4, 2, 1, 1750400400),
+  (2, 4, 4, 1, 1750400450);
+
+INSERT INTO bx_timeline_scores_track (id, object_id, author_id, type, date) VALUES
+  (1, 4, 2, 'up', 1750400950),
+  (2, 4, 3, 'down', 1750400960),
+  (3, 4, 4, 'sideways', 1750400970);
+
+INSERT INTO sys_cmts_votes_track (id, object_id, author_id, value, date) VALUES
+  (1, 1, 1, 1, 1750011050),
+  (2, 3, 1, 1, 1750401050),
+  (3, 5, 2, 1, 1750501050),
+  (4, 7, 1, 1, 1750011550);
+
+INSERT INTO sys_cmts_reactions_track (id, object_id, author_id, reaction, value, date) VALUES
+  (1, 3, 3, 'love', 1, 1750401060),
+  (2, 1, 1, 'joy', 1, 1750011060);
+
+-- Favorites. Brook keeps post 1 twice, the second time in a list of his,
+-- which una-rs doesn't have: one favorite. Ada keeps the post in the closed
+-- group and Cyrus a discussion. Skipped: a post that doesn't exist, and
+-- Ghost's.
+INSERT INTO bx_posts_favorites_lists (id, title, author_id, date, allow_view_favorite_list_to) VALUES
+  (1, 'Walks', 2, 1750013000, '3');
+
+INSERT INTO bx_posts_favorites_track (id, object_id, author_id, list_id, date) VALUES
+  (1, 1, 2, 0, 1750012700),
+  (2, 1, 2, 1, 1750013100),
+  (3, 3, 1, 0, 1750031500),
+  (4, 999, 2, 0, 1750013200),
+  (5, 1, 6, 0, 1750013300);
+
+INSERT INTO bx_forum_favorites_track (id, object_id, author_id, list_id, date) VALUES
+  (1, 1, 3, 0, 1750201500);
+
+-- Bans. UNA has no block between members: a ban is a context shutting a
+-- profile out. The walkers banned Dana and the bakers Cyrus. Skipped: the
+-- walkers' ban of Ghost, and the rows whose first party is a person
+-- (Eli's of Flo, Ghost's of Ada, Ada's of a group), which UNA's
+-- connections take and nothing in UNA checks.
+INSERT INTO sys_profiles_conn_bans (id, module, initiator, content, added) VALUES
+  (1, 'bx_groups', 8, 4, 1750005000),
+  (2, 'bx_groups', 9, 3, 1750005100),
+  (3, 'bx_persons', 5, 10, 1750005200),
+  (4, 'bx_persons', 6, 1, 1750005300),
+  (5, 'bx_groups', 8, 6, 1750005400),
+  (6, 'bx_persons', 1, 8, 1750005500);
+
+-- Dana mutes Cyrus: his posts stay out of her feeds. Skipped: Ghost's.
+INSERT INTO bx_timeline_mute (id, initiator, content, mutual, added) VALUES
+  (1, 4, 3, 0, 1750005600),
+  (2, 6, 1, 0, 1750005700);
+
+-- Reports. Open: Brook's of post 6, Cyrus's of timeline post 4 (a
+-- moderator had started on it) and of Brook's comment there. Skipped: one a
+-- moderator dealt with, and one of a post that doesn't exist.
+INSERT INTO bx_posts_reports_track (id, object_id, author_id, type, text, date, checked_by, status) VALUES
+  (1, 6, 2, 'spam', 'Looks like an advert.', 1750061000, 0, 0),
+  (2, 1, 3, 'nude', '', 1750012800, 1, 2),
+  (3, 999, 2, 'other', '', 1750012900, 0, 0);
+
+INSERT INTO bx_timeline_reports_track (id, object_id, author_id, type, text, date, checked_by, status) VALUES
+  (1, 4, 3, 'other', '<p>Not about the harbour.</p>', 1750402000, 1, 1);
+
+INSERT INTO sys_cmts_reports_track (id, object_id, author_id, type, text, date, checked_by, status) VALUES
+  (1, 3, 3, 'scam', '', 1750402100, 0, 0);
+
+-- A picture in a comment: una-rs's comments hold none, so it is counted.
+INSERT INTO sys_cmts_images2entries (id, system_id, cmt_id, image_id) VALUES
+  (1, 3, 1, 1);

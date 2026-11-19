@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO profile_stats (profile_id, followers, following, friends)\n             SELECT p.id,\n                    (SELECT count(*) FROM follows WHERE followee_id = p.id),\n                    (SELECT count(*) FROM follows WHERE follower_id = p.id),\n                    (SELECT count(*) FROM friendships WHERE a_id = p.id OR b_id = p.id)\n             FROM profiles p WHERE p.id = ANY($1)\n             ON CONFLICT (profile_id) DO UPDATE SET\n                 followers = EXCLUDED.followers, following = EXCLUDED.following, friends = EXCLUDED.friends\n             WHERE (profile_stats.followers, profile_stats.following, profile_stats.friends)\n                   IS DISTINCT FROM (EXCLUDED.followers, EXCLUDED.following, EXCLUDED.friends)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bfcf843fe56290f08b385ee2153a6f2301de4db7f6ca663a0f94b9c034b0d40b"
+}

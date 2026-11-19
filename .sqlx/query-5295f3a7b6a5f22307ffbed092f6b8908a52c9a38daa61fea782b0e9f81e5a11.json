@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM reaction_counts rc WHERE rc.target_id = ANY($1)\n           AND NOT EXISTS (SELECT 1 FROM reactions r WHERE r.target_id = rc.target_id AND r.kind = rc.kind)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5295f3a7b6a5f22307ffbed092f6b8908a52c9a38daa61fea782b0e9f81e5a11"
+}

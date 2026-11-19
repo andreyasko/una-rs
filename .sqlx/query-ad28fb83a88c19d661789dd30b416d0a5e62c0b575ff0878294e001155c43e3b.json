@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE groups g SET member_count = n.members\n         FROM (SELECT x.id, (SELECT count(*) FROM group_members m\n                             WHERE m.group_id = x.id AND m.status = 'active')::int AS members\n               FROM UNNEST($1::bigint[]) AS x (id)) n\n         WHERE g.id = n.id AND g.member_count <> n.members",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ad28fb83a88c19d661789dd30b416d0a5e62c0b575ff0878294e001155c43e3b"
+}

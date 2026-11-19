@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM reactions m USING UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS u (a, b, at)\n             WHERE m.target_id = u.a AND m.profile_id = u.b AND m.created_at = 'epoch'::timestamptz + u.at * interval '1 microsecond'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "246cb357119c3a09c45a4a9ece26ccd79ec6c5c19a242270aeca7494553fcf0b"
+}

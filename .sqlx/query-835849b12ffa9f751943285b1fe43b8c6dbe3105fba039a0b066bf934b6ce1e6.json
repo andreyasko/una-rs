@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM friend_requests f USING UNNEST($1::bigint[], $2::bigint[]) AS u (a, b)\n                 WHERE (f.from_id = u.a AND f.to_id = u.b) OR (f.from_id = u.b AND f.to_id = u.a)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "835849b12ffa9f751943285b1fe43b8c6dbe3105fba039a0b066bf934b6ce1e6"
+}

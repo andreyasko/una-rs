@@ -42,6 +42,10 @@ is a fix or a deliberate simplification, not an omission.
 | Discussion cover | a picture of its own (`thumb`) | none; an imported one is the discussion's first attachment |
 | Attachments on discussions | photos, videos and files | shown on imported discussions; ones started here take none yet |
 | Order of a post's attachments | photos, videos, sounds, files; in each the newest upload first | the order they were attached in; imported ones keep UNA's |
+| Likes and reactions | two things with a counter each: a like ("vote") and up to five reactions of one member on one item | one reaction of a profile on an item, a like being the reaction `like`; one counter, of the people who marked it |
+| Lists of favorites | a member files favorites in lists of their own | favorites only |
+| Blocking | none between members; a group (or another context) bans a profile | a member blocks a member, a group bans one. UNA's group bans are imported; nothing of UNA's is a block |
+| Pictures in comments | attached to a comment | none; imported comments come without them |
 | Page blocks | service calls stored as strings | typed block types, checked when saved |
 
 ## Deleted in una-rs
@@ -54,20 +58,140 @@ as they are and counts it `deleted_in_una_rs`. No status of UNA's becomes
 `deleted` here (hidden and unknown ones become `hidden`), and what a full
 run removes because UNA lost it is forgotten as it is removed, so the
 importer can tell the two apart: an item it removed itself comes back
-when UNA has it again. A comment deleted here stays deleted as well: the
-importer never writes a comment's state.
+when UNA has it again. A comment deleted here stays deleted as well, and
+one edited here keeps its text: the importer never writes a comment's
+state, nor a text someone changed. Marks on what was deleted here
+(reactions, votes, favorites, reports) aren't brought, and are counted
+`deleted_in_una_rs` too.
 
 ## Not imported
 
 Photos, videos, files and albums come with their files when `--files`
 points at UNA's storage directory, and so do profiles (picture and cover),
 posts (cover and attachments), discussions and timeline posts
-(attachments). Not imported: the files of comments, the pictures of link
-previews, timeline posts' own comments and reactions, blocks, votes,
-favorites, notifications, events, messages, settings, pages and menus (the
-starting site stays), sessions, and every module una-rs doesn't have; the
-import report counts their timeline events. Content with a custom privacy
-list arrives private to its author.
+(attachments). What members did to content and to each other comes too:
+comments, reactions and likes, votes, favorites, follows and friendships,
+groups' bans, mutes and open reports (see "Marks" below). Not imported: the pictures of comments and of
+link previews, lists of favorites, star ratings, marks and comments on
+profiles, relations between members, who viewed what, notifications,
+events, messages, settings, pages and menus (the starting site stays),
+sessions, and every module una-rs doesn't have; the import report counts
+their timeline events, and what of the first six UNA has (`not imported`).
+Content with a custom privacy list arrives private to its author.
+
+### Marks
+
+| In UNA | Read from | In una-rs |
+|---|---|---|
+| Comments on a timeline post | `bx_timeline_comments`, which names the event | the post's comments, replies under their comments. The event of a module's item, where UNA keeps comments when the module's own are switched off, is that item. A comment on a repost has no place (`on_a_repost`): a repost is an activity here |
+| A comment a moderator held back or hid | `sys_cmts_ids.status_admin` (`pending`, `hidden`) | held back or rejected, for every kind of comment: when it is first brought, and on a run with `--full` when it is shown here and no moderator here has decided about it: nobody approved, rejected or deleted it, and no report of it was dismissed or acted on (`held_as_in_una`). Only that way: a comment UNA approves later stays held here until a moderator here approves it, and what a moderator here decided stays |
+| Likes | `*_votes_track` of posts, discussions, photos, videos, files, albums and album items, `bx_timeline_votes_track`, and `sys_cmts_votes_track` for comments | the reaction `like` |
+| Reactions | `*_reactions_track` of the same, the timeline's and `sys_cmts_reactions_track` | the reaction of the same meaning (`love`, `joy` as `laugh`, `surprise` as `wow`, `sadness` as `sad`, `anger` as `angry`); a name una-rs has no kind for, a site's own or a freely picked emoji, is `like` (`unknown_made_like`) |
+| Scores, up and down | `*_scores_track` of the same, the timeline's and `sys_cmts_scores_track` | votes, 1 and -1 |
+| Favorites | `*_favorites_track` of posts, discussions, photos, videos, files, albums and album items | favorites. Something a member filed in two lists is one favorite, with the later date |
+| Follows | `sys_profiles_conn_subscriptions` | follows |
+| Friendships and requests | `sys_profiles_conn_friends`: a row each way once accepted (`mutual`), one row while asked | a friendship (one row for the two; the other side's row is counted `other_side`) or a request. A request UNA has since turned into a friendship is a friendship |
+| A group's ban of a profile | `sys_profiles_conn_bans` whose first party is a group | the profile's row in the group, `banned`, whatever it was before (a member, a request); the group's items leave the profile's home feed, as when a group bans someone here; any moderator of the group may lift it |
+| A ban whose first party is a person or an organization | the same table | nothing (`not_enforced_in_una`). UNA's groups and jobs make and check bans; nothing checks one of a person's or an organization's, which its connections endpoint lets a member write, so making it a block here would shut someone out who never was. A job's ban is counted `not_imported_module`, una-rs having no jobs, and a ban whose first party's profile row is gone `no_profile` |
+| Muting someone's posts | `bx_timeline_mute` | a mute |
+| Open reports | `*_reports_track` of the same kinds, the timeline's and `sys_cmts_reports_track`, status new or in process | open reports in the moderators' list: `spam` as spam, `scam` and `fraud` as illegal, `nude` as sexual, anything else as other, with the reporter's note |
+| Views | the `views` of an item's own row, and of a timeline post's event | the item's view count, never lowered. Who viewed what (`*_views_track`) isn't kept |
+| Featured | an item's `featured` | featured, as before |
+| Pinned, sticky, promoted | the item's timeline event | on the item's activity. A module item's follow UNA on every run; a timeline post's are read once, with the post |
+
+One reaction of a profile on an item is what una-rs holds. Where UNA has a
+like and a reaction of one member on one item, the reaction is kept; of
+several reactions, the latest, which is what UNA's own button showed; the
+other rows are counted `one_per_member`. Someone who liked or reacted in
+UNA finds their mark here, and the count on an item is the people who
+marked it: UNA's two counters are one, less by those who gave both.
+
+Marks on timeline events are routed as comments are: a timeline post is
+its event, the event of a module's item is that item. Marks on comments
+name UNA's own ids of comments (`sys_cmts_ids`), which say whose system
+the comment is of.
+
+The report has a row for each kind (`feed_comment`, `reaction`, `vote`,
+`favorite`, `follow`, `friend`, `friend_request`, `group_ban`, `mute`,
+`report`). Of each, every row a run reads is counted brought or left out
+for one reason:
+
+| Reason | Meaning |
+|---|---|
+| `no_target` | the item or comment wasn't imported: it doesn't exist, was left out, or is of a module una-rs doesn't have |
+| `no_author`, `no_profile` | the profile wasn't imported; a guest's mark has none |
+| `on_a_repost` | a comment or mark on a repost |
+| `one_per_member` | another mark of the same member on the same item is the one kept |
+| `other_side` (`friend`) | the other party's row of a friendship that is one row here |
+| `blocked` (`follow`, `friend`, `friend_request`) | one of the two blocks the other in una-rs: nothing ties them |
+| `not_enforced_in_una` (`group_ban`) | a person's or an organization's ban, which does nothing in UNA |
+| `not_imported_module` (`group_ban`) | a ban of a context of a module una-rs doesn't have (a job) |
+| `changed_in_una_rs` | the member has a mark of their own here, or changed or removed the imported one: it stays as they left it |
+| `deleted_in_una_rs` | the item or comment was deleted in una-rs |
+| `not_between_members` | a group's ban of a group, or a mute of or by a group |
+| `self` | a ban or mute of oneself |
+| `unknown_value` | a score that is neither `up` nor `down` |
+| `handled_in_una` (`report`) | UNA's moderators had dealt with the report |
+| `already_reported` (`report`) | the member has reported the item here, or twice in UNA |
+| `id_out_of_range` | one of the two ids is over 268 million, more than the importer's record of a mark holds |
+
+Later runs:
+
+- Reactions, votes, favorites, follows, friendships and comments are read
+  once, by the id of UNA's row, so a run with nothing new in UNA reads and
+  writes nothing of them. Bans and mutes are read whole on every run (a
+  row per ban and per mute, few beside the reactions), and a row that is
+  there as it was written costs no write.
+- Counters (an item's comments, reactions by kind, favorites, votes, a
+  comment's replies) are made equal to the rows in the transaction that
+  writes each batch of comments or marks, so a run that stops leaves none
+  behind; a full run goes over all of them once more.
+- A mark follows UNA while it is as the importer wrote it. The importer
+  remembers each mark it wrote (`import_ids`, under the kind's name: the
+  UNA row it came from and the time it was written with), and una-rs
+  stamps a mark with the moment someone makes or changes it, so the two
+  are told apart exactly. A reaction changed in UNA changes here on the
+  next run; `--full` takes back the marks whose rows UNA no longer has,
+  an unlike there being an unlike here, an unfollow an unfollow.
+- UNA still has a row when a row with its id is there with the same
+  member and the same date. An id alone doesn't say so: MySQL before 8.0
+  and MariaDB before 10.2.4 give the highest ids out again after a
+  restart.
+- A member who, in una-rs, changes or removes a mark, or makes one UNA
+  doesn't have, keeps what they did on every later run, incremental or
+  full: a like taken back stays taken back, a reaction changed stays as
+  changed, a follow made here or ended here stays so, and a ban placed
+  here is never removed because UNA lacks it. A write says what it
+  expects to find, so a mark made while a run is under way isn't written
+  over either.
+- A ban a group placed in UNA holds here after the next run of any kind,
+  and one it lifted is lifted by the next run of any kind, where nobody
+  here placed it again. A ban of someone a later run imports arrives with
+  them. Someone banned from a group, in UNA or here, isn't made a member
+  again by UNA's list of members.
+- Open reports come once. One a moderator here dealt with stays dealt
+  with; `--full` takes back the ones still open here that UNA has closed
+  or lost.
+- What the importer remembers of a mark is a row of about 170 bytes with
+  its index entries, as much as the mark itself. Once UNA is switched off
+  for good the rows can go (`docs/upgrade.md`).
+
+Not done:
+
+- A timeline post's pinned, sticky and promoted flags are read with the
+  post and not again; a module item's are written from UNA on every run,
+  also over a change made here.
+- A like or reaction that gave way to another (`one_per_member`) and is
+  the only one left in UNA afterwards arrives with the next `--full`, or
+  at once when it is a new row.
+- Marks by a profile, or on an item, that an earlier run left out and a
+  later one brings arrive with the next `--full` (bans and mutes at
+  once).
+- A comment's moderation follows UNA only where that hides the comment,
+  and only on `--full`. A moderator here decided about a comment when its
+  row's `updated_at` moved (approved, rejected, deleted) or a report of
+  it was resolved (dismissed or acted on); one they never looked at is
+  held as UNA holds it.
 
 ### Files
 

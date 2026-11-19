@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT blocker_id AS \"a: Id\", blocked_id AS \"b: Id\" FROM blocks\n               WHERE blocker_id = ANY($1) AND blocked_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "a: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "blocks",
+            "name": "blocker_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "b: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "blocks",
+            "name": "blocked_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "4fd7cf7269289e87d4b0f35f82dcf4e5899486324f129cc77e1b3aed77414ff6"
+}

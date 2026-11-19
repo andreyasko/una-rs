@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discussions (id, title, body_html, body_text, category_id, pinned_at, locked_at,\n                                          resolvable, resolved_at, last_activity_at)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now()))\n                 ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, body_html = EXCLUDED.body_html,\n                     body_text = EXCLUDED.body_text, category_id = EXCLUDED.category_id,\n                     pinned_at = CASE WHEN EXCLUDED.pinned_at IS NULL THEN NULL ELSE COALESCE(discussions.pinned_at, EXCLUDED.pinned_at) END,\n                     locked_at = CASE WHEN EXCLUDED.locked_at IS NULL THEN NULL ELSE COALESCE(discussions.locked_at, EXCLUDED.locked_at) END,\n                     resolvable = EXCLUDED.resolvable,\n                     resolved_at = CASE WHEN EXCLUDED.resolved_at IS NULL THEN NULL ELSE COALESCE(discussions.resolved_at, EXCLUDED.resolved_at) END\n                 WHERE (discussions.title, discussions.body_html, discussions.body_text, discussions.category_id,\n                        discussions.resolvable, discussions.pinned_at IS NULL, discussions.locked_at IS NULL,\n                        discussions.resolved_at IS NULL)\n                       IS DISTINCT FROM\n                       (EXCLUDED.title, EXCLUDED.body_html, EXCLUDED.body_text, EXCLUDED.category_id,\n                        EXCLUDED.resolvable, EXCLUDED.pinned_at IS NULL, EXCLUDED.locked_at IS NULL,\n                        EXCLUDED.resolved_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Timestamptz",
+        "Timestamptz",
+        "Bool",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b9d450ce5f599d482d8348c59d6fa0909e13e61d4893f8edd6c8888404db254"
+}

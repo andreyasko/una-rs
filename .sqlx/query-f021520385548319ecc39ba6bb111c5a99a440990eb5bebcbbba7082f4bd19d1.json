@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO group_members (group_id, profile_id, role, status, joined_at, created_at)\n             VALUES ($1, $2, $3::text::group_role, $4::text::membership_status,\n                     CASE WHEN $4 = 'active' THEN COALESCE($5, now()) END, COALESCE($5, now()))\n             ON CONFLICT (group_id, profile_id) DO UPDATE SET\n                 role = EXCLUDED.role, status = EXCLUDED.status\n                 WHERE group_members.status <> 'banned' AND group_members.role <> 'owner'\n                   AND (group_members.role, group_members.status) IS DISTINCT FROM (EXCLUDED.role, EXCLUDED.status)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f021520385548319ecc39ba6bb111c5a99a440990eb5bebcbbba7082f4bd19d1"
+}

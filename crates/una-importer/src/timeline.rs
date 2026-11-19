@@ -38,7 +38,7 @@ const REPOST: &str = "timeline_common_repost";
 const FILES_MARK: &str = "feed_post_files:id";
 const EVENT_COLUMNS: &str =
     "id, owner_id, type, action, object_id, object_privacy_view, content, title, description,
-                             date, status, status_admin, pinned, sticked, promoted";
+                             date, status, status_admin, pinned, sticked, promoted, views";
 
 /// The text of a timeline post as UNA stored it, empty when it has none.
 fn post_text(row: &sqlx::mysql::MySqlRow) -> String {
@@ -428,7 +428,9 @@ async fn feed_post(
     upsert_item(&mut tx, &item).await?;
     sqlx::query!(
         "INSERT INTO feed_posts (id, body_html, body_text) VALUES ($1, $2, $3)
-         ON CONFLICT (id) DO UPDATE SET body_html = EXCLUDED.body_html, body_text = EXCLUDED.body_text",
+         ON CONFLICT (id) DO UPDATE SET body_html = EXCLUDED.body_html, body_text = EXCLUDED.body_text
+             WHERE (feed_posts.body_html, feed_posts.body_text)
+                   IS DISTINCT FROM (EXCLUDED.body_html, EXCLUDED.body_text)",
         item.id.get(),
         clip(&body.html, 40_000),
         clip(&body.text, 10_000),
@@ -438,6 +440,13 @@ async fn feed_post(
     if let Some(target) = &target {
         attachments::record(import, &mut tx, target, &plan).await?;
     }
+    sqlx::query!(
+        "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
+        item.id.get(),
+        int(row, "views"),
+    )
+    .execute(&mut *tx)
+    .await?;
     una_social::index_imported_text(&mut tx, import.state, item.id, &body.text).await?;
     if state == ContentState::Published && moderation == Moderation::Approved {
         let activity = Entity::FeedPostActivity.id(legacy, at);

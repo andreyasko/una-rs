@@ -334,12 +334,18 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
                 let description =
                     clip(&una_content::html::sanitize(&text(row, "text")).text, 1_000);
                 let added = time(int(row, "added"));
-                // A preview una-rs fetched itself is kept as it is.
+                // A preview una-rs fetched itself is kept as it is, and one
+                // that is there isn't written: an update, even of nothing,
+                // makes the cards of every item that shows it again.
                 let link = sqlx::query_scalar!(
-                    r#"INSERT INTO link_previews (id, url, state, title, description, fetched_at)
-                       VALUES ($1, $2, 'ready', $3, $4, COALESCE($5, now()))
-                       ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url
-                       RETURNING id"#,
+                    r#"WITH added AS (
+                           INSERT INTO link_previews (id, url, state, title, description, fetched_at)
+                           VALUES ($1, $2, 'ready', $3, $4, COALESCE($5, now()))
+                           ON CONFLICT (url) DO NOTHING
+                           RETURNING id)
+                       SELECT id AS "id!" FROM added
+                       UNION ALL SELECT id FROM link_previews WHERE url = $2
+                       LIMIT 1"#,
                     import.state.new_id()?.get(),
                     url,
                     title,

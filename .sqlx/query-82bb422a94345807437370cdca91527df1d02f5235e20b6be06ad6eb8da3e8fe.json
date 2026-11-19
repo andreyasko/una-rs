@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content (id, kind, author_id, context_id, audience, state, moderation, published_at,\n                                          comments_enabled, created_at, updated_at)\n                     VALUES ($1, 'comment', $2, (SELECT context_id FROM content WHERE id = $3), 'public', 'published',\n                             $5, COALESCE($4, now()), false, COALESCE($4, now()), COALESCE($4, now()))\n                     ON CONFLICT (id) DO UPDATE SET author_id = EXCLUDED.author_id\n                         WHERE content.author_id <> EXCLUDED.author_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        {
+          "Custom": {
+            "name": "moderation_state",
+            "kind": {
+              "Enum": [
+                "approved",
+                "pending",
+                "rejected"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "82bb422a94345807437370cdca91527df1d02f5235e20b6be06ad6eb8da3e8fe"
+}

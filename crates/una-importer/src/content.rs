@@ -1,4 +1,5 @@
-//! Categories, posts, discussions, their comments and reactions.
+//! Categories, posts, discussions, the comments of everything, and the
+//! counters. Reactions, votes and favorites are in `marks`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -8,6 +9,7 @@ use una_content::{Audience, ContentState, Moderation};
 use una_core::Id;
 
 use crate::map::{self, Entity, Privacy};
+use crate::marks;
 use crate::source::{clip, int, text, time};
 use crate::{BATCH, Import};
 
@@ -196,6 +198,10 @@ pub(crate) async fn deleted_here(
     .collect())
 }
 
+/// Writes an item's shared row. A run reads the items UNA changed last
+/// once more (`changed >=` the mark), so a row that is already as UNA has
+/// it isn't written: its triggers would tell clients of a change there
+/// wasn't.
 pub(crate) async fn upsert_item(conn: &mut PgConnection, item: &Item) -> anyhow::Result<()> {
     sqlx::query!(
         "INSERT INTO content (id, kind, author_id, anonymous, context_id, audience, state, moderation, publish_at,
@@ -206,7 +212,14 @@ pub(crate) async fn upsert_item(conn: &mut PgConnection, item: &Item) -> anyhow:
              audience = EXCLUDED.audience, state = EXCLUDED.state, moderation = EXCLUDED.moderation,
              publish_at = EXCLUDED.publish_at, published_at = EXCLUDED.published_at, featured_at = EXCLUDED.featured_at,
              comments_enabled = EXCLUDED.comments_enabled, allowed_roles = EXCLUDED.allowed_roles,
-             updated_at = EXCLUDED.updated_at",
+             updated_at = EXCLUDED.updated_at
+         WHERE (content.author_id, content.anonymous, content.context_id, content.audience, content.state,
+                content.moderation, content.publish_at, content.published_at, content.featured_at,
+                content.comments_enabled, content.allowed_roles, content.updated_at)
+               IS DISTINCT FROM
+               (EXCLUDED.author_id, EXCLUDED.anonymous, EXCLUDED.context_id, EXCLUDED.audience, EXCLUDED.state,
+                EXCLUDED.moderation, EXCLUDED.publish_at, EXCLUDED.published_at, EXCLUDED.featured_at,
+                EXCLUDED.comments_enabled, EXCLUDED.allowed_roles, EXCLUDED.updated_at)",
         item.id.get(),
         item.kind,
         item.author.get(),
@@ -317,7 +330,12 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
                  VALUES ($1, $2, $3, $4, $5, $6, $7)
                  ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary,
                      body_html = EXCLUDED.body_html, body_text = EXCLUDED.body_text,
-                     category_id = EXCLUDED.category_id, reading_minutes = EXCLUDED.reading_minutes",
+                     category_id = EXCLUDED.category_id, reading_minutes = EXCLUDED.reading_minutes
+                 WHERE (posts.title, posts.summary, posts.body_html, posts.body_text, posts.category_id,
+                        posts.reading_minutes)
+                       IS DISTINCT FROM
+                       (EXCLUDED.title, EXCLUDED.summary, EXCLUDED.body_html, EXCLUDED.body_text,
+                        EXCLUDED.category_id, EXCLUDED.reading_minutes)",
                 item.id.get(),
                 title,
                 summary,
@@ -331,7 +349,9 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
             sqlx::query!(
                 "INSERT INTO post_revisions (post_id, revision, editor_id, title, summary, body_html, created_at)
                  VALUES ($1, 1, $2, $3, $4, $5, COALESCE($6, now()))
-                 ON CONFLICT (post_id, revision) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary, body_html = EXCLUDED.body_html",
+                 ON CONFLICT (post_id, revision) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary, body_html = EXCLUDED.body_html
+                 WHERE (post_revisions.title, post_revisions.summary, post_revisions.body_html)
+                       IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.summary, EXCLUDED.body_html)",
                 item.id.get(),
                 author.get(),
                 title,
@@ -342,7 +362,7 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
             .execute(&mut *tx)
             .await?;
             sqlx::query!(
-                "UPDATE content_stats SET views = GREATEST(views, $2) WHERE content_id = $1",
+                "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
                 item.id.get(),
                 int(row, "views"),
             )
@@ -451,7 +471,14 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
                      pinned_at = CASE WHEN EXCLUDED.pinned_at IS NULL THEN NULL ELSE COALESCE(discussions.pinned_at, EXCLUDED.pinned_at) END,
                      locked_at = CASE WHEN EXCLUDED.locked_at IS NULL THEN NULL ELSE COALESCE(discussions.locked_at, EXCLUDED.locked_at) END,
                      resolvable = EXCLUDED.resolvable,
-                     resolved_at = CASE WHEN EXCLUDED.resolved_at IS NULL THEN NULL ELSE COALESCE(discussions.resolved_at, EXCLUDED.resolved_at) END",
+                     resolved_at = CASE WHEN EXCLUDED.resolved_at IS NULL THEN NULL ELSE COALESCE(discussions.resolved_at, EXCLUDED.resolved_at) END
+                 WHERE (discussions.title, discussions.body_html, discussions.body_text, discussions.category_id,
+                        discussions.resolvable, discussions.pinned_at IS NULL, discussions.locked_at IS NULL,
+                        discussions.resolved_at IS NULL)
+                       IS DISTINCT FROM
+                       (EXCLUDED.title, EXCLUDED.body_html, EXCLUDED.body_text, EXCLUDED.category_id,
+                        EXCLUDED.resolvable, EXCLUDED.pinned_at IS NULL, EXCLUDED.locked_at IS NULL,
+                        EXCLUDED.resolved_at IS NULL)",
                 item.id.get(),
                 title,
                 clip(&body.html, 100_000),
@@ -466,7 +493,7 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
             .execute(&mut *tx)
             .await?;
             sqlx::query!(
-                "UPDATE content_stats SET views = GREATEST(views, $2) WHERE content_id = $1",
+                "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
                 item.id.get(),
                 int(row, "views"),
             )
@@ -515,40 +542,77 @@ pub(crate) async fn remove_missing(
         return Ok(());
     }
     let ids: Vec<i64> = gone.iter().map(|g| g.1.get()).collect();
+    let mut tx = import.state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE content SET state = 'deleted', updated_at = now() WHERE id = ANY($1)",
         &ids
     )
-    .execute(import.state.db().rw())
+    .execute(&mut *tx)
     .await?;
+    // A comment that goes is counted out of what it was on with it, so a
+    // run that stops after this leaves no counter wrong.
+    let on: Vec<i64> = sqlx::query_scalar!(
+        "SELECT DISTINCT target_id FROM comments WHERE id = ANY($1)",
+        &ids
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    recount_stats(&mut tx, &on).await?;
+    recount_replies(&mut tx, &on).await?;
+    recount_discussions(&mut tx, &on).await?;
+    tx.commit().await?;
     import.report.counts(entity.name()).removed += gone.len() as u64;
     let legacy: Vec<i64> = gone.iter().map(|g| g.0).collect();
     import.forget(entity, &legacy).await
 }
 
+/// Comments, each module's from its own table and the timeline's from
+/// `bx_timeline_comments`, which names the event commented on: a timeline
+/// post is its event, and the event of a module's item (where UNA keeps
+/// the comments when the module's own are switched off) is that item. A
+/// comment a moderator in UNA held back or hid (`sys_cmts_ids`) comes
+/// held back or rejected, not shown. One deleted here stays deleted, and
+/// one edited here keeps its text.
 pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
-    for (entity, target, table) in [
-        (Entity::PostComment, Entity::Post, "bx_posts_cmts"),
-        (Entity::ForumComment, Entity::Discussion, "bx_forum_cmts"),
-        (Entity::PhotoComment, Entity::Photo, "bx_photos_cmts"),
-        (Entity::VideoComment, Entity::Video, "bx_videos_cmts"),
-        (Entity::FileComment, Entity::File, "bx_files_cmts"),
-        (Entity::AlbumComment, Entity::Album, "bx_albums_cmts"),
-        (
-            Entity::AlbumMediaComment,
-            Entity::AlbumMedia,
-            "bx_albums_cmts_media",
-        ),
-    ] {
+    marks::comment_systems(import).await?;
+    for (entity, table) in marks::COMMENTS {
+        let target = match entity {
+            Entity::PostComment => Some(Entity::Post),
+            Entity::ForumComment => Some(Entity::Discussion),
+            Entity::PhotoComment => Some(Entity::Photo),
+            Entity::VideoComment => Some(Entity::Video),
+            Entity::FileComment => Some(Entity::File),
+            Entity::AlbumComment => Some(Entity::Album),
+            Entity::AlbumMediaComment => Some(Entity::AlbumMedia),
+            // The timeline's: whatever its event is.
+            _ => None,
+        };
         let name = entity.name();
         let mark = format!("{name}:id");
         let mut after = import.mark(&mark).await?;
+        // The state a moderator gave it, where this UNA keeps one. The
+        // system's id is a number of UNA's own.
+        let system = import
+            .comment_systems
+            .as_ref()
+            .filter(|systems| systems.moderated)
+            .and_then(|systems| systems.of_table(table));
+        let (state, join) = match system {
+            Some(system) => (
+                "i.status_admin",
+                format!(
+                    "LEFT JOIN sys_cmts_ids i ON i.system_id = {system} AND i.cmt_id = c.cmt_id"
+                ),
+            ),
+            None => ("'active'", String::new()),
+        };
         let sql = format!(
-            "SELECT cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time, cmt_pinned
-             FROM {table} WHERE cmt_id > ? ORDER BY cmt_id LIMIT ?"
+            "SELECT c.cmt_id, c.cmt_parent_id, c.cmt_object_id, c.cmt_author_id, c.cmt_level, c.cmt_text,
+                    c.cmt_time, c.cmt_pinned, {state} AS status_admin
+             FROM {table} c {join} WHERE c.cmt_id > ? ORDER BY c.cmt_id LIMIT ?"
         );
         loop {
-            // `table` comes from the list above; a module's may not exist.
+            // `table` comes from the list; a module's may not exist.
             let rows = match sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(after)
                 .bind(BATCH)
@@ -563,11 +627,42 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
                 break;
             };
             after = last;
+            let events = match target {
+                Some(_) => HashMap::new(),
+                None => {
+                    let ids: Vec<i64> = rows.iter().map(|r| int(r, "cmt_object_id")).collect();
+                    marks::events(import, &ids).await?
+                }
+            };
+            let known = rows.iter().map(|r| {
+                (
+                    int(r, "cmt_id"),
+                    entity.id(int(r, "cmt_id"), int(r, "cmt_time")),
+                )
+            });
+            let deleted = deleted_here(import, entity, known).await?;
             let mut tx = import.state.db().rw().begin().await?;
+            // What the batch's comments are on, and how UNA's moderators
+            // left each.
+            let mut commented: HashSet<i64> = HashSet::new();
+            let mut states: Vec<(i64, &'static str)> = Vec::new();
             for row in &rows {
                 import.report.counts(name).read += 1;
                 let legacy = int(row, "cmt_id");
-                let Some(target_id) = import.id(target, int(row, "cmt_object_id")) else {
+                let object = int(row, "cmt_object_id");
+                let on = match target {
+                    Some(target) => Some((target, object)),
+                    None => match events.get(&object) {
+                        Some(marks::Event::Of(entity, legacy)) => Some((*entity, *legacy)),
+                        Some(marks::Event::Repost) => {
+                            import.report.skip(name, "on_a_repost");
+                            continue;
+                        }
+                        Some(marks::Event::Other) | None => None,
+                    },
+                };
+                let Some(target_id) = on.and_then(|(entity, legacy)| import.id(entity, legacy))
+                else {
                     import.report.skip(name, "no_target");
                     continue;
                 };
@@ -581,6 +676,12 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
                     import.report.skip(name, "empty");
                     continue;
                 }
+                let at = int(row, "cmt_time");
+                let id = entity.id(legacy, at);
+                if deleted.contains(&id) {
+                    import.report.skip(name, "deleted_in_una_rs");
+                    continue;
+                }
                 let parent = match int(row, "cmt_parent_id") {
                     0 => None,
                     p => import.id(entity, p),
@@ -590,18 +691,28 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
                 } else {
                     0
                 };
-                let at = int(row, "cmt_time");
-                let id = entity.id(legacy, at);
+                let moderation = map::moderation(&text(row, "status_admin"));
+                states.push((
+                    id.get(),
+                    match moderation {
+                        Moderation::Approved => "approved",
+                        Moderation::Pending => "pending",
+                        Moderation::Rejected => "rejected",
+                    },
+                ));
+                // As UNA's moderators left it when it is first brought.
                 sqlx::query!(
                     "INSERT INTO content (id, kind, author_id, context_id, audience, state, moderation, published_at,
                                           comments_enabled, created_at, updated_at)
                      VALUES ($1, 'comment', $2, (SELECT context_id FROM content WHERE id = $3), 'public', 'published',
-                             'approved', COALESCE($4, now()), false, COALESCE($4, now()), COALESCE($4, now()))
-                     ON CONFLICT (id) DO UPDATE SET author_id = EXCLUDED.author_id",
+                             $5, COALESCE($4, now()), false, COALESCE($4, now()), COALESCE($4, now()))
+                     ON CONFLICT (id) DO UPDATE SET author_id = EXCLUDED.author_id
+                         WHERE content.author_id <> EXCLUDED.author_id",
                     id.get(),
                     author.get(),
                     target_id.get(),
                     time(at),
+                    moderation as Moderation,
                 )
                 .execute(&mut *tx)
                 .await?;
@@ -614,7 +725,9 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
                 sqlx::query!(
                     "INSERT INTO comments (id, target_id, parent_id, depth, body, pinned_at)
                      VALUES ($1, $2, $3, $4, $5, $6)
-                     ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body, pinned_at = EXCLUDED.pinned_at",
+                     ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body, pinned_at = EXCLUDED.pinned_at
+                         WHERE comments.edited_at IS NULL
+                           AND (comments.body, comments.pinned_at) IS DISTINCT FROM (EXCLUDED.body, EXCLUDED.pinned_at)",
                     id.get(),
                     target_id.get(),
                     parent.map(Id::get),
@@ -626,8 +739,21 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
                 .await?;
                 una_social::index_imported_text(&mut tx, import.state, id, &body).await?;
                 import.remember(entity, legacy, id);
+                commented.insert(target_id.get());
                 import.report.counts(name).imported += 1;
             }
+            if import.full {
+                let narrowed = narrow(&mut tx, &states).await?;
+                for _ in 0..narrowed {
+                    import.report.note(name, "held_as_in_una");
+                }
+            }
+            // The counters go with the rows: a run that stops here leaves
+            // none behind.
+            let commented: Vec<i64> = commented.into_iter().collect();
+            recount_stats(&mut tx, &commented).await?;
+            recount_replies(&mut tx, &commented).await?;
+            recount_discussions(&mut tx, &commented).await?;
             tx.commit().await?;
             import.flush().await?;
         }
@@ -640,68 +766,153 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(crate) async fn reactions(import: &mut Import<'_>) -> anyhow::Result<()> {
-    for (target, table) in [
-        (Entity::Post, "bx_posts_reactions_track"),
-        (Entity::Discussion, "bx_forum_reactions_track"),
-        (Entity::Photo, "bx_photos_reactions_track"),
-        (Entity::Video, "bx_videos_reactions_track"),
-        (Entity::File, "bx_files_reactions_track"),
-        (Entity::Album, "bx_albums_reactions_track"),
-    ] {
-        let mark = format!("{table}:id");
-        let mut after = import.mark(&mark).await?;
-        let sql = format!(
-            "SELECT id, object_id, author_id, reaction, date FROM {table} WHERE id > ? ORDER BY id LIMIT ?"
-        );
-        loop {
-            // `table` comes from the list above; it may not exist.
-            let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
-                .bind(after)
-                .bind(BATCH)
-                .fetch_all(&import.source)
-                .await
-            else {
-                break;
-            };
-            let Some(last) = rows.last().map(|r| int(r, "id")) else {
-                break;
-            };
-            after = last;
-            let mut tx = import.state.db().rw().begin().await?;
-            for row in &rows {
-                import.report.counts("reaction").read += 1;
-                let (Some(item), Some(profile)) = (
-                    import.id(target, int(row, "object_id")),
-                    import.id(Entity::Profile, int(row, "author_id")),
-                ) else {
-                    import.report.skip("reaction", "no_target_or_author");
-                    continue;
-                };
-                sqlx::query!(
-                    "INSERT INTO reactions (target_id, profile_id, kind, created_at) VALUES ($1, $2, $3, COALESCE($4, now()))
-                     ON CONFLICT (target_id, profile_id) DO UPDATE SET kind = EXCLUDED.kind",
-                    item.get(),
-                    profile.get(),
-                    map::reaction(&text(row, "reaction")),
-                    time(int(row, "date")),
-                )
-                .execute(&mut *tx)
-                .await?;
-                import.report.counts("reaction").imported += 1;
-            }
-            tx.commit().await?;
-        }
-        import.set_mark(&mark, after).await?;
+/// A comment's moderation follows UNA where that narrows who sees it: one
+/// UNA's moderators hold back or hide (`pending`, `hidden`) is held back
+/// or rejected here too, on a full run, when it is shown here and nobody
+/// here has decided about it. That covers the comments an earlier version
+/// brought as approved whatever UNA said, and the ones UNA's moderators
+/// hid since. The other way isn't followed: a comment UNA approved later
+/// stays held here until a moderator here approves it.
+///
+/// "Nobody decided here" is read from two places. Approving or rejecting
+/// what waits, rejecting or deleting what was reported, and deleting stamp
+/// `content.updated_at`, which the importer writes equal to `created_at`
+/// and never touches again. Dismissing a report leaves the comment as it
+/// is, so a report on it that isn't open any more (dismissed or acted on)
+/// says a moderator here looked at it and kept it. Returns how many were
+/// narrowed.
+async fn narrow(conn: &mut PgConnection, states: &[(i64, &'static str)]) -> anyhow::Result<u64> {
+    let held: Vec<&(i64, &str)> = states.iter().filter(|s| s.1 != "approved").collect();
+    if held.is_empty() {
+        return Ok(0);
     }
+    let ids: Vec<i64> = held.iter().map(|s| s.0).collect();
+    let moderation: Vec<String> = held.iter().map(|s| s.1.to_owned()).collect();
+    Ok(sqlx::query!(
+        "UPDATE content c SET moderation = u.moderation::moderation_state
+         FROM UNNEST($1::bigint[], $2::text[]) AS u (id, moderation)
+         WHERE c.id = u.id AND c.kind = 'comment' AND c.moderation = 'approved'
+           AND c.updated_at = c.created_at
+           AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.target_id = c.id AND r.status <> 'open')",
+        &ids,
+        &moderation,
+    )
+    .execute(conn)
+    .await?
+    .rows_affected())
+}
+
+/// The counters of items made equal to their rows: comments, reactions,
+/// favorites, votes and reports. A counter that is right already isn't
+/// written. Reports are every report on the item, as una-rs counts them:
+/// one dealt with still counts.
+pub(crate) async fn recount_stats(conn: &mut PgConnection, items: &[i64]) -> anyhow::Result<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "UPDATE content_stats s
+         SET comments = n.comments, reactions = n.reactions, favorites = n.favorites,
+             score_up = n.up, score_down = n.down, reports = n.reports
+         FROM (SELECT x.id,
+                      (SELECT count(*) FROM comments cm JOIN content c ON c.id = cm.id
+                       WHERE cm.target_id = x.id AND c.state = 'published')::int AS comments,
+                      (SELECT count(*) FROM reactions r WHERE r.target_id = x.id)::int AS reactions,
+                      (SELECT count(*) FROM favorites f WHERE f.content_id = x.id)::int AS favorites,
+                      (SELECT count(*) FROM votes v WHERE v.target_id = x.id AND v.value = 1)::int AS up,
+                      (SELECT count(*) FROM votes v WHERE v.target_id = x.id AND v.value = -1)::int AS down,
+                      (SELECT count(*) FROM reports r WHERE r.target_id = x.id)::int AS reports
+               FROM UNNEST($1::bigint[]) AS x (id)) n
+         WHERE s.content_id = n.id
+           AND (s.comments, s.reactions, s.favorites, s.score_up, s.score_down, s.reports)
+               IS DISTINCT FROM (n.comments, n.reactions, n.favorites, n.up, n.down, n.reports)",
+        items,
+    )
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
-/// Counters, reply counts and discussions' last replies, recomputed from
-/// the imported rows.
+/// Items' reactions by kind made equal to the rows.
+pub(crate) async fn recount_reactions(
+    conn: &mut PgConnection,
+    items: &[i64],
+) -> anyhow::Result<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "DELETE FROM reaction_counts rc WHERE rc.target_id = ANY($1)
+           AND NOT EXISTS (SELECT 1 FROM reactions r WHERE r.target_id = rc.target_id AND r.kind = rc.kind)",
+        items
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO reaction_counts (target_id, kind, count)
+         SELECT target_id, kind, count(*) FROM reactions WHERE target_id = ANY($1) GROUP BY target_id, kind
+         ON CONFLICT (target_id, kind) DO UPDATE SET count = EXCLUDED.count
+             WHERE reaction_counts.count <> EXCLUDED.count",
+        items,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The replies of the comments on items, counted.
+async fn recount_replies(conn: &mut PgConnection, items: &[i64]) -> anyhow::Result<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "UPDATE comments p SET replies = n.replies
+         FROM (SELECT q.id, (SELECT count(*) FROM comments r JOIN content c ON c.id = r.id
+                             WHERE r.parent_id = q.id AND c.state = 'published')::int AS replies
+               FROM comments q WHERE q.target_id = ANY($1)) n
+         WHERE p.id = n.id AND p.replies <> n.replies",
+        items,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Discussions' last replies. One that is right already isn't written:
+/// its card would be made again for nothing.
+async fn recount_discussions(conn: &mut PgConnection, items: &[i64]) -> anyhow::Result<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "UPDATE discussions d
+         SET last_reply_id = n.reply, last_reply_by = n.author, last_activity_at = n.at
+         FROM (SELECT c.id, latest.id AS reply, latest.author_id AS author,
+                      GREATEST(c.created_at, COALESCE(latest.created_at, c.created_at)) AS at
+               FROM content c
+               LEFT JOIN LATERAL (
+                   SELECT cm.id, cc.author_id, cc.created_at FROM comments cm JOIN content cc ON cc.id = cm.id
+                   WHERE cm.target_id = c.id AND cc.state = 'published' ORDER BY cm.id DESC LIMIT 1
+               ) latest ON true
+               WHERE c.id = ANY($1)) n
+         WHERE d.id = n.id
+           AND (d.last_reply_id, d.last_reply_by, d.last_activity_at) IS DISTINCT FROM (n.reply, n.author, n.at)",
+        items,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Counters made equal to the rows: an item's comments, reactions (all of
+/// them and by kind), favorites and votes, a comment's replies, a
+/// discussion's last reply. Every batch of comments and of marks counts
+/// what it touched in its own transaction; this goes over every imported
+/// item once more at the end of a run, and over timeline posts and
+/// comments too on a full run. A counter that is right already isn't
+/// written.
 pub(crate) async fn recount(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let mut items: Vec<i64> = Vec::new();
-    for entity in [
+    let mut entities = vec![
         Entity::Post,
         Entity::Discussion,
         Entity::Photo,
@@ -709,7 +920,13 @@ pub(crate) async fn recount(import: &mut Import<'_>) -> anyhow::Result<()> {
         Entity::File,
         Entity::Album,
         Entity::AlbumMedia,
-    ] {
+    ];
+    if import.full {
+        entities.push(Entity::FeedPost);
+        entities.extend(marks::COMMENTS.iter().map(|(entity, _)| *entity));
+    }
+    let mut items: Vec<i64> = Vec::new();
+    for entity in entities {
         items.extend(
             import
                 .legacy_ids(entity)
@@ -717,53 +934,12 @@ pub(crate) async fn recount(import: &mut Import<'_>) -> anyhow::Result<()> {
                 .map(|(_, id)| id.get()),
         );
     }
-    let db = import.state.db().rw();
+    let mut conn = import.state.db().rw().acquire().await?;
     for chunk in items.chunks(2_000) {
-        sqlx::query!(
-            "UPDATE content_stats s SET
-                 comments = (SELECT count(*) FROM comments cm JOIN content c ON c.id = cm.id
-                             WHERE cm.target_id = s.content_id AND c.state = 'published'),
-                 reactions = (SELECT count(*) FROM reactions r WHERE r.target_id = s.content_id)
-             WHERE s.content_id = ANY($1)",
-            chunk,
-        )
-        .execute(db)
-        .await?;
-        sqlx::query!(
-            "DELETE FROM reaction_counts WHERE target_id = ANY($1)",
-            chunk
-        )
-        .execute(db)
-        .await?;
-        sqlx::query!(
-            "INSERT INTO reaction_counts (target_id, kind, count)
-             SELECT target_id, kind, count(*) FROM reactions WHERE target_id = ANY($1) GROUP BY target_id, kind",
-            chunk,
-        )
-        .execute(db)
-        .await?;
-        sqlx::query!(
-            "UPDATE comments p SET replies = (SELECT count(*) FROM comments r JOIN content c ON c.id = r.id
-                                              WHERE r.parent_id = p.id AND c.state = 'published')
-             WHERE p.target_id = ANY($1)",
-            chunk,
-        )
-        .execute(db)
-        .await?;
-        sqlx::query!(
-            "UPDATE discussions d
-             SET last_reply_id = latest.id, last_reply_by = latest.author_id,
-                 last_activity_at = GREATEST(c.created_at, COALESCE(latest.created_at, c.created_at))
-             FROM content c
-             LEFT JOIN LATERAL (
-                 SELECT cm.id, cc.author_id, cc.created_at FROM comments cm JOIN content cc ON cc.id = cm.id
-                 WHERE cm.target_id = c.id AND cc.state = 'published' ORDER BY cm.id DESC LIMIT 1
-             ) latest ON true
-             WHERE d.id = ANY($1) AND c.id = d.id",
-            chunk,
-        )
-        .execute(db)
-        .await?;
+        recount_stats(&mut conn, chunk).await?;
+        recount_reactions(&mut conn, chunk).await?;
+        recount_replies(&mut conn, chunk).await?;
+        recount_discussions(&mut conn, chunk).await?;
     }
     Ok(())
 }

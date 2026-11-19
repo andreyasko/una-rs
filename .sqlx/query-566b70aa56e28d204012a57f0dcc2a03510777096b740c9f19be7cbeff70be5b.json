@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO posts (id, title, summary, body_html, body_text, category_id, reading_minutes)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7)\n                 ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, summary = EXCLUDED.summary,\n                     body_html = EXCLUDED.body_html, body_text = EXCLUDED.body_text,\n                     category_id = EXCLUDED.category_id, reading_minutes = EXCLUDED.reading_minutes\n                 WHERE (posts.title, posts.summary, posts.body_html, posts.body_text, posts.category_id,\n                        posts.reading_minutes)\n                       IS DISTINCT FROM\n                       (EXCLUDED.title, EXCLUDED.summary, EXCLUDED.body_html, EXCLUDED.body_text,\n                        EXCLUDED.category_id, EXCLUDED.reading_minutes)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "566b70aa56e28d204012a57f0dcc2a03510777096b740c9f19be7cbeff70be5b"
+}

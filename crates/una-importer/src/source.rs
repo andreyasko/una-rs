@@ -61,3 +61,9 @@ pub(crate) fn clip(s: &str, chars: usize) -> String {
 pub(crate) fn missing_table(e: &sqlx::Error) -> bool {
     matches!(e, sqlx::Error::Database(db) if db.code().as_deref() == Some("42S02"))
 }
+
+/// Whether a source query failed because a table or a column of it doesn't
+/// exist: the site doesn't have that module, or has an older one.
+pub(crate) fn missing(e: &sqlx::Error) -> bool {
+    matches!(e, sqlx::Error::Database(db) if matches!(db.code().as_deref(), Some("42S02" | "42S22")))
+}

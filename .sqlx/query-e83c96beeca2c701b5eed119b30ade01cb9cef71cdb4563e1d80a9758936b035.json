@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content_stats SET views = $2 WHERE content_id = $1 AND views < $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e83c96beeca2c701b5eed119b30ade01cb9cef71cdb4563e1d80a9758936b035"
+}

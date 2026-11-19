@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.muter_id AS a, m.muted_id AS b, '' AS \"says!\",\n                      (EXTRACT(EPOCH FROM m.created_at) * 1000000)::bigint AS \"at!\"\n               FROM mutes m JOIN UNNEST($1::bigint[], $2::bigint[]) AS u (a, b)\n                 ON m.muter_id = u.a AND m.muted_id = u.b",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "a",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mutes",
+            "name": "muter_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "b",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mutes",
+            "name": "muted_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "says!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "28804c85099187d08461bad3435e6537d710db280c15b2da951c8322404cf0ac"
+}

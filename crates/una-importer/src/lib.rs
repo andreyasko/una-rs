@@ -9,9 +9,10 @@
 //! - **Faithful, or narrower.** Privacy settings una-rs can't express
 //!   (selected friends, custom lists) import as private to the author, and
 //!   the report counts them; nothing becomes more visible than it was.
-//! - **Quiet.** Imported mentions, comments and follows announce nothing:
-//!   no notifications or emails go out. Activities within the home feed
-//!   window are queued for fan-out so home feeds fill.
+//! - **Quiet.** Imported mentions, comments, reactions, follows and bans
+//!   announce nothing: no notifications or emails go out. Activities
+//!   within the home feed window are queued for fan-out so home feeds
+//!   fill.
 //! - **Checked.** The report compares each entity's rows in the source with
 //!   what una-rs holds, with the reasons rows were skipped.
 //!
@@ -33,12 +34,27 @@
 //! after profiles too: the site's defaults and each member's choices per
 //! kind and channel (see `notify`), and with the accounts their switches
 //! for notification emails and news; each follows UNA on later runs only
-//! until someone changes it in una-rs. Not imported yet: the files of
-//! comments and of link previews, the notifications themselves (the list
-//! starts empty) and the wording of emails (edited templates are counted),
-//! pages and menus (the starting site stays), votes and favorites. Sessions
-//! never are: people sign in again, and their UNA password still works
-//! once; push devices neither, which UNA doesn't keep.
+//! until someone changes it in una-rs.
+//!
+//! What members did to content and to each other comes last of all (see
+//! `marks`): comments on everything, timeline posts too; likes and
+//! reactions as reactions, one of a member on an item; scores as votes;
+//! favorites; follows and friendships; the bans of groups and mutes; open
+//! reports. A mark follows UNA while it is as the importer wrote it,
+//! which it remembers for each one; what someone changed, took back or
+//! made here stays, and counters are made equal to the rows with every
+//! batch.
+//!
+//! Not imported yet: the pictures of comments and of link previews, lists
+//! of favorites and marks on profiles (counted, see `Report::not_imported`),
+//! the notifications themselves (the list starts empty) and the wording of
+//! emails (edited templates are counted), pages and menus (the starting
+//! site stays). Sessions never are: people sign in again, and their UNA
+//! password still works once; push devices neither, which UNA doesn't
+//! keep.
+//!
+//! Ids of imported rows are made from their legacy ids and dates, each
+//! entity in a part of the id space of its own (see `map::Entity`).
 //!
 //! The source side uses runtime queries: the UNA schema isn't available to
 //! check them at compile time. Writes to una-rs are checked as usual.
@@ -49,6 +65,7 @@ mod extras;
 mod fields;
 mod languages;
 pub mod map;
+mod marks;
 mod media;
 pub mod notify;
 mod people;
@@ -110,6 +127,10 @@ pub struct Report {
     /// What the notification settings step found besides the rows it wrote
     /// (`notification_default` and `notification_pref` in `entities`).
     pub notification_settings: NotificationSettings,
+    /// What UNA has that una-rs has no place for, by what it is: lists of
+    /// favorites, pictures in comments, star ratings, marks and comments on
+    /// profiles, relations between members.
+    pub not_imported: BTreeMap<&'static str, u64>,
     /// UNA's default language (`lang_default`) when it isn't una-rs's
     /// (`site.default_locale`, or English while that isn't served). The
     /// importer doesn't change settings: an admin chooses the default.
@@ -201,6 +222,18 @@ impl fmt::Display for Report {
             writeln!(
                 f,
                 "file_missing, too_large, over_limit: read again by a run with --full, or when UNA changes the item"
+            )?;
+        }
+        if !self.not_imported.is_empty() {
+            let kinds: Vec<String> = self
+                .not_imported
+                .iter()
+                .map(|(what, n)| format!("{what}: {n}"))
+                .collect();
+            writeln!(
+                f,
+                "not imported, una-rs having no place for them: {}",
+                kinds.join(", ")
             )?;
         }
         if !self.skipped_events.is_empty() {
@@ -304,6 +337,11 @@ pub(crate) struct Import<'a> {
     /// UNA's storages that don't keep their files in its `storage/`
     /// directory (S3 and the like): their files aren't read.
     pub(crate) remote_storages: HashSet<&'static str>,
+    /// When the run began, by the database's clock: what it remembered
+    /// since is this run's (`marks`).
+    pub(crate) began: chrono::DateTime<chrono::Utc>,
+    /// UNA's comment systems, once they were read (`marks`).
+    pub(crate) comment_systems: Option<marks::CommentSystems>,
 }
 
 impl Import<'_> {
@@ -316,6 +354,29 @@ impl Import<'_> {
         if self.ids.insert((entity, legacy), id) != Some(id) {
             self.fresh.push((entity, legacy, id));
         }
+    }
+
+    /// Records where a legacy row went in the transaction that writes
+    /// the row, so the two never disagree.
+    pub(crate) async fn remember_in(
+        &mut self,
+        conn: &mut sqlx::PgConnection,
+        entity: Entity,
+        legacy: i64,
+        id: Id,
+    ) -> anyhow::Result<()> {
+        sqlx::query!(
+            "INSERT INTO import_ids (entity, legacy_id, id) VALUES ($1, $2, $3)
+             ON CONFLICT (entity, legacy_id) DO UPDATE SET id = EXCLUDED.id, imported_at = now()
+                 WHERE import_ids.id <> EXCLUDED.id",
+            entity.name(),
+            legacy,
+            id.get(),
+        )
+        .execute(conn)
+        .await?;
+        self.ids.insert((entity, legacy), id);
+        Ok(())
     }
 
     pub(crate) fn legacy_ids(&self, entity: Entity) -> Vec<(i64, Id)> {
@@ -337,6 +398,27 @@ impl Import<'_> {
         )
         .execute(self.state.db().rw())
         .await?;
+        Ok(())
+    }
+
+    /// Forgets where legacy rows went, in the transaction that removes
+    /// them.
+    pub(crate) async fn forget_in(
+        &mut self,
+        conn: &mut sqlx::PgConnection,
+        entity: Entity,
+        legacy: &[i64],
+    ) -> anyhow::Result<()> {
+        sqlx::query!(
+            "DELETE FROM import_ids WHERE entity = $1 AND legacy_id = ANY($2)",
+            entity.name(),
+            legacy,
+        )
+        .execute(conn)
+        .await?;
+        for l in legacy {
+            self.ids.remove(&(entity, *l));
+        }
         Ok(())
     }
 
@@ -463,6 +545,10 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
         seen: HashSet::new(),
         ghost_order: None,
         remote_storages,
+        began: sqlx::query_scalar!(r#"SELECT now() AS "now!""#)
+            .fetch_one(state.db().rw())
+            .await?,
+        comment_systems: None,
     };
 
     languages::languages(&mut import).await?;
@@ -472,6 +558,9 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     fields::fields(&mut import).await?;
     notify::settings(&mut import).await?;
     people::roles(&mut import).await?;
+    // Bans come before what they stand in the way of: a membership of
+    // someone banned.
+    marks::ties(&mut import).await?;
     people::graph(&mut import).await?;
     people::members(&mut import).await?;
     content::categories(&mut import).await?;
@@ -480,11 +569,14 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     attachments::item_files(&mut import).await?;
     media::items(&mut import).await?;
     media::albums(&mut import).await?;
-    content::comments(&mut import).await?;
-    content::reactions(&mut import).await?;
-    content::recount(&mut import).await?;
     timeline::activities(&mut import).await?;
     attachments::remove_dropped(&mut import).await?;
+    // Comments and marks come after everything they can be on, timeline
+    // posts too.
+    content::comments(&mut import).await?;
+    marks::content(&mut import).await?;
+    marks::reports(&mut import).await?;
+    content::recount(&mut import).await?;
     extras::polls(&mut import).await?;
     extras::links(&mut import).await?;
     extras::invites(&mut import).await?;
@@ -660,6 +752,10 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
             Entity::AlbumMediaComment,
             "SELECT COUNT(*) FROM bx_albums_cmts_media",
         ),
+        (
+            Entity::FeedComment,
+            "SELECT COUNT(*) FROM bx_timeline_comments",
+        ),
         (Entity::Invite, "SELECT COUNT(*) FROM bx_inv_invites"),
         (Entity::InviteRequest, "SELECT COUNT(*) FROM bx_inv_requests"),
     ];
@@ -687,6 +783,7 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         counts.source_total = source;
         counts.imported_total = imported;
     }
+    marks::totals(import).await?;
     attachments::totals(import).await
 }
 

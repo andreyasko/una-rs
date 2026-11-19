@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH u AS (SELECT * FROM UNNEST($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::bigint[])\n                                 AS u (a, b, says, at, was)),\n               changed AS (\n                   UPDATE follows m SET created_at = to_timestamp(u.at) FROM u\n                   WHERE m.follower_id = u.a AND m.followee_id = u.b\n                     AND m.created_at = 'epoch'::timestamptz + u.was * interval '1 microsecond'\n                   RETURNING m.follower_id AS a, m.followee_id AS b),\n               added AS (\n                   INSERT INTO follows (follower_id, followee_id, created_at)\n                   SELECT u.a, u.b, to_timestamp(u.at)\n                   FROM u JOIN profiles p ON p.id = u.a JOIN profiles q ON q.id = u.b\n                   WHERE u.was IS NULL\n                   ON CONFLICT (follower_id, followee_id) DO NOTHING\n                   RETURNING follower_id AS a, followee_id AS b)\n               SELECT a AS \"a!\", b AS \"b!\" FROM changed UNION ALL SELECT a, b FROM added",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "a!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "b!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "f53388407d0347516414bc4664049068b078eb2be59fa90c09349dddac093bab"
+}

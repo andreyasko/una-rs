@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discussions d\n         SET last_reply_id = n.reply, last_reply_by = n.author, last_activity_at = n.at\n         FROM (SELECT c.id, latest.id AS reply, latest.author_id AS author,\n                      GREATEST(c.created_at, COALESCE(latest.created_at, c.created_at)) AS at\n               FROM content c\n               LEFT JOIN LATERAL (\n                   SELECT cm.id, cc.author_id, cc.created_at FROM comments cm JOIN content cc ON cc.id = cm.id\n                   WHERE cm.target_id = c.id AND cc.state = 'published' ORDER BY cm.id DESC LIMIT 1\n               ) latest ON true\n               WHERE c.id = ANY($1)) n\n         WHERE d.id = n.id\n           AND (d.last_reply_id, d.last_reply_by, d.last_activity_at) IS DISTINCT FROM (n.reply, n.author, n.at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af39501ff70cc9860109ff6c0b31cbffa67b6a801560305aec342ede4041da7e"
+}

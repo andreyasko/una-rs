@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content_stats s\n         SET comments = n.comments, reactions = n.reactions, favorites = n.favorites,\n             score_up = n.up, score_down = n.down, reports = n.reports\n         FROM (SELECT x.id,\n                      (SELECT count(*) FROM comments cm JOIN content c ON c.id = cm.id\n                       WHERE cm.target_id = x.id AND c.state = 'published')::int AS comments,\n                      (SELECT count(*) FROM reactions r WHERE r.target_id = x.id)::int AS reactions,\n                      (SELECT count(*) FROM favorites f WHERE f.content_id = x.id)::int AS favorites,\n                      (SELECT count(*) FROM votes v WHERE v.target_id = x.id AND v.value = 1)::int AS up,\n                      (SELECT count(*) FROM votes v WHERE v.target_id = x.id AND v.value = -1)::int AS down,\n                      (SELECT count(*) FROM reports r WHERE r.target_id = x.id)::int AS reports\n               FROM UNNEST($1::bigint[]) AS x (id)) n\n         WHERE s.content_id = n.id\n           AND (s.comments, s.reactions, s.favorites, s.score_up, s.score_down, s.reports)\n               IS DISTINCT FROM (n.comments, n.reactions, n.favorites, n.up, n.down, n.reports)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a9724011f20953f52d065602fb2b39022803101d58e372605790a01508614df2"
+}

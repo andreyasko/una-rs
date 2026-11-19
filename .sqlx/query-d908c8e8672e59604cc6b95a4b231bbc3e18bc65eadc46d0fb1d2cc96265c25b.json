@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content (id, kind, author_id, anonymous, context_id, audience, state, moderation, publish_at,\n                              published_at, featured_at, comments_enabled, allowed_roles, created_at, updated_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, now()), COALESCE($15, $14, now()))\n         ON CONFLICT (id) DO UPDATE SET\n             author_id = EXCLUDED.author_id, anonymous = EXCLUDED.anonymous, context_id = EXCLUDED.context_id,\n             audience = EXCLUDED.audience, state = EXCLUDED.state, moderation = EXCLUDED.moderation,\n             publish_at = EXCLUDED.publish_at, published_at = EXCLUDED.published_at, featured_at = EXCLUDED.featured_at,\n             comments_enabled = EXCLUDED.comments_enabled, allowed_roles = EXCLUDED.allowed_roles,\n             updated_at = EXCLUDED.updated_at\n         WHERE (content.author_id, content.anonymous, content.context_id, content.audience, content.state,\n                content.moderation, content.publish_at, content.published_at, content.featured_at,\n                content.comments_enabled, content.allowed_roles, content.updated_at)\n               IS DISTINCT FROM\n               (EXCLUDED.author_id, EXCLUDED.anonymous, EXCLUDED.context_id, EXCLUDED.audience, EXCLUDED.state,\n                EXCLUDED.moderation, EXCLUDED.publish_at, EXCLUDED.published_at, EXCLUDED.featured_at,\n                EXCLUDED.comments_enabled, EXCLUDED.allowed_roles, EXCLUDED.updated_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Bool",
+        "Int8",
+        {
+          "Custom": {
+            "name": "audience",
+            "kind": {
+              "Enum": [
+                "public",
+                "members",
+                "followers",
+                "friends",
+                "context",
+                "private"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "content_state",
+            "kind": {
+              "Enum": [
+                "draft",
+                "scheduled",
+                "processing",
+                "published",
+                "hidden",
+                "deleted"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "moderation_state",
+            "kind": {
+              "Enum": [
+                "approved",
+                "pending",
+                "rejected"
+              ]
+            }
+          }
+        },
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Bool",
+        "TextArray",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d908c8e8672e59604cc6b95a4b231bbc3e18bc65eadc46d0fb1d2cc96265c25b"
+}

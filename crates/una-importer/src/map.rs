@@ -5,8 +5,39 @@ use una_core::Id;
 use una_core::id::IMPORT_NODES;
 use una_identity::FieldAudience;
 
-/// What a legacy id belongs to. Each entity gets its own node id, so ids
-/// derived from creation time never collide across entities.
+/// What a legacy id belongs to, and where its una-rs ids are.
+///
+/// # Where imported ids are
+///
+/// An id is a millisecond, a node and a sequence (`una_core::id`). Imports
+/// have the nodes from `IMPORT_NODES` up, 32 of them, and an imported row's
+/// millisecond is within the second its UNA row was made in, so a node has
+/// 1,000 milliseconds of 4,096 sequences for the rows of one second:
+/// 4,096,000 ids.
+///
+/// A node is shared out in eight **lanes** of 512,000 ids a second. An id
+/// made by [`Entity::id`] has the millisecond `legacy % 1000` and the
+/// sequence `(legacy + lane) % 4096`; 1,000 and 4,096 are both multiples of
+/// 8, so the sequence less the millisecond is the lane, modulo 8, whatever
+/// the legacy id: two lanes of a node never make the same id. Within a
+/// lane, two rows of one second share an id only when their legacy ids are
+/// 512,000 apart (the least common multiple of 1,000 and 4,096).
+///
+/// The first 31 entities have lane 0 of a node each, in the order they
+/// were added, which is the formula they always had: their ids are what
+/// they were. `Upload` has all of the last node, shared out differently
+/// (see [`Entity::id_in`]), so that node has no lanes. Entities after it
+/// take lane 1 of the first node, lane 1 of the second, and so on through
+/// the 31 nodes, then lane 2: room for 217 more, each with as many ids a
+/// second as the first ones. An entity whose rows come from several UNA
+/// tables with overlapping ids shares its lane out among them in parts
+/// ([`Entity::id_of`]).
+///
+/// Ids only have to be unique within the una-rs table they are a key of
+/// ([`Entity::table`]), and several entities write to `content` and to
+/// `activities`. No two entities share a lane, so no two make the same id,
+/// in one table or across them; `no_two_entities_make_the_same_id` checks
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Entity {
     Account,
@@ -44,14 +75,26 @@ pub enum Entity {
     /// (see `attachments`, whose kinds of file share this entity). The
     /// last node id imports have is its.
     Upload,
+    /// A comment on a timeline post (`bx_timeline_comments`).
+    FeedComment,
+    /// An open report (`*_reports_track`): its tables share the lane in
+    /// parts (see `marks`).
+    Report,
 }
 
+/// The nodes that are shared out in lanes: all but the last, which is
+/// `Upload`'s whole.
+const LANED_NODES: usize = 31;
+/// Lanes of a node.
+const LANES: usize = 8;
+/// Ids a lane has for the rows of one second.
+const LANE_IDS: i64 = 512_000;
+
 impl Entity {
-    // New entities go last: an entity's place is its node id. With `Upload`
-    // every node id imports have (480 to 511) is taken: a further kind of
-    // row is kept under an entity that exists, told apart by its keys as
-    // the kinds of file are (`attachments::Kind`), or needs a wider id.
-    pub const ALL: [Self; 32] = [
+    // New entities go last: an entity's place here is its node and lane
+    // (see the type's documentation), and an entity that moved would make
+    // other ids for the rows it already brought.
+    pub const ALL: [Self; 34] = [
         Self::Account,
         Self::Profile,
         Self::PostCategory,
@@ -84,6 +127,8 @@ impl Entity {
         Self::FileActivity,
         Self::AlbumActivity,
         Self::Upload,
+        Self::FeedComment,
+        Self::Report,
     ];
 
     pub fn name(self) -> &'static str {
@@ -120,37 +165,131 @@ impl Entity {
             Self::FileActivity => "file_activity",
             Self::AlbumActivity => "album_activity",
             Self::Upload => "upload",
+            Self::FeedComment => "feed_comment",
+            Self::Report => "report",
         }
     }
 
+    /// The una-rs table this entity's ids are the key of: where two ids
+    /// must not be the same.
+    pub fn table(self) -> &'static str {
+        match self {
+            Self::Account => "accounts",
+            Self::Profile => "profiles",
+            Self::PostCategory => "post_categories",
+            Self::ForumCategory => "discussion_categories",
+            Self::Post
+            | Self::Discussion
+            | Self::FeedPost
+            | Self::Photo
+            | Self::Video
+            | Self::File
+            | Self::Album
+            | Self::AlbumMedia
+            | Self::PostComment
+            | Self::ForumComment
+            | Self::PhotoComment
+            | Self::VideoComment
+            | Self::FileComment
+            | Self::AlbumComment
+            | Self::AlbumMediaComment
+            | Self::FeedComment => "content",
+            Self::PostActivity
+            | Self::DiscussionActivity
+            | Self::FeedPostActivity
+            | Self::Repost
+            | Self::PhotoActivity
+            | Self::VideoActivity
+            | Self::FileActivity
+            | Self::AlbumActivity => "activities",
+            Self::Poll => "polls",
+            Self::PollOption => "poll_options",
+            Self::Invite => "invites",
+            Self::InviteRequest => "invite_requests",
+            Self::Upload => "media",
+            Self::Report => "reports",
+        }
+    }
+
+    fn position(self) -> usize {
+        Self::ALL.iter().position(|e| *e == self).unwrap_or(0)
+    }
+
+    /// The node and the lane of it this entity's ids are in. `Upload`'s
+    /// node has no lanes; it is said to have lane 0 of it.
+    fn place(self) -> (u16, i64) {
+        let position = self.position();
+        let (node, lane) = if position <= LANED_NODES {
+            (position, 0)
+        } else {
+            let later = position - LANED_NODES - 1;
+            (later % LANED_NODES, 1 + later / LANED_NODES)
+        };
+        (IMPORT_NODES + node as u16, lane as i64)
+    }
+
+    #[cfg(test)]
     fn node(self) -> u16 {
-        IMPORT_NODES + Self::ALL.iter().position(|e| *e == self).unwrap_or(0) as u16
+        self.place().0
+    }
+
+    /// The id at place `slot` (under `LANE_IDS`) of this entity's lane, in
+    /// the second `unix_secs`.
+    fn lane_id(self, slot: i64, unix_secs: i64) -> Id {
+        let (node, lane) = self.place();
+        // Ids count from 2000, and a row dated before that (no date at
+        // all, mostly) has the millisecond 0 whatever its legacy id: the
+        // first entities' ids are so, and stay so. The later ones keep
+        // out of that millisecond by taking 2000's second second.
+        let secs = if lane > 0 {
+            unix_secs.max(una_core::id::EPOCH_MS / 1000 + 1)
+        } else {
+            unix_secs.max(0)
+        };
+        // A second's worth of milliseconds spreads rows created in the
+        // same second; the sequence takes the rest, moved on by the lane.
+        let ms = secs * 1000 + slot % 1000;
+        Id::compose(ms, node, ((slot + lane) % 4096) as u16)
     }
 
     /// The una-rs id of legacy row `legacy` created at `unix_secs`: the same
     /// on every run, ordered by creation time like generated ids.
     pub fn id(self, legacy: i64, unix_secs: i64) -> Id {
-        // A second's worth of milliseconds spreads rows created in the
-        // same second; the low bits of the legacy id fill the sequence.
-        let ms = unix_secs.max(0) * 1000 + (legacy.rem_euclid(1000));
-        Id::compose(ms, self.node(), (legacy.rem_euclid(4096)) as u16)
+        self.lane_id(legacy.rem_euclid(LANE_IDS), unix_secs)
     }
 
-    /// The una-rs id of a file an entity reads from one of several UNA
-    /// storage tables, whose ids overlap: `part` (under 64) says which. A
-    /// second's milliseconds and sequences are shared out among the parts,
-    /// 64,000 ids each, so two parts never make the same id, and two files
-    /// of one part only if they were stored in the same second with ids
-    /// 64,000 apart.
+    /// The una-rs id of a row an entity reads from one of several UNA
+    /// tables, whose ids overlap: `part` (under `parts`) says which. The
+    /// lane's ids of a second are shared out among the parts, so two parts
+    /// never make the same id, and two rows of one part only if they were
+    /// made in the same second with ids `512,000 / parts` apart.
+    pub fn id_of(self, part: u8, parts: u8, legacy: i64, unix_secs: i64) -> Id {
+        let parts = i64::from(parts.max(1));
+        let per_part = LANE_IDS / parts;
+        let slot = i64::from(part) % parts * per_part + legacy.rem_euclid(per_part);
+        self.lane_id(slot, unix_secs)
+    }
+
+    /// The una-rs id of a file `Upload` reads from one of several UNA
+    /// storage tables, whose ids overlap: `part` (under 64) says which.
+    /// `Upload` has a node to itself, and all of a second's milliseconds
+    /// and sequences are shared out among the parts, 64,000 ids each, so
+    /// two parts never make the same id, and two files of one part only if
+    /// they were stored in the same second with ids 64,000 apart. Only for
+    /// `Upload`: on a node with lanes these ids would cross them.
     pub fn id_in(self, part: u8, legacy: i64, unix_secs: i64) -> Id {
         const PARTS: i64 = 64;
         const SEQUENCES: i64 = 4096;
         const PER_PART: i64 = 1000 * SEQUENCES / PARTS;
+        debug_assert!(self == Self::Upload, "id_in is Upload's");
         let slot = i64::from(part) % PARTS * PER_PART + legacy.rem_euclid(PER_PART);
         let ms = unix_secs.max(0) * 1000 + slot / SEQUENCES;
-        Id::compose(ms, self.node(), (slot % SEQUENCES) as u16)
+        Id::compose(ms, self.place().0, (slot % SEQUENCES) as u16)
     }
 }
+
+// The lanes fit: every entity has a node imports own.
+const _: () = assert!(Entity::ALL.len() <= LANED_NODES + 1 + LANED_NODES * (LANES - 1));
 
 /// UNA's `allow_view_to` / `object_privacy_view`. Negative values are a
 /// group's profile id: the item was posted into that group.
@@ -361,6 +500,8 @@ pub fn handle(uri: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     #[test]
@@ -396,17 +537,120 @@ mod tests {
         assert_ne!(photo, Entity::Upload.id_in(0, 5, at + 1));
     }
 
+    /// Every entity has a lane of a node imports own, and no two have the
+    /// same: the first 31 a node each, as they always had, `Upload` the
+    /// last node whole, the later ones the further lanes.
     #[test]
-    fn every_entity_has_a_node_of_its_own() {
-        let nodes: std::collections::HashSet<u16> = Entity::ALL.iter().map(|e| e.node()).collect();
-        assert_eq!(nodes.len(), Entity::ALL.len());
-        assert!(
-            Entity::ALL
-                .iter()
-                .all(|e| e.node() <= una_core::id::MAX_NODE),
-            "only {} import nodes exist",
-            una_core::id::MAX_NODE - IMPORT_NODES + 1
-        );
+    fn every_entity_has_a_place_of_its_own() {
+        let places: std::collections::HashSet<(u16, i64)> =
+            Entity::ALL.iter().map(|e| e.place()).collect();
+        assert_eq!(places.len(), Entity::ALL.len());
+        for (position, entity) in Entity::ALL.iter().enumerate() {
+            let (node, lane) = entity.place();
+            assert!((IMPORT_NODES..=una_core::id::MAX_NODE).contains(&node));
+            assert!((0..LANES as i64).contains(&lane), "{entity:?}");
+            if position <= LANED_NODES {
+                assert_eq!((node, lane), (IMPORT_NODES + position as u16, 0));
+            } else {
+                // `Upload`'s node is used whole, so nothing else is on it.
+                assert_ne!(node, Entity::Upload.node(), "{entity:?}");
+                assert!(lane > 0, "{entity:?}");
+            }
+        }
+        assert_eq!(Entity::Upload.node(), una_core::id::MAX_NODE);
+        assert_eq!(Entity::FeedComment.place(), (IMPORT_NODES, 1));
+        assert_eq!(Entity::Report.place(), (IMPORT_NODES + 1, 1));
+    }
+
+    /// The ids of the entities there were before lanes are what they were:
+    /// the legacy id's last three digits in the millisecond and its low
+    /// twelve bits in the sequence, on the entity's own node.
+    #[test]
+    fn the_first_entities_keep_their_ids() {
+        for (position, entity) in Entity::ALL.iter().enumerate().take(LANED_NODES) {
+            for legacy in [
+                0, 1, 5, 999, 1_000, 4_095, 4_096, 511_999, 512_000, 7_654_321,
+            ] {
+                for at in [0, 1_500_000_000, 1_789_000_000] {
+                    let was = Id::compose(
+                        at * 1000 + legacy % 1000,
+                        IMPORT_NODES + position as u16,
+                        (legacy % 4096) as u16,
+                    );
+                    assert_eq!(entity.id(legacy, at), was, "{entity:?} {legacy}");
+                }
+            }
+        }
+    }
+
+    /// No two entities make the same id, in one table or across tables:
+    /// every id says which node and lane made it, and no two entities have
+    /// the same. Rows of one entity share an id only a lane's (or a
+    /// part's) width of legacy ids apart in one second.
+    #[test]
+    fn no_two_entities_make_the_same_id() {
+        // Legacy ids around every boundary of the layout.
+        let mut legacy: Vec<i64> = (0..40).collect();
+        for edge in [1_000, 4_096, 32_000, 64_000] {
+            legacy.extend(edge - 20..edge + 20);
+        }
+        // Up to a lane's width, where a second's ids start over.
+        legacy.extend([123_456, 400_000]);
+        legacy.extend(LANE_IDS - 20..LANE_IDS);
+        // A row without a date among them (second 0): before the ids'
+        // epoch every millisecond is the same one.
+        let seconds = [0, 1_750_000_000, 1_750_000_001];
+        let mut made: HashMap<Id, (Entity, u8, i64)> = HashMap::new();
+        let mut make = |id: Id, entity: Entity, part: u8, legacy: i64, dated: bool| {
+            if let Some(other) = made.insert(id, (entity, part, legacy)) {
+                panic!(
+                    "{entity:?} part {part} row {legacy} and {other:?} share an id (tables {} and {})",
+                    entity.table(),
+                    other.0.table()
+                );
+            }
+            // Whatever made it can be told from the id alone.
+            let (node, lane) = entity.place();
+            assert_eq!(id.node(), node);
+            if entity != Entity::Upload && (dated || lane > 0) {
+                let ms = id.timestamp_ms().rem_euclid(1000);
+                assert_eq!((i64::from(id.sequence()) - ms).rem_euclid(8), lane);
+            }
+        };
+        for entity in Entity::ALL {
+            for at in seconds {
+                if entity == Entity::Upload {
+                    for part in 0..64 {
+                        for l in legacy.iter().filter(|l| **l < 64_000 && at > 0) {
+                            make(entity.id_in(part, *l, at), entity, part, *l, true);
+                        }
+                    }
+                    continue;
+                }
+                // Undated rows of the first entities are told apart by
+                // their sequence alone, as they always were.
+                let undated = at == 0 && entity.place().1 == 0;
+                for l in legacy.iter().filter(|l| !undated || **l < 4_096 - 20) {
+                    make(entity.id(*l, at), entity, 0, *l, at > 0);
+                }
+            }
+        }
+        // A lane in parts: the parts of one entity keep apart too.
+        let mut parted = std::collections::HashSet::new();
+        for part in 0..16 {
+            for l in legacy.iter().filter(|l| **l < 32_000) {
+                let id = Entity::Report.id_of(part, 16, *l, seconds[1]);
+                assert!(parted.insert(id), "part {part}, row {l}");
+                let ms = id.timestamp_ms().rem_euclid(1000);
+                assert_eq!(id.node(), Entity::Report.node());
+                assert_eq!((i64::from(id.sequence()) - ms).rem_euclid(8), 1);
+                assert!((seconds[1] * 1000..(seconds[1] + 1) * 1000).contains(&id.timestamp_ms()));
+            }
+        }
+        // Entities that write to one table are the case that matters;
+        // there are several of them.
+        let in_content = Entity::ALL.iter().filter(|e| e.table() == "content");
+        assert!(in_content.count() > 10);
     }
 
     /// A profile's audience is UNA's or narrower, never wider, and nothing

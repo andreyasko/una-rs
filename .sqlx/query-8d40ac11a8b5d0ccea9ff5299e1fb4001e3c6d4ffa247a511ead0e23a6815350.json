@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reports (id, target_id, reporter_id, reason, note, created_at)\n                     SELECT $1, c.id, p.id, $4::text::report_reason, $5, to_timestamp($6::bigint)\n                     FROM content c, profiles p WHERE c.id = $2 AND p.id = $3\n                     ON CONFLICT DO NOTHING RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8d40ac11a8b5d0ccea9ff5299e1fb4001e3c6d4ffa247a511ead0e23a6815350"
+}

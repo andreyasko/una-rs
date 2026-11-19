@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.group_id AS a, m.profile_id AS b, '' AS \"says!\",\n                      (EXTRACT(EPOCH FROM m.updated_at) * 1000000)::bigint AS \"at!\"\n               FROM group_members m JOIN UNNEST($1::bigint[], $2::bigint[]) AS u (a, b)\n                 ON m.group_id = u.a AND m.profile_id = u.b\n               WHERE m.status = 'banned'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "a",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "group_members",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "b",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "group_members",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "says!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "3debfd8f0356547abfc9cf043c3ac6fc596d4e238629f6235efab19cff2ea5c0"
+}

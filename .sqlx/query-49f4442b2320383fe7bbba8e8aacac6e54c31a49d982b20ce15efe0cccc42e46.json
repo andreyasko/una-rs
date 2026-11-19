@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO comments (id, target_id, parent_id, depth, body, pinned_at)\n                     VALUES ($1, $2, $3, $4, $5, $6)\n                     ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body, pinned_at = EXCLUDED.pinned_at\n                         WHERE comments.edited_at IS NULL\n                           AND (comments.body, comments.pinned_at) IS DISTINCT FROM (EXCLUDED.body, EXCLUDED.pinned_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int2",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "49f4442b2320383fe7bbba8e8aacac6e54c31a49d982b20ce15efe0cccc42e46"
+}

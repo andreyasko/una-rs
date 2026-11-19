@@ -8,6 +8,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;
+use sqlx::postgres::PgListener;
 use una_kernel::{Manifest, Module, Registrar};
 use una_mail::SentEmail;
 use una_testkit::{Member, TestApp};
@@ -472,4 +473,134 @@ async fn one_from_a_profile_blocked_since_isnt_sent(pool: PgPool) {
     assert!(reply.status.is_success(), "{}", reply.body);
     hold_over(&app).await;
     assert!(inbox(&app, "ana").await.is_empty());
+}
+
+async fn notes(app: &TestApp, who: &Member) -> Vec<(String, String)> {
+    app.kernel.run_pending().await.unwrap();
+    let list = app.get("/api/v1/notifications", &who.auth).await.body;
+    list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                n["kind"].as_str().unwrap().to_owned(),
+                n["actor"]["handle"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// A block takes back what the blocker was told of the blocked's doing
+/// alone, in the app and by email, and what the blocked does later
+/// reaches it no more: comments, a mention. The blocked keeps what it was
+/// told of the blocker, and isn't told anything changed. A notification
+/// that gathered the blocked with others stays as it is, the table not
+/// knowing who the others were.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_block_takes_back_what_the_blocker_was_told_of_the_blocked(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let garden = post(&app, &ana, "Garden").await;
+    let pond = post(&app, &ana, "Pond").await;
+    follow(&app, &bob, &ana).await;
+    comment(&app, &bob, &garden).await;
+    follow(&app, &cyd, &ana).await;
+    follow(&app, &ana, &bob).await;
+    // Both like the pond: one notification, of two.
+    for who in [&cyd, &bob] {
+        let reply = app
+            .put(
+                &format!("/api/v1/content/{pond}/reaction"),
+                &who.auth,
+                json!({ "kind": "like" }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    }
+    assert_eq!(
+        notes(&app, &ana).await.len(),
+        3,
+        "the follows, bob's comment, the likes"
+    );
+    let bobs_before = notes(&app, &bob).await;
+    assert_eq!(
+        bobs_before,
+        [("graph.followed".to_owned(), "ana".to_owned())]
+    );
+
+    let mut hints = PgListener::connect_with(&pool).await.unwrap();
+    hints.listen("una_realtime").await.unwrap();
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", bob.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let left = notes(&app, &ana).await;
+    let mut kinds: Vec<&str> = left.iter().map(|(k, _)| k.as_str()).collect();
+    kinds.sort_unstable();
+    assert_eq!(kinds, ["graph.followed", "social.reacted"], "{left:?}");
+    let likes = app.get("/api/v1/notifications", &ana.auth).await.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "social.reacted")
+        .cloned()
+        .unwrap();
+    assert_eq!(likes["actors"], 2, "the gathered row stays whole: {likes}");
+    assert_eq!(notes(&app, &bob).await, bobs_before, "bob keeps his");
+
+    // Only ana hears her count changed.
+    let mut read_hints = Vec::new();
+    while let Ok(Ok(n)) =
+        tokio::time::timeout(std::time::Duration::from_millis(300), hints.recv()).await
+    {
+        let hint: serde_json::Value = serde_json::from_str(n.payload()).unwrap();
+        if hint["type"] == "notifications_read" {
+            read_hints.push(hint["profile"].as_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(read_hints, [ana.profile_id.to_string()]);
+
+    // Bob can't comment on ana's post any more, and mentioning her tells
+    // her nothing.
+    let refused = app
+        .post(
+            &format!("/api/v1/content/{garden}/comments"),
+            &bob.auth,
+            json!({ "body": "Still here" }),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
+    let mention = app
+        .post(
+            "/api/v1/posts",
+            &bob.auth,
+            json!({ "title": "Hi", "body_html": "<p>Hello @ana</p>" }),
+        )
+        .await;
+    assert_eq!(mention.status, StatusCode::CREATED, "{}", mention.body);
+    assert_eq!(notes(&app, &ana).await.len(), 2);
+
+    // By email: nothing of bob's doing alone reaches ana.
+    hold_over(&app).await;
+    let sent = inbox(&app, "ana").await;
+    assert!(
+        sent.iter().all(|e| !e.subject.starts_with("bob")),
+        "{sent:?}"
+    );
+    // The block's event delivered again takes nothing more.
+    sqlx::query("UPDATE outbox SET dispatched_at = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(notes(&app, &ana).await.len(), 2);
+    assert_eq!(notes(&app, &bob).await, bobs_before);
 }

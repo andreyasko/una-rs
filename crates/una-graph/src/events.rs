@@ -54,3 +54,14 @@ pub struct Blocked {
 impl DomainEvent for Blocked {
     const TYPE: &'static str = "graph.blocked";
 }
+
+/// A block was lifted: what it hid may be seen again.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Unblocked {
+    pub blocker_id: Id,
+    pub blocked_id: Id,
+}
+
+impl DomainEvent for Unblocked {
+    const TYPE: &'static str = "graph.unblocked";
+}

@@ -9891,7 +9891,7 @@
         "tags": [
           "social"
         ],
-        "summary": "Reports an item to moderators. Once per profile per item.",
+        "summary": "Reports an item to moderators. Once per profile per item. One the\nviewer can't see is `404`, but one it would see if it didn't block its\nauthor: a block doesn't stop its maker from reporting.",
         "operationId": "report",
         "parameters": [
           {
@@ -10189,7 +10189,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "The viewer's conversations, the one with the newest message first.\nHidden conversations and groups the viewer left aren't listed.",
+        "summary": "The viewer's conversations, the one with the newest message first.\nHidden conversations and groups the viewer left aren't listed. The last\nmessage is looked for among the newest 200, as `view::rows_for`\nexplains.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -10323,7 +10323,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`blocked`, `permission_denied`, or `contact_restricted`: someone named doesn't take a new conversation from the viewer (their `contactable_by`).",
+            "description": "`blocked`: the viewer blocks someone named; `permission_denied`; or `contact_restricted`: someone named doesn't take a new conversation from the viewer (their `contactable_by`), or blocks the viewer, which isn't said.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10699,7 +10699,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`not_conversation_owner`, `blocked`, or `contact_restricted`: someone named doesn't take messages from the viewer (their `contactable_by`).",
+            "description": "`not_conversation_owner`, `blocked`: the viewer blocks someone named, or `contact_restricted`: someone named doesn't take messages from the viewer (their `contactable_by`), or blocks the viewer, which isn't said.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10882,7 +10882,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "A conversation's messages, newest first: for its members, or staff\nwith `messages.moderate`.",
+        "summary": "A conversation's messages, newest first: for its members, or staff\nwith `messages.moderate`. In a group conversation a member isn't shown\nthe messages of profiles it blocks, and a reply to one shows no words\nof it; a direct conversation keeps its history across a block.",
         "operationId": "listMessages",
         "parameters": [
           {
@@ -11020,7 +11020,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`blocked`, or `permission_denied`.",
+            "description": "`blocked`: the conversation is direct and the viewer blocks the other; `contact_restricted`: it is direct and the other blocks the viewer, which isn't said; or `permission_denied`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11191,7 +11191,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "Tells the other members the viewer is typing. Sent at most every two\nseconds per member; more often is accepted and not passed on.",
+        "summary": "Tells the other members the viewer is typing, but those it blocks or is\nblocked by. Sent at most every two seconds per member; more often is\naccepted and not passed on.",
         "operationId": "typingInConversation",
         "parameters": [
           {
@@ -13068,7 +13068,7 @@
         "tags": [
           "events"
         ],
-        "summary": "Who answered an event, in the order they answered.",
+        "summary": "Who answered an event, in the order they answered. Those the acting\nprofile blocks or is blocked by are left out, but for staff.",
         "operationId": "listEventAttendees",
         "parameters": [
           {
@@ -15068,6 +15068,7 @@
           "groups"
         ],
         "summary": "Invites a person or organization. Any member may invite into an open\ngroup; where joining needs approval or an invitation, moderators and\nabove do. Inviting someone who asked to join, as a moderator, lets them in.",
+        "description": "Not across a block: `403 blocked` when the viewer blocks the profile,\n`404` when it blocks the viewer, as for a profile that isn't there.",
         "operationId": "inviteToGroup",
         "parameters": [
           {
@@ -15105,6 +15106,21 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`blocked`, `banned` or `permission_denied`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15117,7 +15133,7 @@
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
             },
-            "description": "Forbidden."
+            "description": "Not Found."
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -15263,7 +15279,7 @@
         "tags": [
           "groups"
         ],
-        "summary": "A group's members, newest first.",
+        "summary": "A group's members, newest first. Those the acting profile blocks or is\nblocked by are left out, but for the group's moderators and staff.",
         "operationId": "listGroupMembers",
         "parameters": [
           {
@@ -17400,6 +17416,83 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/me/blocks": {
+      "get": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Profiles the acting profile blocks, most recently blocked first, with\nwhen. Profiles that aren't active since are listed too, so they can be\nunblocked.",
+        "operationId": "listBlocks",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Connected"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
           }
         ]
       }
@@ -21398,7 +21491,7 @@
           "profiles"
         ],
         "summary": "A person or organization profile. Pending and suspended profiles are\nvisible only to their owner and staff.",
-        "description": "A profile that isn't `public` (`visible_to`) is answered in full to\nthose its audience reaches: signed-in members, followers, friends or\nonly its owner, and always its owner and staff who may edit any\nprofile. Anyone else, a viewer either profile blocks included, gets it\nwith `restricted: true` and without `about` and `cover`: enough to show\na private profile by name and picture, with a way to follow it or ask\nto be its friend. Its information, timeline and connections then answer\n`403 profile_restricted`.",
+        "description": "A profile that isn't `public` (`visible_to`) is answered in full to\nthose its audience reaches: signed-in members, followers, friends or\nonly its owner, and always its owner and staff who may edit any\nprofile. Anyone else gets it with `restricted: true` and without\n`about` and `cover`: enough to show a private profile by name and\npicture, with a way to follow it or ask to be its friend. Its\ninformation, timeline and connections then answer `403\nprofile_restricted`.\n\nAcross a block (the profile the viewer acts as and this one) the owner\nand staff who may edit any profile are answered as ever; anyone else\ngets the restricted copy, whatever its `visible_to`, whichever of the\ntwo blocks: the same a private profile gives.",
         "operationId": "getProfile",
         "parameters": [
           {
@@ -21774,7 +21867,8 @@
         "tags": [
           "graph"
         ],
-        "summary": "Blocks a profile: removes every relation between the two and prevents new ones.",
+        "summary": "Blocks a profile: removes every relation between the two (follows,\nfriendship, requests) and prevents new ones, and each stops seeing,\nreaching and being told of the other (`docs/api-shared.md`, \"Blocks\").\nBlocking again changes nothing.",
+        "description": "A block is the acting profile's; the account's other profiles aren't\nbound by it. Refused for the acting profile itself, the account's other\nprofiles (`422`) and moderators and admins (`403 staff_profile`), and\npast `graph.max_blocks` for the whole account (`409 block_limit`). A\nprofile that blocks the viewer may be blocked back.",
         "operationId": "block",
         "parameters": [
           {
@@ -21801,6 +21895,66 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "`staff_profile`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`block_limit`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`self` or `own_profile`: a profile of the viewer's own account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Unavailable"
           },
@@ -21821,6 +21975,7 @@
         "tags": [
           "graph"
         ],
+        "summary": "Lifts the acting profile's block. What it hid comes back; follows and\nfriendships it removed don't.",
         "operationId": "unblock",
         "parameters": [
           {
@@ -21869,7 +22024,7 @@
         "tags": [
           "graph"
         ],
-        "summary": "Counts for a profile, and the viewer's relation to it.",
+        "summary": "Counts for a profile, and the viewer's relation to it. Across a block\neither way the counts are 0, as for a profile the viewer can't see.",
         "description": "Following and asking to be a friend stay open whatever the profile's\n`visible_to` is: that is how a viewer comes to be in its audience.",
         "operationId": "getConnections",
         "parameters": [
@@ -22390,7 +22545,22 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`blocked`.",
+            "description": "`blocked`: the viewer blocks the profile.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "description": "No such profile, or one that blocks the viewer.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22473,7 +22643,7 @@
         "tags": [
           "graph"
         ],
-        "summary": "Profiles following this one, newest first.",
+        "summary": "Profiles following this one, newest first, but those the acting\nprofile blocks or is blocked by.",
         "description": "Only for viewers the profile's `visible_to` reaches.",
         "operationId": "listFollowers",
         "parameters": [
@@ -22567,7 +22737,7 @@
         "tags": [
           "graph"
         ],
-        "summary": "Profiles this one follows, newest first.",
+        "summary": "Profiles this one follows, newest first, but those the acting profile\nblocks or is blocked by.",
         "description": "Only for viewers the profile's `visible_to` reaches.",
         "operationId": "listFollowing",
         "parameters": [
@@ -22696,7 +22866,22 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`blocked`.",
+            "description": "`blocked`: the viewer blocks the profile.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "description": "No such profile, or one that blocks the viewer.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22779,7 +22964,7 @@
         "tags": [
           "graph"
         ],
-        "summary": "This profile's friends, newest friendship first.",
+        "summary": "This profile's friends, newest friendship first, but those the acting\nprofile blocks or is blocked by.",
         "description": "Only for viewers the profile's `visible_to` reaches.",
         "operationId": "listFriends",
         "parameters": [
@@ -33343,6 +33528,7 @@
           "already_voted",
           "anonymous_disabled",
           "banned",
+          "block_limit",
           "blocked",
           "category_not_empty",
           "comments_closed",
@@ -33431,6 +33617,7 @@
           "role_too_high",
           "slug_taken",
           "spam",
+          "staff_profile",
           "staff_role",
           "standard_field",
           "standard_field_list",

@@ -50,12 +50,11 @@ impl Cast {
 }
 
 /// Whom an audience reaches, of [`Cast::viewers`]. A block either way
-/// leaves a viewer out of everything but what is public.
+/// leaves a viewer out of every audience, the public one too: either one
+/// sees her profile restricted.
 fn reached(audience: &str) -> &'static [&'static str] {
     match audience {
-        "public" => &[
-            "guest", "member", "follower", "friend", "blocked", "blocker", "owner", "staff",
-        ],
+        "public" => &["guest", "member", "follower", "friend", "owner", "staff"],
         "members" => &["member", "follower", "friend", "owner", "staff"],
         "followers" => &["follower", "friend", "owner", "staff"],
         "friends" => &["friend", "owner", "staff"],
@@ -393,7 +392,8 @@ async fn embedded_copies_follow_a_change_of_audience(pool: PgPool) {
 
 /// A public profile costs no query more than before audiences were, and
 /// one that isn't costs a signed-in stranger exactly one: their ties.
-/// Guests, the owner and staff never need them read.
+/// Guests, the owner and staff never need them read, nor a viewer across
+/// a block, which is read with the profile.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn only_a_signed_in_viewer_of_a_closed_profile_pays_for_ties(pool: PgPool) {
     let app = app(&pool).await;
@@ -408,7 +408,11 @@ async fn only_a_signed_in_viewer_of_a_closed_profile_pays_for_ties(pool: PgPool)
     let ties = |statements: &[(String, i64)]| -> i64 {
         statements
             .iter()
-            .filter(|(sql, _)| sql.contains("FROM friendships") && sql.contains("FROM blocks"))
+            .filter(|(sql, _)| {
+                sql.contains("FROM friendships")
+                    && sql.contains("FROM blocks")
+                    && sql.contains("UNNEST")
+            })
             .map(|(_, calls)| calls)
             .sum()
     };
@@ -423,7 +427,11 @@ async fn only_a_signed_in_viewer_of_a_closed_profile_pays_for_ties(pool: PgPool)
             set(&app, &cast.ana, json!({ "visible_to": "friends" })).await;
             app.get(uri, &auth).await;
             let (_, closed) = app.statements(|| app.get(uri, &auth)).await;
-            let asked = i64::from(!matches!(who, "guest" | "owner" | "staff"));
+            // A block is read with the profile, and settles it.
+            let asked = i64::from(!matches!(
+                who,
+                "guest" | "owner" | "staff" | "blocked" | "blocker"
+            ));
             assert_eq!(ties(&closed), asked, "friends, {who}, {uri}: {closed:#?}");
             // A refused viewer's list ends there, so it may cost less.
             let closed: i64 = closed.iter().map(|(_, calls)| calls).sum();

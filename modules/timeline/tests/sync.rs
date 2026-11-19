@@ -1315,3 +1315,52 @@ async fn a_change_many_sockets_hold_is_answered_in_one_batch(pool: PgPool) {
     );
     assert_eq!(calls("FROM reactions r WHERE r.profile_id = ANY"), batches);
 }
+
+/// A block takes what the sockets of both hold of the other at once,
+/// without either client asking: a held activity comes back gone. Clients
+/// of anyone else are told nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_block_takes_held_activities_from_open_sockets(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    say(&app, &ana, "Hello").await;
+    let shown = app.get("/api/v1/feeds/public", &bob.auth).await.body["items"][0].clone();
+    let shutdown = CancellationToken::new();
+    let mut tasks = app.kernel.spawn(Roles { worker: true }, shutdown.clone());
+    let address = serve(&app).await;
+    let (mut bobs, first) = hello(address, &bob, json!([hold(&shown)])).await;
+    assert_eq!(first["changes"], json!([]), "{first}");
+    let (mut cyds, _) = hello(address, &cyd, json!([hold(&shown)])).await;
+
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", bob.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let gone = loop {
+        let frame = next_sync_frame(&mut bobs).await;
+        if frame["changes"].as_array().is_some_and(|c| !c.is_empty()) {
+            break frame["changes"].clone();
+        }
+    };
+    assert_eq!(
+        gone,
+        json!([{ "type": "activity", "id": shown["id"], "version": null, "data": null, "gone": true }])
+    );
+    // Cyd's copy is as it was: no frame comes for it.
+    let quiet = tokio::time::timeout(Duration::from_millis(800), next_sync_frame(&mut cyds)).await;
+    assert!(
+        quiet.is_err() || quiet.unwrap()["changes"] == json!([]),
+        "cyd is told nothing"
+    );
+
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+}

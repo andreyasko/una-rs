@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p AS \"id!: Id\" FROM unnest($1::bigint[]) AS p\n           WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = p AND b.blocked_id = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5147829290edb97aa1ae008710e55e0126029d36807e24d6716c7888a237bac6"
+}

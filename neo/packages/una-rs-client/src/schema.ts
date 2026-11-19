@@ -1686,7 +1686,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reports an item to moderators. Once per profile per item. */
+        /**
+         * Reports an item to moderators. Once per profile per item. One the
+         *     viewer can't see is `404`, but one it would see if it didn't block its
+         *     author: a block doesn't stop its maker from reporting.
+         */
         post: operations["report"];
         delete?: never;
         options?: never;
@@ -1754,7 +1758,9 @@ export interface paths {
         };
         /**
          * The viewer's conversations, the one with the newest message first.
-         *     Hidden conversations and groups the viewer left aren't listed.
+         *     Hidden conversations and groups the viewer left aren't listed. The last
+         *     message is looked for among the newest 200, as `view::rows_for`
+         *     explains.
          */
         get: operations["listConversations"];
         put?: never;
@@ -1849,7 +1855,9 @@ export interface paths {
         };
         /**
          * A conversation's messages, newest first: for its members, or staff
-         *     with `messages.moderate`.
+         *     with `messages.moderate`. In a group conversation a member isn't shown
+         *     the messages of profiles it blocks, and a reply to one shows no words
+         *     of it; a direct conversation keeps its history across a block.
          */
         get: operations["listMessages"];
         put?: never;
@@ -1895,8 +1903,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Tells the other members the viewer is typing. Sent at most every two
-         *     seconds per member; more often is accepted and not passed on.
+         * Tells the other members the viewer is typing, but those it blocks or is
+         *     blocked by. Sent at most every two seconds per member; more often is
+         *     accepted and not passed on.
          */
         post: operations["typingInConversation"];
         delete?: never;
@@ -2175,7 +2184,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who answered an event, in the order they answered. */
+        /**
+         * Who answered an event, in the order they answered. Those the acting
+         *     profile blocks or is blocked by are left out, but for staff.
+         */
         get: operations["listEventAttendees"];
         put?: never;
         post?: never;
@@ -2484,6 +2496,8 @@ export interface paths {
          * Invites a person or organization. Any member may invite into an open
          *     group; where joining needs approval or an invitation, moderators and
          *     above do. Inviting someone who asked to join, as a moderator, lets them in.
+         * @description Not across a block: `403 blocked` when the viewer blocks the profile,
+         *     `404` when it blocks the viewer, as for a profile that isn't there.
          */
         post: operations["inviteToGroup"];
         delete?: never;
@@ -2532,7 +2546,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A group's members, newest first. */
+        /**
+         * A group's members, newest first. Those the acting profile blocks or is
+         *     blocked by are left out, but for the group's moderators and staff.
+         */
         get: operations["listGroupMembers"];
         put?: never;
         post?: never;
@@ -2992,6 +3009,27 @@ export interface paths {
         get?: never;
         /** Switches the profile this session acts as. Each session has its own. */
         put: operations["setActiveProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Profiles the acting profile blocks, most recently blocked first, with
+         *     when. Profiles that aren't active since are listed too, so they can be
+         *     unblocked.
+         */
+        get: operations["listBlocks"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3803,11 +3841,16 @@ export interface paths {
          * @description A profile that isn't `public` (`visible_to`) is answered in full to
          *     those its audience reaches: signed-in members, followers, friends or
          *     only its owner, and always its owner and staff who may edit any
-         *     profile. Anyone else, a viewer either profile blocks included, gets it
-         *     with `restricted: true` and without `about` and `cover`: enough to show
-         *     a private profile by name and picture, with a way to follow it or ask
-         *     to be its friend. Its information, timeline and connections then answer
-         *     `403 profile_restricted`.
+         *     profile. Anyone else gets it with `restricted: true` and without
+         *     `about` and `cover`: enough to show a private profile by name and
+         *     picture, with a way to follow it or ask to be its friend. Its
+         *     information, timeline and connections then answer `403
+         *     profile_restricted`.
+         *
+         *     Across a block (the profile the viewer acts as and this one) the owner
+         *     and staff who may edit any profile are answered as ever; anyone else
+         *     gets the restricted copy, whatever its `visible_to`, whichever of the
+         *     two blocks: the same a private profile gives.
          */
         get: operations["getProfile"];
         put?: never;
@@ -3846,8 +3889,22 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Blocks a profile: removes every relation between the two and prevents new ones. */
+        /**
+         * Blocks a profile: removes every relation between the two (follows,
+         *     friendship, requests) and prevents new ones, and each stops seeing,
+         *     reaching and being told of the other (`docs/api-shared.md`, "Blocks").
+         *     Blocking again changes nothing.
+         * @description A block is the acting profile's; the account's other profiles aren't
+         *     bound by it. Refused for the acting profile itself, the account's other
+         *     profiles (`422`) and moderators and admins (`403 staff_profile`), and
+         *     past `graph.max_blocks` for the whole account (`409 block_limit`). A
+         *     profile that blocks the viewer may be blocked back.
+         */
         post: operations["block"];
+        /**
+         * Lifts the acting profile's block. What it hid comes back; follows and
+         *     friendships it removed don't.
+         */
         delete: operations["unblock"];
         options?: never;
         head?: never;
@@ -3862,7 +3919,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Counts for a profile, and the viewer's relation to it.
+         * Counts for a profile, and the viewer's relation to it. Across a block
+         *     either way the counts are 0, as for a profile the viewer can't see.
          * @description Following and asking to be a friend stay open whatever the profile's
          *     `visible_to` is: that is how a viewer comes to be in its audience.
          */
@@ -3957,7 +4015,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Profiles following this one, newest first.
+         * Profiles following this one, newest first, but those the acting
+         *     profile blocks or is blocked by.
          * @description Only for viewers the profile's `visible_to` reaches.
          */
         get: operations["listFollowers"];
@@ -3977,7 +4036,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Profiles this one follows, newest first.
+         * Profiles this one follows, newest first, but those the acting profile
+         *     blocks or is blocked by.
          * @description Only for viewers the profile's `visible_to` reaches.
          */
         get: operations["listFollowing"];
@@ -4018,7 +4078,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * This profile's friends, newest friendship first.
+         * This profile's friends, newest friendship first, but those the acting
+         *     profile blocks or is blocked by.
          * @description Only for viewers the profile's `visible_to` reaches.
          */
         get: operations["listFriends"];
@@ -7485,7 +7546,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -16255,7 +16316,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `blocked`, `permission_denied`, or `contact_restricted`: someone named doesn't take a new conversation from the viewer (their `contactable_by`). */
+            /** @description `blocked`: the viewer blocks someone named; `permission_denied`; or `contact_restricted`: someone named doesn't take a new conversation from the viewer (their `contactable_by`), or blocks the viewer, which isn't said. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -16474,7 +16535,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `not_conversation_owner`, `blocked`, or `contact_restricted`: someone named doesn't take messages from the viewer (their `contactable_by`). */
+            /** @description `not_conversation_owner`, `blocked`: the viewer blocks someone named, or `contact_restricted`: someone named doesn't take messages from the viewer (their `contactable_by`), or blocks the viewer, which isn't said. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -16656,7 +16717,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `blocked`, or `permission_denied`. */
+            /** @description `blocked`: the conversation is direct and the viewer blocks the other; `contact_restricted`: it is direct and the other blocks the viewer, which isn't said; or `permission_denied`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -18906,8 +18967,18 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `blocked`, `banned` or `permission_denied`. */
             403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
@@ -20194,6 +20265,46 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listBlocks: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Connected"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -22731,6 +22842,46 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `staff_profile`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `block_limit`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `self` or `own_profile`: a profile of the viewer's own account. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -23081,8 +23232,18 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `blocked`. */
+            /** @description `blocked`: the viewer blocks the profile. */
             403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such profile, or one that blocks the viewer. */
+            404: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
@@ -23247,8 +23408,18 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `blocked`. */
+            /** @description `blocked`: the viewer blocks the profile. */
             403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such profile, or one that blocks the viewer. */
+            404: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;

@@ -195,6 +195,14 @@ async fn session(state: AppState, mut viewer: Viewer, mut seat: Seat, mut socket
                     }
                     Some(text)
                 }
+                Some(Signal::Recheck) => {
+                    if stream.is_some() {
+                        due.lists = true;
+                        due.all_holds = true;
+                        due.mark();
+                    }
+                    None
+                }
                 None => break,
             },
             () = changed.notify.notified() => {

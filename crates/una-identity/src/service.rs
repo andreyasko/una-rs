@@ -91,6 +91,15 @@ impl Profile {
         }
         self
     }
+
+    /// The copy a profile across a block is shown to the one blocking it:
+    /// withheld as a private profile is, whatever its `visible_to`.
+    pub fn closed(mut self) -> Self {
+        self.about.clear();
+        self.cover = None;
+        self.restricted = true;
+        self
+    }
 }
 
 pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
@@ -126,19 +135,115 @@ pub async fn load_profile(db: &Db, id: Id) -> Result<Option<Profile>> {
     .await?)
 }
 
-pub(crate) async fn load_profile_by_handle(db: &Db, handle: &str) -> Result<Option<Profile>> {
+/// How the acting profile and another one block each other.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Blocking {
+    /// The acting profile blocks the other.
+    pub blocks: bool,
+    /// The other blocks the acting profile. Nothing a client gets says it.
+    pub blocked_by: bool,
+}
+
+impl Blocking {
+    pub fn either(self) -> bool {
+        self.blocks || self.blocked_by
+    }
+}
+
+struct FacingRow {
+    id: Id,
+    account_id: Id,
+    kind: ProfileKind,
+    handle: Option<String>,
+    display_name: String,
+    about: String,
+    status: ProfileStatus,
+    avatar: Option<ImagePath>,
+    cover: Option<ImagePath>,
+    created_at: DateTime<Utc>,
+    featured: bool,
+    visible_to: FieldAudience,
+    contactable_by: FieldAudience,
+    blocks: bool,
+    blocked_by: bool,
+}
+
+impl FacingRow {
+    fn split(self) -> (Profile, Blocking) {
+        (
+            Profile {
+                id: self.id,
+                account_id: self.account_id,
+                kind: self.kind,
+                handle: self.handle,
+                display_name: self.display_name,
+                about: self.about,
+                status: self.status,
+                avatar: self.avatar,
+                cover: self.cover,
+                created_at: self.created_at,
+                featured: self.featured,
+                visible_to: self.visible_to,
+                restricted: false,
+                contactable_by: self.contactable_by,
+            },
+            Blocking {
+                blocks: self.blocks,
+                blocked_by: self.blocked_by,
+            },
+        )
+    }
+}
+
+/// [`load_profile`], with how `acting` and the profile block each other,
+/// in the same one query. No block is read for a guest (`None`).
+pub async fn load_profile_facing(
+    db: &Db,
+    id: Id,
+    acting: Option<Id>,
+) -> Result<Option<(Profile, Blocking)>> {
     Ok(sqlx::query_as!(
-        Profile,
+        FacingRow,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
-                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
-                  visible_to AS "visible_to: FieldAudience", false AS "restricted!",
-                  contactable_by AS "contactable_by: FieldAudience"
-           FROM profiles WHERE handle = ($1::text)::citext"#,
-        handle,
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at,
+                  featured_at IS NOT NULL AS "featured!",
+                  visible_to AS "visible_to: FieldAudience",
+                  contactable_by AS "contactable_by: FieldAudience",
+                  EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = p.id) AS "blocks!",
+                  EXISTS (SELECT 1 FROM blocks WHERE blocker_id = p.id AND blocked_id = $2) AS "blocked_by!"
+           FROM profiles p WHERE id = $1"#,
+        id.get(),
+        acting.map(Id::get),
     )
     .fetch_optional(db.ro())
-    .await?)
+    .await?
+    .map(FacingRow::split))
+}
+
+/// [`load_profile_facing`] by handle.
+pub(crate) async fn load_profile_by_handle_facing(
+    db: &Db,
+    handle: &str,
+    acting: Option<Id>,
+) -> Result<Option<(Profile, Blocking)>> {
+    Ok(sqlx::query_as!(
+        FacingRow,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                  handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
+                  avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at,
+                  featured_at IS NOT NULL AS "featured!",
+                  visible_to AS "visible_to: FieldAudience",
+                  contactable_by AS "contactable_by: FieldAudience",
+                  EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = p.id) AS "blocks!",
+                  EXISTS (SELECT 1 FROM blocks WHERE blocker_id = p.id AND blocked_id = $2) AS "blocked_by!"
+           FROM profiles p WHERE handle = ($1::text)::citext"#,
+        handle,
+        acting.map(Id::get),
+    )
+    .fetch_optional(db.ro())
+    .await?
+    .map(FacingRow::split))
 }
 
 #[derive(Debug)]

@@ -413,3 +413,142 @@ async fn views_tags_and_featuring(pool: PgPool) {
         true
     );
 }
+
+/// Across a block neither may comment on, reply to, react to, vote on or
+/// favorite the other's items, nor list their comments or see their
+/// reactions; both are answered as for an item that isn't there. The one
+/// who blocks may still report what the other wrote, which the other may
+/// not do back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn across_a_block_items_are_out_of_reach_but_reportable_by_the_blocker(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let anas = item(&app, &ana, Audience::Public).await;
+    let bobs = item(&app, &bob, Audience::Public).await;
+    let cyds = item(&app, &cyd, Audience::Public).await;
+    // Both comment and react on cyd's item, and bob on ana's.
+    let comment = |on: Id, who: &Member, body: &str| {
+        let (app, auth, body) = (&app, who.auth.clone(), body.to_owned());
+        async move {
+            let reply = app
+                .post(
+                    &format!("/api/v1/content/{on}/comments"),
+                    &auth,
+                    json!({ "body": body }),
+                )
+                .await;
+            assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+            reply.body["id"].as_str().unwrap().to_owned()
+        }
+    };
+    let bobs_comment = comment(cyds, &bob, "Bob here").await;
+    comment(cyds, &ana, "Ana here").await;
+    let on_anas = comment(anas, &bob, "Hi ana").await;
+    for who in [&ana, &bob] {
+        let reply = app
+            .put(
+                &format!("/api/v1/content/{cyds}/reaction"),
+                &who.auth,
+                json!({ "kind": "like" }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    }
+
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", bob.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+
+    for (who, theirs) in [(&ana, bobs), (&bob, anas)] {
+        let at = |rest: &str| format!("/api/v1/content/{theirs}{rest}");
+        let tries = [
+            app.post(&at("/comments"), &who.auth, json!({ "body": "x" }))
+                .await,
+            app.put(&at("/reaction"), &who.auth, json!({ "kind": "like" }))
+                .await,
+            app.put(&at("/vote"), &who.auth, json!({ "value": 1 }))
+                .await,
+            app.put(&at("/favorite"), &who.auth, json!({})).await,
+            app.get(&at("/comments"), &who.auth).await,
+            app.get(&at("/reactions"), &who.auth).await,
+        ];
+        for reply in tries {
+            assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+        }
+    }
+    // Bob can't answer ana's comment under cyd's item; ana doesn't see his.
+    let anas_comment = app
+        .get(&format!("/api/v1/content/{cyds}/comments"), &ana.auth)
+        .await;
+    let bodies: Vec<&str> = anas_comment.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["body"].as_str().unwrap_or_default())
+        .collect();
+    assert!(!bodies.iter().any(|b| b.contains("Bob")), "{bodies:?}");
+    let reply_to_bob = app
+        .post(
+            &format!("/api/v1/content/{cyds}/comments"),
+            &ana.auth,
+            json!({ "body": "x", "parent_id": bobs_comment }),
+        )
+        .await;
+    assert_eq!(
+        reply_to_bob.status,
+        StatusCode::NOT_FOUND,
+        "{}",
+        reply_to_bob.body
+    );
+    // Who reacted to cyd's item: each sees itself, not the other.
+    for (who, other) in [(&ana, &bob), (&bob, &ana)] {
+        let people = app
+            .get(&format!("/api/v1/content/{cyds}/reactions"), &who.auth)
+            .await
+            .body;
+        let shown = people.to_string();
+        assert!(!shown.contains(&other.profile_id.to_string()), "{shown}");
+    }
+    let everyone = app
+        .get(&format!("/api/v1/content/{cyds}/reactions"), &cyd.auth)
+        .await;
+    assert_eq!(everyone.body["items"].as_array().unwrap().len(), 2);
+
+    // Ana reports bob's item and his comment on hers; bob can't report hers.
+    for target in [bobs.to_string(), on_anas] {
+        let reported = app
+            .post(
+                &format!("/api/v1/content/{target}/report"),
+                &ana.auth,
+                json!({ "reason": "abuse" }),
+            )
+            .await;
+        assert_eq!(reported.status, StatusCode::ACCEPTED, "{}", reported.body);
+    }
+    let back = app
+        .post(
+            &format!("/api/v1/content/{anas}/report"),
+            &bob.auth,
+            json!({ "reason": "abuse" }),
+        )
+        .await;
+    assert_eq!(back.status, StatusCode::NOT_FOUND, "{}", back.body);
+    // A third profile's view of everything is untouched.
+    for theirs in [anas, bobs] {
+        assert_eq!(
+            app.get(&format!("/api/v1/content/{theirs}/comments"), &cyd.auth)
+                .await
+                .status,
+            StatusCode::OK
+        );
+    }
+}

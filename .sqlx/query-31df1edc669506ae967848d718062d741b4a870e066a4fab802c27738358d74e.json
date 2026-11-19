@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM group_members\n         WHERE status = 'invited'\n           AND ((profile_id = $1 AND invited_by = $2) OR (profile_id = $2 AND invited_by = $1))\n           AND EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1 AND blocked_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "31df1edc669506ae967848d718062d741b4a870e066a4fab802c27738358d74e"
+}

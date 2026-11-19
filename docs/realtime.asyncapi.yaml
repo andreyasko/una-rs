@@ -440,8 +440,8 @@ components:
         $ref: '#/components/schemas/NotificationFrame'
     notificationsRead:
       name: notifications_read
-      title: Notifications were marked read
-      description: Sent by `notify` to the profile that marked them, on every connection it has.
+      title: Notifications were marked read, or removed
+      description: Sent by `notify` to the profile that marked them, on every connection it has; and to a profile whose notifications of another's doing were removed because one of the two blocked the other, which reloads `GET /notifications`.
       payload:
         $ref: '#/components/schemas/NotificationsReadFrame'
     feedNew:

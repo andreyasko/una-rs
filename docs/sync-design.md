@@ -123,7 +123,11 @@ badges, more, reset}`:
   version differs, rendered, and **tombstones** (`gone`) for ones the
   viewer may no longer see: deleted, hidden, blocked either way, a group
   gone private. Who may see what is the feeds' rule, mutes aside.
-  Tombstones are what make a local copy safe to keep.
+  Tombstones are what make a local copy safe to keep. A change to who
+  may see what that no held item's row records, a block, has every open
+  connection of both profiles check all it holds and its lists at once
+  (`una_realtime::recheck`), as on `hello`; a client that polls checks
+  its holds on every round anyway.
 - **Lists the viewer owns, since the cursor.** Notifications are read by
   database snapshot: rows remember the transaction that last wrote them
   (`xact`), the cursor holds the snapshot the last round read with, and

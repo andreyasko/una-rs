@@ -15,7 +15,7 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::conversations::{Membership, blocked_any, members, membership, touch};
+use crate::conversations::{Membership, block_refusal, members, membership, touch};
 use crate::events::MessageSent;
 use crate::view::{self, ConversationKind, Message, MessageRow};
 use crate::{MessagesSettings, kinds, permissions};
@@ -175,12 +175,18 @@ pub(crate) async fn insert(
     )
     .execute(&mut *conn)
     .await?;
+    // A member who blocks the author (in a group; a direct conversation
+    // takes nothing across a block) doesn't see the message: its row is
+    // left as it was, so the conversation isn't moved up its list (nor
+    // brought back, were it hidden), and it isn't told.
     let told = sqlx::query!(
         r#"UPDATE conversation_members SET
                last_message_at = $3, hidden_at = NULL,
                last_other_message_id = CASE WHEN profile_id = $4 THEN last_other_message_id ELSE $2 END,
                last_read_message_id = CASE WHEN profile_id = $4 THEN $2 ELSE last_read_message_id END
            WHERE conversation_id = $1 AND left_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM blocks b
+                             WHERE b.blocker_id = conversation_members.profile_id AND b.blocked_id = $4)
            RETURNING profile_id AS "profile_id: Id", muted"#,
         conversation.get(),
         id.get(),
@@ -213,8 +219,11 @@ pub(crate) async fn insert(
     Ok(id)
 }
 
-/// 403 `blocked` when the conversation is direct and its two block each
-/// other.
+/// When the conversation is direct and its two block each other: `403
+/// blocked` to the one who blocks, `403 contact_restricted` to the one
+/// blocked (see [`crate::conversations::block_refusal`]). A group
+/// conversation takes messages across a block; the one blocking doesn't
+/// see them.
 async fn check_blocks(
     conn: &mut PgConnection,
     member: &Membership,
@@ -229,17 +238,19 @@ async fn check_blocks(
         .into_iter()
         .filter(|p| *p != me)
         .collect();
-    if blocked_any(conn, me, &others).await? {
-        return Err(Error::forbidden("blocked"));
+    match block_refusal(conn, me, &others).await? {
+        Some(refused) => Err(refused),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(Id);
 
 /// A conversation's messages, newest first: for its members, or staff
-/// with `messages.moderate`.
+/// with `messages.moderate`. In a group conversation a member isn't shown
+/// the messages of profiles it blocks, and a reply to one shows no words
+/// of it; a direct conversation keeps its history across a block.
 #[utoipa::path(
     get, path = "/conversations/{id}/messages", tag = "messages", operation_id = "listMessages",
     params(("id" = Id, Path), PageRequest),
@@ -253,8 +264,13 @@ async fn list_messages(
 ) -> ApiResult<Json<Page<Message>>> {
     let me = viewer.require_profile()?;
     let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
-    let owner = match membership(&mut conn, id, me, false).await {
-        Ok(member) => member.owns_group(),
+    // In a group conversation, a member doesn't see what the profiles it
+    // blocks write, nor the words of what they replied to.
+    let (owner, hiding) = match membership(&mut conn, id, me, false).await {
+        Ok(member) => (
+            member.owns_group(),
+            (member.kind == ConversationKind::Group).then_some(me),
+        ),
         Err(Error::NotFound { .. })
             if state
                 .ext::<Acl>()
@@ -270,7 +286,7 @@ async fn list_messages(
             if !exists {
                 return Err(Error::not_found("conversation").into());
             }
-            false
+            (false, None)
         }
         Err(e) => return Err(e.into()),
     };
@@ -281,14 +297,18 @@ async fn list_messages(
                   m.body_html, m.body_text, m.created_at, m.edited_at, m.deleted_at IS NOT NULL AS "deleted!",
                   r.id AS "reply_id?: Id", r.author_id AS "reply_author_id?: Id", r.body_text AS "reply_text?",
                   r.deleted_at IS NOT NULL AS "reply_deleted?",
+                  EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = r.author_id)
+                      AS "reply_hidden!",
                   ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)
                       AS "media_ids!"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
            WHERE m.conversation_id = $1 AND ($2::bigint IS NULL OR m.id < $2)
+             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = m.author_id)
            ORDER BY m.id DESC LIMIT $3"#,
         id.get(),
         after.as_ref().map(|c| c.0.get()),
         request.fetch_limit(),
+        hiding.map(Id::get),
     )
     .fetch_all(&mut *conn)
     .await
@@ -327,7 +347,7 @@ pub struct NewMessage {
     params(("id" = Id, Path)), request_body = NewMessage,
     responses(
         (status = 201, body = Message),
-        (status = 403, description = "`blocked`, or `permission_denied`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`blocked`: the conversation is direct and the viewer blocks the other; `contact_restricted`: it is direct and the other blocks the viewer, which isn't said; or `permission_denied`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`empty`, `too_long`, `too_many` uploads, `unknown_media` or `unknown_message`.", body = Problem, content_type = "application/problem+json"),
         (status = 429, body = Problem, content_type = "application/problem+json"),
@@ -359,6 +379,7 @@ async fn send_message(
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     // Locked, so a member leaving meanwhile isn't written to.
     let member = membership(&mut tx, id, me, true).await?;
+    check_blocks(&mut tx, &member, id, me).await?;
     let message_id = insert(&mut tx, &state, &viewer, id, message, input.reply_to_id).await?;
     tx.commit().await.map_err(Error::from)?;
     let message = view::load_message(&state, me, member.owns_group(), message_id).await?;
@@ -399,6 +420,27 @@ async fn find(
             e => e,
         })?;
     Ok((row.author_id, row.deleted, row.conversation_id, member))
+}
+
+/// Those of `profiles` that don't block `author`: who is told of a change
+/// to its message. One who blocks it doesn't see the message.
+async fn not_blocking(
+    conn: &mut PgConnection,
+    profiles: &[Id],
+    author: Option<Id>,
+) -> Result<Vec<Id>> {
+    let Some(author) = author else {
+        return Ok(profiles.to_vec());
+    };
+    let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
+    Ok(sqlx::query_scalar!(
+        r#"SELECT p AS "id!: Id" FROM unnest($1::bigint[]) AS p
+           WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = p AND b.blocked_id = $2)"#,
+        &ids,
+        author.get(),
+    )
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Whether the message is its conversation's newest.
@@ -457,6 +499,7 @@ async fn edit_message(
     } else {
         members(&mut tx, conversation).await?
     };
+    let everyone = not_blocking(&mut tx, &everyone, author).await?;
     una_realtime::publish_many(
         &mut tx,
         &everyone,
@@ -512,6 +555,7 @@ async fn delete_message(
     una_media::release(&mut tx, &media).await?;
     // Unread counts and the last message may both have changed.
     let everyone = touch(&mut tx, conversation).await?;
+    let everyone = not_blocking(&mut tx, &everyone, author).await?;
     una_realtime::publish_many(
         &mut tx,
         &everyone,

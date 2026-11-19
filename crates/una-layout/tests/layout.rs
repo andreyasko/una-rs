@@ -2164,11 +2164,18 @@ async fn a_private_profiles_page_is_its_card_alone(pool: PgPool) {
         ("staff", &staff.auth, true),
     ];
 
-    // Open to everyone: the whole page, for everyone.
+    // Open to everyone: the whole page, for everyone but one ana blocks,
+    // to whom it is a private profile's: its card alone, restricted.
     set("public").await;
     for (who, auth, _) in viewers {
         let page = resolve(&app, auth, &path).await;
         assert_eq!(page.status, StatusCode::OK, "{who}: {}", page.body);
+        if who == "blocked" {
+            assert_eq!(blocks(&page.body), ["main/identity.profile"], "{who}");
+            let card = block(&page.body, "identity.profile");
+            assert_eq!(card["data"]["restricted"], true, "{who}: {card}");
+            continue;
+        }
         assert_eq!(blocks(&page.body), everything, "{who}");
         let card = block(&page.body, "identity.profile");
         assert_eq!(card["data"]["restricted"], false, "{who}");

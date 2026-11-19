@@ -286,7 +286,8 @@ pub struct Member {
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(DateTime<Utc>, Id);
 
-/// A group's members, newest first.
+/// A group's members, newest first. Those the acting profile blocks or is
+/// blocked by are left out, but for the group's moderators and staff.
 #[utoipa::path(get, path = "/groups/{id}/members", tag = "groups", operation_id = "listGroupMembers", security((), ("session" = []), ("bearer" = [])), params(("id" = Id, Path), MembersQuery), responses((status = 200, body = Page<Member>)))]
 async fn list_members(
     State(state): State<AppState>,
@@ -309,16 +310,22 @@ async fn list_members(
         limit: query.limit,
     };
     let after: Option<Cursor> = request.after()?;
+    // Moderators list everyone, as they must to moderate; anyone else
+    // doesn't see those the acting profile blocks or is blocked by.
+    let unseen = looker.profile.filter(|_| !moderator);
     let rows = sqlx::query!(
         r#"SELECT profile_id AS "profile_id: Id", role AS "role: Role", status AS "status: Status", updated_at
-           FROM group_members
+           FROM group_members m
            WHERE group_id = $1 AND status = $2 AND ($3::timestamptz IS NULL OR (updated_at, profile_id) < ($3, $4))
+             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $6 AND b.blocked_id = m.profile_id)
+                                                    OR (b.blocker_id = m.profile_id AND b.blocked_id = $6))
            ORDER BY updated_at DESC, profile_id DESC LIMIT $5"#,
         id.get(),
         status as Status,
         after.as_ref().map(|c| c.0),
         after.as_ref().map_or(i64::MAX, |c| c.1.get()),
         request.fetch_limit(),
+        unseen.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await
@@ -582,7 +589,10 @@ pub struct InviteRequest {
 /// Invites a person or organization. Any member may invite into an open
 /// group; where joining needs approval or an invitation, moderators and
 /// above do. Inviting someone who asked to join, as a moderator, lets them in.
-#[utoipa::path(post, path = "/groups/{id}/invitations", tag = "groups", operation_id = "inviteToGroup", params(("id" = Id, Path)), request_body = InviteRequest, responses((status = 204), (status = 403, body = Problem, content_type = "application/problem+json")))]
+///
+/// Not across a block: `403 blocked` when the viewer blocks the profile,
+/// `404` when it blocks the viewer, as for a profile that isn't there.
+#[utoipa::path(post, path = "/groups/{id}/invitations", tag = "groups", operation_id = "inviteToGroup", params(("id" = Id, Path)), request_body = InviteRequest, responses((status = 204), (status = 403, description = "`blocked`, `banned` or `permission_denied`.", body = Problem, content_type = "application/problem+json"), (status = 404, body = Problem, content_type = "application/problem+json")))]
 async fn invite(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -598,6 +608,11 @@ async fn invite(
     // A member's invitation would let someone past the approval.
     if group.join_policy != JoinPolicy::Open && !role.at_least(Role::Moderator) {
         return Err(Error::forbidden("permission_denied").into());
+    }
+    if let Some(refused) =
+        una_graph::refusal(una_graph::block_between(&mut tx, actor, invitee.id).await?)
+    {
+        return Err(refused.into());
     }
     match locked_membership(&mut tx, id, invitee.id, Lock::Update).await? {
         Some(m) if m.status == Status::Banned => return Err(Error::forbidden("banned").into()),

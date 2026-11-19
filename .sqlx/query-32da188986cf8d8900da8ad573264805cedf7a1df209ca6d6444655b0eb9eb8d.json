@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\",\n                  visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                  contactable_by AS \"contactable_by: FieldAudience\"\n           FROM profiles WHERE handle = ($1::text)::citext",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at,\n                  featured_at IS NOT NULL AS \"featured!\",\n                  visible_to AS \"visible_to: FieldAudience\",\n                  contactable_by AS \"contactable_by: FieldAudience\",\n                  EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = p.id) AS \"blocks!\",\n                  EXISTS (SELECT 1 FROM blocks WHERE blocker_id = p.id AND blocked_id = $2) AS \"blocked_by!\"\n           FROM profiles p WHERE handle = ($1::text)::citext",
   "describe": {
     "columns": [
       {
@@ -164,12 +164,6 @@
       },
       {
         "ordinal": 12,
-        "name": "restricted!",
-        "type_info": "Bool",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 13,
         "name": "contactable_by: FieldAudience",
         "type_info": {
           "Custom": {
@@ -192,11 +186,24 @@
             "name": "contactable_by"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "blocks!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "blocked_by!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
@@ -212,9 +219,10 @@
       false,
       null,
       false,
+      false,
       null,
-      false
+      null
     ]
   },
-  "hash": "1cbaf1f30e5b53efd7c780ff9b1fc705d22667ff0093a35b6e24a37860745574"
+  "hash": "32da188986cf8d8900da8ad573264805cedf7a1df209ca6d6444655b0eb9eb8d"
 }

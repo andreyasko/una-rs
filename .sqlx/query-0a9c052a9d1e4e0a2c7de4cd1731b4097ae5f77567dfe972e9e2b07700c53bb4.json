@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications\n         WHERE recipient_id = $1 AND actor_id = $2 AND actors = 1 AND channels & 1 <> 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a9c052a9d1e4e0a2c7de4cd1731b4097ae5f77567dfe972e9e2b07700c53bb4"
+}

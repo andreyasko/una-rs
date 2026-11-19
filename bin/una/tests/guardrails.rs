@@ -263,6 +263,13 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listBlocks",
+        viewer: As::Bob,
+        path: |_| "/api/v1/me/blocks".into(),
+        warm: 1,
+        cold: 3,
+    },
+    Budget {
         operation: "listFavorites",
         viewer: As::Bob,
         path: |_| "/api/v1/me/favorites".into(),
@@ -686,6 +693,21 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             app,
             app.post(&path, &x.auth, json!({})).await,
             "friend request",
+        )
+        .await;
+    }
+
+    // Profiles bob blocks, none of whom he is tied to.
+    for x in [&eve, &fay, &gus] {
+        ok(
+            app,
+            app.post(
+                &format!("/api/v1/profiles/{}/block", x.profile_id),
+                &bob.auth,
+                json!({}),
+            )
+            .await,
+            "block",
         )
         .await;
     }

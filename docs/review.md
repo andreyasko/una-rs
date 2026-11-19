@@ -961,6 +961,28 @@ edited in Polyglot can't be told from UNA's (it keeps no shipped copy);
 page meta, injections and submenus aren't held by una-rs pages; a menu
 item's place among UNA's own items isn't kept.
 
+B1 (19 November) makes blocks between members whole; UNA has none. A
+profile blocks another and nothing passes between them either way:
+follows, friendship and requests go, as do pending group invitations;
+neither can follow, befriend, invite, message, comment on, react to,
+vote on, favorite, repost or answer the other's items, and each one's
+items, comments, reactions and memberships leave the other's lists. The
+blocker's notifications of the blocked's doing are taken back, their
+direct conversation leaves the blocker's inbox (kept, for when they
+write again), and in a group conversation the blocker no longer sees
+the blocked's messages; open sockets of both drop what they hold. The
+blocked side isn't told: it gets the blocker's profile as a restricted
+copy, `404` on what it directs at the blocker and `contact_restricted`
+on messages, and its own notifications stay; only the blocker is
+answered `blocked`, so a client can offer to unblock. Every check that
+a write makes is ordered with blocks of the same pair by a lock, and an
+account blocks at most `graph.max_blocks` (1000). Staff can't be
+blocked and see past blocks. `GET /me/blocks` lists them. Not done:
+NEO's buttons, the Blocked tab and its wording; a grouped notification
+("Bob and 4 others") stays as it is; what the blocked side can still
+infer (counts against lists, silence in a shared group, the signed-out
+view) is listed in `docs/api-shared.md`.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

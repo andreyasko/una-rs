@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT profile_id AS \"profile_id: Id\", status AS \"status: RsvpStatus\", created_at\n           FROM event_attendees\n           WHERE event_id = $1 AND ($2::event_rsvp IS NULL OR status = $2)\n             AND ($3::timestamptz IS NULL OR (created_at, profile_id) > ($3, $4))\n           ORDER BY created_at, profile_id\n           LIMIT $5",
+  "query": "SELECT profile_id AS \"profile_id: Id\", status AS \"status: RsvpStatus\", created_at\n           FROM event_attendees a\n           WHERE event_id = $1 AND ($2::event_rsvp IS NULL OR status = $2)\n             AND ($3::timestamptz IS NULL OR (created_at, profile_id) > ($3, $4))\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $6 AND b.blocked_id = a.profile_id)\n                                                    OR (b.blocker_id = a.profile_id AND b.blocked_id = $6))\n           ORDER BY created_at, profile_id\n           LIMIT $5",
   "describe": {
     "columns": [
       {
@@ -63,6 +63,7 @@
         },
         "Timestamptz",
         "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -72,5 +73,5 @@
       false
     ]
   },
-  "hash": "814e7996c8b55ba33ee39bec920d1973d6c1eb672ccbb50c3492bb6200630946"
+  "hash": "b74921e80117872dacb8d8d22b1a3fc94718c82c0a05c0a1d0e1006a566f7ee4"
 }

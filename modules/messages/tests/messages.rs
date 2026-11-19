@@ -365,13 +365,15 @@ async fn blocks_stop_starting_and_sending(pool: PgPool) {
     say(&app, &ana, &id, "Hello").await;
 
     block(&app, &bob, &ana).await;
-    for (who, whom) in [(&ana, &bob), (&bob, &ana)] {
+    // Bob, who blocks, is told so; ana is answered as by a profile that
+    // doesn't take her messages.
+    for (who, whom, code) in [(&ana, &bob, "contact_restricted"), (&bob, &ana, "blocked")] {
         let sent = send(&app, who, &id, json!({ "text": "Still there?" })).await;
         assert_eq!(sent.status, StatusCode::FORBIDDEN);
-        assert_eq!(sent.code(), Some("blocked"));
+        assert_eq!(sent.code(), Some(code));
         let started = start(&app, who, &[whom], json!({})).await;
         assert_eq!(started.status, StatusCode::FORBIDDEN);
-        assert_eq!(started.code(), Some("blocked"));
+        assert_eq!(started.code(), Some(code));
         // Nor into a group.
         let group = start(&app, who, &[whom, &cyd], json!({})).await;
         assert_eq!(group.status, StatusCode::FORBIDDEN);
@@ -1341,9 +1343,12 @@ async fn conversations_that_exist_go_on(pool: PgPool) {
     let reply = start(&app, &cy, &[&ana], json!({})).await;
     assert_eq!(reply.code(), Some("contact_restricted"), "{}", reply.body);
 
-    // A block is answered as a block, also where contact is closed.
+    // Across a block the one blocked hears what anyone refused hears; the
+    // one who blocks is told of its block.
     block(&app, &ana, &cy).await;
     let reply = start(&app, &cy, &[&ana], json!({})).await;
+    assert_eq!(reply.code(), Some("contact_restricted"), "{}", reply.body);
+    let reply = start(&app, &ana, &[&cy], json!({})).await;
     assert_eq!(reply.code(), Some("blocked"), "{}", reply.body);
 }
 
@@ -1529,5 +1534,237 @@ async fn an_accounts_own_profile_takes_its_messages(pool: PgPool) {
         (StatusCode::FORBIDDEN, Some("contact_restricted")),
         "{}",
         reply.body
+    );
+}
+
+/// In a group conversation with both, the one who blocks doesn't see what
+/// the one it blocks writes: not in the list, the last message, the unread
+/// count, nor the words of a reply quoting it. The one blocked sees
+/// everything, and both may still write. Neither is told of the other's
+/// typing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn in_a_group_the_blocker_stops_seeing_the_blocked(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let group = conversation(&app, &cyd, &[&ana, &bob]).await;
+    let bobs = say(&app, &bob, &group, "From bob").await;
+    let reply = send(
+        &app,
+        &cyd,
+        &group,
+        json!({ "text": "Answering bob", "reply_to_id": bobs }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    say(&app, &ana, &group, "From ana").await;
+
+    block(&app, &ana, &bob).await;
+    app.kernel.run_pending().await.unwrap();
+
+    // Both may write.
+    let later = say(&app, &bob, &group, "Bob again").await;
+    say(&app, &ana, &group, "Ana again").await;
+
+    let texts = |reply: &Reply| -> Vec<String> {
+        reply.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let anas = messages(&app, &ana, &group).await;
+    assert_eq!(
+        texts(&anas),
+        ["Ana again", "From ana", "Answering bob"],
+        "{}",
+        anas.body
+    );
+    let quoted = &anas.body["items"][2]["reply_to"];
+    assert_eq!(quoted["id"], bobs.as_str());
+    assert_eq!(
+        quoted["text"], "",
+        "the words of bob's message aren't shown"
+    );
+    let bobs_view = messages(&app, &bob, &group).await;
+    assert_eq!(
+        texts(&bobs_view),
+        [
+            "Ana again",
+            "Bob again",
+            "From ana",
+            "Answering bob",
+            "From bob"
+        ]
+    );
+    assert_eq!(bobs_view.body["items"][3]["reply_to"]["text"], "From bob");
+
+    // Bob's latest is neither ana's last message nor unread for her.
+    app.post(
+        &format!("/api/v1/conversations/{group}/read"),
+        &ana.auth,
+        json!({}),
+    )
+    .await;
+    say(&app, &bob, &group, "Still bob").await;
+    let seen = get(&app, &ana, &group).await.body;
+    assert_eq!(seen["last_message"]["text"], "Ana again", "{seen}");
+    assert_eq!(seen["unread"], 0, "{seen}");
+    assert_eq!(unread_count(&app, &ana).await, 0);
+    assert_eq!(
+        get(&app, &cyd, &group).await.body["last_message"]["text"],
+        "Still bob"
+    );
+    assert_ne!(later, "");
+
+    // Typing reaches neither across the block, and still reaches cyd.
+    let mut hints = Hints::new(&pool).await;
+    let typing = format!("/api/v1/conversations/{group}/typing");
+    app.post(&typing, &bob.auth, json!({})).await;
+    app.post(&typing, &ana.auth, json!({})).await;
+    let told = hints.take().await;
+    assert!(to(&told, &ana, "messages.typing").is_empty());
+    assert!(to(&told, &bob, "messages.typing").is_empty());
+    assert_eq!(to(&told, &cyd, "messages.typing").len(), 2);
+}
+
+/// A block hides the direct conversation from the one who blocks, in its
+/// list and in what its clients hold, and keeps its history; the one
+/// blocked sees no change. Started again after an unblock, it comes back
+/// whole.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_block_hides_the_direct_conversation_from_the_blocker(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let direct = conversation(&app, &bob, &[&ana]).await;
+    say(&app, &bob, &direct, "Hi ana").await;
+    let held = get(&app, &ana, &direct).await.body;
+    let start = sync(&app, &ana, json!({})).await;
+    let cursor = start["cursor"].as_str().unwrap().to_owned();
+
+    let mut hints = Hints::new(&pool).await;
+    block(&app, &ana, &bob).await;
+    app.kernel.run_pending().await.unwrap();
+    // Both are told to check what they hold; ana that it changed.
+    let told = hints.take().await;
+    assert!(
+        told.iter().any(
+            |h| h["type"] == "realtime.recheck" && h["profiles"].as_array().unwrap().len() == 2
+        ),
+        "{told:?}"
+    );
+    assert_eq!(to(&told, &ana, "messages.conversation").len(), 1);
+    assert!(to(&told, &bob, "messages.conversation").is_empty());
+
+    assert!(ids(&list(&app, &ana, "").await).is_empty());
+    assert_eq!(ids(&list(&app, &bob, "").await), [direct.as_str()]);
+    let answer = sync(
+        &app,
+        &ana,
+        json!({
+            "cursor": cursor,
+            "holds": [{ "type": "conversation", "id": direct, "version": held["version"] }],
+        }),
+    )
+    .await;
+    assert_eq!(
+        conversation_changes(&answer),
+        [
+            json!({ "type": "conversation", "id": direct, "version": null, "data": null, "gone": true })
+        ]
+    );
+    assert_eq!(answer["badges"]["messages"], 0);
+
+    // Running the job again changes nothing more.
+    app.kernel.run_pending().await.unwrap();
+    assert!(ids(&list(&app, &ana, "").await).is_empty());
+
+    app.delete(
+        &format!("/api/v1/profiles/{}/block", bob.profile_id),
+        &ana.auth,
+    )
+    .await;
+    app.kernel.run_pending().await.unwrap();
+    assert!(ids(&list(&app, &ana, "").await).is_empty(), "still hidden");
+    let again = start_again(&app, &ana, &bob).await;
+    assert_eq!(again, direct);
+    let history = messages(&app, &ana, &direct).await;
+    assert_eq!(history.body["items"][0]["text"], "Hi ana");
+}
+
+async fn start_again(app: &TestApp, who: &Member, with: &Member) -> String {
+    let reply = start(app, who, &[with], json!({})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+/// What the one blocked writes in a group conversation reaches the one
+/// blocking it in no way: no hint that it was sent, edited or deleted, and
+/// its row of the conversation isn't touched, so the conversation doesn't
+/// move up its list (nor would come back, were it hidden). Everyone else
+/// is told as ever.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_blocked_ones_group_messages_dont_reach_the_blocker(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let group = conversation(&app, &cyd, &[&ana, &bob]).await;
+    say(&app, &cyd, &group, "Welcome").await;
+    let dan = app.member("dan").await;
+    let direct = conversation(&app, &dan, &[&ana]).await;
+    say(&app, &dan, &direct, "Newer").await;
+    block(&app, &ana, &bob).await;
+    app.kernel.run_pending().await.unwrap();
+
+    let mut hints = Hints::new(&pool).await;
+    let id = say(&app, &bob, &group, "From bob").await;
+    let edited = app
+        .patch(
+            &format!("/api/v1/messages/{id}"),
+            &bob.auth,
+            json!({ "text": "From bob, edited" }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    let deleted = app
+        .delete(&format!("/api/v1/messages/{id}"), &bob.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let told = hints.take().await;
+    for kind in ["messages.created", "messages.updated", "messages.deleted"] {
+        assert!(to(&told, &ana, kind).is_empty(), "{kind}: {told:?}");
+        assert_eq!(to(&told, &cyd, kind).len(), 1, "{kind}");
+    }
+    let rows: Vec<(i64, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
+        "SELECT last_other_message_id, hidden_at FROM conversation_members
+         WHERE conversation_id = $1 AND profile_id = $2",
+    )
+    .bind(group.parse::<i64>().unwrap())
+    .bind(ana.profile_id.get())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_ne!(
+        rows[0].0.to_string(),
+        id,
+        "ana's row never saw bob's message"
+    );
+    assert_eq!(
+        ids(&list(&app, &ana, "").await),
+        [direct.as_str(), group.as_str()],
+        "bob's message doesn't move the group up for ana"
+    );
+    // Cyd writing does, as ever.
+    say(&app, &cyd, &group, "Hello all").await;
+    assert_eq!(
+        ids(&list(&app, &ana, "").await),
+        [group.as_str(), direct.as_str()]
     );
 }

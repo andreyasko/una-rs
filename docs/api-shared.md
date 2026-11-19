@@ -350,9 +350,8 @@ their own `visibility` and are always `public` here.
   audience doesn't reach, a guest included (never `401`): `GET
   /profiles/{id}/info`, `/timeline`, `/followers`, `/following` and
   `/friends`. `GET /profiles/{id}/connections` answers its three counts
-  as 0, and the viewer's own ties as they are. A viewer either profile
-  blocks is refused like anyone else once the profile isn't public; a
-  public profile is as it was.
+  as 0, and the viewer's own ties as they are. Across a block a profile
+  is answered otherwise, whatever its audience (see "Blocks").
 - **Pages** (`/layout/resolve`): a block whose endpoint answers
   `profile_restricted` is left out of the page, on any page, instead of
   carrying the error; an `identity.profile` block stays, as the private
@@ -370,7 +369,8 @@ their own `visibility` and are always `public` here.
   as the embedded copy. A `where` condition matches only profiles open
   to the public, or to members once signed in, so a search can't tell
   what a closed profile's fields hold. Other lists that embed profiles
-  (members, attendees, reactions, participants) aren't filtered.
+  (members, attendees, reactions, participants) aren't filtered by
+  audience; they leave out profiles across a block (see "Blocks").
 - **Contact**: `contactable_by` isn't on `Profile`; only `GET
   /profiles/{id}/editable` (`EditableProfile`) tells it, for the edit
   form. `GET /profiles/{id}/connections` answers `can_contact` for the
@@ -394,6 +394,116 @@ their own `visibility` and are always `public` here.
   and "secret" (imported as `friends` and `private`), and "Who can post
   to my profile" (`allow_post_to`), una-rs having no posting on someone
   else's timeline.
+
+## Blocks
+
+A profile blocks another with `POST /profiles/{id}/block` and lifts it
+with `DELETE`; `GET /me/blocks` lists the acting profile's blocks, newest
+first, with when (`Page<Connected>`), inactive profiles included so they
+can be unblocked. `GET /profiles/{id}/connections` says
+`viewer.blocking` to the one who blocks. Nothing says to the other that
+it is blocked: it isn't in any answer, and the problems it gets are ones
+it could get without a block (below). UNA has no blocks between members
+(`parity/EXPECTED_DIFFS.md`).
+
+- **One profile's.** A block is the acting profile's alone; the
+  account's other profiles neither block nor are blocked by it, and each
+  may block on its own. A profile can't block itself or another profile
+  of its account (`422`, `self` or `own_profile`), nor a moderator's or
+  an admin's (`403 staff_profile`). The profiles of one account block
+  `graph.max_blocks` profiles together at most (setting, 1,000; `409
+  block_limit` past it). A profile that blocks the viewer may be blocked
+  back; each block stands alone.
+- **Staff see past blocks.** Moderators and admins see what they saw
+  before, whoever blocks whom: content (the visibility predicate passes
+  staff), profiles (staff who may edit any profile), group members (a
+  group's moderators too), attendees and messages (`messages.moderate`).
+  A block made before someone became staff stays and binds nothing they
+  moderate.
+- **Data.** A block survives a rename and a deactivation of either
+  profile, and goes with either profile's deletion (`ON DELETE CASCADE`
+  on both columns, each indexed: the primary key, `blocks_blocked` and
+  `blocks_blocker_time`).
+
+What it changes, either way unless the row says which. *Blocker* is the
+profile that blocks, *blocked* the one it blocks. "Before" is this
+release's predecessor.
+
+| Case | Before | Now | Enforced in |
+|---|---|---|---|
+| Profile page, `GET /profiles/{id}` and `/by-handle/{handle}` | a public profile in full to both | both: the restricted copy (name and picture), whatever `visible_to`; a layout page shows the card alone | `una_identity::load_profile_facing`, `api::profiles::answered`; `una_layout::resolve` (`restricted_card`) |
+| Its information, `/profiles/{id}/info` | no fields | the same | `una_fields::read` (`Relation::Blocked`) |
+| Its counts, `/connections` | shown when public | both: 0, `can_contact: false`; `viewer.blocking` only to the blocker | `una_graph::api::connections` |
+| Its followers, following and friends | listed when public | both: `403 profile_restricted` | `una_graph::api::listable` |
+| The other in anyone's followers, following or friends | listed | left out | the three list queries in `una_graph::api` |
+| People lists and profile search | left out | the same | `una_identity::api::profiles` (people), `una_search` |
+| Items: feeds, lists, search, tags, favorites, one item, held items | hidden (anonymous items stay) | the same | `una_content::push_visible_as`, `can_view`; prebuilt cards (`content_docs`) are shared, each page's query applies the predicate |
+| Reposts by the other, activities it is the actor of | hidden | the same | `una_timeline::feeds::push_filter_as`, `api::seen` |
+| The other's timeline | empty page | the same (with the profile `404` or restricted) | the above |
+| Comments under any item, replies | hidden | the same | comments are content: `una_social::comments::page` |
+| Who reacted | left out | the same | `una_social::interactions::reacted_people` |
+| Group members | listed | left out, but for the group's moderators and staff | `una_groups::members::list_members` |
+| Event attendees | listed | left out, but for staff | `una_events::attendance::list_attendees` |
+| Mentions | written; no notification | the same; no list of mentions exists | `una_notify::write` |
+| Follow, befriend | `403 blocked` to both | blocker: `403 blocked`; blocked: `404` | `una_graph::refusal`, `block_between`, in the write's transaction |
+| A block made while a write checks it | read committed: a check could miss a block in flight | every check that guards a write, and every block and unblock, takes the pair's advisory lock in its transaction, so a check sees a block committed or not begun | `una_graph::lock_pair` (the one key, `lock_key`), `block_between`, `lock_pairs` for conversations |
+| Pending invitations and friend requests between the two | stayed | withdrawn, quietly, either way: friend requests in the block's transaction, group invitations by a subscriber (events have no invitations) | `una_graph::api::block` (`delete_friendship`), `una_groups::withdraw_invitations` |
+| Mute | allowed | blocked: `404`; blocker: allowed | `una_graph::api::parties` |
+| Block back | allowed | the same | `una_graph::api::block` |
+| Comment on, react to, vote on, favorite, vote in the poll of, repost, reply to, RSVP to the other's items | `404` (not visible) | the same | `una_social::visible_item`, `interactions::interacting`, `comments::place`, `polls::poll_item`, `una_timeline::api::seen`, `una_events::attendance::answerable` |
+| Report the other's items | `404` | blocked: `404`; blocker: may report what it would see but for the block | `una_social::reports::hidden_by_own_block` |
+| Invite to a group | allowed | blocker: `403 blocked`; blocked: `404` | `una_groups::members::invite` |
+| Befriending an inviter on sign-up | skipped | the same | `una_invites::befriend` |
+| Start a conversation, add to a group conversation | `403 blocked` to both | blocker: `403 blocked`; blocked: `403 contact_restricted`, as a profile that doesn't take its messages | `una_messages::conversations::block_refusal` |
+| Write in their direct conversation | `403 blocked` to both | as starting one | `una_messages::messages::check_blocks` |
+| Their direct conversation | listed for both | hidden from the blocker, history kept (it comes back when started again after an unblock); the blocked sees no change | `una_messages::conversations::blocked` |
+| Write in a group conversation with both | allowed, both see it | allowed; the blocker doesn't see the blocked's messages, nor them in its last message (looked for among the newest 200), unread count or in quoted replies, isn't hinted of them being sent, edited or deleted, and its row isn't touched (the conversation doesn't move up its list, nor come back if hidden); the blocked sees everything | `una_messages::messages::list_messages`, `insert`, `not_blocking`, `view::rows_for`, `view::load_message` |
+| Typing | told to every member | not told across a block | `una_messages::conversations::typing` |
+| Tagging people | no such thing | the same | `#tags` aren't people |
+| Notifications in the app (follows, requests, comments, replies, mentions, reactions, reposts, invitations) | not written across a block | the same; the blocker's notifications of the blocked's doing alone are deleted and the blocker gets `notifications_read`; the blocked keeps what it was told of the blocker; a notification gathering several actors stays as it is (the table keeps only the latest actor and a count) | `una_notify::write` (under the pair's lock), `forget_between` |
+| Emails and pushes | checked when they go out | the same | `una_notify::email::still_wanted` (pushes too) |
+| Message emails and pushes | blocked authors' messages neither counted nor quoted | the same | `una_messages::notify` |
+| Clients' held items and lists | rechecked on the next `hello` or `POST /sync` | rechecked at once on every connection of both: held activities of the other come back `gone` | `una_realtime::recheck`, called in the block's and the unblock's transaction |
+| Held conversations | unchanged | the blocker's direct one comes back `gone`, its group ones with both changed | the change stream, from `una_messages::conversations::blocked` and `unblocked` |
+| Home feed | the other's activities pruned | the same | `una_timeline::fanout::forget_actor` |
+
+**Why group conversations are one-sided.** A group conversation belongs
+to everyone in it, and a block doesn't take anyone out of it (its owner
+does). The blocker stops seeing what the blocked writes, as it stops
+seeing the blocked's comments under others' items. The blocked still
+sees what the blocker writes: hiding it would show the blocked a
+conversation others answer and it can't read, which tells it of the
+block, and the blocker chose to stay in a room the blocked is in. Both
+may still write there, and neither is notified of the other's messages.
+A direct conversation has no one else, so writing in it stops instead.
+
+**What the blocked side learns.** The blocker's profile is to it a
+private profile: the restricted copy, counts 0, its lists `403
+profile_restricted`, what `visible_to` gives anyone it doesn't reach. So
+a profile it sees writing in a group conversation they share opens, as
+a private one. Where an action is about the blocker's profile (follow,
+befriend, mute, invite), it gets `404`, as for a profile that isn't
+there. Where it is about messages, `403 contact_restricted`, what a
+profile that doesn't take its messages answers. Where it is about the
+blocker's content, `404`, the item not being visible. Only the blocker
+is told `403 blocked`, so a client can offer to unblock. Its own
+notifications of the blocker stay. What can still be told apart:
+
+- Counts against lists: the blocker's content counts and comment counts
+  on others' items include what it can't list, and a public profile
+  restricted to it alone shows its counts as 0 where others see more.
+- Silence: the blocker's group messages still reach it, but its own
+  messages there draw no reply from the blocker and no read, and pushes
+  it would get of the blocker's doing elsewhere don't come.
+- The signed-out view: a public profile, its content and its lists are
+  there for a guest, and for any other profile of its own account.
+
+**Not done.** The change stream has no tombstone for a notification: a
+client keeping a list of them reloads on `notifications_read`. A
+notification that gathered several actors keeps naming or counting the
+blocked one. An
+unblock doesn't bring back the notifications a block deleted, the
+activities it pruned from the home feed, nor follows and friendships.
 
 ## Badges on profiles
 

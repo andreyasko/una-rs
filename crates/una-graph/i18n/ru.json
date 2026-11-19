@@ -16,7 +16,9 @@
   "graph.notification.friend_requested.label": "Кто-то хочет добавить вас в друзья",
   "graph.notification.friend_requested.push.body": "{actor}: запрос на добавление в друзья",
   "graph.notification.friend_requested.push.title": "Запрос в друзья",
-  "problem.blocked": "Вы не можете подписаться на этот профиль или добавить его в друзья.",
+  "problem.block_limit": "Вы заблокировали максимальное число профилей. Сначала разблокируйте какие-нибудь из них.",
+  "problem.blocked": "Вы заблокировали этот профиль. Сначала разблокируйте его.",
   "problem.not_connectable": "Подписка и добавление в друзья доступны только для активных профилей людей и организаций.",
-  "problem.self": "Это ваш собственный профиль."
+  "problem.self": "Это ваш собственный профиль.",
+  "problem.staff_profile": "Модераторов и администраторов нельзя заблокировать."
 }

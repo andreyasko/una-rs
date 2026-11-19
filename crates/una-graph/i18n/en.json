@@ -16,7 +16,9 @@
   "graph.notification.friend_requested.label": "Someone asks to be your friend",
   "graph.notification.friend_requested.push.body": "{actor} wants to be your friend",
   "graph.notification.friend_requested.push.title": "Friend request",
-  "problem.blocked": "You can't connect with this profile.",
+  "problem.block_limit": "You've blocked as many profiles as you can. Unblock some first.",
+  "problem.blocked": "You block this profile. Unblock it first.",
   "problem.not_connectable": "You can only connect with active people and organizations.",
-  "problem.self": "That's your own profile."
+  "problem.self": "That's your own profile.",
+  "problem.staff_profile": "Moderators and admins can't be blocked."
 }

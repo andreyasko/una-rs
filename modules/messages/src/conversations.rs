@@ -130,22 +130,94 @@ async fn announce(conn: &mut PgConnection, profiles: &[Id], conversation: Id) ->
     .await
 }
 
-/// Whether `profile` and any of `others` block each other.
-pub(crate) async fn blocked_any(
+/// What a block changes in the conversations of the one blocking: their
+/// direct conversation with the one blocked is hidden from them (it
+/// comes back when either writes, which a block stops, or when they start
+/// it again), and the group conversations both are in look different to
+/// them (their last message and unread count leave the blocked out). The
+/// one blocked sees nothing change. Run again, it changes nothing more;
+/// once the block is gone, it hides nothing.
+pub(crate) async fn blocked(state: &AppState, blocker: Id, blocked: Id) -> Result<()> {
+    let mut tx = state.db().rw().begin().await?;
+    let hidden = sqlx::query_scalar!(
+        r#"UPDATE conversation_members m SET hidden_at = now()
+           FROM conversations c
+           WHERE c.id = m.conversation_id AND c.kind = 'direct'
+             AND c.direct_low = LEAST($1::bigint, $2::bigint) AND c.direct_high = GREATEST($1::bigint, $2::bigint)
+             AND m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
+             AND EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1 AND blocked_id = $2)
+           RETURNING m.conversation_id AS "id: Id""#,
+        blocker.get(),
+        blocked.get(),
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let shared = restamp_shared(&mut tx, blocker, blocked).await?;
+    for conversation in hidden.into_iter().chain(shared) {
+        announce(&mut tx, &[blocker], conversation).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// What lifting a block changes: the group conversations both are in look
+/// as they did to the one who blocked. The direct one stays hidden until
+/// either writes or it is started again.
+pub(crate) async fn unblocked(state: &AppState, blocker: Id, blocked: Id) -> Result<()> {
+    let mut tx = state.db().rw().begin().await?;
+    for conversation in restamp_shared(&mut tx, blocker, blocked).await? {
+        announce(&mut tx, &[blocker], conversation).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Writes `profile`'s rows of the group conversations `other` is in too,
+/// so the change stream sends them again. Answers which.
+async fn restamp_shared(conn: &mut PgConnection, profile: Id, other: Id) -> Result<Vec<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"UPDATE conversation_members m SET hidden_at = m.hidden_at
+           FROM conversations c
+           WHERE c.id = m.conversation_id AND c.kind = 'group' AND m.profile_id = $1 AND m.left_at IS NULL
+             AND EXISTS (SELECT 1 FROM conversation_members o
+                         WHERE o.conversation_id = m.conversation_id AND o.profile_id = $2 AND o.left_at IS NULL)
+           RETURNING m.conversation_id AS "id: Id""#,
+        profile.get(),
+        other.get(),
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The problem for writing to `others` across a block: `403 blocked` when
+/// `profile` blocks one of them, and when one of them blocks `profile`,
+/// `403 contact_restricted`, what a profile that doesn't take messages
+/// from it answers, so the one blocked isn't told of the block. `None`
+/// when there's no block either way. Under the pairs' locks
+/// ([`una_graph::lock_pairs`]): called in the write's transaction, which
+/// holds them until it commits.
+pub(crate) async fn block_refusal(
     conn: &mut PgConnection,
     profile: Id,
     others: &[Id],
-) -> Result<bool> {
+) -> Result<Option<Error>> {
+    una_graph::lock_pairs(&mut *conn, profile, others).await?;
     let ids: Vec<i64> = others.iter().map(|id| id.get()).collect();
-    Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM blocks
-                          WHERE (blocker_id = $1 AND blocked_id = ANY($2))
-                             OR (blocked_id = $1 AND blocker_id = ANY($2))) AS "blocked!""#,
+    let row = sqlx::query!(
+        r#"SELECT EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1 AND blocked_id = ANY($2)) AS "blocks!",
+                  EXISTS (SELECT 1 FROM blocks WHERE blocked_id = $1 AND blocker_id = ANY($2)) AS "blocked_by!""#,
         profile.get(),
         &ids,
     )
     .fetch_one(conn)
-    .await?)
+    .await?;
+    Ok(if row.blocks {
+        Some(Error::forbidden("blocked"))
+    } else if row.blocked_by {
+        Some(Error::forbidden("contact_restricted"))
+    } else {
+        None
+    })
 }
 
 /// 404 unless every one of `ids`, each named once, is an active person or
@@ -233,7 +305,9 @@ pub struct ConversationListQuery {
 struct Cursor(DateTime<Utc>, Id);
 
 /// The viewer's conversations, the one with the newest message first.
-/// Hidden conversations and groups the viewer left aren't listed.
+/// Hidden conversations and groups the viewer left aren't listed. The last
+/// message is looked for among the newest 200, as `view::rows_for`
+/// explains.
 #[utoipa::path(
     get, path = "/conversations", tag = "messages", operation_id = "listConversations",
     params(ConversationListQuery),
@@ -262,13 +336,24 @@ async fn list_conversations(
                   u.n AS "unread!"
            FROM conversation_members m
            JOIN conversations c ON c.id = m.conversation_id
-           LEFT JOIN messages lm ON lm.id = c.last_message_id
+           LEFT JOIN LATERAL (
+               SELECT r.id, r.author_id, r.body_text, r.created_at, r.deleted_at FROM (
+                   SELECT x.id, x.author_id, x.body_text, x.created_at, x.deleted_at FROM messages x
+                   WHERE x.conversation_id = c.id AND x.id <= c.last_message_id
+                   ORDER BY x.id DESC LIMIT 200
+               ) r
+               WHERE c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                     WHERE b.blocker_id = m.profile_id AND b.blocked_id = r.author_id)
+               ORDER BY r.id DESC LIMIT 1
+           ) lm ON true
            CROSS JOIN LATERAL (
                SELECT count(*) AS n FROM (
                    SELECT 1 FROM messages x
                    WHERE m.last_other_message_id > coalesce(m.last_read_message_id, 0)
                      AND x.conversation_id = m.conversation_id AND x.id > coalesce(m.last_read_message_id, 0)
                      AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL
+                     AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                          WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id))
                    ORDER BY x.id LIMIT 99
                ) y
            ) u
@@ -329,7 +414,7 @@ pub struct NewConversation {
     responses(
         (status = 200, description = "The direct conversation that already existed.", body = Conversation),
         (status = 201, body = Conversation),
-        (status = 403, description = "`blocked`, `permission_denied`, or `contact_restricted`: someone named doesn't take a new conversation from the viewer (their `contactable_by`).", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`blocked`: the viewer blocks someone named; `permission_denied`; or `contact_restricted`: someone named doesn't take a new conversation from the viewer (their `contactable_by`), or blocks the viewer, which isn't said.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "A member isn't an active profile.", body = Problem, content_type = "application/problem+json"),
         (status = 422, body = Problem, content_type = "application/problem+json"),
     ),
@@ -423,8 +508,8 @@ pub(crate) async fn start(
 
     let mut conn = state.db().rw().acquire().await?;
     let others = require_active(&mut conn, &start.others).await?;
-    if blocked_any(&mut conn, me, &start.others).await? {
-        return Err(Error::forbidden("blocked"));
+    if let Some(refused) = block_refusal(&mut conn, me, &start.others).await? {
+        return Err(refused);
     }
     let existing = match start.kind {
         ConversationKind::Direct => direct_between(&mut conn, start.pair()).await?,
@@ -457,6 +542,11 @@ pub(crate) async fn start(
     }
 
     let mut tx = state.db().rw().begin().await?;
+    // Again under the pairs' locks, now in the write's transaction: a block
+    // made since the first check is seen, one being made waits for this.
+    if let Some(refused) = block_refusal(&mut tx, me, &start.others).await? {
+        return Err(refused);
+    }
     let (id, created) = match start.kind {
         ConversationKind::Direct => find_or_create_direct(&mut tx, state, &start, existing).await?,
         ConversationKind::Group => (create_group(&mut tx, state, &start).await?, true),
@@ -777,7 +867,7 @@ pub struct ConversationMembersAdd {
     params(("id" = Id, Path)), request_body = ConversationMembersAdd,
     responses(
         (status = 200, body = Conversation),
-        (status = 403, description = "`not_conversation_owner`, `blocked`, or `contact_restricted`: someone named doesn't take messages from the viewer (their `contactable_by`).", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`not_conversation_owner`, `blocked`: the viewer blocks someone named, or `contact_restricted`: someone named doesn't take messages from the viewer (their `contactable_by`), or blocks the viewer, which isn't said.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`not_a_group`.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "No one named, or `too_many` members.", body = Problem, content_type = "application/problem+json"),
@@ -815,8 +905,8 @@ async fn add_members(
     }
     if !new.is_empty() {
         let added = require_active(&mut tx, &new).await?;
-        if blocked_any(&mut tx, me, &new).await? {
-            return Err(Error::forbidden("blocked").into());
+        if let Some(refused) = block_refusal(&mut tx, me, &new).await? {
+            return Err(refused.into());
         }
         // Being added is being contacted: each takes messages from the owner.
         una_identity::require_contact(&mut *tx, Looker::signed_in(&state, &viewer), &added).await?;
@@ -964,8 +1054,9 @@ async fn read_conversation(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Tells the other members the viewer is typing. Sent at most every two
-/// seconds per member; more often is accepted and not passed on.
+/// Tells the other members the viewer is typing, but those it blocks or is
+/// blocked by. Sent at most every two seconds per member; more often is
+/// accepted and not passed on.
 #[utoipa::path(
     post, path = "/conversations/{id}/typing", tag = "messages", operation_id = "typingInConversation",
     params(("id" = Id, Path)),
@@ -996,11 +1087,18 @@ async fn typing(
     .map_err(Error::from)?
     .is_some();
     if due {
-        let others: Vec<Id> = members(&mut tx, id)
-            .await?
-            .into_iter()
-            .filter(|p| *p != me)
-            .collect();
+        // Nobody across a block either way is told.
+        let others: Vec<Id> = sqlx::query_scalar!(
+            r#"SELECT m.profile_id AS "id: Id" FROM conversation_members m
+               WHERE m.conversation_id = $1 AND m.left_at IS NULL AND m.profile_id <> $2
+                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $2 AND b.blocked_id = m.profile_id)
+                                                        OR (b.blocker_id = m.profile_id AND b.blocked_id = $2))"#,
+            id.get(),
+            me.get(),
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(Error::from)?;
         una_realtime::publish_many(
             &mut tx,
             &others,
@@ -1036,15 +1134,18 @@ async fn unread_conversations(
     }))
 }
 
-/// Conversations of `profile` with messages others wrote after its marker.
+/// Conversations of `profile` with messages others wrote after its marker,
+/// in a group conversation others it doesn't block.
 pub(crate) async fn unread_count(conn: &mut PgConnection, profile: Id) -> Result<i64> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!" FROM conversation_members m
+        r#"SELECT count(*) AS "n!" FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
            WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
              AND m.last_other_message_id > coalesce(m.last_read_message_id, 0)
              AND EXISTS (SELECT 1 FROM messages x
                          WHERE x.conversation_id = m.conversation_id AND x.id > coalesce(m.last_read_message_id, 0)
-                           AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL)"#,
+                           AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL
+                           AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                                WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id)))"#,
         profile.get(),
     )
     .fetch_one(conn)

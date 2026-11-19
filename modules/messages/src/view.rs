@@ -139,7 +139,17 @@ pub(crate) struct Row {
 }
 
 /// The rows of each `(profile, conversation)` pair whose profile is a
-/// current member, hidden or not. One query however many pairs.
+/// current member, hidden or not. One query however many pairs. In a
+/// group conversation, the last message and the unread count leave out
+/// messages by profiles the member blocks.
+///
+/// The last message is looked for among the conversation's newest 200
+/// only, so a page of conversations costs the same however much someone
+/// the member blocks wrote last: past those, the conversation shows no
+/// last message and keeps its place by `last_message_at`. A column of the
+/// last message each member may see would answer exactly, at the price of
+/// a migration and a write per member and message; 200 messages in a row
+/// by people one blocks is rare enough not to pay it.
 pub(crate) async fn rows_for(state: &AppState, pairs: &[(Id, Id)]) -> Result<Vec<Row>> {
     if pairs.is_empty() {
         return Ok(Vec::new());
@@ -160,13 +170,24 @@ pub(crate) async fn rows_for(state: &AppState, pairs: &[(Id, Id)]) -> Result<Vec
            JOIN conversation_members m
              ON m.conversation_id = p.conversation_id AND m.profile_id = p.profile_id AND m.left_at IS NULL
            JOIN conversations c ON c.id = m.conversation_id
-           LEFT JOIN messages lm ON lm.id = c.last_message_id
+           LEFT JOIN LATERAL (
+               SELECT r.id, r.author_id, r.body_text, r.created_at, r.deleted_at FROM (
+                   SELECT x.id, x.author_id, x.body_text, x.created_at, x.deleted_at FROM messages x
+                   WHERE x.conversation_id = c.id AND x.id <= c.last_message_id
+                   ORDER BY x.id DESC LIMIT 200
+               ) r
+               WHERE c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                     WHERE b.blocker_id = m.profile_id AND b.blocked_id = r.author_id)
+               ORDER BY r.id DESC LIMIT 1
+           ) lm ON true
            CROSS JOIN LATERAL (
                SELECT count(*) AS n FROM (
                    SELECT 1 FROM messages x
                    WHERE m.last_other_message_id > coalesce(m.last_read_message_id, 0)
                      AND x.conversation_id = m.conversation_id AND x.id > coalesce(m.last_read_message_id, 0)
                      AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL
+                     AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
+                                                          WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id))
                    ORDER BY x.id LIMIT 99
                ) y
            ) u"#,
@@ -308,6 +329,9 @@ pub(crate) struct MessageRow {
     pub(crate) reply_author_id: Option<Id>,
     pub(crate) reply_text: Option<String>,
     pub(crate) reply_deleted: Option<bool>,
+    /// What it replies to is by a profile the viewer blocks, in a group
+    /// conversation: its words aren't shown.
+    pub(crate) reply_hidden: bool,
     pub(crate) media_ids: Vec<i64>,
 }
 
@@ -340,7 +364,7 @@ pub(crate) async fn render_messages(
                 (false, Some(id)) => Some(MessageReply {
                     id,
                     author_id: r.reply_author_id,
-                    text: if r.reply_deleted.unwrap_or(false) {
+                    text: if r.reply_deleted.unwrap_or(false) || r.reply_hidden {
                         String::new()
                     } else {
                         excerpt(r.reply_text.as_deref().unwrap_or_default())
@@ -393,11 +417,15 @@ pub(crate) async fn load_message(
                   m.edited_at AS "edited_at?", m.deleted_at IS NOT NULL AS "deleted!",
                   r.id AS "reply_id?: Id", r.author_id AS "reply_author_id?: Id", r.body_text AS "reply_text?",
                   r.deleted_at IS NOT NULL AS "reply_deleted?",
+                  EXISTS (SELECT 1 FROM blocks b JOIN conversations c ON c.id = m.conversation_id
+                          WHERE c.kind = 'group' AND b.blocker_id = $2 AND b.blocked_id = r.author_id)
+                      AS "reply_hidden!",
                   ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)
                       AS "media_ids!"
            FROM messages m LEFT JOIN messages r ON r.id = m.reply_to_id
            WHERE m.id = $1"#,
         id.get(),
+        viewer.get(),
     )
     .fetch_all(state.db().rw())
     .await?;

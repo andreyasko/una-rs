@@ -158,11 +158,16 @@ pub(crate) async fn create_profile(
 /// A profile that isn't `public` (`visible_to`) is answered in full to
 /// those its audience reaches: signed-in members, followers, friends or
 /// only its owner, and always its owner and staff who may edit any
-/// profile. Anyone else, a viewer either profile blocks included, gets it
-/// with `restricted: true` and without `about` and `cover`: enough to show
-/// a private profile by name and picture, with a way to follow it or ask
-/// to be its friend. Its information, timeline and connections then answer
-/// `403 profile_restricted`.
+/// profile. Anyone else gets it with `restricted: true` and without
+/// `about` and `cover`: enough to show a private profile by name and
+/// picture, with a way to follow it or ask to be its friend. Its
+/// information, timeline and connections then answer `403
+/// profile_restricted`.
+///
+/// Across a block (the profile the viewer acts as and this one) the owner
+/// and staff who may edit any profile are answered as ever; anyone else
+/// gets the restricted copy, whatever its `visible_to`, whichever of the
+/// two blocks: the same a private profile gives.
 #[utoipa::path(
     get,
     path = "/profiles/{id}",
@@ -176,9 +181,9 @@ pub(crate) async fn get_profile(
     viewer: MaybeViewer,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Profile>> {
-    let profile = service::load_profile(state.db(), id).await?;
-    let profile = visible(&state, &viewer, profile)?;
-    Ok(Json(shown(&state, &viewer, profile).await?))
+    let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
+    let found = service::load_profile_facing(state.db(), id, acting).await?;
+    Ok(Json(answered(&state, &viewer, found).await?))
 }
 
 /// A profile as its edit form starts from it: in full, with who may contact
@@ -235,13 +240,36 @@ pub(crate) async fn get_profile_by_handle(
     viewer: MaybeViewer,
     Path(handle): Path<String>,
 ) -> ApiResult<Json<Profile>> {
-    let profile = if handle.len() <= 30 {
-        service::load_profile_by_handle(state.db(), &handle).await?
+    let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
+    let found = if handle.len() <= 30 {
+        service::load_profile_by_handle_facing(state.db(), &handle, acting).await?
     } else {
         None
     };
-    let profile = visible(&state, &viewer, profile)?;
-    Ok(Json(shown(&state, &viewer, profile).await?))
+    Ok(Json(answered(&state, &viewer, found).await?))
+}
+
+/// The profile [`visible`] finds, as the viewer gets it once blocks are
+/// counted: across a block either way the closed copy, as a private
+/// profile is shown, which doesn't say which of the two blocks; otherwise
+/// as [`shown`]. Blocks don't bind the owner, nor staff who may edit any
+/// profile.
+async fn answered(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    found: Option<(Profile, service::Blocking)>,
+) -> ApiResult<Profile> {
+    let (profile, blocking) = match found {
+        Some((profile, blocking)) => (Some(profile), blocking),
+        None => (None, service::Blocking::default()),
+    };
+    let profile = visible(state, viewer, profile)?;
+    let looker = crate::Looker::of(state, viewer);
+    let bound = looker.account != Some(profile.account_id) && !looker.staff;
+    if bound && blocking.either() {
+        return Ok(profile.closed());
+    }
+    Ok(shown(state, viewer, profile).await?)
 }
 
 /// The profile as this viewer gets it: in full when its `visible_to`

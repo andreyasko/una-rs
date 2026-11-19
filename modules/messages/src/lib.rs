@@ -108,6 +108,21 @@ impl Module for MessagesModule {
                 notify::sent(&state, e).await
             },
         );
+        r.on(
+            "blocked",
+            |state: AppState, e: Envelope<una_graph::events::Blocked>| async move {
+                Ok(conversations::blocked(&state, e.event.blocker_id, e.event.blocked_id).await?)
+            },
+        );
+        r.on(
+            "unblocked",
+            |state: AppState, e: Envelope<una_graph::events::Unblocked>| async move {
+                Ok(
+                    conversations::unblocked(&state, e.event.blocker_id, e.event.blocked_id)
+                        .await?,
+                )
+            },
+        );
         r.permission(PermissionSpec {
             key: permissions::SEND,
             description: "Send private messages.",

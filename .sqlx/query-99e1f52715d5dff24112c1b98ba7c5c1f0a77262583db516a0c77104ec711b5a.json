@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT profile_id AS \"profile_id: Id\", role AS \"role: Role\", status AS \"status: Status\", updated_at\n           FROM group_members\n           WHERE group_id = $1 AND status = $2 AND ($3::timestamptz IS NULL OR (updated_at, profile_id) < ($3, $4))\n           ORDER BY updated_at DESC, profile_id DESC LIMIT $5",
+  "query": "SELECT profile_id AS \"profile_id: Id\", role AS \"role: Role\", status AS \"status: Status\", updated_at\n           FROM group_members m\n           WHERE group_id = $1 AND status = $2 AND ($3::timestamptz IS NULL OR (updated_at, profile_id) < ($3, $4))\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $6 AND b.blocked_id = m.profile_id)\n                                                    OR (b.blocker_id = m.profile_id AND b.blocked_id = $6))\n           ORDER BY updated_at DESC, profile_id DESC LIMIT $5",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,7 @@
         },
         "Timestamptz",
         "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -100,5 +101,5 @@
       false
     ]
   },
-  "hash": "e56302d5d6f58007fdf33e5071658645881e0a83562b470317eeebe8a18ec05d"
+  "hash": "99e1f52715d5dff24112c1b98ba7c5c1f0a77262583db516a0c77104ec711b5a"
 }

@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use una_content::{ContentState, ViewerCtx};
 use una_core::{Error, Id, Page, Result};
-use una_graph::events::{Befriended, Followed, FriendRequested};
+use una_graph::events::{Befriended, Blocked, Followed, FriendRequested};
 use una_identity::{Profile, Viewer};
 use una_kernel::http::{ApiResult, Json, Query};
 use una_kernel::{
@@ -149,6 +149,12 @@ impl Module for NotifyModule {
                     ),
                 )
                 .await
+            },
+        );
+        r.on(
+            "blocked",
+            |state: AppState, e: Envelope<Blocked>| async move {
+                forget_between(&state, e.event.blocker_id, e.event.blocked_id).await
             },
         );
         r.on("commented", |state: AppState, e: Envelope<CommentCreated>| async move { commented(&state, e).await });
@@ -412,7 +418,9 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         .execute(&mut *tx)
         .await?;
         if first.rows_affected() == 0
-            || una_graph::blocked_either(&mut tx, note.actor, note.recipient).await?
+            || una_graph::block_between(&mut tx, note.actor, note.recipient)
+                .await?
+                .either()
         {
             tx.commit().await?;
             return Ok(());
@@ -461,6 +469,41 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
     }
     if channels & Channel::Push.bit() != 0 {
         push::send::queue(&mut tx, state, id, written.last_event, &note).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Deletes the notifications in the app that `blocker` has had of
+/// `blocked`'s doing alone (a follow, a comment, a mention), and tells the
+/// blocker its count. The one blocked keeps what it was told of the
+/// blocker: taking it away would tell it of the block.
+///
+/// A row that gathered several actors ("bob and 4 others liked your
+/// post") stays as it is: the table keeps the latest actor and a count,
+/// not who the others were, so the blocked can't be taken out of it and
+/// the rest kept. What waits to be emailed or pushed is checked for blocks
+/// when it goes out, and standing notifications by their describers,
+/// message by message. Run again, it finds nothing.
+async fn forget_between(state: &AppState, blocker: Id, blocked: Id) -> anyhow::Result<()> {
+    let mut tx = state.db().rw().begin().await?;
+    let gone = sqlx::query!(
+        "DELETE FROM notifications
+         WHERE recipient_id = $1 AND actor_id = $2 AND actors = 1 AND channels & 1 <> 0",
+        blocker.get(),
+        blocked.get(),
+    )
+    .execute(&mut *tx)
+    .await?;
+    if gone.rows_affected() > 0 {
+        let unread = unread(&mut tx, blocker).await?;
+        una_realtime::publish(
+            &mut tx,
+            blocker,
+            "notifications_read",
+            json!({ "unread": unread }),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(())

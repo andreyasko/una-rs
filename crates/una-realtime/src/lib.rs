@@ -247,6 +247,26 @@ pub async fn publish(conn: &mut PgConnection, profile: Id, kind: &str, data: Val
     notify(conn, &envelope).await
 }
 
+/// The kind of an envelope that no client is sent: it has each connection
+/// of its profiles check everything it holds ([`recheck`]).
+const RECHECK: &str = "realtime.recheck";
+
+/// Has every connection of `profiles` check, once `conn`'s transaction
+/// commits, everything it holds and lists, as on `hello`: for a change in
+/// who may see what that no item's row records, such as a block. Held
+/// entities the viewer may no longer see come back as tombstones. Clients
+/// that poll `POST /sync` check their holds on every round anyway.
+pub async fn recheck(conn: &mut PgConnection, profiles: &[Id]) -> Result<()> {
+    let envelope = Envelope {
+        topic: None,
+        profiles: profiles.to_vec(),
+        profile: None,
+        kind: RECHECK.to_owned(),
+        data: Value::Null,
+    };
+    notify(conn, &envelope).await
+}
+
 /// Profiles per `NOTIFY` when one message goes to many.
 const PROFILES_PER_MESSAGE: usize = 250;
 

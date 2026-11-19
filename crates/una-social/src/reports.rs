@@ -47,7 +47,9 @@ pub struct ReportRequest {
     pub note: String,
 }
 
-/// Reports an item to moderators. Once per profile per item.
+/// Reports an item to moderators. Once per profile per item. One the
+/// viewer can't see is `404`, but one it would see if it didn't block its
+/// author: a block doesn't stop its maker from reporting.
 #[utoipa::path(
     post, path = "/content/{id}/report", tag = "social", operation_id = "report",
     params(("id" = Id, Path)), request_body = ReportRequest,
@@ -61,7 +63,10 @@ async fn report(
 ) -> ApiResult<StatusCode> {
     let reporter = viewer.require_profile()?;
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
-    let item = visible_item(&state, &ctx, id).await?;
+    let item = match visible_item(&state, &ctx, id).await {
+        Err(Error::NotFound { .. }) => hidden_by_own_block(&state, &ctx, id).await?,
+        found => found?,
+    };
     if ctx.owns(item.author_id) {
         return Err(
             Error::invalid("id", "own_content", "You can't report your own content.").into(),
@@ -115,6 +120,61 @@ async fn report(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::ACCEPTED)
+}
+
+/// An item the viewer may report though it can't see it: one it would see
+/// but for blocking its author, so someone who blocked a harasser can still
+/// report what they wrote. `404 content` for anything else, as before.
+async fn hidden_by_own_block(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    id: Id,
+) -> una_core::Result<una_content::ContentMeta> {
+    let hidden = Error::not_found("content");
+    let Some(me) = ctx.acting else {
+        return Err(hidden);
+    };
+    let mut conn = state.db().ro().acquire().await?;
+    let Some(item) = una_content::load(&mut conn, id).await? else {
+        return Err(hidden);
+    };
+    // Read without the pair's lock: an unblock meanwhile makes the item
+    // visible, and a report of it is as it would be then.
+    if !una_graph::blocking_now(&mut conn, me, item.author_id)
+        .await?
+        .blocks
+    {
+        return Err(hidden);
+    }
+    let ties = una_identity::ties(&mut *conn, me, &[item.author_id])
+        .await?
+        .remove(&item.author_id)
+        .unwrap_or_default();
+    let seen = una_content::can_view(
+        ctx,
+        &item,
+        &una_content::Ties {
+            follows_author: ties.follows,
+            friends_with_author: ties.friends,
+            blocked: false,
+        },
+    );
+    if !seen {
+        return Err(hidden);
+    }
+    drop(conn);
+    // A comment is reported only where its item can be seen.
+    if item.kind == "comment" {
+        let target = sqlx::query_scalar!(
+            r#"SELECT target_id AS "id: Id" FROM comments WHERE id = $1"#,
+            id.get()
+        )
+        .fetch_optional(state.db().ro())
+        .await?
+        .ok_or(Error::not_found("content"))?;
+        una_content::visible(state.db(), ctx, target).await?;
+    }
+    Ok(item)
 }
 
 #[derive(Debug, Serialize, ToSchema)]

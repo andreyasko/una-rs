@@ -303,7 +303,10 @@ async fn befriend(state: &AppState, accepted: InviteAccepted) -> anyhow::Result<
         return Ok(());
     }
     let mut tx = state.db().rw().begin().await?;
-    if una_graph::blocked_either(&mut tx, inviter, accepted.profile_id).await? {
+    if una_graph::block_between(&mut tx, inviter, accepted.profile_id)
+        .await?
+        .either()
+    {
         return Ok(());
     }
     sqlx::query!(

@@ -705,3 +705,67 @@ async fn events_reach_the_feed_and_search(pool: PgPool) {
         .collect();
     assert!(ids.contains(&id.as_str()), "{}", found.body);
 }
+
+/// Across a block, neither answers the other's event, and attendees leave
+/// out whom the viewer blocks or is blocked by, but for staff.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn across_a_block_attendees_and_answers(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, staff) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("staff").await,
+    );
+    app.grant(&staff, "moderator").await;
+    let cyds = create(&app, &cyd, simple(&app, "Picnic", 24)).await;
+    let anas = create(&app, &ana, simple(&app, "Party", 24)).await;
+    for who in [&ana, &bob] {
+        let reply = app
+            .put(
+                &format!("/api/v1/events/{cyds}/rsvp"),
+                &who.auth,
+                json!({ "status": "going" }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    }
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", ana.profile_id),
+            &bob.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+
+    let answer = app
+        .put(
+            &format!("/api/v1/events/{anas}/rsvp"),
+            &bob.auth,
+            json!({ "status": "going" }),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::NOT_FOUND, "{}", answer.body);
+
+    let attendees = |auth: Auth| {
+        let app = &app;
+        let uri = format!("/api/v1/events/{cyds}/attendees");
+        async move {
+            let page = app.get(&uri, &auth).await.body;
+            let mut seen: Vec<String> = page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| a["profile"]["handle"].as_str().unwrap().to_owned())
+                .collect();
+            seen.sort();
+            seen
+        }
+    };
+    assert_eq!(attendees(ana.auth.clone()).await, ["ana"]);
+    assert_eq!(attendees(bob.auth.clone()).await, ["bob"]);
+    for auth in [Auth::None, cyd.auth.clone(), staff.auth.clone()] {
+        assert_eq!(attendees(auth).await, ["ana", "bob"]);
+    }
+}

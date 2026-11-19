@@ -158,6 +158,12 @@ impl Module for GroupsModule {
             una_notify::deliver_all(&state, e.id, notes).await
         });
         r.on(
+            "blocked",
+            |state: AppState, e: Envelope<una_graph::events::Blocked>| async move {
+                withdraw_invitations(&state, e.event.blocker_id, e.event.blocked_id).await
+            },
+        );
+        r.on(
             "invited",
             |state: AppState, e: Envelope<Invited>| async move {
                 let note = Note {
@@ -439,4 +445,23 @@ pub(crate) fn effective_audience(visibility: Seen, requested: Audience) -> Audie
 #[serde(deny_unknown_fields)]
 pub struct GroupNote {
     pub group_id: una_core::Id,
+}
+
+/// Withdraws, quietly, the invitations either of two profiles, one of
+/// whom just blocked the other, has made the other and the other hasn't
+/// answered. Nobody is told; an invitation the block found answered is
+/// membership, which stays. Run again, or after an unblock, it withdraws
+/// nothing more.
+async fn withdraw_invitations(state: &AppState, blocker: Id, blocked: Id) -> anyhow::Result<()> {
+    sqlx::query!(
+        "DELETE FROM group_members
+         WHERE status = 'invited'
+           AND ((profile_id = $1 AND invited_by = $2) OR (profile_id = $2 AND invited_by = $1))
+           AND EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1 AND blocked_id = $2)",
+        blocker.get(),
+        blocked.get(),
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(())
 }

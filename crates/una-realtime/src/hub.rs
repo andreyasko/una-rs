@@ -7,6 +7,10 @@ use super::*;
 pub(crate) enum Signal {
     /// A hint for its profile, as a JSON text frame.
     Hint(String),
+    /// What the connection holds and lists may look different now, though
+    /// no item changed (a block): check them all, and tell the client
+    /// nothing else.
+    Recheck,
 }
 
 /// Items that may look different to one connection, gathered until its
@@ -288,6 +292,16 @@ impl Hub {
         }
     }
 
+    /// Has every connection of `profile` check all it holds.
+    fn recheck(&self, profile: Id) {
+        let c = self.lock();
+        for id in c.by_profile.get(&profile).into_iter().flatten() {
+            if let Some(sender) = c.senders.get(id) {
+                let _ = sender.try_send(Signal::Recheck);
+            }
+        }
+    }
+
     fn items_changed(&self, items: &[Id]) {
         let c = self.lock();
         let mut by_connection: HashMap<u64, Vec<Id>> = HashMap::new();
@@ -456,6 +470,12 @@ pub(crate) fn dispatch_envelope(hub: &Hub, payload: &str) {
         Ok(envelope) => {
             if let Some(topic) = &envelope.topic {
                 hub.deliver_topic(topic, &envelope.data);
+                return;
+            }
+            if envelope.kind == crate::RECHECK {
+                for profile in envelope.profile.iter().chain(&envelope.profiles) {
+                    hub.recheck(*profile);
+                }
                 return;
             }
             let text =

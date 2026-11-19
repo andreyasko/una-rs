@@ -15,6 +15,30 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: blocks between members are complete (`docs/api-shared.md`,
+  "Blocks"). `GET /me/blocks` lists the acting profile's blocks, newest
+  first (`Page<Connected>`). `POST /profiles/{id}/block` refuses a
+  profile of the viewer's own account (`422 own_profile`), a moderator's
+  or an admin's (`403 staff_profile`) and more than `graph.max_blocks`
+  for the account (`409 block_limit`), new codes in `ProblemCode`. Across
+  a block, either way, `GET /profiles/{id}` and `/by-handle/{handle}`
+  answer the restricted copy, `/connections` counts 0 and the lists of
+  connections `403 profile_restricted`, whatever the profile's
+  `visible_to`. The one blocked is no longer told `403 blocked`:
+  following, befriending, muting or inviting to a group the profile that
+  blocks it answers `404`, and starting a conversation with it, adding
+  it to one or writing in their direct conversation `403
+  contact_restricted`. The one who blocks gets `403 blocked` as before.
+  Group members, event attendees and anyone's followers, following and
+  friends leave out profiles across a block, but for moderators. In a
+  group conversation the one who blocks doesn't see the other's
+  messages, nor hints of them; their direct conversation is hidden from
+  it. A block deletes the blocker's notifications of the blocked's doing
+  alone (`notifications_read` follows), withdraws group invitations and
+  friend requests between the two, and has both profiles' connections
+  check what they hold, so held activities of the other come back
+  `gone`. The one who blocks may still report what the other wrote.
+
 - New: `Discussion.media`, always sent: the files attached to a
   discussion, in order, each a `Media` as on posts. Only
   `GET /discussions/{id}` and the other single-discussion answers fill

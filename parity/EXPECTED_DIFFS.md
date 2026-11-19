@@ -45,7 +45,7 @@ is a fix or a deliberate simplification, not an omission.
 | Order of a post's attachments | photos, videos, sounds, files; in each the newest upload first | the order they were attached in; imported ones keep UNA's |
 | Likes and reactions | two things with a counter each: a like ("vote") and up to five reactions of one member on one item | one reaction of a profile on an item, a like being the reaction `like`; one counter, of the people who marked it |
 | Lists of favorites | a member files favorites in lists of their own | favorites only |
-| Blocking | none between members; a group (or another context) bans a profile | a member blocks a member, a group bans one. UNA's group bans are imported; nothing of UNA's is a block |
+| Blocking | none between members; a group (or another context) bans a profile | a member blocks a member, a group bans one. Member blocks are una-rs's own (`docs/api-shared.md`, "Blocks"): UNA's group bans are imported, a person's or an organization's ban, which UNA never enforced, is counted `not_enforced_in_una`, and nothing of UNA's becomes a block |
 | Pictures in comments | attached to a comment | none; imported comments come without them |
 | Page blocks | service calls stored as strings | typed block types, checked when saved |
 

@@ -186,13 +186,17 @@ impl Describer for Messages {
             Ok(sqlx::query_scalar!(
                 r#"SELECT count(*) AS "n!" FROM conversation_members m
                    JOIN profiles p ON p.id = m.profile_id
+                   JOIN conversations c ON c.id = m.conversation_id
                    WHERE p.account_id = (SELECT account_id FROM profiles WHERE id = $1)
                      AND m.left_at IS NULL AND m.hidden_at IS NULL
                      AND m.last_other_message_id > coalesce(m.last_read_message_id, 0)
                      AND EXISTS (SELECT 1 FROM messages x
                                  WHERE x.conversation_id = m.conversation_id
                                    AND x.id > coalesce(m.last_read_message_id, 0)
-                                   AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL)"#,
+                                   AND x.author_id IS DISTINCT FROM m.profile_id AND x.deleted_at IS NULL
+                                   AND (c.kind = 'direct' OR NOT EXISTS (
+                                       SELECT 1 FROM blocks b
+                                       WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id)))"#,
                 recipient.get(),
             )
             .fetch_one(state.db().rw())

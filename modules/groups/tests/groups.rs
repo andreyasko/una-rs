@@ -833,3 +833,121 @@ async fn an_invitation_email_names_and_links_the_group(pool: PgPool) {
         sent[0].body
     );
 }
+
+/// Across a block neither invites the other: the one who blocks is told
+/// so, the one blocked finds no profile. The members list leaves out whom
+/// the viewer blocks or is blocked by, but for the group's moderators.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn across_a_block_invitations_and_members(pool: PgPool) {
+    let app = app(&pool).await;
+    let (owner, ana, bob, cyd) = (
+        app.member("owner").await,
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let id = group(&app, &owner, json!({ "display_name": "Club" })).await;
+    for who in [&ana, &bob] {
+        let (status, _) = join(&app, who, &id, json!({})).await;
+        assert!(status.is_success(), "{status}");
+    }
+    // Invitations waiting each way, and one to cyd that the block doesn't
+    // touch.
+    let anas = group(&app, &ana, json!({ "display_name": "Ana's place" })).await;
+    let bobs_place = group(&app, &bob, json!({ "display_name": "Bob's place" })).await;
+    for (who, into, whom) in [
+        (&ana, &anas, &bob),
+        (&bob, &bobs_place, &ana),
+        (&ana, &anas, &cyd),
+    ] {
+        let reply = app
+            .post(
+                &format!("/api/v1/groups/{into}/invitations"),
+                &who.auth,
+                json!({ "profile_id": whom.profile_id }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    }
+    let reply = app
+        .post(
+            &format!("/api/v1/profiles/{}/block", bob.profile_id),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    app.kernel.run_pending().await.unwrap();
+    let invited = |group: &str| {
+        let (pool, group) = (&pool, group.to_owned());
+        async move {
+            let ids: Vec<i64> = sqlx::query_scalar(
+                "SELECT profile_id FROM group_members WHERE group_id = $1 AND status = 'invited' ORDER BY profile_id",
+            )
+            .bind(group.parse::<i64>().unwrap())
+            .fetch_all(pool)
+            .await
+            .unwrap();
+            ids
+        }
+    };
+    assert_eq!(
+        invited(&anas).await,
+        [cyd.profile_id.get()],
+        "bob's withdrawn, cyd's kept"
+    );
+    assert!(invited(&bobs_place).await.is_empty(), "ana's withdrawn");
+
+    let fresh = group(&app, &ana, json!({ "display_name": "Ana's" })).await;
+    let invite = |who: &Member, into: &str, whom: &Member| {
+        let (app, auth, uri, body) = (
+            &app,
+            who.auth.clone(),
+            format!("/api/v1/groups/{into}/invitations"),
+            json!({ "profile_id": whom.profile_id }),
+        );
+        async move { app.post(&uri, &auth, body).await }
+    };
+    let by_blocker = invite(&ana, &fresh, &bob).await;
+    assert_eq!(
+        (by_blocker.status, by_blocker.code()),
+        (StatusCode::FORBIDDEN, Some("blocked")),
+        "{}",
+        by_blocker.body
+    );
+    let bobs = group(&app, &bob, json!({ "display_name": "Bob's" })).await;
+    let by_blocked = invite(&bob, &bobs, &ana).await;
+    assert_eq!(
+        (by_blocked.status, by_blocked.code()),
+        (StatusCode::NOT_FOUND, Some("not_found")),
+        "{}",
+        by_blocked.body
+    );
+    // Someone else is invited as ever.
+    assert_eq!(
+        invite(&ana, &fresh, &cyd).await.status,
+        StatusCode::NO_CONTENT
+    );
+
+    let members = |auth: Auth| {
+        let app = &app;
+        let uri = format!("/api/v1/groups/{id}/members");
+        async move {
+            let page = app.get(&uri, &auth).await;
+            assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+            let mut seen: Vec<String> = page.body["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["profile"]["handle"].as_str().unwrap().to_owned())
+                .collect();
+            seen.sort();
+            seen
+        }
+    };
+    assert_eq!(members(ana.auth.clone()).await, ["ana", "owner"]);
+    assert_eq!(members(bob.auth.clone()).await, ["bob", "owner"]);
+    for auth in [Auth::None, cyd.auth.clone(), owner.auth.clone()] {
+        assert_eq!(members(auth).await, ["ana", "bob", "owner"]);
+    }
+}

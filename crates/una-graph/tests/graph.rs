@@ -170,7 +170,20 @@ async fn blocks_cut_every_tie(pool: PgPool) {
         (Some(0), Some(0), Some(true))
     );
 
+    // The one who blocks is told so; the one blocked finds no profile.
     for path in ["follow", "friend"] {
+        let reply = app
+            .post(
+                &format!("/api/v1/profiles/{}/{path}", ana.profile_id),
+                &bob.auth,
+                json!({}),
+            )
+            .await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::FORBIDDEN, Some("blocked")),
+            "{path}"
+        );
         let reply = app
             .post(
                 &format!("/api/v1/profiles/{}/{path}", bob.profile_id),
@@ -180,7 +193,7 @@ async fn blocks_cut_every_tie(pool: PgPool) {
             .await;
         assert_eq!(
             (reply.status, reply.code()),
-            (StatusCode::FORBIDDEN, Some("blocked")),
+            (StatusCode::NOT_FOUND, Some("not_found")),
             "{path}"
         );
     }
@@ -319,4 +332,79 @@ async fn follows_each_way_at_once_both_count(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(counts, (1, 1));
+}
+
+/// A block being made while someone follows: the follow waits on the
+/// pair's lock until the block commits, then sees it and is refused.
+/// Under read committed alone it would have seen no block yet and
+/// followed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_follow_waits_for_a_block_in_flight(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    // Bob's block, in flight: its row written, its transaction open.
+    let mut blocking = pool.begin().await.unwrap();
+    una_graph::lock_pair(&mut blocking, bob.profile_id, ana.profile_id)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)")
+        .bind(bob.profile_id.get())
+        .bind(ana.profile_id.get())
+        .execute(&mut *blocking)
+        .await
+        .unwrap();
+    let uri = format!("/api/v1/profiles/{}/follow", bob.profile_id);
+    let follow = app.post(&uri, &ana.auth, json!({}));
+    let commit = async {
+        until_waiting(&pool, 1).await;
+        blocking.commit().await.unwrap();
+    };
+    let (followed, ()) = tokio::join!(follow, commit);
+    assert_eq!(followed.status, StatusCode::NOT_FOUND, "{}", followed.body);
+    let follows: i64 = sqlx::query_scalar("SELECT count(*) FROM follows")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(follows, 0);
+}
+
+/// Two blocks by one account at once can't both pass `graph.max_blocks`:
+/// the second waits on the account's lock until the first commits, then
+/// counts it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_blocks_at_once_keep_to_the_bound(pool: PgPool) {
+    let app = app(&pool).await;
+    app.state()
+        .settings()
+        .update(app.state().db(), una_graph::GraphSettings { max_blocks: 1 })
+        .await
+        .unwrap();
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    // Something holds the pair ana–bob, so ana's first block waits there
+    // holding her account's lock; her second waits on that lock.
+    let mut holder = pool.begin().await.unwrap();
+    una_graph::lock_pair(&mut holder, ana.profile_id, bob.profile_id)
+        .await
+        .unwrap();
+    let block = |whom: &Member| {
+        let uri = format!("/api/v1/profiles/{}/block", whom.profile_id);
+        let (app, auth) = (&app, ana.auth.clone());
+        async move { app.post(&uri, &auth, json!({})).await }
+    };
+    let first = block(&bob);
+    let second = async {
+        until_waiting(&pool, 1).await;
+        block(&cyd).await
+    };
+    let release = async {
+        until_waiting(&pool, 2).await;
+        holder.commit().await.unwrap();
+    };
+    let (first, second, ()) = tokio::join!(first, second, release);
+    assert_eq!(first.status, StatusCode::NO_CONTENT, "{}", first.body);
+    assert_eq!(second.code(), Some("block_limit"), "{}", second.body);
 }

@@ -196,7 +196,8 @@ struct Cursor {
     id: Id,
 }
 
-/// Who answered an event, in the order they answered.
+/// Who answered an event, in the order they answered. Those the acting
+/// profile blocks or is blocked by are left out, but for staff.
 #[utoipa::path(
     get, path = "/events/{id}/attendees", tag = "events", operation_id = "listEventAttendees", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), AttendeesQuery),
@@ -220,9 +221,11 @@ async fn list_attendees(
     let after: Option<Cursor> = request.after()?;
     let rows = sqlx::query!(
         r#"SELECT profile_id AS "profile_id: Id", status AS "status: RsvpStatus", created_at
-           FROM event_attendees
+           FROM event_attendees a
            WHERE event_id = $1 AND ($2::event_rsvp IS NULL OR status = $2)
              AND ($3::timestamptz IS NULL OR (created_at, profile_id) > ($3, $4))
+             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $6 AND b.blocked_id = a.profile_id)
+                                                    OR (b.blocker_id = a.profile_id AND b.blocked_id = $6))
            ORDER BY created_at, profile_id
            LIMIT $5"#,
         id.get(),
@@ -230,6 +233,7 @@ async fn list_attendees(
         after.as_ref().map(|c| c.t),
         after.as_ref().map_or(0, |c| c.id.get()),
         request.fetch_limit(),
+        ctx.acting.filter(|_| !ctx.staff).map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await

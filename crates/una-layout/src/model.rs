@@ -413,6 +413,45 @@ pub(crate) fn endpoint_url(endpoint: &str, params: &Map<String, Value>) -> Resul
     Ok(path)
 }
 
+/// First segments a page's path may not have: the routes clients and the
+/// server answer themselves, which a page there would hide or be hidden
+/// by. From the server: `/api` (every route, realtime, media and images
+/// under `/api/v1`), the health and metrics paths (`una_api`), and
+/// `/admin`, `/media`, `/images` and `/realtime` kept for them. From NEO:
+/// the Next.js app's own routes (`neo/apps/next/app`: `api`, `pg`,
+/// `play`, `studio-preview`, `wiki`) and the pages it builds itself
+/// (`builtInPage` in `neo/packages/app/lib/una-rs/page.ts`: `messenger`,
+/// `oauth`, `logout`). `/login` and `/register` are pages of the site,
+/// which NEO draws as UNA's.
+pub const RESERVED_PATHS: &[&str] = &[
+    "api",
+    "admin",
+    "media",
+    "images",
+    "realtime",
+    "healthz",
+    "readyz",
+    "metrics",
+    "pg",
+    "play",
+    "studio-preview",
+    "wiki",
+    "messenger",
+    "oauth",
+    "logout",
+];
+
+/// Whether a page's path starts with a segment clients or the server
+/// answer themselves ([`RESERVED_PATHS`]).
+pub fn reserved_path(uri: &str) -> bool {
+    let first = uri
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    RESERVED_PATHS.contains(&first)
+}
+
 /// Role names and message keys as the database accepts them.
 pub(crate) fn check_roles(field: String, roles: Option<&[String]>, errors: &mut Vec<FieldError>) {
     let ok = |r: &String| {
@@ -498,6 +537,8 @@ mod tests {
         assert!(post.matches(&["posts"]).is_none());
         assert!(fixed.specificity() > post.specificity());
         assert!(Pattern::parse("/").unwrap().matches(&[]).is_some());
+        assert!(reserved_path("/api/v1/x") && reserved_path("/messenger"));
+        assert!(!reserved_path("/") && !reserved_path("/apiary") && !reserved_path("/login"));
         for bad in [
             "posts",
             "/Posts",

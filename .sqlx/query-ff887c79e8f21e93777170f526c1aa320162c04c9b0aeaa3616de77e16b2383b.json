@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM i18n_messages WHERE source = 'import'\n                 AND (locale, key) IN (SELECT * FROM UNNEST($1::text[], $2::text[]))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ff887c79e8f21e93777170f526c1aa320162c04c9b0aeaa3616de77e16b2383b"
+}

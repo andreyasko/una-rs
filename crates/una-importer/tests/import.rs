@@ -631,7 +631,9 @@ async fn profile_fields_map_as_una_had_them(pool: PgPool) {
     // Labels in the languages the site serves, the importer's; none where
     // the built-in catalog says the same.
     let words: Vec<(String, String, String, String)> =
-        sqlx::query_as("SELECT locale, key, message, source FROM i18n_messages ORDER BY key")
+        sqlx::query_as(
+            "SELECT locale, key, message, source FROM i18n_messages WHERE key NOT LIKE 'custom.%' ORDER BY key",
+        )
             .fetch_all(&pool)
             .await
             .unwrap();
@@ -2809,7 +2811,7 @@ async fn the_sites_languages_come_with_it(pool: PgPool) {
     // The site's own wording is stored; what UNA says as the built-in
     // Russian catalog does needs no row.
     let in_russian: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM i18n_messages WHERE locale = 'ru' AND source = 'import'",
+        "SELECT count(*) FROM i18n_messages WHERE locale = 'ru' AND source = 'import' AND key NOT LIKE 'custom.%'",
     )
     .fetch_one(&pool)
     .await
@@ -3096,11 +3098,12 @@ async fn languages_una_rs_has_are_left_alone(pool: PgPool) {
     // Russian is one of the site's languages all the same, and its
     // labels come, for when it is switched on: those the built-in
     // catalog doesn't word the same way.
-    let in_russian: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale = 'ru'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let in_russian: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM i18n_messages WHERE locale = 'ru' AND key NOT LIKE 'custom.%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(in_russian, 25);
 
     // The admin deletes both. They were met as una-rs's own, so no later
@@ -3287,11 +3290,12 @@ async fn the_command_serves_the_languages_it_just_imported(pool: PgPool) {
         [("built_in", 21), ("unserved_locale", 1)],
         "{labels:?}"
     );
-    let in_russian: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM i18n_messages WHERE locale = 'ru'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let in_russian: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM i18n_messages WHERE locale = 'ru' AND key NOT LIKE 'custom.%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(in_russian, 25);
 }
 
@@ -9367,5 +9371,778 @@ async fn una_messages_after_the_lists_part_stay_out(pool: PgPool) {
         }
         assert_eq!(texts(&app, &cyrus, &talk(3)).await, before, "full: {full}");
         assert_eq!(texts(&app, &ada, &talk(3)).await, before, "full: {full}");
+    }
+}
+
+// Pages and menu items the site made in UNA's Studio.
+
+/// The una-rs id of one of the fixture's pages.
+fn una_page(legacy: i64) -> i64 {
+    let added = match legacy {
+        10 => 1_751_700_000,
+        11 => 1_751_700_100,
+        12 => 1_751_700_200,
+        13 => 1_751_700_300,
+        other => panic!("no fixture page {other}"),
+    };
+    Entity::Page.id(legacy, added).get()
+}
+
+async fn resolve(app: &TestApp, path: &str, auth: &Auth) -> una_testkit::Reply {
+    app.get(&format!("/api/v1/layout/resolve?path={path}"), auth)
+        .await
+}
+
+/// The blocks of a resolved page's cell.
+fn cell<'a>(page: &'a serde_json::Value, name: &str) -> Vec<&'a serde_json::Value> {
+    page["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no cell {name} in {page}"))["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .collect()
+}
+
+/// `(label, target)` of a menu's items as `auth` sees them.
+async fn menu_items(app: &TestApp, menu: &str, auth: &Auth) -> Vec<(String, serde_json::Value)> {
+    let reply = app.get(&format!("/api/v1/layout/menus/{menu}"), auth).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| (i["label"].as_str().unwrap().to_owned(), i["target"].clone()))
+        .collect()
+}
+
+/// Everything about pages, blocks, menu items and their words that a
+/// write would change: block ids are new on every save of a page.
+async fn layout_snapshot(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT concat_ws(' | ',
+            (SELECT string_agg(id || ':' || uri || ':' || title || ':' || updated_at, ';' ORDER BY id) FROM pages),
+            (SELECT string_agg(id || ':' || page_id || ':' || cell || position || kind || params::text, ';' ORDER BY id) FROM page_blocks),
+            (SELECT string_agg(id || ':' || menu || position || label || target::text, ';' ORDER BY id) FROM menu_items),
+            (SELECT string_agg(locale || ':' || key || ':' || message || ':' || updated_at, ';' ORDER BY locale, key)
+             FROM i18n_messages WHERE key LIKE 'custom.una.%'),
+            (SELECT string_agg(entity || ':' || legacy_id || ':' || imported_at, ';' ORDER BY entity, legacy_id)
+             FROM import_ids WHERE entity IN ('page', 'menu_item')))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// The harbour guide comes as UNA showed it: its blocks by cell and in
+/// order, the HTML without its script, the lang block in each language,
+/// the service block una-rs has a kind for, the menu; the members' block
+/// for members alone. What can't come is counted, and so is what the site
+/// changed of UNA's own pages, menus and words.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_sites_pages_come_with_their_blocks(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    let report = import(&app, &fixture, false).await;
+    let pages = counts(&report, "page");
+    assert_eq!((pages.read, pages.imported), (4, 3), "{pages:?}");
+    assert_eq!(skipped(pages), [("uri_taken", 1)]);
+    assert_eq!(notes(pages), [("meta_not_held", 1)]);
+    assert_eq!((pages.source_total, pages.imported_total), (4, 3));
+    let blocks = counts(&report, "page_block");
+    assert_eq!((blocks.read, blocks.imported), (11, 7), "{blocks:?}");
+    assert_eq!(
+        skipped(blocks),
+        [
+            ("image_not_imported", 1),
+            ("no_block_kind", 1),
+            ("page_not_brought", 1),
+            ("raw_not_imported", 1)
+        ]
+    );
+    let changes = &report.site_changes;
+    assert_eq!(
+        changes.unmapped_services.iter().collect::<Vec<_>>(),
+        [(&"bx_market:browse_featured".to_owned(), &1)]
+    );
+    assert_eq!(
+        changes.module_pages.iter().collect::<Vec<_>>(),
+        [(&"bx_market".to_owned(), &1)]
+    );
+    assert_eq!(
+        (
+            changes.stock_page_blocks_added,
+            changes.stock_page_blocks_off,
+            changes.stock_menu_items_off
+        ),
+        (1, 1, 1)
+    );
+    // `_bx_posts_page_title_home`; the welcome email's body, also filed
+    // under Custom, is the notification settings step's.
+    assert_eq!(changes.custom_strings, 1);
+    assert_eq!(report.notification_settings.edited_email_templates, 1);
+
+    // A guest sees the page without the members' block.
+    let reply = resolve(&app, "/harbour-guide", &Auth::None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let page = &reply.body;
+    assert_eq!(page["id"], una_page(10).to_string());
+    assert_eq!(page["layout"], "sidebar_right");
+    assert_eq!(page["title"], "Harbour guide");
+    assert_eq!(page["title_key"], "custom.una.page_10");
+    let main = cell(page, "main");
+    assert_eq!(main.len(), 2, "{main:#?}");
+    let tides = main[0];
+    assert_eq!(tides["kind"], "layout.text");
+    assert_eq!(tides["title"], "Tides");
+    assert_eq!(tides["title_key"], "custom.una.block_101");
+    assert_eq!(tides["description"], "Updated every morning");
+    assert_eq!(tides["icon"], "waves");
+    let body = tides["data"]["body_html"].as_str().unwrap();
+    assert!(body.contains("<strong>harbour office</strong>"), "{body}");
+    assert!(
+        !body.contains("script") && !body.contains("alert"),
+        "{body}"
+    );
+    // Links to UNA's pages lead to theirs here; another `{url_root}` link
+    // is left, and noted.
+    assert!(body.contains(r#"<a href="/old-regatta""#), "{body}");
+    assert!(body.contains(r#"<a href="/about""#), "{body}");
+    assert!(
+        !body.contains("page.php") && !body.contains("page/old"),
+        "{body}"
+    );
+    assert_eq!(blocks.notes.get("url_root_left"), Some(&1), "{blocks:?}");
+    let rules = main[1];
+    assert_eq!(rules["kind"], "layout.text");
+    assert_eq!(
+        rules["data"]["body_html"],
+        "<p>Moor <em>bow</em> first.</p>"
+    );
+    assert_eq!(
+        rules["data"]["translations"],
+        serde_json::json!({ "ru": "<p>Швартуйтесь <em>носом</em>.</p>" })
+    );
+    // Design box 0: no title, background or padding.
+    assert_eq!(
+        rules["design"]["frame"],
+        serde_json::json!({ "title": false, "bg": false, "padding": false })
+    );
+    let side = cell(page, "side");
+    let kinds: Vec<&str> = side.iter().map(|b| b["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["posts.list", "layout.menu"]);
+    assert_eq!(side[0]["title"], "Popular posts");
+    assert!(side[0]["title_key"].is_null());
+    assert!(
+        side[0]["endpoint"]
+            .as_str()
+            .unwrap()
+            .contains("sort=popular"),
+        "{}",
+        side[0]
+    );
+    assert!(side[0]["data"]["items"].is_array(), "{}", side[0]);
+    let footer: Vec<&str> = side[1]["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["label"].as_str().unwrap())
+        .collect();
+    assert!(footer.contains(&"Tide times"), "{footer:?}");
+
+    // A member sees it too, hidden on phones.
+    let member = app.member("deckhand").await;
+    let reply = resolve(&app, "/harbour-guide", &member.auth).await;
+    let main = cell(&reply.body, "main");
+    assert_eq!(main.len(), 3, "{main:#?}");
+    assert_eq!(
+        main[2]["data"]["body_html"],
+        "<p>Members moor free on Sundays.</p>"
+    );
+    assert_eq!(main[2]["design"]["hidden_on"], serde_json::json!(["phone"]));
+
+    // The title in each language UNA words it in; Hebrew, which it
+    // doesn't, falls back to English.
+    let words: Vec<(String, String)> = sqlx::query_as(
+        "SELECT locale, message FROM i18n_messages WHERE key = 'custom.una.page_10' ORDER BY locale",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let words: Vec<(&str, &str)> = words
+        .iter()
+        .map(|(l, m)| (l.as_str(), m.as_str()))
+        .collect();
+    assert_eq!(
+        words,
+        [("en", "Harbour guide"), ("ru", "Путеводитель по гавани")]
+    );
+    // What clients are served.
+    let ru = app.get("/api/v1/i18n/ru", &Auth::None).await;
+    assert_eq!(
+        ru.body["messages"]["custom.una.page_10"], "Путеводитель по гавани",
+        "{}",
+        ru.body
+    );
+    let he = app.get("/api/v1/i18n/he", &Auth::None).await;
+    assert_eq!(he.body["messages"]["custom.una.page_10"], "Harbour guide");
+
+    // The page for moderators and admins is theirs alone.
+    assert_eq!(
+        resolve(&app, "/crew-notes", &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        resolve(&app, "/crew-notes", &member.auth).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let moderator = app.member("bosun").await;
+    app.grant(&moderator, "moderator").await;
+    let reply = resolve(&app, "/crew-notes", &moderator.auth).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    // `old_regatta` is at `/old-regatta`.
+    let reply = resolve(&app, "/old-regatta", &Auth::None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(cell(&reply.body, "main").len(), 1);
+
+    // `/groups` is still una-rs's.
+    let reply = resolve(&app, "/groups", &Auth::None).await;
+    assert_eq!(cell(&reply.body, "main")[0]["kind"], "groups.list");
+    let ours: i64 = sqlx::query_scalar("SELECT count(*) FROM pages WHERE id = $1")
+        .bind(una_page(11))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ours, 0);
+}
+
+/// The site's own items join the menus after una-rs's, which stay as they
+/// were: a link to a page it brought leads to that page, another site's
+/// address is as it was, and an item for moderators is theirs.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_sites_menu_items_join_the_menus(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    // una-rs's own items, as stored.
+    let shipped = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT string_agg(row(m.*)::text, ';' ORDER BY id) FROM menu_items m
+             WHERE id NOT IN (SELECT id FROM import_ids WHERE entity = 'menu_item')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = shipped().await;
+    let report = import(&app, &fixture, false).await;
+    let items = counts(&report, "menu_item");
+    assert_eq!((items.read, items.imported), (6, 4), "{items:?}");
+    assert_eq!(skipped(items), [("no_menu", 1), ("page_not_brought", 1)]);
+    assert_eq!(
+        notes(items),
+        [("icon_dropped", 1), ("new_window_not_held", 1)]
+    );
+    assert_eq!((items.source_total, items.imported_total), (6, 4));
+    assert_eq!(shipped().await, before);
+
+    // After the menus' own items, in UNA's order.
+    let main = menu_items(&app, "main", &Auth::None).await;
+    assert_eq!(
+        main[main.len() - 2..],
+        [
+            (
+                "Harbour guide".to_owned(),
+                serde_json::json!({ "type": "route", "path": "/harbour-guide" })
+            ),
+            (
+                "Old regatta".to_owned(),
+                serde_json::json!({ "type": "route", "path": "/old-regatta" })
+            ),
+        ]
+    );
+    let footer = menu_items(&app, "footer", &Auth::None).await;
+    assert_eq!(
+        footer.last().unwrap(),
+        &(
+            "Tide times".to_owned(),
+            serde_json::json!({ "type": "url", "href": "https://tides.example.org/porthleven" })
+        )
+    );
+    let reply = app.get("/api/v1/layout/menus/main", &Auth::None).await;
+    let guide = reply.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "Harbour guide")
+        .unwrap();
+    assert_eq!(guide["icon"], "anchor");
+    assert_eq!(guide["label_key"], "custom.una.menu_311");
+
+    // The crew's item: moderators and admins.
+    let member = app.member("deckhand").await;
+    assert!(
+        !menu_items(&app, "main", &member.auth)
+            .await
+            .iter()
+            .any(|(l, _)| l == "Crew")
+    );
+    let moderator = app.member("bosun").await;
+    app.grant(&moderator, "moderator").await;
+    let theirs = menu_items(&app, "main", &moderator.auth).await;
+    assert!(
+        theirs.contains(&(
+            "Crew".to_owned(),
+            serde_json::json!({ "type": "route", "path": "/crew-notes" })
+        )),
+        "{theirs:?}"
+    );
+}
+
+/// A second run, and a full one, write nothing to pages, blocks, menu
+/// items and their words.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pages_and_menus_import_again_unchanged(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    let first = import(&app, &fixture, false).await;
+    layout_balanced(&first);
+    let before = layout_snapshot(&pool).await;
+    for full in [false, true] {
+        let report = import(&app, &fixture, full).await;
+        unchanged(&layout_snapshot(&pool).await, &before, "again");
+        layout_balanced(&report);
+        // What stands is counted as the first run brought it.
+        for entity in ["page", "menu_item", "page_block"] {
+            let (now, then) = (counts(&report, entity), counts(&first, entity));
+            assert_eq!(
+                (now.read, now.imported, now.removed, &now.skipped),
+                (then.read, then.imported, 0, &then.skipped),
+                "{entity}"
+            );
+        }
+    }
+}
+
+/// Every page, block and menu item a run read was brought, stands or was
+/// left out for a reason.
+#[track_caller]
+fn layout_balanced(report: &Report) {
+    for kind in ["page", "page_block", "menu_item"] {
+        let c = counts(report, kind);
+        assert_eq!(
+            c.imported + c.skipped.values().sum::<u64>(),
+            c.read,
+            "{kind}: {c:?}"
+        );
+    }
+}
+
+/// An admin who may change pages and menus in Studio.
+async fn studio_admin(app: &TestApp) -> una_testkit::Member {
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_admin::AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    let admin = app.member("harbourmaster").await;
+    app.grant(&admin, "admin").await;
+    app.confirm(&admin).await;
+    admin
+}
+
+/// A page an admin edited here stays as they left it on every kind of
+/// run, while one nobody touched follows UNA.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_admins_page_holds_through_every_run(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "admin_page", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let admin = studio_admin(&app).await;
+    let at = format!("/api/v1/admin/layout/pages/{}", una_page(10));
+    let mut page = app.get(&at, &admin.auth).await.body;
+    page["title"] = "Harbour notes".into();
+    page["title_key"] = serde_json::Value::Null;
+    let saved = app.put(&at, &admin.auth, page).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+
+    source
+        .run("UPDATE sys_pages_blocks SET content = '<p>Tides change at noon.</p>' WHERE id IN (101, 121)")
+        .await;
+    source
+        .run("UPDATE sys_localization_strings SET `String` = 'Harbour handbook' WHERE IDKey = 100 AND IDLanguage = 1")
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        let pages = counts(&report, "page");
+        assert_eq!(
+            notes(pages),
+            [("changed_in_una_rs", 1), ("meta_not_held", 1)]
+        );
+        assert_eq!(pages.removed, 0);
+        let guide = resolve(&app, "/harbour-guide", &Auth::None).await.body;
+        assert_eq!(guide["title"], "Harbour notes");
+        let tides = &cell(&guide, "main")[0]["data"]["body_html"];
+        assert!(
+            tides.as_str().unwrap().contains("harbour office"),
+            "{tides}"
+        );
+        // The untouched page follows UNA.
+        let old = resolve(&app, "/old-regatta", &Auth::None).await.body;
+        assert_eq!(
+            cell(&old, "main")[0]["data"]["body_html"],
+            "<p>Tides change at noon.</p>"
+        );
+    }
+}
+
+/// A full run takes away a page and an item UNA deleted, with their
+/// words, but not a page an admin changed here; a run that isn't full
+/// takes nothing away.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_full_run_removes_the_pages_una_deleted(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "deleted_pages", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    sqlx::query("UPDATE pages SET title = 'Crew room' WHERE id = $1")
+        .bind(una_page(13))
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    source
+        .run("DELETE FROM sys_objects_page WHERE id IN (12, 13)")
+        .await;
+    source
+        .run("DELETE FROM sys_pages_blocks WHERE id IN (121, 131)")
+        .await;
+    // A link to the old regatta someone made here.
+    sqlx::query(
+        "INSERT INTO menu_items (id, menu, position, label, target)
+         VALUES (9001, 'footer', 50, 'Regatta', '{\"type\": \"route\", \"path\": \"/old-regatta\"}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(counts(&report, "page").removed, 0);
+    assert_eq!(
+        resolve(&app, "/old-regatta", &Auth::None).await.status,
+        StatusCode::OK
+    );
+
+    let report = import(&app, &source.url(), true).await;
+    let pages = counts(&report, "page");
+    assert_eq!(pages.removed, 1, "{pages:?}");
+    assert_eq!(
+        notes(pages),
+        [
+            ("kept_changed_in_una_rs", 1),
+            ("links_to_removed_page", 1),
+            ("meta_not_held", 1)
+        ]
+    );
+    assert_eq!((pages.source_total, pages.imported_total), (2, 1));
+    // The importer's item to it went with it; UNA's item, still there,
+    // leads nowhere here now, nor does the crew's, whose page UNA dropped.
+    let items = counts(&report, "menu_item");
+    assert_eq!(items.removed, 1, "{items:?}");
+    assert_eq!(items.skipped.get("link_not_mapped"), Some(&2), "{items:?}");
+    layout_balanced(&report);
+    assert_eq!(
+        resolve(&app, "/old-regatta", &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let blocks: i64 = sqlx::query_scalar("SELECT count(*) FROM page_blocks WHERE page_id = $1")
+        .bind(una_page(12))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(blocks, 0);
+    assert!(
+        !menu_items(&app, "main", &Auth::None)
+            .await
+            .iter()
+            .any(|(l, _)| l == "Old regatta")
+    );
+    // The admin's page stays, as theirs: no longer the importer's.
+    let crew: String = sqlx::query_scalar("SELECT title FROM pages WHERE id = $1")
+        .bind(una_page(13))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(crew, "Crew room");
+    let recorded: Vec<i64> = sqlx::query_scalar(
+        "SELECT legacy_id FROM import_ids WHERE entity = 'page' ORDER BY legacy_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, [10]);
+}
+
+/// An older UNA without the builders' tables, or without some of their
+/// columns, doesn't stop the run: what is there comes.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pages_and_menus_of_an_older_una(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let without = Scratch::without(
+        &fixture,
+        "no_builders",
+        &["sys_objects_page", "sys_pages_blocks", "sys_menu_items"],
+    )
+    .await;
+    let app = app(&pool).await;
+    let report = import(&app, &without.url(), false).await;
+    assert!(!report.entities.contains_key("page"), "{report}");
+    assert!(!report.entities.contains_key("menu_item"), "{report}");
+}
+
+/// Blocks and items of an older UNA, without columns UNA added since,
+/// come as far as they go: a block without levels is everyone's.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn blocks_and_items_without_newer_columns(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let older = Scratch::new(&fixture, "older_builders", None).await;
+    older
+        .alter(
+            "ALTER TABLE sys_pages_blocks DROP COLUMN visible_for_levels, DROP COLUMN title_hidden_on,
+                 DROP COLUMN header_icon, DROP COLUMN description",
+        )
+        .await;
+    older
+        .alter("ALTER TABLE sys_menu_items DROP COLUMN visibility_custom, DROP COLUMN hidden_on")
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &older.url(), false).await;
+    assert_eq!(counts(&report, "page").imported, 3, "{report}");
+    assert_eq!(counts(&report, "menu_item").imported, 4, "{report}");
+    // Without levels on blocks, every block is everyone's.
+    let reply = resolve(&app, "/harbour-guide", &Auth::None).await;
+    assert_eq!(cell(&reply.body, "main").len(), 3, "{}", reply.body);
+}
+
+/// A page keeps its first 40 blocks and a menu holds 100 items: what is
+/// past either is counted, the page kept. A page over a path the app or
+/// the server answers isn't brought.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn limits_and_reserved_paths(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "limits", None).await;
+    let blocks: Vec<String> = (0..41)
+        .map(|n| {
+            format!(
+                "({}, 'old-regatta', 1, 'custom', '', '', '', '', '', 11, 2147483647, '', 'html', '<p>Race {n}</p>', '', 0, '', '', 1, 0, 1, {})",
+                1000 + n,
+                10 + n
+            )
+        })
+        .collect();
+    source
+        .run(&format!(
+            "INSERT INTO sys_pages_blocks (id, object, cell_id, module, title_system, title, description, icon, header_icon, designbox_id, visible_for_levels, hidden_on, type, content, text, text_updated, help, config_api, deletable, copyable, active, `order`) VALUES {}",
+            blocks.join(", ")
+        ))
+        .await;
+    let items: Vec<String> = (0..100)
+        .map(|n| {
+            format!(
+                "({}, 0, 'sys_site', 'custom', 'link-{n}', '', '', 'https://example.org/{n}', '', '', '', '', '', '', 2147483647, '', '', '', 1, 1, {})",
+                2000 + n,
+                100 + n
+            )
+        })
+        .collect();
+    source
+        .run(&format!(
+            "INSERT INTO sys_menu_items (id, parent_id, set_name, module, name, title_system, title, link, onclick, target, icon, addon, markers, submenu_object, visible_for_levels, visibility_custom, hidden_on, config_api, active, copyable, `order`) VALUES {}",
+            items.join(", ")
+        ))
+        .await;
+    source
+        .run("UPDATE sys_menu_items SET title = '_custom_menu_old_regatta' WHERE id >= 2000")
+        .await;
+    source
+        .run(
+            "INSERT INTO sys_objects_page (id, author, added, object, uri, title_system, title, module, layout_id, visible_for_levels, url, content_info, meta_title, meta_description, meta_keywords, meta_robots, inj_head, inj_footer, config_api, deletable, override_class_name, override_class_file) VALUES
+             (14, 1, 1751700400, 'chat', 'messenger', '', '_custom_page_crew_notes', 'custom', 5, 2147483647, 'page.php?i=messenger', '', '', '', '', '', '', '', '', 1, '', '')",
+        )
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    layout_balanced(&report);
+    let pages = counts(&report, "page");
+    assert_eq!(pages.skipped.get("uri_reserved"), Some(&1), "{pages:?}");
+    assert_eq!(
+        resolve(&app, "/messenger", &Auth::None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let blocks = counts(&report, "page_block");
+    assert_eq!(blocks.skipped.get("over_limit"), Some(&2), "{blocks:?}");
+    let old = resolve(&app, "/old-regatta", &Auth::None).await.body;
+    let main = cell(&old, "main");
+    assert_eq!(main.len(), 40);
+    // In UNA's order: its own block first, then the first 39 races.
+    assert_eq!(main[39]["data"]["body_html"], "<p>Race 38</p>");
+    let items = counts(&report, "menu_item");
+    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM menu_items WHERE menu = 'main'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(held, 100);
+    assert!(
+        items.skipped.get("over_limit").is_some_and(|n| *n > 0),
+        "{items:?}"
+    );
+    // A menu at its limit still saves in Studio.
+    let admin = studio_admin(&app).await;
+    let menus = app
+        .get("/api/v1/admin/layout/menus", &admin.auth)
+        .await
+        .body;
+    let main = menus
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "main")
+        .unwrap();
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/main",
+            &admin.auth,
+            serde_json::json!({ "items": main["items"] }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+}
+
+/// The admin's save of a menu that only moves an item gives every item a
+/// new id: the importer finds its items again and goes on following UNA,
+/// the moved one where the admin put it. One whose label the admin
+/// changed is theirs.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn menu_items_survive_a_studio_save(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "menu_save", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let admin = studio_admin(&app).await;
+    let main = || async {
+        let menus = app
+            .get("/api/v1/admin/layout/menus", &admin.auth)
+            .await
+            .body;
+        menus
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == "main")
+            .unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    // The old regatta's item moves to the top, nothing else changes.
+    let mut items = main().await;
+    let at = items
+        .iter()
+        .position(|i| i["label"] == "Old regatta")
+        .unwrap();
+    let moved = items.remove(at);
+    items.insert(0, moved);
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/main",
+            &admin.auth,
+            serde_json::json!({ "items": items }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+
+    source
+        .run("UPDATE sys_localization_strings SET `String` = 'Regatta archive' WHERE IDKey = 114")
+        .await;
+    let report = import(&app, &source.url(), false).await;
+    layout_balanced(&report);
+    let brought = counts(&report, "menu_item");
+    assert_eq!(brought.imported, 4, "{brought:?}");
+    assert!(
+        !brought.notes.contains_key("changed_in_una_rs"),
+        "{brought:?}"
+    );
+    let now = menu_items(&app, "main", &Auth::None).await;
+    assert_eq!(
+        now[0],
+        (
+            "Regatta archive".to_owned(),
+            serde_json::json!({ "type": "route", "path": "/old-regatta" })
+        )
+    );
+
+    // The admin words the harbour guide's item their way.
+    let mut items = main().await;
+    let guide = items
+        .iter_mut()
+        .find(|i| i["label"] == "Harbour guide")
+        .unwrap();
+    guide["label"] = "Harbour".into();
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/main",
+            &admin.auth,
+            serde_json::json!({ "items": items }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    source
+        .run("UPDATE sys_localization_strings SET `String` = 'Harbour handbook' WHERE IDKey = 109 AND IDLanguage = 1")
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        layout_balanced(&report);
+        let brought = counts(&report, "menu_item");
+        assert_eq!(
+            brought.notes.get("changed_in_una_rs"),
+            Some(&1),
+            "{brought:?}"
+        );
+        let labels: Vec<String> = menu_items(&app, "main", &Auth::None)
+            .await
+            .into_iter()
+            .map(|(l, _)| l)
+            .collect();
+        assert!(labels.contains(&"Harbour".to_owned()), "{labels:?}");
+        assert!(
+            !labels.iter().any(|l| l.starts_with("Harbour h")),
+            "{labels:?}"
+        );
+        assert_eq!(labels[0], "Regatta archive");
     }
 }

@@ -1387,3 +1387,102 @@ INSERT INTO sys_objects_storage (object, engine, params, token_life, cache_contr
   ('bx_events_pics', 'Local', '', 360, 2592000, 3, 'bx_events_pics', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0),
   ('bx_messenger_files', 'Local', '', 360, 2592000, 3, 'bx_messenger_files', 'deny-allow', '', '', 0, 0, 0, 0, 0, 0),
   ('bx_convos_files', 'Local', '', 360, 2592000, 3, 'bx_convos_files', 'allow-deny', '', '', 0, 0, 0, 0, 0, 0);
+
+-- Pages and menus. UNA's own pages (home, about, the posts' home) and a
+-- page of a module una-rs doesn't have (a market's, counted); the site's
+-- own from Studio's page builder (`module = 'custom'`): the harbour guide
+-- with a block of each kind the importer reads, a page whose path una-rs
+-- has (`/groups`, `uri_taken`), an old one tests delete in a copy, and one
+-- for moderators and admins (192: levels 7 and 8).
+
+INSERT INTO sys_objects_page (id, author, added, object, uri, title_system, title, module, layout_id, visible_for_levels, url, content_info, meta_title, meta_description, meta_keywords, meta_robots, inj_head, inj_footer, config_api, deletable, override_class_name, override_class_file) VALUES
+  (1, 0, 0, 'sys_home', 'home', '_sys_page_title_system_home', '_sys_page_title_home', 'system', 21, 2147483647, 'page.php?i=home', '', '', '', '', '', '', '', '', 0, '', ''),
+  (2, 0, 0, 'sys_about', 'about', '_sys_page_title_system_about', '_sys_page_title_about', 'system', 5, 2147483647, 'page.php?i=about', '', '', '', '', '', '', '', '', 0, '', ''),
+  (3, 0, 0, 'bx_posts_home', 'posts-home', '_bx_posts_page_title_sys_home', '_bx_posts_page_title_home', 'bx_posts', 5, 2147483647, 'page.php?i=posts-home', '', '', '', '', '', '', '', '', 0, '', ''),
+  (4, 0, 0, 'bx_market_home', 'market-home', '_bx_market_page_title_sys_home', '_bx_market_page_title_home', 'bx_market', 5, 2147483647, 'page.php?i=market-home', '', '', '', '', '', '', '', '', 0, '', ''),
+  (10, 1, 1751700000, 'harbour-guide', 'harbour-guide', '', '_custom_page_harbour_guide', 'custom', 2, 2147483647, 'page.php?i=harbour-guide', '', '', 'Where to moor in Porthleven.', '', '', '', '', '', 1, '', ''),
+  (11, 1, 1751700100, 'our-groups', 'groups', '', '_custom_page_groups', 'custom', 5, 2147483647, 'page.php?i=groups', '', '', '', '', '', '', '', '', 1, '', ''),
+  (12, 1, 1751700200, 'old-regatta', 'old_regatta', '', '_custom_page_old_regatta', 'custom', 5, 2147483647, 'page.php?i=old_regatta', '', '', '', '', '', '', '', '', 1, '', ''),
+  (13, 1, 1751700300, 'crew-notes', 'crew-notes', '', '_custom_page_crew_notes', 'custom', 5, 192, 'page.php?i=crew-notes', '', '', '', '', '', '', '', '', 1, '', '');
+
+-- The harbour guide's blocks (layout 2: cell 1 the centre, 2 the bar on
+-- the right): an HTML block with a script, a lang block in English and
+-- Russian (design box 0: no title, background or padding), a raw block, a
+-- service block una-rs has a kind for and one it hasn't, an HTML block
+-- for members alone and hidden on phones, a picture and the footer menu.
+-- On UNA's own pages: a block the site added to the home page (deletable)
+-- and an installed one it switched off.
+INSERT INTO sys_pages_blocks (id, object, cell_id, module, title_system, title, description, icon, header_icon, designbox_id, visible_for_levels, hidden_on, type, content, text, text_updated, help, config_api, deletable, copyable, active, `order`) VALUES
+  (101, 'harbour-guide', 1, 'custom', '', '_custom_block_tides', 'Updated every morning', 'waves', '', 11, 2147483647, '', 'html', '<p>Tide tables are posted at the <strong>harbour office</strong>. See <a href="{url_root}page/old_regatta">the old regatta</a>, <a href="{url_root}page.php?i=about">about us</a> and <a href="{url_root}m/tides/rss">the feed</a>.</p><script>alert("tides")</script>', '', 0, '', '', 1, 0, 1, 1),
+  (102, 'harbour-guide', 1, 'custom', '', '', '', '', '', 0, 2147483647, '', 'lang', '_custom_harbour_rules', '', 0, '', '', 1, 0, 1, 2),
+  (103, 'harbour-guide', 1, 'custom', '', '_custom_block_raw', '', '', '', 11, 2147483647, '', 'raw', '<div class="tide-widget"><?php echo date("H:i"); ?></div>', '', 0, '', '', 1, 0, 1, 3),
+  (104, 'harbour-guide', 2, 'bx_posts', '', '_custom_block_popular', '', '', '', 11, 2147483647, '', 'service', 'a:2:{s:6:"module";s:8:"bx_posts";s:6:"method";s:14:"browse_popular";}', '', 0, '', '', 1, 0, 1, 1),
+  (105, 'harbour-guide', 2, 'bx_market', '', '_custom_block_market', '', '', '', 11, 2147483647, '', 'service', '{"module":"bx_market","method":"browse_featured"}', '', 0, '', '', 1, 0, 1, 2),
+  (106, 'harbour-guide', 1, 'custom', '', '', '', '', '', 11, 2147483646, '1', 'html', '<p>Members moor free on Sundays.</p>', '', 0, '', '', 1, 0, 1, 4),
+  (107, 'harbour-guide', 1, 'custom', '', '', '', '', '', 11, 2147483647, '', 'image', '5#center', '', 0, '', '', 1, 0, 1, 5),
+  (108, 'harbour-guide', 2, 'custom', '', '', '', '', '', 11, 2147483647, '', 'menu', 'sys_footer', '', 0, '', '', 1, 0, 1, 3),
+  (111, 'our-groups', 1, 'custom', '', '', '', '', '', 11, 2147483647, '', 'html', '<p>Join one of ours.</p>', '', 0, '', '', 1, 0, 1, 1),
+  (121, 'old-regatta', 1, 'custom', '', '', '', '', '', 11, 2147483647, '', 'html', '<p>Results of the 2019 regatta.</p>', '', 0, '', '', 1, 0, 1, 1),
+  (131, 'crew-notes', 1, 'custom', '', '', '', '', '', 11, 2147483647, '', 'html', '<p>The boathouse key is with Cyrus.</p>', '', 0, '', '', 1, 0, 1, 1),
+  (201, 'sys_home', 3, 'custom', '', '', '', '', '', 11, 2147483647, '', 'html', '<p>Welcome to the harbour.</p>', '', 0, '', '', 1, 0, 1, 1),
+  (202, 'sys_home', 3, 'system', '', '_sys_page_block_title_create_post', '', '', '', 11, 2147483647, '', 'service', 'a:2:{s:6:"module";s:6:"system";s:6:"method";s:20:"get_create_post_form";}', '', 0, '', '', 0, 1, 0, 2),
+  (203, 'bx_posts_home', 1, 'bx_posts', '', '_bx_posts_page_block_title_recent_entries', '', '', '', 11, 2147483647, '', 'service', 'a:2:{s:6:"module";s:8:"bx_posts";s:6:"method";s:13:"browse_public";}', '', 0, '', '', 0, 1, 1, 1),
+  (204, 'bx_market_home', 1, 'custom', '', '', '', '', '', 11, 2147483647, '', 'html', '<p>Stalls.</p>', '', 0, '', '', 1, 0, 1, 1);
+
+-- Menu items: two of UNA's in the site menu (About switched off) and one
+-- of a menu una-rs has none of; the site's own: the harbour guide in the
+-- site menu, tide times in the footer (another site, in a new window, an
+-- SVG icon), one in the member panel (no menu here), one to the page that
+-- wasn't brought, the crew's for moderators and admins, and the old
+-- regatta's (`{url_root}`).
+INSERT INTO sys_menu_items (id, parent_id, set_name, module, name, title_system, title, link, onclick, target, icon, addon, markers, submenu_object, visible_for_levels, visibility_custom, hidden_on, config_api, active, copyable, `order`) VALUES
+  (301, 0, 'sys_site', 'system', 'home', '_sys_menu_item_title_system_home', '_sys_menu_item_title_home', '', '', '', 'home', '', '', '', 2147483647, '', '1', '', 1, 1, 1),
+  (302, 0, 'sys_site', 'system', 'about', '_sys_menu_item_title_system_about', '_sys_menu_item_title_about', 'page.php?i=about', '', '', 'info-circle', '', '', '', 2147483647, '', '', '', 0, 1, 9999),
+  (303, 0, 'sys_site_panel', 'system', 'member-avatar', '_sys_menu_item_title_system_member_avatar', '', '', '', '', '', '', '', '', 2147483646, '', '', '', 1, 0, 1),
+  (311, 0, 'sys_site', 'custom', 'harbour-guide', '', '_custom_menu_harbour_guide', 'page.php?i=harbour-guide', '', '', 'anchor', '', '', '', 2147483647, '', '', '', 1, 1, 5),
+  (312, 0, 'sys_footer', 'custom', 'tides', '', '_custom_menu_tides', 'https://tides.example.org/porthleven', '', '_blank', '<svg viewBox="0 0 8 8"><path d="M0 4h8"/></svg>', '', '', '', 2147483647, '', '', '', 1, 1, 10),
+  (313, 0, 'sys_site_panel', 'custom', 'panel-link', '', '_custom_menu_panel', 'page.php?i=harbour-guide', '', '', '', '', '', '', 2147483647, '', '', '', 1, 1, 3),
+  (314, 0, 'sys_site', 'custom', 'our-groups', '', '_custom_menu_groups', 'page.php?i=groups', '', '', '', '', '', '', 2147483647, '', '', '', 1, 1, 6),
+  (315, 0, 'sys_site', 'custom', 'crew', '', '_custom_menu_crew', 'page/crew-notes', '', '', 'key', '', '', '', 192, '', '', '', 1, 1, 7),
+  (316, 0, 'sys_site', 'custom', 'old-regatta', '', '_custom_menu_old_regatta', '{url_root}page.php?i=old_regatta', '', '', '', '', '', '', 2147483647, '', '', '', 1, 1, 8);
+
+-- Their words, filed under Custom as Studio files them; the harbour
+-- guide's title, its tides block, its rules and its menu item are in
+-- Russian too, the rest in English. `_bx_posts_page_title_home` was
+-- worded again in Studio, which filed it under Custom: nothing imported
+-- uses it, so it is counted.
+INSERT INTO sys_localization_keys (ID, IDCategory, `Key`) VALUES
+  (100, 2, '_custom_page_harbour_guide'),
+  (101, 2, '_custom_page_groups'),
+  (102, 2, '_custom_page_old_regatta'),
+  (103, 2, '_custom_page_crew_notes'),
+  (104, 2, '_custom_block_tides'),
+  (105, 2, '_custom_harbour_rules'),
+  (106, 2, '_custom_block_raw'),
+  (107, 2, '_custom_block_popular'),
+  (108, 2, '_custom_block_market'),
+  (109, 2, '_custom_menu_harbour_guide'),
+  (110, 2, '_custom_menu_tides'),
+  (111, 2, '_custom_menu_panel'),
+  (112, 2, '_custom_menu_groups'),
+  (113, 2, '_custom_menu_crew'),
+  (114, 2, '_custom_menu_old_regatta'),
+  (115, 2, '_bx_posts_page_title_home');
+
+INSERT INTO sys_localization_strings (IDKey, IDLanguage, `String`) VALUES
+  (100, 1, 'Harbour guide'), (100, 2, 'Путеводитель по гавани'),
+  (101, 1, 'Our groups'),
+  (102, 1, 'Old regatta'),
+  (103, 1, 'Crew notes'),
+  (104, 1, 'Tides'), (104, 2, 'Приливы'),
+  (105, 1, '<p>Moor <em>bow</em> first.</p>'), (105, 2, '<p>Швартуйтесь <em>носом</em>.</p>'),
+  (106, 1, 'Tide clock'),
+  (107, 1, 'Popular posts'),
+  (108, 1, 'Market stalls'),
+  (109, 1, 'Harbour guide'), (109, 2, 'Гавань'),
+  (110, 1, 'Tide times'),
+  (111, 1, 'Panel link'),
+  (112, 1, 'Our groups'),
+  (113, 1, 'Crew'),
+  (114, 1, 'Old regatta'),
+  (115, 1, 'Harbour news');

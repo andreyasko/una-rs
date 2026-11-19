@@ -138,8 +138,10 @@ What blocks a real site from cutting over, in order:
    not. There is no payment code at all.
 4. **Importer holes.** The files of profiles and posts come over (I1).
    So do comments on timeline posts, likes, reactions, votes, favorites,
-   bans, mutes and reports (I2), and events and private messages (I3).
-   Pages, menus and edited language strings are not imported.
+   bans, mutes and reports (I2), events and private messages (I3), and
+   the site's own pages and menu items (I4). What is left out is counted
+   in the report: blocks with no kind here, changes to UNA's stock pages
+   and menus, edited strings and email templates.
    Custom privacy becomes private.
 5. **Privacy.** Six audiences, and a person's or organization's profile has
    its own (`visible_to`, `contactable_by`; P1). No per-item lists of
@@ -937,6 +939,27 @@ UNA hands out again (older MySQL) are new rows. Not done: repeats,
 sessions, questionnaires, tickets, check-ins, event roles, message
 reactions, saved messages and calls (counted); UNA's edits of older
 messages arrive with `--full`; nothing measured at scale.
+
+I4 (19 November) closes the importer's list. The pages a site made in
+UNA's Studio come with their blocks: html and lang blocks as text blocks
+(sanitized as an admin's own, `{url_root}` links to the site's pages
+rewritten), menu blocks as menus, and the list blocks that have a kind
+here (posts, discussions, groups, people, media, hot); raw, custom,
+image and other blocks, and services with no kind here, are counted by
+name. The site's own menu items join the main, footer, add, account and
+settings menus after the shipped ones, with links to brought pages
+rewritten. Who sees a page, block or item is never wider than UNA's
+levels: a level shut out takes away the roles its members hold here. An
+admin's edit here holds, and a Studio save of a menu that only reorders
+it doesn't stop its items following UNA; `--full` removes what UNA
+deleted, and the importer's links to it. The report counts what a site
+changed of UNA's own pages and menus and its own language strings, for
+an admin to redo by hand. Pages can no longer take a path a client or
+the server answers itself (`/api`, `/admin`, `/messenger`…), from Studio
+either (`reserved_uri`). Not done: moved stock blocks and stock strings
+edited in Polyglot can't be told from UNA's (it keeps no shipped copy);
+page meta, injections and submenus aren't held by una-rs pages; a menu
+item's place among UNA's own items isn't kept.
 
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.

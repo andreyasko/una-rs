@@ -403,11 +403,29 @@ async fn pages_are_checked_when_saved(pool: PgPool) {
     );
     let id = created.body["id"].as_str().unwrap().to_owned();
     assert_eq!(
-        app.post("/api/v1/admin/layout/pages", &boss.auth, page)
+        app.post("/api/v1/admin/layout/pages", &boss.auth, page.clone())
             .await
             .code(),
         Some("uri_taken")
     );
+    // A path the server or the app answers itself is no page's.
+    for reserved in ["/api/v1/posts", "/messenger", "/admin"] {
+        let mut over = page.clone();
+        over["uri"] = reserved.into();
+        let refused = app
+            .post("/api/v1/admin/layout/pages", &boss.auth, over)
+            .await;
+        assert_eq!(
+            refused.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{reserved}"
+        );
+        assert_eq!(
+            refused.body["errors"][0]["code"], "reserved_uri",
+            "{}",
+            refused.body
+        );
+    }
 
     let about = resolve(&app, &Auth::None, "/team").await.body;
     assert_eq!(blocks(&about), ["main/layout.text", "side/layout.menu"]);

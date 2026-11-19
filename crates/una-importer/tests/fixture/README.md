@@ -132,3 +132,20 @@ Conversations (`bx_convos_*`):
 | 4 | Ada's to Dana, who deleted it | Ada's alone |
 
 The tests give Cyrus Ada's password in a copy to sign in as him, and take members out, add messages and remove what UNA removes there.
+
+## Pages and menus
+
+`sys_objects_page` has four of UNA's own pages (home, about, the posts' home, and a market's, whose module una-rs doesn't have: counted) and four the site made in Studio (`module = 'custom'`):
+
+| Page | What it is | Imported as |
+|---|---|---|
+| 10 `harbour-guide` | layout 2 (the centre, a bar on the right), a meta description; title in English and Russian | `/harbour-guide`, `sidebar_right`, its title under `custom.una.page_10` in each language (Hebrew as English); `meta_not_held` |
+| 11 `groups` | una-rs has `/groups` | `uri_taken`, its block `page_not_brought` |
+| 12 `old_regatta` | one HTML block | `/old-regatta`; tests delete it in a copy |
+| 13 `crew-notes` | for levels 7 and 8 (192) | moderators and admins alone |
+
+The harbour guide's blocks: an HTML block with a script (sanitized, its title in two languages, a line under it, an icon, links under `{url_root}` to the old regatta's page and to About, which lead to theirs here, and one to a feed, which is left and noted `url_root_left`), a lang block in English and Russian (design box 0: no title, background or padding), a raw block (`raw_not_imported`), `bx_posts:browse_popular` (`posts.list`, popular first), `bx_market:browse_featured` (`no_block_kind`, named in the report), an HTML block for members alone hidden on phones, a picture (`image_not_imported`) and the footer menu. On UNA's home page the site added a block (deletable) and switched one of UNA's off; both are counted.
+
+`sys_menu_items` has UNA's Home and About (switched off: counted) in the site menu and a panel item, and the site's own: the harbour guide in the site menu, tide times in the footer (another site, a new window, an SVG icon: `new_window_not_held`, `icon_dropped`), one in the member panel (`no_menu`), one to `groups` (`page_not_brought`), the crew's for moderators and admins, and the old regatta's (`{url_root}page.php?i=old_regatta`).
+
+The words of all of them are filed under `Custom`, and so is `_bx_posts_page_title_home`, worded again in Studio: nothing imported uses it, so it is the one string the report counts. The fixture has no `sys_acl_levels`, so the importer takes UNA's nine installed levels; tests drop the builders' tables, and some of their newer columns, in a copy.

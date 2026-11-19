@@ -24,8 +24,10 @@ use crate::model::{
 };
 use crate::{Kind, MENU, MenuParams, TEXT, TextParams, kind};
 
-const MAX_BLOCKS: usize = 40;
-const MAX_ITEMS: usize = 100;
+/// Blocks a page holds at most.
+pub const MAX_BLOCKS: usize = 40;
+/// Items, sub-items included, a menu holds at most.
+pub const MAX_ITEMS: usize = 100;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -194,7 +196,7 @@ pub struct PageSummary {
 
 /// Checks a page and returns its blocks' stored parameters: normalized by
 /// their type, with text sanitized.
-pub(crate) fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<Value>> {
+pub fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<Value>> {
     let mut errors = Vec::new();
     let pattern = match Pattern::parse(&input.uri) {
         Ok(p) => Some(p),
@@ -203,6 +205,13 @@ pub(crate) fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<V
             None
         }
     };
+    if pattern.is_some() && crate::model::reserved_path(&input.uri) {
+        errors.push(FieldError::new(
+            "uri",
+            "reserved_uri",
+            "This path is the server's or the app's own; use another.",
+        ));
+    }
     check_title("title".into(), &input.title, &mut errors);
     check_key("title_key".into(), input.title_key.as_deref(), &mut errors);
     check_roles(
@@ -223,138 +232,157 @@ pub(crate) fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<V
         .unwrap_or_default();
     let mut stored = Vec::with_capacity(input.blocks.len());
     for (i, block) in input.blocks.iter().enumerate() {
-        let at = |field: &str| format!("blocks[{i}].{field}");
-        if !input.layout.cells().contains(&block.cell.as_str()) {
-            errors.push(FieldError::new(
-                at("cell"),
-                "unknown_cell",
-                format!("Use one of: {}.", input.layout.cells().join(", ")),
-            ));
-        }
-        check_title(at("title"), &block.title, &mut errors);
-        check_key(at("title_key"), block.title_key.as_deref(), &mut errors);
-        check_description(at("description"), &block.description, &mut errors);
-        check_key(
-            at("description_key"),
-            block.description_key.as_deref(),
+        stored.push(block_params(
+            state,
+            input.layout,
+            &captures,
+            i,
+            block,
             &mut errors,
-        );
-        check_icon(at("icon"), block.icon.as_deref(), &mut errors);
-        check_icon(at("header_icon"), block.header_icon.as_deref(), &mut errors);
-        check_roles(at("visible_to"), block.visible_to.as_deref(), &mut errors);
-        if let Some(path) = &block.design.more_path
-            && let Err(message) = (crate::model::Target::Route { path: path.clone() }).check()
-        {
-            errors.push(FieldError::new(
-                at("design.more_path"),
-                "invalid_path",
-                message,
-            ));
-        }
-        let params = match kind(state, &block.kind) {
-            None => {
-                errors.push(FieldError::new(
-                    at("kind"),
-                    "unknown_kind",
-                    "No such block type.",
-                ));
-                Value::Null
-            }
-            Some(Kind::Text) => match serde_json::from_value::<TextParams>(block.params.clone()) {
-                Ok(text) if text.translations.len() > crate::MAX_TRANSLATIONS => {
-                    errors.push(FieldError::new(
-                        at("params.translations"),
-                        "too_many",
-                        format!("At most {} languages.", crate::MAX_TRANSLATIONS),
-                    ));
-                    Value::Null
-                }
-                Ok(text) if !text.translations.keys().all(|l| crate::valid_locale(l)) => {
-                    errors.push(FieldError::new(
-                        at("params.translations"),
-                        "invalid_locale",
-                        "Name each language by its locale, such as `de` or `pt-BR`.",
-                    ));
-                    Value::Null
-                }
-                Ok(text) => {
-                    let translations: serde_json::Map<String, Value> = text
-                        .translations
-                        .iter()
-                        .map(|(locale, body)| (locale.clone(), Value::String(sanitize(body).html)))
-                        .collect();
-                    let mut stored = json!({ "body_html": sanitize(&text.body_html).html });
-                    if !translations.is_empty() {
-                        stored["translations"] = Value::Object(translations);
-                    }
-                    stored
-                }
-                Err(e) => {
-                    errors.push(FieldError::new(
-                        at("params"),
-                        "invalid_params",
-                        e.to_string(),
-                    ));
-                    Value::Null
-                }
-            },
-            Some(Kind::Menu) => match serde_json::from_value::<MenuParams>(block.params.clone()) {
-                Ok(menu) if valid_menu_name(&menu.menu) => json!({ "menu": menu.menu }),
-                Ok(_) => {
-                    errors.push(FieldError::new(
-                        at("params"),
-                        "invalid_params",
-                        "Name a menu.",
-                    ));
-                    Value::Null
-                }
-                Err(e) => {
-                    errors.push(FieldError::new(
-                        at("params"),
-                        "invalid_params",
-                        e.to_string(),
-                    ));
-                    Value::Null
-                }
-            },
-            Some(Kind::Data(spec)) => {
-                let Value::Object(params) = block.params.clone() else {
-                    errors.push(FieldError::new(
-                        at("params"),
-                        "invalid_params",
-                        "Use an object.",
-                    ));
-                    stored.push(Value::Null);
-                    continue;
-                };
-                // Values from the path are only known when the page is
-                // opened; check the rest with a stand-in, and keep what was
-                // written for the path.
-                let stand_ins = captures
-                    .iter()
-                    .map(|c| (c.clone(), "1".to_owned()))
-                    .collect();
-                let filled = crate::resolve::with_captures(spec, params, &stand_ins);
-                match spec.normalize(Value::Object(filled.params)) {
-                    Ok(Value::Object(mut normalized)) => {
-                        normalized.retain(|k, v| !v.is_null() && !filled.implicit.contains(k));
-                        normalized.extend(filled.placeholders);
-                        Value::Object(normalized)
-                    }
-                    Ok(_) => Value::Object(Map::new()),
-                    Err(e) => {
-                        errors.push(FieldError::new(at("params"), "invalid_params", e));
-                        Value::Null
-                    }
-                }
-            }
-        };
-        stored.push(params);
+        ));
     }
     if errors.is_empty() {
         Ok(stored)
     } else {
         Err(Error::Invalid(errors))
+    }
+}
+
+/// Checks a block of a page with `layout` whose `{name}` segments are
+/// `captures`, and answers its parameters as stored (normalized by its
+/// type, text sanitized); problems go to `errors`, under `blocks[i]`.
+fn block_params(
+    state: &AppState,
+    layout: Layout,
+    captures: &[String],
+    i: usize,
+    block: &BlockInput,
+    errors: &mut Vec<FieldError>,
+) -> Value {
+    let at = |field: &str| format!("blocks[{i}].{field}");
+    if !layout.cells().contains(&block.cell.as_str()) {
+        errors.push(FieldError::new(
+            at("cell"),
+            "unknown_cell",
+            format!("Use one of: {}.", layout.cells().join(", ")),
+        ));
+    }
+    check_title(at("title"), &block.title, errors);
+    check_key(at("title_key"), block.title_key.as_deref(), errors);
+    check_description(at("description"), &block.description, errors);
+    check_key(
+        at("description_key"),
+        block.description_key.as_deref(),
+        errors,
+    );
+    check_icon(at("icon"), block.icon.as_deref(), errors);
+    check_icon(at("header_icon"), block.header_icon.as_deref(), errors);
+    check_roles(at("visible_to"), block.visible_to.as_deref(), errors);
+    if let Some(path) = &block.design.more_path
+        && let Err(message) = (crate::model::Target::Route { path: path.clone() }).check()
+    {
+        errors.push(FieldError::new(
+            at("design.more_path"),
+            "invalid_path",
+            message,
+        ));
+    }
+    match kind(state, &block.kind) {
+        None => {
+            errors.push(FieldError::new(
+                at("kind"),
+                "unknown_kind",
+                "No such block type.",
+            ));
+            Value::Null
+        }
+        Some(Kind::Text) => match serde_json::from_value::<TextParams>(block.params.clone()) {
+            Ok(text) if text.translations.len() > crate::MAX_TRANSLATIONS => {
+                errors.push(FieldError::new(
+                    at("params.translations"),
+                    "too_many",
+                    format!("At most {} languages.", crate::MAX_TRANSLATIONS),
+                ));
+                Value::Null
+            }
+            Ok(text) if !text.translations.keys().all(|l| crate::valid_locale(l)) => {
+                errors.push(FieldError::new(
+                    at("params.translations"),
+                    "invalid_locale",
+                    "Name each language by its locale, such as `de` or `pt-BR`.",
+                ));
+                Value::Null
+            }
+            Ok(text) => {
+                let translations: serde_json::Map<String, Value> = text
+                    .translations
+                    .iter()
+                    .map(|(locale, body)| (locale.clone(), Value::String(sanitize(body).html)))
+                    .collect();
+                let mut stored = json!({ "body_html": sanitize(&text.body_html).html });
+                if !translations.is_empty() {
+                    stored["translations"] = Value::Object(translations);
+                }
+                stored
+            }
+            Err(e) => {
+                errors.push(FieldError::new(
+                    at("params"),
+                    "invalid_params",
+                    e.to_string(),
+                ));
+                Value::Null
+            }
+        },
+        Some(Kind::Menu) => match serde_json::from_value::<MenuParams>(block.params.clone()) {
+            Ok(menu) if valid_menu_name(&menu.menu) => json!({ "menu": menu.menu }),
+            Ok(_) => {
+                errors.push(FieldError::new(
+                    at("params"),
+                    "invalid_params",
+                    "Name a menu.",
+                ));
+                Value::Null
+            }
+            Err(e) => {
+                errors.push(FieldError::new(
+                    at("params"),
+                    "invalid_params",
+                    e.to_string(),
+                ));
+                Value::Null
+            }
+        },
+        Some(Kind::Data(spec)) => {
+            let Value::Object(params) = block.params.clone() else {
+                errors.push(FieldError::new(
+                    at("params"),
+                    "invalid_params",
+                    "Use an object.",
+                ));
+                return Value::Null;
+            };
+            // Values from the path are only known when the page is
+            // opened; check the rest with a stand-in, and keep what was
+            // written for the path.
+            let stand_ins = captures
+                .iter()
+                .map(|c| (c.clone(), "1".to_owned()))
+                .collect();
+            let filled = crate::resolve::with_captures(spec, params, &stand_ins);
+            match spec.normalize(Value::Object(filled.params)) {
+                Ok(Value::Object(mut normalized)) => {
+                    normalized.retain(|k, v| !v.is_null() && !filled.implicit.contains(k));
+                    normalized.extend(filled.placeholders);
+                    Value::Object(normalized)
+                }
+                Ok(_) => Value::Object(Map::new()),
+                Err(e) => {
+                    errors.push(FieldError::new(at("params"), "invalid_params", e));
+                    Value::Null
+                }
+            }
+        }
     }
 }
 
@@ -465,6 +493,86 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     })
 }
 
+/// Checks one block as a page with `layout` and no `{name}` segments
+/// would, and answers its parameters as stored: for the importer, which
+/// leaves out a block that doesn't pass rather than the whole page.
+pub fn check_block(
+    state: &AppState,
+    layout: Layout,
+    block: &BlockInput,
+) -> std::result::Result<Value, Vec<FieldError>> {
+    let mut errors = Vec::new();
+    let params = block_params(state, layout, &[], 0, block, &mut errors);
+    if errors.is_empty() {
+        Ok(params)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Writes a page checked with [`validate_page`] (`params` are what it
+/// answered) and replaces its blocks, in the caller's transaction, as
+/// Studio's saves do: `create` inserts the page with `id`, otherwise the
+/// page `id` is replaced; `false` when there is no such page. Servers
+/// reload on the trigger's notification. A path another page has fails as
+/// `uri_taken`.
+pub async fn save_page(
+    conn: &mut PgConnection,
+    state: &AppState,
+    id: Id,
+    input: &PageInput,
+    params: Vec<Value>,
+    create: bool,
+) -> Result<bool> {
+    if create {
+        sqlx::query!(
+            "INSERT INTO pages (id, uri, layout, title, title_key, visible_to, design) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            id.get(),
+            input.uri,
+            input.layout as Layout,
+            input.title.trim(),
+            input.title_key,
+            input.visible_to.as_deref() as Option<&[String]>,
+            design_value(input.design.clone().unwrap_or_default()),
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| Error::taken(e, "uri_taken"))?;
+    } else {
+        let updated = sqlx::query!(
+            "UPDATE pages SET uri = $2, layout = $3, title = $4, title_key = $5, visible_to = $6,
+             design = COALESCE($7, design), updated_at = now()
+         WHERE id = $1",
+            id.get(),
+            input.uri,
+            input.layout as Layout,
+            input.title.trim(),
+            input.title_key,
+            input.visible_to.as_deref() as Option<&[String]>,
+            input.design.clone().map(design_value),
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| Error::taken(e, "uri_taken"))?;
+        if updated.rows_affected() == 0 {
+            return Ok(false);
+        }
+    }
+    write_blocks(conn, state, id, input, params).await?;
+    Ok(true)
+}
+
+/// A page with its blocks as Studio reads it, or `None` when there's no
+/// such page: for the importer, to tell whether someone changed a page it
+/// wrote.
+pub async fn page_definition(conn: &mut PgConnection, id: Id) -> Result<Option<PageDefinition>> {
+    match load_page(conn, id).await {
+        Ok(page) => Ok(Some(page)),
+        Err(Error::NotFound { .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 #[utoipa::path(
     get, path = "/admin/layout/pages", tag = "layout", operation_id = "listPages",
     responses((status = 200, body = Vec<PageSummary>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
@@ -518,20 +626,7 @@ async fn create_page(
     let params = validate_page(&state, &input)?;
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    sqlx::query!(
-        "INSERT INTO pages (id, uri, layout, title, title_key, visible_to, design) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        id.get(),
-        input.uri,
-        input.layout as Layout,
-        input.title.trim(),
-        input.title_key,
-        input.visible_to.as_deref() as Option<&[String]>,
-        design_value(input.design.clone().unwrap_or_default()),
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| Error::taken(e, "uri_taken"))?;
-    write_blocks(&mut tx, &state, id, &input, params).await?;
+    save_page(&mut tx, &state, id, &input, params, true).await?;
     let page = load_page(&mut tx, id).await?;
     tx.commit().await.map_err(Error::from)?;
     // Other nodes hear the trigger's notification; this one reloads now.
@@ -582,25 +677,9 @@ async fn update_page(
     if current.system && current.uri != input.uri {
         return Err(Error::conflict("system_page_path").into());
     }
-    let updated = sqlx::query!(
-        "UPDATE pages SET uri = $2, layout = $3, title = $4, title_key = $5, visible_to = $6,
-             design = COALESCE($7, design), updated_at = now()
-         WHERE id = $1",
-        id.get(),
-        input.uri,
-        input.layout as Layout,
-        input.title.trim(),
-        input.title_key,
-        input.visible_to.as_deref() as Option<&[String]>,
-        input.design.clone().map(design_value),
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| Error::taken(e, "uri_taken"))?;
-    if updated.rows_affected() == 0 {
+    if !save_page(&mut tx, &state, id, &input, params, false).await? {
         return Err(Error::not_found("page").into());
     }
-    write_blocks(&mut tx, &state, id, &input, params).await?;
     let page = load_page(&mut tx, id).await?;
     tx.commit().await.map_err(Error::from)?;
     // Other nodes hear the trigger's notification; this one reloads now.
@@ -725,6 +804,30 @@ fn check_link(at: &str, link: &LinkInput, errors: &mut Vec<FieldError>) {
             message,
         ));
     }
+}
+
+/// Checks a menu item as a menu's save does: for the importer.
+pub fn check_menu_item(link: &LinkInput) -> std::result::Result<(), Vec<FieldError>> {
+    let mut errors = Vec::new();
+    check_link("item", link, &mut errors);
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Adds a top-level item checked with [`check_menu_item`] to `menu` at
+/// `position`, in the caller's transaction: for the importer, which adds
+/// a site's own items beside the ones there are and changes none of them.
+pub async fn insert_menu_item(
+    conn: &mut PgConnection,
+    id: Id,
+    menu: &str,
+    position: usize,
+    link: &LinkInput,
+) -> Result<()> {
+    insert_link(conn, id, menu, None, position, link).await
 }
 
 async fn insert_link(

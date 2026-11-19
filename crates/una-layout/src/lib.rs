@@ -27,6 +27,17 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
 pub use resolve::{Menu, ResolvedPage};
+
+/// What the importer writes pages and menu items with: the checks and the
+/// writes Studio's saves make, so an imported page is stored exactly as
+/// one saved in Studio would be.
+pub mod import {
+    pub use crate::admin::{
+        BlockDefinition, BlockInput, LinkInput, MAX_BLOCKS, MAX_ITEMS, PageDefinition, PageInput,
+        check_block, check_menu_item, insert_menu_item, page_definition, save_page, validate_page,
+    };
+    pub use crate::model::{RESERVED_PATHS, reserved_path};
+}
 pub use splash::{Splash, SplashSettings, SplashText};
 
 pub const TEXT: &str = "layout.text";

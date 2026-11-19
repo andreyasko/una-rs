@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM pages WHERE id = $1 AND NOT system",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f3a3e4418be412c877c1ad59c384636e12ca7351cf2919f09a5bae1ed526952"
+}

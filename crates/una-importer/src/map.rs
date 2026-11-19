@@ -1,5 +1,7 @@
 //! How UNA's values become una-rs values. Pure functions, unit-tested.
 
+use std::collections::BTreeSet;
+
 use una_content::{Audience, ContentState, Moderation};
 use una_core::Id;
 use una_core::id::IMPORT_NODES;
@@ -99,6 +101,12 @@ pub enum Entity {
     /// (`bx_convos_cmts`), in two parts of the lane. Not held in memory
     /// either.
     ConvoMessage,
+    /// A page the site made in UNA's Studio (`sys_objects_page` of module
+    /// `custom`), with its blocks (see `layout`).
+    Page,
+    /// A menu item the site added in UNA's Studio (`sys_menu_items` of
+    /// module `custom`).
+    MenuItem,
 }
 
 /// The nodes that are shared out in lanes: all but the last, which is
@@ -113,7 +121,7 @@ impl Entity {
     // New entities go last: an entity's place here is its node and lane
     // (see the type's documentation), and an entity that moved would make
     // other ids for the rows it already brought.
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 43] = [
         Self::Account,
         Self::Profile,
         Self::PostCategory,
@@ -155,6 +163,8 @@ impl Entity {
         Self::Jot,
         Self::Convo,
         Self::ConvoMessage,
+        Self::Page,
+        Self::MenuItem,
     ];
 
     pub fn name(self) -> &'static str {
@@ -200,15 +210,21 @@ impl Entity {
             Self::Jot => "jot",
             Self::Convo => "convo",
             Self::ConvoMessage => "convo_message",
+            Self::Page => "page",
+            Self::MenuItem => "menu_item",
         }
     }
 
     /// Whether a run holds where this entity's rows went in memory, read
     /// at its start. The files of profiles and items are kept apart, with
     /// what holds each, and messages are looked up a batch at a time:
-    /// there can be millions.
+    /// there can be millions. Pages and menu items are read with what was
+    /// written of them, by the step that brings them.
     pub fn held_in_memory(self) -> bool {
-        !matches!(self, Self::Upload | Self::Jot | Self::ConvoMessage)
+        !matches!(
+            self,
+            Self::Upload | Self::Jot | Self::ConvoMessage | Self::Page | Self::MenuItem
+        )
     }
 
     /// The una-rs table this entity's ids are the key of: where two ids
@@ -254,6 +270,8 @@ impl Entity {
             Self::Report => "reports",
             Self::Talk | Self::Convo => "conversations",
             Self::Jot | Self::ConvoMessage => "messages",
+            Self::Page => "pages",
+            Self::MenuItem => "menu_items",
         }
     }
 
@@ -557,6 +575,69 @@ pub fn levels_to_roles(mask: i64) -> Option<Vec<String>> {
         }
     }
     Some(roles)
+}
+
+/// The roles that may see what a `visible_for_levels` mask lets UNA's
+/// `levels` (the ids `sys_acl_levels` has) see, never more: `None` for
+/// everyone, and whether that is narrower than UNA's.
+///
+/// A member in good standing here is a `member`, and moderators, admins
+/// and premium members have their role besides (`people::roles`); an
+/// unconfirmed, pending or suspended one has that role alone
+/// (`una_acl::Standing::roles`), as UNA's levels 4, 5 and 6 are. So a
+/// level UNA shuts out takes the roles its members would have here out of
+/// what the mask lets in: a mask of standard members alone (3) shuts out
+/// moderators (7), whose `member` role would let them in, and is left to
+/// admins, as is a mask no role here is left for. A level without a role
+/// here (a site's own) can't be let in by itself.
+pub fn level_roles(mask: i64, levels: &[i64]) -> (Option<Vec<String>>, bool) {
+    if mask == 2_147_483_647 || mask < 0 {
+        return (None, false);
+    }
+    let allowed = |level: i64| (1..=31).contains(&level) && mask & (1 << (level - 1)) != 0;
+    // The roles a member of `level` has here.
+    let held = |level: i64| -> &'static [&'static str] {
+        match level {
+            1 => &["guest"],
+            4 => &["unconfirmed"],
+            5 => &["pending"],
+            6 => &["suspended"],
+            7 => &["member", "moderator"],
+            8 => &["member", "admin"],
+            9 => &["member", "premium"],
+            _ => &["member"],
+        }
+    };
+    let mut roles: BTreeSet<&'static str> = BTreeSet::new();
+    let mut narrowed = false;
+    for level in levels.iter().copied().filter(|l| allowed(*l)) {
+        match level {
+            1 => roles.insert("guest"),
+            2 | 3 => roles.insert("member"),
+            4 => roles.insert("unconfirmed"),
+            5 => roles.insert("pending"),
+            6 => roles.insert("suspended"),
+            7 => roles.insert("moderator"),
+            8 => roles.insert("admin"),
+            9 => roles.insert("premium"),
+            _ => {
+                narrowed = true;
+                false
+            }
+        };
+    }
+    for level in levels.iter().copied().filter(|l| !allowed(*l)) {
+        for role in held(level) {
+            narrowed |= roles.remove(role);
+        }
+    }
+    if roles.is_empty() {
+        return (Some(vec!["admin".to_owned()]), true);
+    }
+    (
+        Some(roles.into_iter().map(str::to_owned).collect()),
+        narrowed,
+    )
 }
 
 /// UNA's default reaction names, as una-rs names them.
@@ -870,6 +951,69 @@ mod tests {
         );
         assert_eq!(moderation("pending"), Moderation::Pending);
         assert_eq!(moderation("active"), Moderation::Approved);
+    }
+
+    /// What a level mask lets in here is what UNA let in or less: a level
+    /// shut out takes its members' roles out, and nothing left is admins'.
+    #[test]
+    fn level_masks_never_let_more_in() {
+        let standard = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+        let roles = |mask, levels: &[i64]| level_roles(mask, levels);
+        let some = |r: &[&str]| Some(r.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>());
+        assert_eq!(roles(2_147_483_647, &standard), (None, false));
+        // Members only: guests shut out.
+        assert_eq!(
+            roles(2_147_483_646, &standard),
+            (
+                some(&[
+                    "admin",
+                    "member",
+                    "moderator",
+                    "pending",
+                    "premium",
+                    "suspended",
+                    "unconfirmed"
+                ]),
+                false
+            )
+        );
+        // Everyone signed in but the suspended (level 6): standard members
+        // keep it, the suspended, who hold that role alone here, don't.
+        let not_suspended = 2_147_483_646 & !(1 << 5);
+        let (allowed, narrowed) = roles(not_suspended, &standard);
+        let allowed = allowed.unwrap();
+        assert!(allowed.contains(&"member".to_owned()), "{allowed:?}");
+        assert!(!allowed.contains(&"suspended".to_owned()), "{allowed:?}");
+        assert!(!narrowed);
+        // Moderators and admins (UNA's 192).
+        assert_eq!(
+            roles(192, &standard),
+            (some(&["admin", "moderator"]), false)
+        );
+        assert_eq!(roles(1, &standard), (some(&["guest"]), false));
+        // Standard members alone shut out moderators, admins and premium
+        // members, who are members here too: nothing is left but admins.
+        assert_eq!(roles(4, &standard), (some(&["admin"]), true));
+        // A level of the site's own shut out, whose members are members
+        // here: members can't be let in.
+        let with_own = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        assert_eq!(
+            roles(2_147_483_647 & !(1 << 9), &with_own),
+            (
+                some(&[
+                    "admin",
+                    "guest",
+                    "moderator",
+                    "pending",
+                    "premium",
+                    "suspended",
+                    "unconfirmed"
+                ]),
+                true
+            )
+        );
+        // A level of its own let in alone: no role here says it.
+        assert_eq!(roles(1 << 9, &with_own), (some(&["admin"]), true));
     }
 
     #[test]

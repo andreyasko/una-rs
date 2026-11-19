@@ -53,15 +53,22 @@
 //! made here stays, and counters are made equal to the rows with every
 //! batch.
 //!
+//! The pages the site made in UNA's Studio come after everything else,
+//! with their blocks as una-rs's block kinds, and the items it added to
+//! the menus una-rs has, after the menus' own (see `layout`). The pages
+//! and menus una-rs ships stay as they are: what the site changed of
+//! UNA's own (blocks added or switched off, items switched off), pages of
+//! modules una-rs lacks and the words of its own nothing brought uses are
+//! counted (`Report::site_changes`).
+//!
 //! Not imported yet: the pictures of comments and of link previews, lists
 //! of favorites and marks on profiles, events' repeats, sessions and
 //! tickets, reactions to messages and saved ones (counted, see
 //! `Report::not_imported`),
 //! the notifications themselves (the list starts empty) and the wording of
-//! emails (edited templates are counted), pages and menus (the starting
-//! site stays). Sessions never are: people sign in again, and their UNA
-//! password still works once; push devices neither, which UNA doesn't
-//! keep.
+//! emails (edited templates are counted). Sessions never are: people sign
+//! in again, and their UNA password still works once; push devices
+//! neither, which UNA doesn't keep.
 //!
 //! Ids of imported rows are made from their legacy ids and dates, each
 //! entity in a part of the id space of its own (see `map::Entity`).
@@ -75,6 +82,7 @@ mod events;
 mod extras;
 mod fields;
 mod languages;
+mod layout;
 pub mod map;
 mod marks;
 mod media;
@@ -148,6 +156,35 @@ pub struct Report {
     /// (`site.default_locale`, or English while that isn't served). The
     /// importer doesn't change settings: an admin chooses the default.
     pub default_language_differs: Option<String>,
+    /// What the site changed of UNA's own pages, menus and words, which
+    /// isn't brought: for an admin to do again in una-rs (see `layout`).
+    pub site_changes: SiteChanges,
+}
+
+/// What the site changed in UNA's Studio of what UNA and its modules
+/// install, which the import doesn't bring, and what of its own pages
+/// una-rs has no place for. Edited email templates are in
+/// `NotificationSettings`.
+#[derive(Debug, Default, Serialize)]
+pub struct SiteChanges {
+    /// Blocks the site put on UNA's and its modules' own pages (Studio
+    /// files them as deletable, which no installed block is).
+    pub stock_page_blocks_added: u64,
+    /// Installed blocks of those pages that are switched off: by the site,
+    /// or as installed (UNA keeps no record of which).
+    pub stock_page_blocks_off: u64,
+    /// Installed items of the menus una-rs has that are switched off, by
+    /// the site or as installed.
+    pub stock_menu_items_off: u64,
+    /// Pages of modules una-rs doesn't have, by module.
+    pub module_pages: BTreeMap<String, u64>,
+    /// Service blocks of the site's pages una-rs has no block kind for, by
+    /// `module:method`.
+    pub unmapped_services: BTreeMap<String, u64>,
+    /// Language keys of the site's own (UNA's `Custom` category, where
+    /// Studio files what it saves) that nothing brought uses: words
+    /// written in Studio or Polyglot, to word again in una-rs.
+    pub custom_strings: u64,
 }
 
 /// What the notification settings step read of UNA's tables, and what of it
@@ -302,6 +339,51 @@ impl fmt::Display for Report {
                 notify.edited_email_templates, notify.notification_templates
             )?;
         }
+        let changes = &self.site_changes;
+        if !changes.module_pages.is_empty() {
+            let pages: Vec<String> = changes
+                .module_pages
+                .iter()
+                .map(|(module, n)| format!("{module}: {n}"))
+                .collect();
+            writeln!(
+                f,
+                "pages of modules una-rs doesn't have, not imported: {}",
+                pages.join(", ")
+            )?;
+        }
+        if !changes.unmapped_services.is_empty() {
+            let calls: Vec<String> = changes
+                .unmapped_services
+                .iter()
+                .map(|(call, n)| format!("{call}: {n}"))
+                .collect();
+            writeln!(
+                f,
+                "service blocks without a una-rs block kind (no_block_kind): {}",
+                calls.join(", ")
+            )?;
+        }
+        if changes.stock_page_blocks_added
+            + changes.stock_page_blocks_off
+            + changes.stock_menu_items_off
+            > 0
+        {
+            writeln!(
+                f,
+                "UNA's own pages and menus as the site changed them, to do again in una-rs: {} blocks added to its pages, {} of its blocks switched off, {} items of its menus switched off",
+                changes.stock_page_blocks_added,
+                changes.stock_page_blocks_off,
+                changes.stock_menu_items_off
+            )?;
+        }
+        if changes.custom_strings > 0 {
+            writeln!(
+                f,
+                "language strings of the site's own (Custom) that nothing imported uses, to word again in una-rs: {}",
+                changes.custom_strings
+            )?;
+        }
         if let Some(default) = &self.default_language_differs {
             writeln!(
                 f,
@@ -359,6 +441,13 @@ pub(crate) struct Import<'a> {
     pub(crate) began: chrono::DateTime<chrono::Utc>,
     /// UNA's comment systems, once they were read (`marks`).
     pub(crate) comment_systems: Option<marks::CommentSystems>,
+    /// The language keys of the site's pages, blocks and menu items, which
+    /// are counted with them and not as words of its own (`layout`).
+    pub(crate) layout_keys: HashSet<String>,
+    /// The paths here of the site's pages, by UNA's `uri` (`layout`).
+    pub(crate) page_paths: HashMap<String, String>,
+    /// UNA's `uri` of every page the site made, brought or not.
+    pub(crate) custom_page_uris: HashSet<String>,
 }
 
 impl Import<'_> {
@@ -589,6 +678,9 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
             .fetch_one(state.db().rw())
             .await?,
         comment_systems: None,
+        layout_keys: HashSet::new(),
+        page_paths: HashMap::new(),
+        custom_page_uris: HashSet::new(),
     };
 
     languages::languages(&mut import).await?;
@@ -626,6 +718,10 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
     extras::polls(&mut import).await?;
     extras::links(&mut import).await?;
     extras::invites(&mut import).await?;
+    // The site's own pages and menu items, and what it changed of UNA's.
+    layout::pages(&mut import).await?;
+    layout::menus(&mut import).await?;
+    layout::site_changes(&mut import).await?;
     timeline::fan_out(&mut import).await?;
     totals(&mut import).await?;
 
@@ -814,6 +910,14 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
             Entity::ConvoMessage,
             "SELECT (SELECT COUNT(*) FROM bx_convos_conversations) + (SELECT COUNT(*) FROM bx_convos_cmts)",
         ),
+        (
+            Entity::Page,
+            "SELECT COUNT(*) FROM sys_objects_page WHERE module = 'custom'",
+        ),
+        (
+            Entity::MenuItem,
+            "SELECT COUNT(*) FROM sys_menu_items WHERE module = 'custom'",
+        ),
     ];
     // Of a module a site may lack: absent from the report when there is
     // nothing of it on either side.
@@ -825,6 +929,8 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         Entity::Jot,
         Entity::Convo,
         Entity::ConvoMessage,
+        Entity::Page,
+        Entity::MenuItem,
     ];
     // The files of profiles and items are one entity's rows, and each of
     // their kinds has its totals.

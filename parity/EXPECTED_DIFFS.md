@@ -75,13 +75,15 @@ comments, reactions and likes, votes, favorites, follows and friendships,
 groups' bans, mutes and open reports (see "Marks" below). Events come as
 items with their answers, and private messages of the messenger and of
 the conversations module as conversations (see "Events" and "Private
-messages" below). Not imported: the pictures of comments and of
-link previews, lists of favorites, star ratings, marks and comments on
+messages" below), and the pages and menu items the site made in Studio
+(see "Pages and menus" below). Not imported: the pictures of comments and
+of link previews, lists of favorites, star ratings, marks and comments on
 profiles, relations between members, who viewed what, notifications,
-settings, pages and menus (the starting site stays), sessions, and every
-module una-rs doesn't have; the import report counts their timeline
-events, and what of the first six UNA has, and of events and messages
-what has no place here (`not imported`).
+settings, sessions, and every module una-rs doesn't have; the import
+report counts their timeline events, and what of the first six UNA has,
+and of events and messages what has no place here (`not imported`), and
+what the site changed of UNA's own pages, menus and words
+(`site_changes`).
 Content with a custom privacy list arrives private to its author.
 
 ### Marks
@@ -478,3 +480,56 @@ Later runs:
 
 Not imported, counted: reactions to messages (`message_reactions`, both of
 UNA's tables), saved messages (`saved_messages`), calls (`calls`).
+
+### Pages and menus
+
+The pages and menu items a site made in UNA's Studio come; UNA's and its
+modules' own don't, una-rs having its own of each, and those it ships are
+never changed or moved.
+
+| In UNA | Read from | In una-rs |
+|---|---|---|
+| A page the site made | `sys_objects_page` with module `custom` (Studio's page builder files its pages so) | a page at `/` and its `uri` (lower case, `_` as `-`). A path una-rs has is left to it (`uri_taken`), and so is one the app or the server answers itself (`uri_reserved`, `una_layout::model::RESERVED_PATHS`, which Studio refuses too) |
+| Its title | a language key | its words in the site's default language here; where UNA words it differently in two languages the site has here, also a key of the site's own (`custom.una.page_<id>`) worded in each, as the importer's (an admin's wording of it stays) |
+| Its layout | `layout_id`, with UNA's cells as it installs them | one column `single`; a centre and a bar `sidebar_left` or `sidebar_right`; a centre and two bars `three_columns`; two halves `sidebar_right`. Top, centre and bottom are the main cell, in that order |
+| Who sees it, and a block | `visible_for_levels` | roles, never wider: unconfirmed, pending and suspended (4, 5, 6) are those roles here, standard members `member`; a level UNA shuts out takes the roles its members have here out (moderators, admins and premium members are members too, so a page for standard members alone is left to admins), a site's own level lets no one in, and nothing left is admins' (`visibility_narrowed`) |
+| Its meta description, keywords, robots and title, code injected into the head or the footer, its submenu | the page's columns | not held (`meta_not_held`, `injections_not_imported`, `submenu_not_held`) |
+| HTML blocks | `type` `html` | text blocks, sanitized as every `*_html` field: scripts, styles, frames and pictures go (`pictures_dropped`). A link under `{url_root}` to one of UNA's pages (`page/<uri>`, `page.php?i=<uri>`) leads to the page here, the site's or una-rs's own; other `{url_root}` links are left (`url_root_left`), and absolute links to UNA's host too, which the importer doesn't know. A page keeps its first 40 blocks (`over_limit`) |
+| Language blocks | `type` `lang`: a key | text blocks: the default language's words, and the others' as translations |
+| Menu blocks | `type` `menu`: a menu object | menu blocks of the una-rs menu it is (`sys_site` main, `sys_footer` footer, `sys_add_content` add, `sys_tabbar`, `sys_account_settings_submenu` settings, `sys_homepage_submenu` explore, `sys_account_notifications` account); another `no_menu` |
+| Service blocks | `type` `service`: a module and a method, as JSON or PHP-serialized | the kind showing the same list: posts' `browse_public`, `browse_featured`, `browse_popular`, `browse_top`, `browse_updated` as `posts.list` with that sort; `bx_forum` `browse_index` `discussions.list`; groups' and persons' `browse_recent_profiles` `groups.list` and `identity.people`; photos', videos', files' and albums' `browse_public` their lists; the timeline's `get_block_view_hot` and `get_block_view_feed_and_hot` `timeline.hot` and `timeline.for_you`. Any other is `no_block_kind`, and the report names the call |
+| Raw, custom and creative blocks | UNA's template markup (tags, markers, service macros), scripts, styles | not brought (`raw_not_imported`): what a text block keeps of them wouldn't be what the site showed |
+| Picture blocks | a file of `sys_images` | not brought (`image_not_imported`): a text block shows no pictures |
+| RSS, bento grid and wiki blocks | | not brought (`unsupported_type`) |
+| A block's title, the line under it, icons | `title`, `description`, `icon`, `header_icon` | as the page's title; the line in the default language; icons that are names (an SVG or a picture is dropped, `icon_dropped`) |
+| A block's design | `designbox_id`, `hidden_on`, `title_hidden_on`, `bg_hidden_on`, `padding_hidden_on`, `active` | the parts of the frame its design box has (UNA's default box, with all three, is the kind's own frame), the screens it and each part are hidden on, switched on or off |
+| A menu item the site added | `sys_menu_items` with module `custom`, in the sets of the menus una-rs has (`sys_site`, `sys_footer`, `sys_add_content_links`, `sys_tabbar`, `sys_account_settings`, `sys_homepage_submenu`, `sys_account_notifications`); others `no_menu` | an item after the menu's own, in UNA's order: UNA orders a site's items among its own, which una-rs mostly has no items for. A menu holds 100 items; a new one past that is `over_limit` |
+| Its link | `link` | an absolute address as it is; a UNA page (`page.php?i=`, `page/`, `{url_root}`) the path the page was brought at, or of una-rs's page for one of UNA's (home, about, terms, privacy, explore, the modules' homes; logging in and joining are those actions). A page of the site's not brought is `page_not_brought`, anything else `link_not_mapped` |
+| Its title, icon, levels, screens, on or off | `title`, `icon`, `visible_for_levels`, `hidden_on`, `active` | as a page's and a block's. An item with a condition of its own (`visibility_custom`) is `custom_visibility`, a sub-item `nested_item`; the new-window flag isn't held (`new_window_not_held`) |
+
+Every run reads every such page and item. Each has an `import_ids` row
+(`page`, `menu_item`) with a digest of what UNA had and the page with its
+blocks, or the item, as it was written. While it is still so, a run
+rewrites it only when UNA's changed; a change here (a save of the page in
+Studio with anything different, an item's words or link) makes it the
+admin's, on every kind of run (counted `imported`, noted
+`changed_in_una_rs`), and one deleted here stays deleted
+(`deleted_in_una_rs`). A save of a menu gives every item a new id: an
+item is found again in its menu by what it was written as, and goes on
+following UNA where it was only moved (staying where the admin put it).
+`--full` removes what UNA no longer has, with its words, unless an admin
+changed it; a page it removes takes the importer's menu items leading to
+it, and other links to it are counted (`links_to_removed_page`). The writes are the importer's, not an admin's, so they make no
+audit rows; the layout's triggers tell running servers to reload.
+
+Counted, for an admin to do again (`site_changes`): blocks the site put
+on UNA's and its modules' pages (Studio files them as deletable, which no
+installed block is), installed blocks there and installed items of the
+menus una-rs has that are switched off (by the site or as installed: UNA
+keeps no record of which), pages of modules una-rs doesn't have, by
+module, and the language keys filed under `Custom` (where Studio files
+what it saves) that nothing brought uses. Moving a block or an item
+leaves no trace in UNA's database, and nor does an edit of an installed
+string in Polyglot, which keeps it in its category: neither can be
+counted. Edited email templates are counted with the notification
+settings.

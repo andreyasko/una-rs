@@ -69,10 +69,16 @@ async fn a_jobs_wait_is_counted_from_when_it_was_due(pool: PgPool) {
     let kernel = common::kernel(&pool, vec![Arc::new(TestModule)]).await;
     let mut conn = pool.acquire().await.unwrap();
 
-    // Due ten minutes ago, and due now.
+    // Due ten minutes ago, and due now. The wait is measured by the
+    // database's clock, which may run a little behind this process's (a
+    // VM's clock drifts), so "ten minutes ago" is taken from it too.
+    let now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
     Enqueue::new(&Late)
         .unwrap()
-        .run_at(chrono::Utc::now() - chrono::Duration::minutes(10))
+        .run_at(now - chrono::Duration::minutes(10))
         .send(&mut conn, kernel.state().ids())
         .await
         .unwrap();
@@ -84,7 +90,7 @@ async fn a_jobs_wait_is_counted_from_when_it_was_due(pool: PgPool) {
     // Due tomorrow: it doesn't run, and says nothing.
     Enqueue::new(&Late)
         .unwrap()
-        .run_at(chrono::Utc::now() + chrono::Duration::days(1))
+        .run_at(now + chrono::Duration::days(1))
         .send(&mut conn, kernel.state().ids())
         .await
         .unwrap();

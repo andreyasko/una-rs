@@ -1,4 +1,4 @@
-# Web client candidates: Solid 2 with Solid Router, Solid 2 with TanStack Router, Leptos
+# Web client candidates: Solid 2 (Solid Router, TanStack Router), Leptos, Dioxus
 
 Measured on 20 Nov 2026. This follows [web-solid-evaluation.md](web-solid-evaluation.md),
 which tested Solid 2 with TanStack Router. All three candidates implement the
@@ -17,6 +17,7 @@ All three are served on una-rs's origin and run against the same seeded
 | Solid 2 + TanStack Router 2.0.0-rc.11 | [`spike/solid/web`](../spike/solid/web) |
 | Solid 2 + Solid Router 2.0.0 | [`spike/solid/web-router`](../spike/solid/web-router) |
 | Leptos 0.8.23, server-rendered in axum and hydrated | [`spike/leptos`](../spike/leptos) |
+| Dioxus 0.7.10: web (wasm, rendered in the client, public post from una-rs's HTML) and desktop | [`spike/dioxus`](../spike/dioxus) |
 
 ## Recommendation
 
@@ -37,6 +38,8 @@ The first of these Solid can mostly match (see "Closing the gap"). The second
 is the cost of choosing Solid. With most of the code written by Claude, plus a
 guardrail test, that cost is a tax, not a blocker. A wasm first load seven
 times larger is a cost every new visitor pays.
+
+Dioxus is out for the web for the same reason as Leptos, and more so: it has the bytes of a wasm client (245 KB) without Leptos's server rendering (its fullstack mode needs the `dx` toolchain and wasn't built). It isn't needed for a desktop app either; see "Desktop".
 
 TanStack Router is out: it's 21 KB larger, still a release candidate, and pulls
 in Solid 1 peers. Solid Router 2.0.0 is stable, has none of that, and is what
@@ -63,22 +66,25 @@ The columns:
 | Post (public, HTML from the server) | Solid + TanStack | 356 | 348 | – | 665 |
 | | **Solid + Solid Router** | 340 | 334 | 537 | **554** |
 | | Leptos | 340 | 337 | 1797 | 1805 |
+| | Dioxus | 356 | 348 | 1643 | 1651 |
 | Feed | Solid + TanStack | 684 | 867 | – | 867 |
 | | **Solid + Solid Router** | 556 | 733 | 533 | **733** |
 | | Leptos | 352 | **343** | 1807 | 1818 |
+| | Dioxus | 1656 | 1827 | 1636 | 1827 |
 | Studio | Solid + TanStack | 856 | 1017 | – | 1017 |
 | | **Solid + Solid Router** | 736 | 897 | 724 | **897** |
 | | Leptos | 340 | **336** | 1804 | 1814 |
+| | Dioxus | 1660 | 1825 | 1640 | 1825 |
 
 The first spike's runs didn't record "Assets in" (–).
 
 ### Repeat visit, files in the HTTP cache
 
-| Route | Solid + Solid Router: content / interactive | Leptos: content / interactive |
-|---|---|---|
-| Post | 185 / 189 | 191 / 205 |
-| Feed | 365 / 365 | 195 / 213 |
-| Studio | 379 / 379 | 188 / 201 |
+| Route | Solid + Solid Router: content / interactive | Leptos: content / interactive | Dioxus: content / interactive |
+|---|---|---|---|
+| Post | 185 / 189 | 191 / 205 | 185 / 202 |
+| Feed | 365 / 365 | 195 / 213 | 388 / 388 |
+| Studio | 379 / 379 | 188 / 201 | 379 / 379 |
 
 ### What's sent
 
@@ -93,6 +99,9 @@ Production builds, sizes in KB:
 | **Leptos: `app_bg.wasm`** (`opt-level="z"`, LTO, `wasm-opt -Oz`) | 712.2 | **278.9** | 217.5 |
 | Leptos: `app.js` (wasm-bindgen glue) | 57.3 | 9.3 | 7.9 |
 | Leptos floor: router, one resource, one signal (wasm + glue) | 401.9 | 154.7 | 127.3 |
+| **Dioxus: `app_bg.wasm`** (same build settings) | 554.4 | **232.8** | 185.9 |
+| Dioxus: `app.js` (wasm-bindgen glue and its interpreter) | 75.9 | 11.7 | 9.8 |
+| Dioxus floor: router, one resource, one signal (wasm + glue) | 442.1 | 169.7 | 139.3 |
 
 ## What the numbers say
 
@@ -169,6 +178,77 @@ Two mixes are possible, and neither is recommended:
   writes every block twice, in Leptos and in Solid, so it gains nothing over
   minijinja.
 
+## Dioxus
+
+Dioxus 0.7.10 (0.8 is in alpha) ran the same app, written once in Rust
+(`rsx!`, signals, `use_resource`, a typed `Routable` enum). It reaches the
+browser through wasm and the desktop through the system webview.
+
+- **On the web it has Leptos's costs without Leptos's server rendering.**
+  - The wasm is 233 KB gzipped plus 12 KB of glue, with a 170 KB floor.
+  - The spike rendered it in the client, as the Solid apps are. So a post is
+    readable at 0.35 s from una-rs's HTML but interactive only at 1.65 s, and
+    feed and Studio show nothing until 1.83 s.
+  - Its fullstack mode (server rendering with hydration, server functions)
+    depends on the `dx` CLI, which builds and wires the two halves together.
+    It wasn't built. If built, it would land about where Leptos does.
+- **Problems the spike hit:**
+  - A wasm client needs `'wasm-unsafe-eval'` in `script-src`, which a JS
+    client doesn't. The Leptos spike sent no CSP, so it never surfaced there.
+  - Without `dioxus/document`, the router keeps its history in memory and the
+    URL never changes.
+  - Unhashed `/assets/app_bg.wasm`, served cache-first by the service worker,
+    gave a stale build after a rebuild. `dx` hashes asset names; a
+    hand-rolled build must too.
+- **On the desktop the same code runs as a native Rust process.** Only the DOM
+  lives in the webview; components, state and HTTP are native. So there's no
+  wasm, no CORS (the spike calls una-rs with reqwest), and the sync core could
+  be plain Rust.
+  - Measured on this Mac with a release build and three cold starts: the feed
+    was on screen 555–804 ms after the process started, including the request
+    to a local `una serve`.
+  - The binary is 6.8 MB, and the main process held about 105 MB resident.
+    WebKit's content processes aren't counted.
+  - Only guests were tested: the spike didn't sign in on the desktop.
+
+## Desktop
+
+UNA's desktop app (`UNA/neo/desktop`) is **Tauri 2 with React 19 and Vite**:
+about 70,000 lines of TypeScript, plus about 9,200 lines of Rust in
+`src-tauri` (tray, notifications, deep links, autostart, updater, single
+instance, window state). It uses no Rust UI framework. Tauri doesn't choose a
+UI: it shows whatever web frontend it's given in the system webview (WebKit on
+macOS, WebView2 on Windows, WebKitGTK on Linux).
+
+Dioxus desktop is built on the same two libraries as Tauri, wry for the webview
+and tao for windows. So adopting it for desktop buys no rendering advantage.
+What it changes is where the app's logic runs:
+
+| | The Solid web app inside Tauri | Dioxus desktop |
+|---|---|---|
+| UI code | the same bundle as the web, served from Tauri's local assets | the same components as Dioxus web, which is the costly web client above |
+| Logic | JS in the webview; Rust commands through `invoke` for native work | native Rust; the webview only draws |
+| Sync core and outbox | the Rust core runs natively in the Tauri process (UniFFI not needed), called through commands; the web build uses the same core in wasm | native Rust directly |
+| Native features (tray, updater, deep links, notifications) | Tauri plugins, which UNA's app already uses | Dioxus's desktop API, or wry and tao directly; fewer ready-made pieces, no updater |
+| Startup | the webview loads a 39 KB local bundle; no network for the code | about 0.6 s to content here, the webview included |
+| Mobile | Tauri 2 mobile, or the native SwiftUI/Kotlin apps on the shared core | Dioxus mobile (also a webview), younger than Tauri's |
+
+**Recommendation: don't adopt Dioxus.** Ship desktop as the Solid app inside
+Tauri:
+
+- One UI codebase serves the browser, desktop and (if wanted) Tauri mobile.
+- The performance-critical web client stays at 39 KB.
+- The shared Rust sync core runs natively on desktop through Tauri commands,
+  which is the one thing Dioxus desktop would have offered.
+- UNA's existing `src-tauri` (9,200 lines of tray, notifications, deep links,
+  updater and window state) carries over as it is. Only its frontend changes,
+  from React to the Solid app, and from UNA's API v2 to una-rs.
+
+Dioxus would pay off only for an app that is mostly native Rust with little
+web UI. una-rs's clients are the opposite. Its Blitz renderer (Dioxus Native,
+no webview) is the one route to a desktop UI outside the webview, and it's
+experimental.
+
 ## Effort
 
 The plan in [web-solid-evaluation.md](web-solid-evaluation.md) stands: about
@@ -190,4 +270,6 @@ Roughly the same total, with more risk on the measure that matters most.
 - Neither server was load-tested.
 - The Leptos size projection for a full app is an estimate.
 - Leptos's wasm splitting and islands mode weren't built.
-- Studio was exercised only as a guest, for all three candidates.
+- Studio was exercised only as a guest, for every candidate.
+- Dioxus fullstack and Dioxus Native weren't built, and the desktop app ran only as a guest.
+- UNA's Tauri app wasn't built, so there's no Tauri number to set beside Dioxus desktop's startup and memory.

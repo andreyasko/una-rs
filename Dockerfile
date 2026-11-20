@@ -3,6 +3,15 @@
 # that isn't root. `serve`, `worker` and `migrate` are commands of this one
 # image; docs/operations.md says how to run them.
 
+# The web app (web/): static files the server embeds and serves. The
+# budget fails the image when the first load grows past it.
+FROM node:24-bookworm-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build && npm run budget
+
 FROM rust:1.99-slim-bookworm AS build
 # aws-lc-sys compiles C with cmake and generates its bindings with clang.
 RUN apt-get update \
@@ -12,6 +21,8 @@ WORKDIR /src
 # Queries are checked against the committed .sqlx data; no database needed.
 ENV SQLX_OFFLINE=true
 COPY . .
+# Built into the binary by the embed-web feature.
+COPY --from=web /web/dist web/dist
 # .git isn't in the context, so the commit comes in as an argument:
 # --build-arg UNA_BUILD_COMMIT=$(git rev-parse HEAD). Declared after COPY so
 # a new commit doesn't invalidate the layers above.
@@ -19,7 +30,7 @@ ARG UNA_BUILD_COMMIT=""
 ENV UNA_BUILD_COMMIT=$UNA_BUILD_COMMIT
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p una \
+    cargo build --release --locked -p una --features embed-web \
     && cp target/release/una /usr/local/bin/una
 
 FROM debian:bookworm-slim

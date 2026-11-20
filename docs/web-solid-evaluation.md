@@ -5,6 +5,8 @@ It's one Solid 2 app holding the member app and a Studio section. una-rs serves
 it on its own origin, renders a public post as HTML, and the client then takes
 over. Nothing in NEO, Studio or una-rs's crates was changed.
 
+> **Update:** [web-client-candidates.md](web-client-candidates.md) compares this with Solid Router and Leptos. Solid 2 with **Solid Router** replaces TanStack Router: 39 KB instead of 60 KB, and stable.
+
 **Recommendation: go, in stages.** The approach works. On a throttled mobile
 profile, una-rs's HTML shows a public post at 0.35 s and the first app load
 costs 60 KB of gzipped JS. The offline outbox, replayed with `Idempotency-Key`,

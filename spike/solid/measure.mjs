@@ -39,9 +39,17 @@ if (process.argv[2] === 'timing') {
     for (const [name, path] of [['post (una-rs HTML)', `/posts/${POST}`], ['feed (shell + API)', '/'], ['studio (shell + lazy chunk)', '/studio']]) {
         const runs = [];
         for (let i = 0; i < 3; i++) {
-            await send('Network.clearBrowserCache'); await send('Network.clearBrowserCookies');
-            await send('Storage.clearDataForOrigin', { origin: BASE, storageTypes: 'all' });
-            await send('Network.setCacheDisabled', { cacheDisabled: true });
+            // WARM=1: a repeat visit, the app's files already in the HTTP cache.
+            if (process.env.WARM) {
+                await send('Network.clearBrowserCookies');
+                await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+                await go(BASE + path);
+                await sleep(500);
+            } else {
+                await send('Network.clearBrowserCache'); await send('Network.clearBrowserCookies');
+                await send('Storage.clearDataForOrigin', { origin: BASE, storageTypes: 'all' });
+                await send('Network.setCacheDisabled', { cacheDisabled: true });
+            }
             await send('Network.emulateNetworkConditions', MOBILE);
             await go(BASE + path);
             await waitFor(`performance.getEntriesByName('una-interactive').length && window.__content`);
@@ -51,12 +59,13 @@ if (process.argv[2] === 'timing') {
                 const ti = performance.getEntriesByName('una-interactive')[0]?.startTime;
                 const js = performance.getEntriesByType('resource').filter(r => r.name.endsWith('.js')).reduce((a, r) => a + r.transferSize, 0);
                 const all = performance.getEntriesByType('resource').reduce((a, r) => a + r.transferSize, 0) + performance.getEntriesByType('navigation')[0].transferSize;
-                return { fcp: Math.round(fcp), content: Math.round(window.__content), interactive: Math.round(Math.max(ti, window.__content)), jsBytes: js, allBytes: all };
+                const assetsEnd = Math.round(Math.max(0, ...performance.getEntriesByType('resource').filter(r => /\.(js|wasm)$/.test(r.name)).map(r => r.responseEnd)));
+                return { assetsEnd, fcp: Math.round(fcp), content: Math.round(window.__content), interactive: Math.round(Math.max(ti, window.__content)), jsBytes: js, allBytes: all };
             })()`));
         }
         runs.sort((a, b) => a.fcp - b.fcp);
         out[name] = runs[1];
-        out[name].runs = runs.map((r) => `${r.fcp}/${r.content}/${r.interactive}`).join(' ');
+        out[name].runs = runs.map((r) => `${r.fcp}/${r.content}/${r.assetsEnd}/${r.interactive}`).join(' ');
     }
     console.log(JSON.stringify(out, null, 2));
 } else {

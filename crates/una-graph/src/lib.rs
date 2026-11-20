@@ -34,6 +34,9 @@ use una_identity::Blocking;
 use una_kernel::{Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles};
 
 pub const CONNECT: &str = "graph.connect";
+/// Can't be blocked: held through the roles granted to the account, whatever
+/// its standing.
+pub const BLOCK_EXEMPT: &str = "graph.block_exempt";
 
 pub struct GraphModule;
 
@@ -88,6 +91,12 @@ impl Module for GraphModule {
                 count: 300,
                 period_secs: 3_600,
             }),
+        });
+        r.permission(PermissionSpec {
+            key: BLOCK_EXEMPT,
+            description: "Can't be blocked, so members can't hide from staff.",
+            granted_to: roles::STAFF,
+            quota: None,
         });
         r.notification(
             una_kernel::NotificationSpec::new::<una_kernel::NoData>(

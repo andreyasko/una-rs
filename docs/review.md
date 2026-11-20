@@ -1036,6 +1036,24 @@ email, suspended profile); admin roles 0.6 gave level-8 members and
 scoped operators stay until removed (`admin_wider_than_una`); the lock
 order in the importer's accounts batches has no test of its own.
 
+A2 (21 November) takes role names out of checks. `Acl::grant` has no
+`is_admin()` branch: `admin` holds every declared permission with no quota
+by declaration, so an override counts for it as for any role, and its
+storage limits are its row's (a migration clears the overrides and limits
+a site had for it, which were never applied). Each check by role name became a
+permission held by default by the roles that passed it: `content.view_any`
+(the visibility predicate's staff clause, with the same shape and
+budgets), `content.reveal_anonymous`, `content.view_picks`,
+`social.view_hidden_results`, `social.skip_spam_check`,
+`identity.profiles.view_inactive`, `graph.block_exempt` and
+`agents.chat_any`; deleting another's poll asks `social.moderate`. Tests
+take each of four from moderators by override and see the power go, and
+one taken from admins goes too. The guardrail `role_names_are_not_checked`
+fails the build for a role tested by name outside `una-acl`, the admin
+API's role rules and the importer. Not done: the admin API still refuses
+overrides for `admin` (A3); `graph.block_exempt` reads the roles granted
+to the target's account, not its standing, as before.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

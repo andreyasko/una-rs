@@ -17,6 +17,8 @@
 //!   what the source returns and sends matches the document.
 //! - [`kept_cards_have_triggers`] and [`foreign_keys_are_indexed`]: the
 //!   database has the triggers and indexes those rules need.
+//! - [`role_names_are_not_checked`]: checks ask for a permission, never
+//!   for a role by name.
 //!
 //! A site checks only the operations its modules add, with
 //! [`Guardrails::added`]: the platform's are checked where they are written,
@@ -612,6 +614,136 @@ fn problem_codes(text: &str) -> Vec<String> {
     codes
 }
 
+/// Checks ask for a declared permission, never for a role by name
+/// (docs/access-model.md, "No role names in checks"), so that a site can
+/// give or take every power by role. This reads the Rust source under
+/// `dirs` (relative to `root`) for the role tests of [`role_name_uses`],
+/// and fails for one in a file `allowed` doesn't list, and for an entry of
+/// `allowed` that allows nothing. An entry is a file, or a directory ending
+/// in `/`, relative to `root`, with the reason it may name roles.
+pub fn role_names_are_not_checked(root: &Path, dirs: &[&str], allowed: &[(&str, &str)]) {
+    let sources = dirs
+        .iter()
+        .flat_map(|dir| source_files(&root.join(dir)))
+        .map(|file| {
+            let relative = file
+                .strip_prefix(root)
+                .unwrap_or(&file)
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            (relative, std::fs::read_to_string(&file).unwrap())
+        });
+    let faults = role_name_faults(sources, allowed);
+    assert!(
+        faults.is_empty(),
+        "check a declared permission (`Acl::allows`) instead of a role by name, \
+         or list the file with its reason:\n{}",
+        faults.join("\n")
+    );
+}
+
+/// What [`role_names_are_not_checked`] finds in `sources`, as
+/// `(path relative to the root, text)`.
+fn role_name_faults(
+    sources: impl IntoIterator<Item = (String, String)>,
+    allowed: &[(&str, &str)],
+) -> Vec<String> {
+    let covers = |entry: &str, path: &str| {
+        path == entry || (entry.ends_with('/') && path.starts_with(entry))
+    };
+    let mut used = BTreeSet::new();
+    let mut faults = Vec::new();
+    for (path, text) in sources {
+        let uses = role_name_uses(&text);
+        if uses.is_empty() {
+            continue;
+        }
+        if let Some((entry, _)) = allowed.iter().find(|(entry, _)| covers(entry, &path)) {
+            used.insert(*entry);
+            continue;
+        }
+        for (line, what) in uses {
+            faults.push(format!("{path}:{line}: {what}"));
+        }
+    }
+    for (entry, reason) in allowed {
+        if !used.contains(entry) {
+            faults.push(format!(
+                "{entry} is allowed to name roles ({reason}) and names none: take it off the list"
+            ));
+        }
+    }
+    faults
+}
+
+/// The lines of `text` that test a role by name, with what they use:
+/// `.is_admin()` or `.is_staff()`, the constants for `admin` and
+/// `moderator` in `una_kernel::roles` (`roles::ADMIN_ONLY` and the like are
+/// sets for declarations, not tests), and the literals `"admin"` and
+/// `"moderator"` compared with `==`, `!=` or `contains`. Comment lines and
+/// a trailing `#[cfg(test)]` module aren't read, nor is SQL, whose `'admin'`
+/// is a group's role.
+fn role_name_uses(text: &str) -> Vec<(usize, String)> {
+    let words = ["admin", "moderator"];
+    let methods: Vec<String> = ["admin", "staff"]
+        .iter()
+        .map(|w| format!(".is_{w}()"))
+        .collect();
+    let constants: Vec<String> = words
+        .iter()
+        .map(|w| format!("roles::{}", w.to_uppercase()))
+        .collect();
+    let literals: Vec<String> = words.iter().map(|w| format!("\"{w}\"")).collect();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed == "#[cfg(test)]"
+            && lines
+                .get(at + 1)
+                .is_some_and(|next| next.trim_start().starts_with("mod "))
+        {
+            break;
+        }
+        if trimmed.starts_with("//") {
+            continue;
+        }
+        for method in &methods {
+            if line.contains(method.as_str()) {
+                found.push((at + 1, method.clone()));
+            }
+        }
+        for constant in &constants {
+            let named = line.match_indices(constant.as_str()).any(|(i, _)| {
+                !line[i + constant.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+            if named {
+                found.push((at + 1, constant.clone()));
+            }
+        }
+        for literal in &literals {
+            let compared = line.match_indices(literal.as_str()).any(|(i, _)| {
+                let before = line[..i].trim_end();
+                let after = line[i + literal.len()..].trim_start();
+                ["==", "!=", "contains(", "contains(&"]
+                    .iter()
+                    .any(|op| before.ends_with(op))
+                    || after.starts_with("==")
+                    || after.starts_with("!=")
+            });
+            if compared {
+                found.push((at + 1, format!("{literal} compared")));
+            }
+        }
+    }
+    found
+}
+
 /// The `.rs` files under `dir`, leaving out `target` and `tests`
 /// directories: what the server is built from.
 pub fn source_files(dir: &Path) -> Vec<PathBuf> {
@@ -681,6 +813,63 @@ mod tests {
             5,
             "nothing is excused unless listed"
         );
+    }
+
+    /// Every repository passes the role-name check most of the time, so
+    /// it would pass whatever it did: this one shows it each kind of test
+    /// by name, and what it lets through.
+    #[test]
+    fn the_role_name_guardrail_sees_each_use() {
+        let source = [
+            "fn a(roles: &RoleSet) -> bool { roles.is_admin() }",
+            "fn b(roles: &RoleSet) -> bool { roles.is_staff() }",
+            "const R: &str = una_kernel::roles::ADMIN;",
+            "fn c(r: &str) -> bool { r == roles::MODERATOR }",
+            "fn d(r: &str) -> bool { r == \"admin\" }",
+            "fn e(r: &str) -> bool { \"moderator\" != r }",
+            "fn f(v: &[&str]) -> bool { v.contains(&\"admin\") }",
+            // Not tests by name:
+            "// roles.is_admin() in a comment",
+            "/// `roles::ADMIN` in a doc comment",
+            "granted_to: roles::ADMIN_ONLY,",
+            "granted_to: roles::STAFF,",
+            "const RESERVED: &[&str] = &[\"admin\", \"moderator\"];",
+            "const SQL: &str = \"SELECT 1 FROM group_members WHERE role = 'admin'\";",
+            "#[cfg(test)]",
+            "mod tests {",
+            "    fn g(roles: &RoleSet) -> bool { roles.is_admin() }",
+            "}",
+        ]
+        .join("\n");
+        let uses = role_name_uses(&source);
+        let lines: Vec<usize> = uses.iter().map(|(line, _)| *line).collect();
+        assert_eq!(lines, [1, 2, 3, 4, 5, 6, 7], "{uses:#?}");
+
+        let sources = || {
+            vec![
+                ("crates/new/src/lib.rs".to_owned(), source.clone()),
+                ("crates/acl/src/lib.rs".to_owned(), source.clone()),
+                ("crates/fine/src/lib.rs".to_owned(), "fn ok() {}".to_owned()),
+            ]
+        };
+        let faults = role_name_faults(sources(), &[("crates/acl/", "defines roles")]);
+        assert_eq!(faults.len(), 7, "{faults:#?}");
+        assert!(
+            faults
+                .iter()
+                .all(|f| f.starts_with("crates/new/src/lib.rs:")),
+            "{faults:#?}"
+        );
+        let faults = role_name_faults(
+            sources(),
+            &[
+                ("crates/acl/", "defines roles"),
+                ("crates/new/src/lib.rs", "a reason"),
+                ("crates/fine/src/lib.rs", "stale"),
+            ],
+        );
+        assert_eq!(faults.len(), 1, "{faults:#?}");
+        assert!(faults[0].starts_with("crates/fine/src/lib.rs is allowed"));
     }
 
     fn page(operation: &str) -> Value {

@@ -262,7 +262,12 @@ pub(crate) async fn get_profile_info(
         .ext::<Acl>()
         .check(&roles, una_identity::permissions::PROFILES_VIEW)?;
     let owner = viewer.account_id() == Some(profile.account_id);
-    if profile.status != ProfileStatus::Active && !owner && !roles.is_staff() {
+    if profile.status != ProfileStatus::Active
+        && !owner
+        && !state
+            .ext::<Acl>()
+            .allows(&roles, una_identity::permissions::PROFILES_VIEW_INACTIVE)
+    {
         return Err(Error::not_found("profile").into());
     }
     let Some(form) = FieldForm::of(profile.kind) else {

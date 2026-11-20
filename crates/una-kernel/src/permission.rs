@@ -4,7 +4,11 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-/// Built-in role keys. `admin` holds every permission without quotas.
+/// Built-in role keys. `admin` holds every declared permission without
+/// quotas, by declaration: the `acl` module adds it to every permission's
+/// default holders, and a site's override for it counts as for any role.
+/// Checks ask for a permission, never for one of these by name
+/// (`role_names_are_not_checked` in the guardrails).
 pub mod roles {
     pub const GUEST: &str = "guest";
     pub const UNCONFIRMED: &str = "unconfirmed";
@@ -27,7 +31,11 @@ pub mod roles {
         MODERATOR,
         ADMIN,
     ];
+    /// Every signed-in account, unconfirmed and pending ones too.
+    pub const SIGNED_IN: &[&str] = &[UNCONFIRMED, PENDING, MEMBER, PREMIUM, MODERATOR, ADMIN];
     pub const STAFF: &[&str] = &[MODERATOR, ADMIN];
+    /// A permission only admins hold unless a site grants it.
+    pub const ADMIN_ONLY: &[&str] = &[ADMIN];
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -35,9 +43,11 @@ pub struct PermissionSpec {
     /// Prefixed with the module name: `posts.create`.
     pub key: &'static str,
     pub description: &'static str,
-    /// Roles granted this permission unless a site overrides it.
+    /// Roles granted this permission unless a site overrides it. `admin`
+    /// holds it whether or not it is listed.
     pub granted_to: &'static [&'static str],
-    /// Default rate cap for every granted role except `admin`.
+    /// Default rate cap for every granted role except `admin`, which holds
+    /// every permission with no quota unless a site overrides it.
     pub quota: Option<Quota>,
 }
 

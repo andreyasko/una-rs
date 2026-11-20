@@ -373,14 +373,19 @@ async fn render_with(
             .ext::<una_content::Contexts>()
             .moderated(state, ctx, rows.iter().map(|r| r.context_id))
             .await?;
-        let may_vote = una_social::may_vote(state, ctx);
+        let poll_rights = una_social::poll_rights(state, ctx);
+        // The delete answer follows the write's check (`moderates`).
+        let moderates_all = state.ext::<una_acl::Acl>().allows(
+            &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
+            crate::permissions::MODERATE,
+        );
         let marks = ViewerMarks::from_parts(state, ctx, reactions, favorites);
         let activities = rows
             .into_iter()
             .map(|r| {
                 let doc_version = r.doc_version;
                 let reveal = |hidden: bool, who: Id| {
-                    if !hidden || ctx.owns(who) || ctx.staff {
+                    if !hidden || ctx.owns(who) || ctx.reveal_anonymous {
                         profiles.get(&who).cloned()
                     } else {
                         None
@@ -395,7 +400,7 @@ async fn render_with(
                         r.object_id,
                         r.author_id,
                         ctx,
-                        may_vote,
+                        poll_rights,
                         polls.get(&r.object_id).unwrap_or(&no_counts),
                         voted.get(&r.object_id).copied(),
                     )
@@ -434,7 +439,7 @@ async fn render_with(
                             // Group moderators delete feed posts in their group.
                             feed_post
                                 && (own
-                                    || ctx.staff
+                                    || moderates_all
                                     || r.context_id.is_some_and(|c| moderated.contains(&c))),
                         ),
                         kind: r.kind,

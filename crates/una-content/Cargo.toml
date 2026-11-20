@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 ammonia = { workspace = true }
+una-acl = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
 una-identity = { workspace = true }

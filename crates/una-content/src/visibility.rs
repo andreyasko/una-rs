@@ -2,11 +2,12 @@
 //! a single item and [`push_visible`] for the same rule as SQL.
 
 use sqlx::{Postgres, QueryBuilder};
+use una_acl::Acl;
 use una_core::{Error, Id, Result};
 use una_identity::MaybeViewer;
 use una_kernel::AppState;
 
-use crate::{Audience, ContentMeta, ContentState, Contexts, Moderation};
+use crate::{Audience, ContentMeta, ContentState, Contexts, Moderation, permissions};
 
 /// What a visibility decision needs to know about the requester.
 #[derive(Debug, Clone, Default)]
@@ -17,8 +18,14 @@ pub struct ViewerCtx {
     /// Every profile of the requester's account: they see their own content
     /// whichever profile they act as.
     pub owned: Vec<Id>,
-    /// Moderators and admins see everything that isn't deleted.
-    pub staff: bool,
+    /// Holds `content.view_any`: sees every item that isn't deleted, past
+    /// its audience, state, moderation and blocks (moderators and admins
+    /// by default).
+    pub view_any: bool,
+    /// Holds `content.reveal_anonymous`: told who wrote anonymous items.
+    pub reveal_anonymous: bool,
+    /// Holds `content.view_picks`: told whom `selected` items are shown to.
+    pub view_picks: bool,
     /// Contexts the acting profile is an active member of.
     pub contexts: Vec<Id>,
     /// Those of `contexts` whose content it moderates.
@@ -55,11 +62,14 @@ impl ViewerCtx {
                 .unwrap_or_default(),
             None => Standing::load(state, viewer.account_id, None).await?,
         };
+        let acl = state.ext::<Acl>();
         Ok(Self {
             signed_in: true,
             acting: viewer.profile_id,
             owned: standing.owned,
-            staff: viewer.roles.is_staff(),
+            view_any: acl.allows(&viewer.roles, permissions::VIEW_ANY),
+            reveal_anonymous: acl.allows(&viewer.roles, permissions::REVEAL_ANONYMOUS),
+            view_picks: acl.allows(&viewer.roles, permissions::VIEW_PICKS),
             contexts: standing.contexts,
             moderates: standing.moderates,
             roles: viewer.roles.iter().map(str::to_owned).collect(),
@@ -129,7 +139,7 @@ pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
     if item.state == ContentState::Deleted {
         return false;
     }
-    if viewer.staff || viewer.owns(item.author_id) {
+    if viewer.view_any || viewer.owns(item.author_id) {
         return true;
     }
     if item.state != ContentState::Published || item.moderation != Moderation::Approved {
@@ -187,13 +197,13 @@ pub enum ViewerValues<'a> {
 
 /// The record columns [`ViewerValues::Columns`] reads, for
 /// `jsonb_to_recordset(...) AS v(<these>, ...)`.
-pub const VIEWER_COLUMNS: &str = "staff boolean, signed_in boolean, acting bigint, owned bigint[], contexts bigint[], roles text[]";
+pub const VIEWER_COLUMNS: &str = "view_any boolean, signed_in boolean, acting bigint, owned bigint[], contexts bigint[], roles text[]";
 
 /// One viewer as a row for [`VIEWER_COLUMNS`]; add your own keys to it.
 pub fn viewer_row(viewer: &ViewerCtx) -> serde_json::Map<String, serde_json::Value> {
     let ids = |ids: &[Id]| ids.iter().map(|id| id.get()).collect::<Vec<_>>();
     let mut row = serde_json::Map::new();
-    row.insert("staff".into(), viewer.staff.into());
+    row.insert("view_any".into(), viewer.view_any.into());
     row.insert("signed_in".into(), viewer.signed_in.into());
     row.insert("acting".into(), viewer.acting.map(Id::get).into());
     row.insert("owned".into(), ids(&viewer.owned).into());
@@ -223,13 +233,13 @@ impl ViewerValues<'_> {
         }
     }
 
-    fn push_staff(self, query: &mut QueryBuilder<Postgres>) {
+    fn push_view_any(self, query: &mut QueryBuilder<Postgres>) {
         match self {
             Self::Bound(v) => {
-                query.push(if v.staff { "TRUE" } else { "FALSE" });
+                query.push(if v.view_any { "TRUE" } else { "FALSE" });
             }
             Self::Columns(v) => {
-                query.push(format!("{}.staff", safe_alias(v)));
+                query.push(format!("{}.view_any", safe_alias(v)));
             }
         }
     }
@@ -284,7 +294,7 @@ pub fn push_visible_as(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: 
     let c = safe_alias(alias);
 
     query.push(format!("({c}.state <> 'deleted' AND ("));
-    viewer.push_staff(query);
+    viewer.push_view_any(query);
     query.push(format!(" OR {c}.author_id = ANY("));
     viewer.push_ids(query, "owned", |v| &v.owned);
     query.push(")");

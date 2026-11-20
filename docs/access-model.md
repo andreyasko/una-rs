@@ -82,12 +82,18 @@ account is Master; Master can't be granted and its actions can't be edited.
 - **Permissions are declared** by modules with default holders and quotas,
   overridden per role in `role_permissions`, counted per account. An
   undeclared permission is refused.
-- **But `admin` bypasses everything** (`Acl::grant`), and a dozen kinds of
-  check go by role name instead of permission: the visibility predicate lets
-  `moderator` and `admin` see every item that isn't deleted (private,
-  friends, `selected`, pending, from people who block them), staff see past
-  blocks and anonymous authors, and agents ignore `chat_roles` for admins.
-  Overrides can't narrow any of it.
+- **No role skips a check (A2).** Before A2 `admin` bypassed everything
+  (`Acl::grant`) and a dozen kinds of check went by role name, which
+  overrides couldn't narrow. Now `admin` holds every declared permission
+  with no quota by declaration (`Acl::new` adds it to each permission's
+  default holders), so an override counts for it as for any role; its
+  storage limits are its row's in `roles`, which has none. Each check by
+  name became a permission held by default by the roles that passed it
+  (see "No role names in checks" below), and
+  `role_names_are_not_checked` in the guardrails fails the build for a
+  role tested by name outside the files that decide who holds roles. The
+  admin API still refuses an override for `admin`
+  (`admin_holds_everything`) until A3.
 - **One kind of admin.** `admin.manage` is Studio; there are no Studio
   roles, no owner, and two admins can revoke each other. Since A1 the last
   permanent admin (active, `admin` with no end date) can't be revoked, given
@@ -168,16 +174,40 @@ One registry, declared by modules as today, in three families:
 - **`admin.manage` is retired** into the Studio permissions; the `admin`
   role becomes the member role `administrator` plus, for an account that
   had it, the Studio role `operator` with every category.
-- **No bypass.** `Acl::grant` loses its `is_admin()` branch. `owner` holds
-  every Studio permission by declaration, not by a skip, and holds no
-  member permission it isn't given.
-- **No role names in checks.** `is_staff()`, `is_admin()`,
-  `ViewerCtx.staff` and the graph's check of `account_roles` become
-  permissions: `content.view_unpublished` for pending and rejected items,
-  `graph.block_exempt` for profiles that can't be blocked,
-  `content.reveal_anonymous`, `polls.view_hidden_results`,
-  `social.skip_spam_check`, `agents.chat_any`. A guardrail fails the build
-  for a role name used in a check outside `una-acl`.
+- **No bypass.** `Acl::grant` has lost its `is_admin()` branch (A2):
+  `admin` holds every permission by declaration. `owner` will hold every
+  Studio permission the same way, not by a skip, and hold no member
+  permission it isn't given.
+- **No role names in checks** (A2). `is_staff()`, `is_admin()`,
+  `ViewerCtx.staff` and the graph's check of `account_roles` became
+  permissions, each held by default by `moderator` and `admin` unless
+  noted:
+  - `content.view_any`: every item that isn't deleted, whatever its
+    audience, state or moderation, and past blocks (the predicate's staff
+    clause, discussions' restricted categories, an event's attendees). A5
+    splits it into `content.view_unpublished` and the sensitive
+    `content.view_private`.
+  - `content.reveal_anonymous`: anonymous authors, in items, feeds and
+    search.
+  - `content.view_picks`: whom a `selected` item is shown to (A5 makes it
+    sensitive).
+  - `social.view_hidden_results`: counts of polls that hide them.
+  - `social.skip_spam_check`: publishing without the spam check.
+  - `identity.profiles.view_inactive`: pending and suspended profiles and
+    their fields.
+  - `graph.block_exempt`: profiles of accounts holding it can't be blocked,
+    read from the roles granted to the account whatever its standing.
+  - `agents.chat_any` (`admin` only): every chat agent, whatever its
+    `chat_roles`.
+  - Deleting another's poll asks `social.moderate`, and a feed post's
+    delete answer asks `timeline.moderate`, as their writes do.
+
+  The guardrail `role_names_are_not_checked` (`una_testkit::guardrails`)
+  fails for `.is_admin()`, `.is_staff()`, `roles::ADMIN`,
+  `roles::MODERATOR` or a comparison with `"admin"` or `"moderator"`
+  outside a short list of files, each with its reason: `una-acl`, the
+  admin API's role assignment rules and its refusal of overrides for
+  `admin`, and the importer.
 
 ### Sensitive permissions and audited access
 
@@ -258,7 +288,7 @@ Each is a slice with the usual review and verify:
 | Slice | What | Size |
 |---|---|---|
 | A1 | Importer: stop widening (level 8, scoped operators), suspend the profile not the account, fail on query errors, re-import removes; last-admin guard on expiry and the CLI; CLI writes audit rows | 3–4 days |
-| A2 | Permissions instead of role names, `is_admin()` bypass removed, the guardrail; behaviour unchanged by defaults | 1 week |
+| A2 | Permissions instead of role names, `is_admin()` bypass removed, the guardrail; behaviour unchanged by defaults (done 21 November) | 1 week |
 | A3 | Studio roles, owner, `studio.*` permissions on every admin route, launcher filtered by them, passkey for owner changes | 1–1.5 weeks |
 | A4 | Member roles on profiles, the `account` role, quotas still per account; importer per profile | 1 week |
 | A5 | Sensitive permissions, elevation, the predicate without its staff clause, reported-item access | 1–1.5 weeks |

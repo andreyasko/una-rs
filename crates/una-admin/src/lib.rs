@@ -76,13 +76,13 @@ impl Module for AdminModule {
         r.permission(PermissionSpec {
             key: MANAGE,
             description: "Change site settings, modules and permissions.",
-            granted_to: &[roles::ADMIN],
+            granted_to: roles::ADMIN_ONLY,
             quota: None,
         });
         r.permission(PermissionSpec {
             key: ASSIGN_ROLES,
             description: "Find accounts and give or take roles other than moderator and admin.",
-            granted_to: &[roles::ADMIN],
+            granted_to: roles::ADMIN_ONLY,
             quota: None,
         });
         r.routes(
@@ -464,7 +464,8 @@ pub struct PermissionInfo {
     /// The module that declares it: the part of `key` before the first dot.
     pub module: &'static str,
     pub description: &'static str,
-    /// Roles granted it unless overridden.
+    /// Roles granted it unless overridden: those its module names, and
+    /// `admin`, which holds every permission by default.
     pub default_roles: Vec<&'static str>,
     pub default_quota: Option<Quota>,
     /// This site's overrides, by role.
@@ -489,7 +490,7 @@ async fn list_permissions(
                     .split_once('.')
                     .map_or(spec.key, |(module, _)| module),
                 description: spec.description,
-                default_roles: spec.granted_to.to_vec(),
+                default_roles: acl.default_holders(spec.key),
                 default_quota: spec.quota,
                 overrides: acl
                     .overrides(spec.key)
@@ -529,7 +530,9 @@ async fn set_grant(
     Json(request): Json<GrantRequest>,
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer).await?;
-    // Admins hold every permission; a grant for them would change nothing.
+    // Admins hold every permission by declaration, and an override for
+    // them would take effect like any other; until Studio roles (A3,
+    // docs/access-model.md) say who may narrow an admin, none is taken.
     if role == roles::ADMIN {
         return Err(Error::forbidden("admin_holds_everything").into());
     }

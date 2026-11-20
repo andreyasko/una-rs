@@ -31,8 +31,20 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, QueryBuilder};
 use una_core::{Error, Id, Result};
 use una_db::Db;
-use una_kernel::{AppState, Manifest, Module, Registrar};
+use una_kernel::{AppState, Manifest, Module, PermissionSpec, Registrar, roles};
 use utoipa::ToSchema;
+
+/// What a viewer may see of others' items past the audience rule. Read
+/// into [`ViewerCtx`] once per request.
+pub mod permissions {
+    /// Every item that isn't deleted, whatever its audience, state or
+    /// moderation, and past blocks either way.
+    pub const VIEW_ANY: &str = "content.view_any";
+    /// Who wrote an anonymous item.
+    pub const REVEAL_ANONYMOUS: &str = "content.reveal_anonymous";
+    /// Whom an item with the audience `selected` is shown to.
+    pub const VIEW_PICKS: &str = "content.view_picks";
+}
 
 pub struct ContentModule;
 
@@ -47,6 +59,27 @@ impl Module for ContentModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        for (key, description) in [
+            (
+                permissions::VIEW_ANY,
+                "See every item that isn't deleted, whoever it is shown to, waiting for review or rejected, and past blocks.",
+            ),
+            (
+                permissions::REVEAL_ANONYMOUS,
+                "See who wrote anonymous items.",
+            ),
+            (
+                permissions::VIEW_PICKS,
+                "See whom items shown to picked people and roles are shown to.",
+            ),
+        ] {
+            r.permission(PermissionSpec {
+                key,
+                description,
+                granted_to: roles::STAFF,
+                quota: None,
+            });
+        }
         r.extension(|_state: AppState| async { Ok(Contexts::default()) });
         r.extension(|state: AppState| async move { Ok(Cards::new(state.config().cache.items())) });
         r.extension(|state: AppState| async move {

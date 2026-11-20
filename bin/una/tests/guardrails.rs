@@ -13,6 +13,10 @@
 //! deprecated operation says when it was deprecated and when it stops
 //! working, with at least six months between them.
 //!
+//! And for the access model (docs/access-model.md): checks ask for a
+//! declared permission, never for a role by name, outside the files that
+//! decide who holds roles ([`NAMES_ROLES`]).
+//!
 //! The checks are `una_testkit::guardrails`, which a site outside this
 //! repository runs over the modules it adds. What is this repository's
 //! own is here: the budgets, the short lists, the deprecations given short
@@ -1428,4 +1432,38 @@ const SHORT_NOTICE: &[(&str, &str)] = &[];
 #[test]
 fn deprecated_operations_have_dates_and_six_months_notice() {
     Guardrails::new(&modules::all()).deprecations_give_notice(SHORT_NOTICE);
+}
+
+/// Files that may name roles, each with why: what decides who holds a role
+/// and what a role holds by default, not what a role may do.
+const NAMES_ROLES: &[(&str, &str)] = &[
+    (
+        "crates/una-acl/src/",
+        "derives roles from standing, makes admin a default holder of every permission, keeps the last admin",
+    ),
+    (
+        "crates/una-admin/src/accounts.rs",
+        "only admins give and take moderator and admin, and nobody takes their own admin role",
+    ),
+    (
+        "crates/una-admin/src/role_admin.rs",
+        "admin can't be switched off",
+    ),
+    (
+        "crates/una-admin/src/lib.rs",
+        "overrides for admin are refused until Studio roles (A3)",
+    ),
+    (
+        "crates/una-importer/src/",
+        "maps UNA's levels and operators to roles, keeps the last admin, reads UNA's own `admin` values",
+    ),
+];
+
+/// Every power is a declared permission (docs/access-model.md): a check
+/// that names a role can't be narrowed by a site and skips the audit of
+/// what the permission reaches.
+#[test]
+fn role_names_are_not_checked() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    guardrails::role_names_are_not_checked(&root, &["crates", "modules", "bin"], NAMES_ROLES);
 }

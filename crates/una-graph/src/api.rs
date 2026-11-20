@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
-use una_acl::Acl;
+use una_acl::{Acl, RoleSet};
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::{
     Blocking, FieldAudience, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus, Ties, Viewer,
@@ -330,9 +330,10 @@ async fn unfriend(
 ///
 /// A block is the acting profile's; the account's other profiles aren't
 /// bound by it. Refused for the acting profile itself, the account's other
-/// profiles (`422`) and moderators and admins (`403 staff_profile`), and
-/// past `graph.max_blocks` for the whole account (`409 block_limit`). A
-/// profile that blocks the viewer may be blocked back.
+/// profiles (`422`), profiles of accounts whose roles hold
+/// `graph.block_exempt` (`403 staff_profile`; moderators and admins by
+/// default), and past `graph.max_blocks` for the whole account (`409
+/// block_limit`). A profile that blocks the viewer may be blocked back.
 #[utoipa::path(
     post, path = "/profiles/{id}/block", tag = "graph", operation_id = "block", params(("id" = Id, Path)),
     responses(
@@ -352,17 +353,14 @@ async fn block(
     if id == actor {
         return Err(Error::invalid("id", "self", "That's your own profile.").into());
     }
+    // The roles granted to the target's account, whatever its standing.
     let target = sqlx::query!(
         r#"SELECT p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
-                  EXISTS (SELECT 1 FROM account_roles r
-                          WHERE r.account_id = p.account_id AND r.role = ANY($2)
-                            AND (r.expires_at IS NULL OR r.expires_at > now())) AS "staff!"
+                  ARRAY(SELECT r.role FROM account_roles r
+                        WHERE r.account_id = p.account_id
+                          AND (r.expires_at IS NULL OR r.expires_at > now())) AS "roles!"
            FROM profiles p WHERE p.id = $1"#,
         id.get(),
-        &[
-            una_kernel::roles::ADMIN.to_owned(),
-            una_kernel::roles::MODERATOR.to_owned()
-        ][..],
     )
     .fetch_optional(state.db().rw())
     .await
@@ -374,7 +372,10 @@ async fn block(
             Error::invalid("id", "own_profile", "That's a profile of your own account.").into(),
         );
     }
-    if target.staff {
+    let exempt = state
+        .ext::<Acl>()
+        .allows(&RoleSet::from_names(target.roles), crate::BLOCK_EXEMPT);
+    if exempt {
         return Err(Error::forbidden("staff_profile").into());
     }
     let max = state.settings().get::<GraphSettings>().max_blocks;

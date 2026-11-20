@@ -295,7 +295,10 @@ fn visible(state: &AppState, viewer: &MaybeViewer, profile: Option<Profile>) -> 
         .ok_or(hidden)?;
     acl.check(&roles, permissions::PROFILES_VIEW)?;
     let owner = viewer.account_id() == Some(profile.account_id);
-    if profile.status != ProfileStatus::Active && !owner && !roles.is_staff() {
+    if profile.status != ProfileStatus::Active
+        && !owner
+        && !acl.allows(&roles, permissions::PROFILES_VIEW_INACTIVE)
+    {
         return Err(Error::not_found("profile").into());
     }
     Ok(profile)

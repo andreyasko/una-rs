@@ -131,7 +131,7 @@ impl Module for DiscussionsModule {
         r.permission(permission(
             permissions::MANAGE_CATEGORIES,
             "Manage discussion categories.",
-            &[roles::ADMIN],
+            roles::ADMIN_ONLY,
             None,
         ));
         r.block(BlockSpec::new::<browse::ListBlock>(

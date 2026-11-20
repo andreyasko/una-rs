@@ -317,7 +317,9 @@ async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx
         signed_in: true,
         acting: Some(profile),
         owned: una_identity::owned_profile_ids(state.db(), account).await?,
-        staff: false,
+        view_any: false,
+        reveal_anonymous: false,
+        view_picks: false,
         moderates: memberships
             .iter()
             .filter(|m| m.moderates)

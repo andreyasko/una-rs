@@ -192,19 +192,23 @@ pub struct PollCounts {
 }
 
 impl PollDef {
-    /// The poll as `ctx` sees it. `may_vote` is [`may_vote`] for the viewer;
-    /// `voted` is the option they chose. Counts are hidden, when the poll
-    /// hides them, from everyone but voters, the item's author and staff.
+    /// The poll as `ctx` sees it. `rights` is [`poll_rights`] for the
+    /// viewer; `voted` is the option they chose. Counts are hidden, when the
+    /// poll hides them, from everyone but voters, the item's author and
+    /// holders of `social.view_hidden_results`.
     pub fn to_poll(
         &self,
         content_id: Id,
         author_id: Id,
         ctx: &ViewerCtx,
-        may_vote: bool,
+        rights: PollRights,
         counts: &PollCounts,
         voted: Option<Id>,
     ) -> Poll {
-        let visible = !self.hidden_results || voted.is_some() || ctx.staff || ctx.owns(author_id);
+        let visible = !self.hidden_results
+            || voted.is_some()
+            || rights.view_hidden_results
+            || ctx.owns(author_id);
         Poll {
             id: self.id,
             content_id,
@@ -223,7 +227,7 @@ impl PollDef {
             results_visible: visible,
             viewer: ctx.signed_in.then_some(PollViewer {
                 voted,
-                can_vote: may_vote && voted.is_none(),
+                can_vote: rights.may_vote && voted.is_none(),
             }),
         }
     }
@@ -231,11 +235,26 @@ impl PollDef {
 
 /// Whether the viewer may vote in polls at all.
 pub fn may_vote(state: &AppState, ctx: &ViewerCtx) -> bool {
-    ctx.acting.is_some()
-        && state.ext::<Acl>().allows(
-            &RoleSet::from_names(ctx.roles.iter().cloned()),
-            permissions::REACT,
-        )
+    poll_rights(state, ctx).may_vote
+}
+
+/// What the viewer may do with every poll on a page, read once for it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PollRights {
+    /// Signed in as a profile and holding `social.react`.
+    pub may_vote: bool,
+    /// Holds `social.view_hidden_results`: sees counts a poll hides.
+    pub view_hidden_results: bool,
+}
+
+/// [`PollRights`] for the viewer.
+pub fn poll_rights(state: &AppState, ctx: &ViewerCtx) -> PollRights {
+    let acl = state.ext::<Acl>();
+    let roles = RoleSet::from_names(ctx.roles.iter().cloned());
+    PollRights {
+        may_vote: ctx.acting.is_some() && acl.allows(&roles, permissions::REACT),
+        view_hidden_results: acl.allows(&roles, permissions::VIEW_HIDDEN_RESULTS),
+    }
 }
 
 /// The polls on `content_ids` without counts, by item, in one query. Read
@@ -336,7 +355,7 @@ pub async fn polls_for(
         titles.push((o.id, o.title));
         counts.votes.insert(o.id, o.votes);
     }
-    let may_vote = may_vote(state, ctx);
+    let rights = poll_rights(state, ctx);
     Ok(polls
         .into_iter()
         .map(|p| {
@@ -352,7 +371,7 @@ pub async fn polls_for(
                 p.content_id,
                 p.author_id,
                 ctx,
-                may_vote,
+                rights,
                 &counts,
                 votes.get(&p.id).copied(),
             );
@@ -507,7 +526,7 @@ async fn add_poll(
     ))
 }
 
-/// Removes a poll and its votes. The item's author and staff may.
+/// Removes a poll and its votes, for its item's author or `social.moderate`.
 #[utoipa::path(
     delete, path = "/polls/{id}", tag = "social", operation_id = "deletePoll",
     params(("id" = Id, Path)),
@@ -524,7 +543,10 @@ async fn delete_poll(
 ) -> ApiResult<StatusCode> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let item = poll_item(&state, &ctx, id).await?;
-    if !ctx.staff && !ctx.owns(item.author_id) {
+    let moderates = state
+        .ext::<Acl>()
+        .allows(&viewer.roles, permissions::MODERATE);
+    if !moderates && !ctx.owns(item.author_id) {
         return Err(Error::forbidden("not_author").into());
     }
     sqlx::query!("DELETE FROM polls WHERE id = $1", id.get())

@@ -138,14 +138,7 @@ impl Module for FieldsModule {
             key: permissions::SET_PRIVACY,
             description: "Choose who sees each of one's profile fields, where a field lets its owner choose.",
             // UNA grants it to every signed-in level, unconfirmed and pending ones too.
-            granted_to: &[
-                roles::UNCONFIRMED,
-                roles::PENDING,
-                roles::MEMBER,
-                roles::PREMIUM,
-                roles::MODERATOR,
-                roles::ADMIN,
-            ],
+            granted_to: roles::SIGNED_IN,
             quota: None,
         });
         r.permission(PermissionSpec {
@@ -153,7 +146,7 @@ impl Module for FieldsModule {
             description: "See every value of every profile's fields, whoever its owner lets see it.",
             // UNA lets only administrators past field privacy; moderators
             // see what their relation to the owner reaches.
-            granted_to: &[roles::ADMIN],
+            granted_to: roles::ADMIN_ONLY,
             quota: None,
         });
         r.routes(api::routes());

@@ -27,6 +27,8 @@ pub use run::Trigger;
 
 pub mod permissions {
     pub const CHAT: &str = "agents.chat";
+    /// Chat with every chat agent, whichever roles it is offered to.
+    pub const CHAT_ANY: &str = "agents.chat_any";
 }
 
 const CHANGE_TOPIC: &str = "agents";
@@ -54,6 +56,12 @@ impl Module for AgentsModule {
                 count: 60,
                 period_secs: 3600,
             }),
+        });
+        r.permission(PermissionSpec {
+            key: permissions::CHAT_ANY,
+            description: "Chat with every agent, whichever roles it is offered to.",
+            granted_to: roles::ADMIN_ONLY,
+            quota: None,
         });
         r.extension(|_state: AppState| async move { Ok(Http(Http::builder().build()?)) });
         r.extension(|state: AppState| async move {

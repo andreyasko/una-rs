@@ -8,6 +8,8 @@
   "dependencies": {
     "@solidjs/router": "^2.0.0",
     "@solidjs/web": "^2.0.3",
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/solid": "0.1.0-beta.13",
     "solid-js": "^2.0.3"
   },
   "devDependencies": {

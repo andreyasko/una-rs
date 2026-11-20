@@ -1046,20 +1046,25 @@ and [web-client-candidates.md](web-client-candidates.md). Not started.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
-the app, so three deployments (una-rs, NEO web, Studio) become one. NEO
-native stays on Expo. Desktop stays Tauri 2, which can show the same bundle
+the app. NEO native stays on Expo. Desktop stays Tauri 2, which can show the same bundle
 and run the sync core natively (Phase 5).
 
 The track is about 5 to 7 months for one engineer, most of it stage 4. Each
-stage ships on its own and leaves NEO web working until stage 4 retires it.
+stage ships on its own.
+
+**NEO web and the Next Studio stay** (decided 20 November). They are kept
+working and in step with the API alongside the Solid app, as a second
+client that tests the server: a change to a route or its data is made in
+both, and their checks keep running in CI. Retiring either is a later
+decision of the user's, not the end of a stage.
 
 | Stage | Size | Ends with |
 |---|---|---|
 | 0. UI library check and NEO gap audit | 3 to 5 days | UI SDK adopted or Ark UI instead; `docs/neo-ui-gap-audit.md` |
 | 1. `una-web` crate | 1 to 2 weeks | The release image serves the shell and hashed assets |
-| 2. Studio in the Solid app | 7 to 10 weeks | The Next Studio app and its deployment retired |
+| 2. Studio in the Solid app | 7 to 10 weeks | Studio in the Solid app, the Next Studio kept in step |
 | 3. Public pages from una-rs | 3 to 4 weeks | Guests served with no Node; purge by tag |
-| 4. The member app, route by route | 8 to 12 weeks | NEO web retired |
+| 4. The member app, route by route | 8 to 12 weeks | The member app at NEO web's parity, NEO web kept in step |
 | 5. Offline | 3 to 4 weeks, then ongoing | Outbox hardened, then a local store fed by `POST /sync` |
 
 **Stage 0: the UI library.** The evaluation named Ark UI for accessible
@@ -1134,7 +1139,6 @@ on the new frame, so it pays for the frame:
   script in the member app away from admin routes; with one session that
   rests on the strict CSP, on Trusted Types where browsers have them, and
   on a passkey for owner and role changes.
-- Removing the `studio` Railway service needs the user's go-ahead.
 
 **Stage 3: public pages rendered by una-rs.**
 
@@ -1167,8 +1171,7 @@ list of route patterns the Solid app answers for members. The catch-all on
 `layout/resolve` sends a member on any other route to NEO web
 (`[web] neo_url`). Order by traffic: feeds and item views, the composer and
 comments, notifications, profiles, groups, the messenger, search, settings.
-It ends when NEO web is retired and its deployment removed (the user's
-go-ahead again).
+It ends when the Solid app covers what NEO web does; NEO web stays.
 
 **Stage 5: offline.** First the spike's outbox, hardened: a write queued
 under an expired session waits for sign-in instead of being dropped, a write

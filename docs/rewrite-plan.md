@@ -358,8 +358,8 @@ NEO is the client for una-rs, but reshaped for its API rather than translated in
   3. *Forms and accounts:* forms rendered from `/forms/{name}` (sign-up, sign-in with two-factor, profile editing, post and discussion editors), bearer sessions on native.
   4. *Live and media:* realtime over `/realtime`, uploads, translation bundles from `/i18n`, a versioned client package; the M9 translation (`lib/una-rs/page.ts`, `units.ts`) is deleted.
  If a long transition needs one NEO for both backends, an adapter maps `api.php` onto the una-rs data layer, so it can be deleted once sites move.
-- **Studio:** its own app in the same workspace (`neo/apps/studio`), web only, on its own origin. Planned to move into the Solid web app (below).
-- **Web client (planned, 20 November 2026):** a Solid 2 app in `web/`, served by una-rs, replaces NEO web and Studio in stages, measured in [web-solid-evaluation.md](web-solid-evaluation.md) and [web-client-candidates.md](web-client-candidates.md). una-rs renders public pages itself and the client takes over from them; members' routes move one at a time while the rest fall back to NEO web. NEO native is unaffected and keeps `neo/packages/app`. The stages and their sizes are in [review.md](review.md) under "Web client track".
+- **Studio:** its own app in the same workspace (`neo/apps/studio`), web only, on its own origin. Also planned as a section of the Solid web app (below); this app stays.
+- **Web client (planned, 20 November 2026):** a Solid 2 app in `web/`, served by una-rs, built in stages beside NEO web and Studio, which stay and are kept in step as a second client of the API, measured in [web-solid-evaluation.md](web-solid-evaluation.md) and [web-client-candidates.md](web-client-candidates.md). una-rs renders public pages itself and the client takes over from them; members' routes move one at a time while the rest fall back to NEO web. NEO native is unaffected and keeps `neo/packages/app`. The stages and their sizes are in [review.md](review.md) under "Web client track".
 
 ## After M11: which UNA modules next
 

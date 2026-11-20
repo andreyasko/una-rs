@@ -53,13 +53,14 @@ INSERT INTO bx_forum_categories (category, visible_for_levels, icon) VALUES
 -- Ada's is "correct horse", Brook's "battery staple". Their languages:
 -- Brook's is Russian and Eli's Hebrew, which come; Flo's is German, which
 -- the site switched off, and Cyrus has none, so both get the default.
+-- Ada and Eli are operators (`role` 3, below their Studio roles).
 
 INSERT INTO sys_accounts (id, profile_id, name, email, email_confirmed, password, salt, role, lang_id, added, changed, logged, locked) VALUES
   (1, 1, 'Ada', 'ada@example.test', 1, '820bdbaf7d2a6dc8b327872b554b5072990fa634', 's4ltAda', 3, 1, 1750000000, 1750000100, 1760000000, 0),
   (2, 2, 'Brook', 'Brook@Example.test', 1, '1487622412d4acfdf1fb4155516096b2dbb096f8', 'pepperB', 1, 2, 1750000200, 1750000200, 1759000000, 0),
   (3, 3, 'Cyrus', 'cyrus@example.test', 0, 'aa5e9e0e7c3bd0e7d4c9a8c3e8b5b7f1e0f2a3b4', 'saltC', 1, 0, 1750000300, 1750000300, 0, 0),
   (4, 4, 'Dana', 'dana@example.test', 1, 'bb5e9e0e7c3bd0e7d4c9a8c3e8b5b7f1e0f2a3b4', 'saltD', 1, 1, 1750000400, 1750000400, 0, 1),
-  (5, 5, 'Eli', 'eli@example.test', 1, '', '', 1, 4, 1750000500, 1750000500, 0, 0),
+  (5, 5, 'Eli', 'eli@example.test', 1, '', '', 3, 4, 1750000500, 1750000500, 0, 0),
   -- Skipped: no email.
   (6, 6, 'Ghost', '', 0, '', '', 1, 1, 1750000600, 1750000600, 0, 0),
   (7, 10, 'Flo', 'flo@example.test', 1, 'cc5e9e0e7c3bd0e7d4c9a8c3e8b5b7f1e0f2a3b4', 'saltF', 1, 3, 1750000700, 1750000700, 0, 0);
@@ -82,6 +83,11 @@ INSERT INTO sys_profiles (id, account_id, type, content_id, status) VALUES
   (10, 7, 'bx_persons', 7, 'active'),
   (11, 2, 'bx_organizations', 2, 'active'),
   (12, 2, 'bx_organizations', 3, 'active');
+
+-- Every UNA account has a `system` profile (`content_id` its account's
+-- id); the fixture gives Eli's one, which the importer brings as nothing.
+INSERT INTO sys_profiles (id, account_id, type, content_id, status) VALUES
+  (90, 5, 'system', 5, 'active');
 
 INSERT INTO bx_persons_data (id, author, added, changed, fullname, description) VALUES
   (1, 1, 1750000000, 1750000100, 'Ada Quill', '<p>Walks the <b>north pier</b> every morning.</p>'),
@@ -129,13 +135,26 @@ INSERT INTO sys_seo_links (id, module, page_uri, param_name, param_value, uri, a
   (6, 'bx_groups', 'view-group-profile', 'id', '2', 'night-bakers', 1750002100),
   (7, 'bx_posts', 'view-post', 'id', '1', 'walking-the-north-pier', 1750010000);
 
--- Membership levels: Brook premium until 2099, Cyrus a moderator, Flo
+-- Membership levels: Brook premium until 2099, Cyrus an administrator
+-- (level 8: staff among members, with no Studio), Flo's profile
 -- suspended; Dana's premium expired and is ignored.
 INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID) VALUES
   (2, 9, '2025-06-01 00:00:00', '2099-01-01 00:00:00', '', ''),
-  (3, 7, '2025-06-01 00:00:00', NULL, '', ''),
+  (3, 8, '2025-06-01 00:00:00', NULL, '', ''),
   (10, 6, '2025-06-01 00:00:00', NULL, '', ''),
+  -- On Eli's `system` profile, which nobody acts as: no role.
+  (90, 9, '2025-06-01 00:00:00', NULL, '', ''),
   (4, 9, '2019-01-01 00:00:00', '2020-01-01 00:00:00', '', '');
+
+-- Studio roles, a mask of role ids (bit `1 << (id - 1)`): Ada, who
+-- installed the site, is Master and Operator (3); Eli an operator with
+-- UNA's `operator` role alone.
+INSERT INTO sys_std_roles (id, name, title, description, active, `order`) VALUES
+  (1, 'master', '_adm_rl_txt_role_master', '_adm_rl_txt_role_master_dsc', 1, 1),
+  (2, 'operator', '_adm_rl_txt_role_operator', '_adm_rl_txt_role_operator_dsc', 1, 2);
+INSERT INTO sys_std_roles_members (account_id, role) VALUES
+  (1, 3),
+  (5, 2);
 
 -- Follows and friends. A friendship is a row each way, both mutual; a
 -- request is one row, not mutual.
@@ -1010,7 +1029,10 @@ INSERT INTO sys_options (id, name, value, type, extra, `check`, check_params) VA
   (3, 'bx_notifications_events_hide_push', '3', 'rlist', '', '', ''),
   -- The site's default language, by its name. The importer doesn't set
   -- una-rs's; its report says that they differ.
-  (4, 'lang_default', 'ru', 'select', '', '', '');
+  (4, 'lang_default', 'ru', 'select', '', '', ''),
+  -- A level counts for accounts confirmed by email or phone: Cyrus
+  -- confirmed his phone alone.
+  (5, 'sys_account_confirmation_type', 'email_or_phone', 'select', '', '', '');
 
 -- Members' own answers (`active` is theirs here; `user_id` is a profile).
 -- UNA's settings page writes a row per setting, with its default, for
@@ -1059,6 +1081,7 @@ INSERT INTO bx_notifications_settings2users (id, user_id, setting_id, active) VA
 -- the site's news.
 UPDATE sys_accounts SET receive_updates = 0 WHERE id = 2;
 UPDATE sys_accounts SET receive_news = 1 WHERE id = 1;
+UPDATE sys_accounts SET phone_confirmed = 1 WHERE id = 3;
 
 -- Email templates. Studio files the strings it saves under `Custom`: the
 -- welcome email's body was edited there, the forgotten password's wasn't.

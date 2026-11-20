@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, a.email_notifications, a.email_news, a.locale, i.written\n             FROM accounts a LEFT JOIN import_ids i ON i.entity = $2 AND i.id = a.id\n             WHERE a.id = ANY($1)",
+  "query": "SELECT a.id, a.email_notifications, a.email_news, a.locale, a.status::text AS \"status!\", i.written\n               FROM accounts a LEFT JOIN import_ids i ON i.entity = $2 AND i.id = a.id\n               WHERE a.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,12 @@
       },
       {
         "ordinal": 4,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
         "name": "written",
         "type_info": "Jsonb",
         "origin": {
@@ -70,8 +76,9 @@
       false,
       false,
       false,
+      null,
       true
     ]
   },
-  "hash": "6f21ab6a08ed13c059d7fe310a47568093bf1c138cda212c55a5a5f4008d6b01"
+  "hash": "d754d14d3bb22fb93e79eb85525a4692a53201c083dee4523000fb4b7fa0ddb2"
 }

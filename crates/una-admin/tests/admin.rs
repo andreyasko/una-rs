@@ -404,6 +404,139 @@ async fn admins_assign_roles_to_accounts(pool: PgPool) {
     assert_eq!(actions, ["role.revoke", "role.grant"]);
 }
 
+/// A site with a permanent admin (an active account holding `admin` with
+/// no end date) keeps one: the last one's role can't be taken away or given
+/// an end date (`409 last_admin`), by another admin either. Other roles,
+/// and a site with only temporary admins, aren't held to it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_last_permanent_admin_keeps_the_role(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            AdminSettings {
+                require_two_factor: false,
+            },
+        )
+        .await
+        .unwrap();
+    let bob = app.member("bob").await;
+    let role = |account: una_core::Id, role: &str| {
+        format!("/api/v1/admin/accounts/{account}/roles/{role}")
+    };
+    let soon =
+        json!({ "expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339() });
+    let forever = json!({});
+    let last_admin = |reply: una_testkit::Reply| {
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::CONFLICT, Some("last_admin")),
+            "{}",
+            reply.body
+        );
+    };
+
+    // The boss is the only permanent admin: no end date for them.
+    last_admin(
+        app.put(&role(boss.account_id, "admin"), &boss.auth, soon.clone())
+            .await,
+    );
+    // A second permanent admin lets either be given one, once.
+    let given = app
+        .put(&role(bob.account_id, "admin"), &boss.auth, forever.clone())
+        .await;
+    assert_eq!(given.status, StatusCode::NO_CONTENT, "{}", given.body);
+    let ending = app
+        .put(&role(boss.account_id, "admin"), &boss.auth, soon.clone())
+        .await;
+    assert_eq!(ending.status, StatusCode::NO_CONTENT, "{}", ending.body);
+    // Now Bob is the last one, and the boss, an admin until next month,
+    // can't take his role or end it.
+    last_admin(app.delete(&role(bob.account_id, "admin"), &boss.auth).await);
+    last_admin(
+        app.put(&role(bob.account_id, "admin"), &boss.auth, soon.clone())
+            .await,
+    );
+    let roles: Vec<(String, Option<chrono::DateTime<chrono::Utc>>)> =
+        sqlx::query_as("SELECT role, expires_at FROM account_roles WHERE account_id = $1")
+            .bind(bob.account_id.get())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(roles, [("admin".to_owned(), None)]);
+    // Other roles aren't held to it.
+    for reply in [
+        app.put(&role(bob.account_id, "moderator"), &boss.auth, soon.clone())
+            .await,
+        app.delete(&role(bob.account_id, "moderator"), &boss.auth)
+            .await,
+    ] {
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    }
+    // With two permanent admins again, the other one's role may go.
+    let back = app
+        .put(&role(boss.account_id, "admin"), &boss.auth, forever.clone())
+        .await;
+    assert_eq!(back.status, StatusCode::NO_CONTENT, "{}", back.body);
+    let taken = app.delete(&role(bob.account_id, "admin"), &boss.auth).await;
+    assert_eq!(taken.status, StatusCode::NO_CONTENT, "{}", taken.body);
+
+    // A site whose admins all have an end date isn't held to it.
+    let ending = app
+        .put(&role(bob.account_id, "admin"), &boss.auth, soon.clone())
+        .await;
+    assert_eq!(ending.status, StatusCode::NO_CONTENT, "{}", ending.body);
+    sqlx::query(
+        "UPDATE account_roles SET expires_at = now() + interval '1 day' WHERE account_id = $1",
+    )
+    .bind(boss.account_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let taken = app.delete(&role(bob.account_id, "admin"), &boss.auth).await;
+    assert_eq!(taken.status, StatusCode::NO_CONTENT, "{}", taken.body);
+
+    // `admin` itself can't be switched off: nobody could be given it
+    // again.
+    let off = app
+        .patch(
+            "/api/v1/admin/roles/admin",
+            &boss.auth,
+            json!({ "active": false }),
+        )
+        .await;
+    assert_eq!(off.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", off.body);
+    assert_eq!(off.body["errors"][0]["code"], "role_required");
+    let active: bool = sqlx::query_scalar("SELECT active FROM roles WHERE key = 'admin'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(active);
+
+    // What was refused left no audit row.
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action || ' ' || (details->>'role') FROM admin_audit ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        actions,
+        [
+            "role.grant admin",
+            "role.grant admin",
+            "role.grant moderator",
+            "role.revoke moderator",
+            "role.grant admin",
+            "role.revoke admin",
+            "role.grant admin",
+            "role.revoke admin",
+        ]
+    );
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn roles_are_managed_and_their_holders_told(pool: PgPool) {
     let (app, boss) = app(&pool).await;

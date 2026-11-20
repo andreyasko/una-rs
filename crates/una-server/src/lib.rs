@@ -241,9 +241,12 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
             .await
         }
         Command::Admin(command) => {
-            let config = init(cli.config.as_deref())?;
-            let db = Db::connect(&config.database, "una-admin").await?;
-            admin(&db, command).await
+            // A kernel of its own for the ids of the audit rows it writes,
+            // given back when it ends.
+            let kernel = tool_kernel(cli.config.as_deref(), &modules, "una-admin").await?;
+            let done = admin(kernel.state(), command).await;
+            kernel.release_node().await;
+            done
         }
         Command::Site(command) => {
             command
@@ -566,7 +569,11 @@ fn cancel_on_signal(shutdown: CancellationToken) {
     });
 }
 
-async fn admin(db: &Db, command: AdminCommand) -> anyhow::Result<()> {
+/// Gives or takes a role, recorded in the audit log with the change (as
+/// the command line's, `"by": "cli"`). The site's last permanent admin
+/// keeps theirs (`last_admin`).
+async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::Result<()> {
+    let db = state.db();
     let account = |email: String| async move {
         una_identity::find_account_by_email(db, &email)
             .await?
@@ -579,7 +586,18 @@ async fn admin(db: &Db, command: AdminCommand) -> anyhow::Result<()> {
             verify_email,
         } => {
             let account = account(email).await?;
-            una_acl::assign_role(db, account.id, &role, None, None).await?;
+            let mut tx = db.rw().begin().await?;
+            una_acl::assign_role_in(&mut tx, account.id, &role, None, None).await?;
+            let details = serde_json::json!({ "role": role, "expires_at": null });
+            una_admin::audit_cli_in(
+                &mut tx,
+                state.ids(),
+                "role.grant",
+                &account.id.to_string(),
+                details,
+            )
+            .await?;
+            tx.commit().await?;
             if verify_email {
                 una_identity::mark_email_verified(db, account.id).await?;
             }
@@ -587,7 +605,17 @@ async fn admin(db: &Db, command: AdminCommand) -> anyhow::Result<()> {
         }
         AdminCommand::RevokeRole { email, role } => {
             let account = account(email).await?;
-            una_acl::revoke_role(db, account.id, &role).await?;
+            let mut tx = db.rw().begin().await?;
+            una_acl::revoke_role_in(&mut tx, account.id, &role).await?;
+            una_admin::audit_cli_in(
+                &mut tx,
+                state.ids(),
+                "role.revoke",
+                &account.id.to_string(),
+                serde_json::json!({ "role": role }),
+            )
+            .await?;
+            tx.commit().await?;
             println!("revoked {role} from {}", account.email);
         }
     }

@@ -87,6 +87,52 @@ what the site changed of UNA's own pages, menus and words
 (`site_changes`).
 Content with a custom privacy list arrives private to its author.
 
+### Roles
+
+UNA gives membership levels to profiles and opens Studio to operators
+(accounts with `sys_accounts.role & 2`), scoped by Studio roles
+(`sys_std_roles_members.role`, a mask of `sys_std_roles` ids). una-rs has
+roles on accounts and one `admin`, which is all of Studio, so the import
+maps them never wider than UNA had them:
+
+| In UNA | Read from | In una-rs |
+|---|---|---|
+| An operator with the Master Studio role (role 1, as UNA's `BX_DOL_STUDIO_ROLE_MASTER`, whatever it is named) | `sys_accounts.role`, `sys_std_roles_members` | `admin` |
+| An operator with other Studio roles only, or none | the same | no role (`operator_without_master` under `account_role`): no Studio until una-rs has Studio roles |
+| An operator of a UNA without Studio roles (no `sys_std_roles_members`), which gave every operator all of Studio | `sys_accounts.role` | `admin` (`operator_without_studio_roles`) |
+| Level 7 *Moderator* and 8 *Administrator* (staff among members, with no Studio) | `sys_acl_levels_members` | `moderator` |
+| Level 9 *Premium* | the same | `premium` |
+| Level 6 *Suspended* | the same | that profile suspended, whether or not the account is confirmed; the account stays as `locked` says |
+| The level a profile holds | the same, `sys_profiles`, `sys_accounts`, `sys_account_confirmation_type` | as `BxDolAcl` computes it: only on an active person or organization (not an account's `system` profile, nor a group, event or other context; UNA's workspaces aren't imported) of an account confirmed as the site asks (none, email, phone, both or either; email when the option is missing); the row begun latest of those begun and not ended (a queued paid level isn't in effect yet; an end of zero has passed), the lower level of two begun at once; its end running on through rows of the same level that follow it. Ends after 2038 are read as they are |
+| A level of several profiles of one account | the same | one role on the account, ending at the latest of their ends; no end beats any date. One from a profile other than the account's first person is counted (`role_from_other_profile`) |
+
+The importer writes only role rows it inserted itself, and remembers each
+with its `granted_at` (`import_ids`, entity `account_role`). A row of its
+own follows UNA's end, and a run with `--full` removes it when UNA no longer
+gives it; other runs only add. A row that was there before it (given here,
+or by an earlier version), or given again here since (an admin, `una admin
+grant-role`), isn't its: its end and the row stay whatever UNA does. A role
+someone removed here isn't given again while UNA goes on giving it
+(`role_removed_in_una_rs`). The site's last permanent admin keeps the role
+(`last_admin_kept`), and its last admin of any kind, or its last permanent
+one, isn't suspended or deleted when UNA locks or loses the account
+(`last_admin_kept`), as for every change of them in una-rs. An account
+deleted here (`POST /me/delete`) is never written again, nor its profiles
+(`deleted_here`), so it can't come back active with UNA's password and the
+roles it kept. A record of what the importer granted that can't be read
+fails the run. A level query
+that fails fails the run. Counted besides: `admin` rows on imported
+accounts that UNA doesn't make Master and no account here gave
+(`admin_wider_than_una`; an earlier version gave level 8 and every
+operator `admin`), and a run that leaves the site with no permanent admin
+(`no_permanent_admin`).
+
+In level masks (`visible_for_levels` of pages, blocks, menu items and
+fields; levels picked for an item), level 8 still lets in `admin` alone,
+counted as narrowed, and a mask with level 7 but not 8 lets no moderator
+in, since UNA's administrators are moderators here: narrower than UNA,
+never wider.
+
 ### Marks
 
 | In UNA | Read from | In una-rs |
@@ -493,7 +539,7 @@ never changed or moved.
 | A page the site made | `sys_objects_page` with module `custom` (Studio's page builder files its pages so) | a page at `/` and its `uri` (lower case, `_` as `-`). A path una-rs has is left to it (`uri_taken`), and so is one the app or the server answers itself (`uri_reserved`, `una_layout::model::RESERVED_PATHS`, which Studio refuses too) |
 | Its title | a language key | its words in the site's default language here; where UNA words it differently in two languages the site has here, also a key of the site's own (`custom.una.page_<id>`) worded in each, as the importer's (an admin's wording of it stays) |
 | Its layout | `layout_id`, with UNA's cells as it installs them | one column `single`; a centre and a bar `sidebar_left` or `sidebar_right`; a centre and two bars `three_columns`; two halves `sidebar_right`. Top, centre and bottom are the main cell, in that order |
-| Who sees it, and a block | `visible_for_levels` | roles, never wider: unconfirmed, pending and suspended (4, 5, 6) are those roles here, standard members `member`; a level UNA shuts out takes the roles its members have here out (moderators, admins and premium members are members too, so a page for standard members alone is left to admins), a site's own level lets no one in, and nothing left is admins' (`visibility_narrowed`) |
+| Who sees it, and a block | `visible_for_levels` | roles, never wider: unconfirmed, pending and suspended (4, 5, 6) are those roles here, standard members `member`; a level UNA shuts out takes the roles its members have here out (moderators, UNA's administrators among them, and premium members are members too, so a page for standard members alone is left to admins, and one for level 7 without 8 lets no moderator in), a site's own level lets no one in, and nothing left is admins' (`visibility_narrowed`) |
 | Its meta description, keywords, robots and title, code injected into the head or the footer, its submenu | the page's columns | not held (`meta_not_held`, `injections_not_imported`, `submenu_not_held`) |
 | HTML blocks | `type` `html` | text blocks, sanitized as every `*_html` field: scripts, styles, frames and pictures go (`pictures_dropped`). A link under `{url_root}` to one of UNA's pages (`page/<uri>`, `page.php?i=<uri>`) leads to the page here, the site's or una-rs's own; other `{url_root}` links are left (`url_root_left`), and absolute links to UNA's host too, which the importer doesn't know. A page keeps its first 40 blocks (`over_limit`) |
 | Language blocks | `type` `lang`: a key | text blocks: the default language's words, and the others' as translations |

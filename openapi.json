@@ -820,6 +820,7 @@
           "admin"
         ],
         "summary": "Gives an account a role, or changes when it ends.",
+        "description": "The site's last permanent admin (an active account holding `admin`\nwith no end date) can't be given an end date while no other one is\nleft.",
         "operationId": "grantRole",
         "parameters": [
           {
@@ -879,6 +880,21 @@
               }
             }
           },
+          "409": {
+            "description": "`last_admin`: no other permanent administrator would be left.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
           "422": {
             "description": "`role_not_assignable`, `invalid_expiry`.",
             "content": {
@@ -915,6 +931,7 @@
           "admin"
         ],
         "summary": "Takes a role away from an account. Admins can't take their own admin\nrole, so a site always keeps the admin who is changing it.",
+        "description": "Nor can anyone take the last permanent admin's (an active account\nholding `admin` with no end date).",
         "operationId": "revokeRole",
         "parameters": [
           {
@@ -978,6 +995,21 @@
               }
             },
             "description": "Not Found."
+          },
+          "409": {
+            "description": "`last_admin`: no other permanent administrator would be left.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -17727,7 +17759,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Deletes the account: every session ends, its profiles are hidden and its\nemail is freed. The site's last administrator can't delete theirs.",
+        "summary": "Deletes the account: every session ends, its profiles are hidden and its\nemail is freed. The site's last administrator can't delete theirs, nor\nits last permanent one (an active account holding `admin` with no end\ndate) while the others' roles have end dates.",
         "operationId": "deleteAccount",
         "requestBody": {
           "content": {
@@ -17754,7 +17786,7 @@
             }
           },
           "409": {
-            "description": "`last_admin`: no other administrator would be left.",
+            "description": "`last_admin`: no other administrator, or no other permanent one, would be left.",
             "content": {
               "application/problem+json": {
                 "schema": {

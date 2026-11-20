@@ -284,8 +284,12 @@ async fn update_role(
         Some(input) => input.limits(&mut errors),
         None => current.storage,
     };
-    // Turning off a role the site needs would lock people out.
-    if changes.active == Some(false) && DERIVED.contains(&key.as_str()) {
+    // Turning off a role the site needs would lock people out: one that
+    // follows from an account's state, or `admin`, which nobody could be
+    // given again, not even from the command line.
+    if changes.active == Some(false)
+        && (DERIVED.contains(&key.as_str()) || key == una_kernel::roles::ADMIN)
+    {
         errors.push(FieldError::new(
             "active",
             "role_required",

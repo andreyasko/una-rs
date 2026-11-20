@@ -1152,6 +1152,48 @@ async fn accounts_can_be_deleted_but_not_the_last_admin(pool: PgPool) {
         (status, body["code"].as_str()),
         (StatusCode::CONFLICT, Some("last_admin"))
     );
+    // An admin with an end date doesn't stand in for a permanent one.
+    let bea = app.register("bea@example.com", "bea").await;
+    let (_, bea_me) = app.get("/api/v1/me", &bea).await;
+    let bea_account = bea_me["account"]["id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO account_roles (account_id, role, expires_at) VALUES ($1, 'admin', now() + interval '30 days')",
+    )
+    .bind(bea_account)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, body) = app
+        .post("/api/v1/me/delete", &ana, delete("a long passphrase"))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("last_admin"))
+    );
+    // And a temporary admin may go when a permanent one stays.
+    let (status, _) = app
+        .post("/api/v1/me/delete", &bea, delete("a long passphrase"))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // The site's only admin keeps their account with an end date too.
+    sqlx::query(
+        "UPDATE account_roles SET expires_at = now() + interval '30 days' WHERE account_id = $1",
+    )
+    .bind(account)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, body) = app
+        .post("/api/v1/me/delete", &ana, delete("a long passphrase"))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("last_admin"))
+    );
     sqlx::query("DELETE FROM account_roles WHERE account_id = $1 AND role = 'admin'")
         .bind(account)
         .execute(&pool)

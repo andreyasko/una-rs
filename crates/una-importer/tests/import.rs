@@ -1117,9 +1117,7 @@ async fn choices(pool: &PgPool, profile: i64) -> Vec<String> {
 
 /// Everything the notification settings step writes, and the accounts'
 /// switches with what the importer remembers of them, with each row's
-/// `xmin`: a write that changes nothing shows. Flo's account is left out:
-/// UNA suspends her by a membership level, which the roles step applies
-/// after the accounts step on every run.
+/// `xmin`: a write that changes nothing shows.
 async fn notify_snapshot(pool: &PgPool) -> String {
     sqlx::query_scalar(
         "SELECT concat_ws(' | ',
@@ -1131,7 +1129,7 @@ async fn notify_snapshot(pool: &PgPool) -> String {
                                ORDER BY entity, legacy_id)
                FROM import_ids WHERE entity LIKE 'notification%' OR entity = 'account'),
             (SELECT string_agg(concat_ws(',', id, email_notifications, email_news, xmin::text), ';' ORDER BY id)
-               FROM accounts WHERE email <> 'flo@example.test'))",
+               FROM accounts))",
     )
     .fetch_one(pool)
     .await
@@ -2734,8 +2732,7 @@ async fn locale_of(pool: &PgPool, email: &str) -> String {
 }
 
 /// Everything the languages step writes, and the accounts, for comparing
-/// runs. But Flo's, which the roles step writes on every run
-/// (`notify_snapshot`).
+/// runs.
 async fn languages_snapshot(pool: &PgPool) -> String {
     sqlx::query_scalar(
         "SELECT concat_ws(' | ',
@@ -2744,7 +2741,7 @@ async fn languages_snapshot(pool: &PgPool) -> String {
             (SELECT string_agg(concat_ws(',', legacy_id, imported_at, written::text, xmin::text), ';' ORDER BY legacy_id)
                FROM import_ids WHERE entity = 'language'),
             (SELECT string_agg(concat_ws(',', id, locale, xmin::text), ';' ORDER BY id)
-               FROM accounts WHERE email <> 'flo@example.test'))",
+               FROM accounts))",
     )
     .fetch_one(pool)
     .await
@@ -10187,7 +10184,9 @@ async fn specific_friends_and_levels_come_as_picks(pool: PgPool) {
     // her; 14 for specific relations; 15 for standard and premium members;
     // 16 for standard members alone. The standard level is `member` here,
     // which can't be picked: it would reach moderators and admins, whom
-    // UNA left out. 15 keeps premium; 16 has nothing left.
+    // UNA left out. 15 keeps premium; 16 has nothing left. 11 keeps
+    // premium too: UNA's administrators (8), whom it leaves out, are
+    // moderators here.
     for change in [
         "INSERT INTO bx_posts_posts (id, author, added, changed, published, thumb, thumb_data, title, cat, multicat, abstract, text, labels, location, views, featured, allow_view_to, allow_comments, status, status_admin) VALUES
            (11, 1, 1750110000, 1750110000, 1750110000, 0, '', 'Crew and patrons', 1, '', '', '<p>Levels.</p>', '', '', 0, 0, '9', 1, 'active', 'active'),
@@ -10209,8 +10208,8 @@ async fn specific_friends_and_levels_come_as_picks(pool: PgPool) {
     let app = app(&pool).await;
     let report = import(&app, &source.url(), false).await;
     let posts = counts(&report, "post");
-    // 8 keeps Brook, 15 premium members.
-    assert_eq!(posts.notes.get("picks_narrowed"), Some(&2), "{report}");
+    // 8 keeps Brook, 11 and 15 premium members.
+    assert_eq!(posts.notes.get("picks_narrowed"), Some(&3), "{report}");
     // 12, 13, 14 and 16.
     assert_eq!(
         posts.notes.get("privacy_made_private"),
@@ -10223,7 +10222,7 @@ async fn specific_friends_and_levels_come_as_picks(pool: PgPool) {
     );
     assert_eq!(
         picks(&pool, post(11)).await,
-        picked("selected", &[], &["moderator", "premium"])
+        picked("selected", &[], &["premium"])
     );
     assert_eq!(
         picks(&pool, post(15)).await,
@@ -10285,14 +10284,14 @@ async fn specific_friends_and_levels_come_as_picks(pool: PgPool) {
         picked("selected", &[of(BROOK), of(CYRUS)], &[])
     );
 
-    // Ada narrows post 11 to premium members; UNA adds admins later. Hers
-    // holds, on every run.
+    // Ada opens post 11 to moderators here too; UNA adds its
+    // administrators later. Hers holds, on every run.
     let ada = sign_in(&app, "ada@example.test", "correct horse").await;
     let edited = app
         .patch(
             &format!("/api/v1/posts/{}", post(11)),
             &ada,
-            serde_json::json!({ "selected_roles": ["premium"] }),
+            serde_json::json!({ "selected_roles": ["moderator", "premium"] }),
         )
         .await;
     assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
@@ -10306,7 +10305,7 @@ async fn specific_friends_and_levels_come_as_picks(pool: PgPool) {
         let report = import(&app, &source.url(), full).await;
         assert_eq!(
             picks(&pool, post(11)).await,
-            picked("selected", &[], &["premium"]),
+            picked("selected", &[], &["moderator", "premium"]),
             "full: {full}"
         );
         assert_eq!(
@@ -10387,5 +10386,851 @@ async fn an_event_opened_here_narrows_to_unas_picks(pool: PgPool) {
     assert_eq!(
         picks(&pool, event(11)).await,
         picked("selected", &[of(BROOK)], &[])
+    );
+}
+
+/// The roles accounts hold, by UNA's account id: each role with its end
+/// and whether an admin gave it here.
+async fn held_roles(
+    pool: &PgPool,
+) -> Vec<(i64, String, Option<chrono::DateTime<chrono::Utc>>, bool)> {
+    sqlx::query_as(
+        "SELECT i.legacy_id, r.role, r.expires_at, r.granted_by IS NOT NULL
+         FROM account_roles r JOIN import_ids i ON i.entity = 'account' AND i.id = r.account_id
+         ORDER BY i.legacy_id, r.role",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Just the account and the role of `held_roles`.
+async fn who_holds(pool: &PgPool) -> Vec<(i64, String)> {
+    held_roles(pool)
+        .await
+        .into_iter()
+        .map(|(account, role, _, _)| (account, role))
+        .collect()
+}
+
+fn until(date: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    Some(
+        chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc(),
+    )
+}
+
+/// A una-rs account id of a fixture account.
+fn account_of(legacy: i64) -> i64 {
+    let added = match legacy {
+        1 => 1_750_000_000,
+        2 => 1_750_000_200,
+        3 => 1_750_000_300,
+        4 => 1_750_000_400,
+        5 => 1_750_000_500,
+        7 => 1_750_000_700,
+        other => panic!("no fixture account {other}"),
+    };
+    Entity::Account.id(legacy, added).get()
+}
+
+/// Roles come never wider than UNA's access: Studio's Master (Ada) is
+/// `admin`, an operator without it (Eli) nothing, counted; level 8 (staff
+/// among members, with no Studio: Cyrus) a moderator, as level 7 is; and
+/// level 6 suspends that profile, not the account. A second run writes
+/// nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn roles_come_never_wider_than_una(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    let report = import(&app, &source, false).await;
+    assert_eq!(
+        held_roles(&pool).await,
+        [
+            (1, "admin".to_owned(), None, false),
+            (2, "premium".to_owned(), until("2099-01-01"), false),
+            (3, "moderator".to_owned(), None, false),
+        ]
+    );
+    let roles = counts(&report, "account_role");
+    assert_eq!((roles.read, roles.imported, roles.removed), (3, 3, 0));
+    assert_eq!(notes(roles), [("operator_without_master", 1)]);
+    // Flo's profile is suspended by her level; her account isn't. Dana's
+    // account is, by `locked`.
+    let status = |sql: &'static str, id: i64| {
+        let pool = &pool;
+        async move {
+            sqlx::query_scalar::<_, String>(sql)
+                .bind(id)
+                .fetch_one(pool)
+                .await
+                .unwrap()
+        }
+    };
+    let account_status = "SELECT status::text FROM accounts WHERE id = $1";
+    let profile_status = "SELECT status::text FROM profiles WHERE id = $1";
+    assert_eq!(status(account_status, account_of(7)).await, "active");
+    assert_eq!(
+        status(profile_status, profile(10, 1_750_000_700)).await,
+        "suspended"
+    );
+    assert_eq!(status(account_status, account_of(4)).await, "suspended");
+    assert_eq!(status(profile_status, member(ELI)).await, "pending");
+
+    let snapshot = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT concat_ws(' | ',
+                (SELECT string_agg(concat_ws(',', account_id, role, expires_at, xmin::text), ';' ORDER BY account_id, role)
+                   FROM account_roles),
+                (SELECT string_agg(concat_ws(',', legacy_id, written::text, xmin::text), ';' ORDER BY legacy_id)
+                   FROM import_ids WHERE entity = 'account_role'),
+                (SELECT string_agg(concat_ws(',', id, status, xmin::text), ';' ORDER BY id) FROM accounts),
+                (SELECT string_agg(concat_ws(',', id, status, xmin::text), ';' ORDER BY id) FROM profiles))",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let first = snapshot().await;
+    let again = import(&app, &source, false).await;
+    assert_eq!(snapshot().await, first);
+    assert_eq!(counts(&again, "account_role").imported, 0);
+    let full = import(&app, &source, true).await;
+    assert_eq!(snapshot().await, first);
+    assert_eq!(counts(&full, "account_role").removed, 0);
+
+    // An `admin` an earlier version gave Eli, whom UNA doesn't make
+    // Master: counted, and left for an admin to take away.
+    sqlx::query("INSERT INTO account_roles (account_id, role) VALUES ($1, 'admin')")
+        .bind(account_of(ELI))
+        .execute(&pool)
+        .await
+        .unwrap();
+    for full in [false, true] {
+        let report = import(&app, &source, full).await;
+        assert_eq!(
+            counts(&report, "account_role")
+                .notes
+                .get("admin_wider_than_una"),
+            Some(&1),
+            "{report}"
+        );
+        assert!(who_holds(&pool).await.contains(&(ELI, "admin".to_owned())));
+    }
+}
+
+/// An operator with no Studio role at all gets none here either, and is
+/// counted, as is one with Operator alone; a moderator (level 7) is one
+/// here. A site left with no permanent admin is counted.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_operator_without_studio_roles_gets_no_role(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "no_studio_row", None).await;
+    source
+        .run("DELETE FROM sys_std_roles_members WHERE account_id = 5")
+        .await;
+    source
+        .run("UPDATE sys_accounts SET role = 3 WHERE id = 3")
+        .await;
+    source
+        .run("UPDATE sys_std_roles_members SET role = 2 WHERE account_id = 1")
+        .await;
+    source
+        .run(
+            "INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID)
+             VALUES (4, 7, '2025-06-01 00:00:00', NULL, '', '')",
+        )
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        notes(counts(&report, "account_role")),
+        [("no_permanent_admin", 1), ("operator_without_master", 3)]
+    );
+    assert_eq!(
+        who_holds(&pool).await,
+        [
+            (2, "premium".to_owned()),
+            (3, "moderator".to_owned()),
+            (4, "moderator".to_owned()),
+        ]
+    );
+}
+
+/// A UNA too old to have Studio roles gave every operator all of Studio:
+/// each is `admin`, and the report says why.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn without_studio_roles_every_operator_is_admin(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "old_studio", Some("sys_std_roles")).await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        notes(counts(&report, "account_role")),
+        [("operator_without_studio_roles", 2)]
+    );
+    assert_eq!(
+        who_holds(&pool).await,
+        [
+            (1, "admin".to_owned()),
+            (2, "premium".to_owned()),
+            (3, "moderator".to_owned()),
+            (5, "admin".to_owned()),
+        ]
+    );
+}
+
+/// Several profiles of one account with the same level: the role ends at
+/// the latest of their ends, and no end beats any date, whatever order
+/// UNA's rows come in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_latest_end_of_a_level_wins(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "latest_end", None).await;
+    // Brook's organizations: one premium until 2030, after his own until 2099.
+    source
+        .run(
+            "INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID)
+             VALUES (11, 9, '2025-06-01 00:00:00', '2030-01-01 00:00:00', '', '')",
+        )
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let brook = |held: Vec<(i64, String, Option<chrono::DateTime<chrono::Utc>>, bool)>| {
+        held.into_iter()
+            .filter(|h| h.0 == BROOK)
+            .map(|h| (h.1, h.2))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        brook(held_roles(&pool).await),
+        [("premium".to_owned(), until("2099-01-01"))]
+    );
+    // From a profile other than Brook's own: counted, for when roles go
+    // on profiles.
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        counts(&report, "account_role")
+            .notes
+            .get("role_from_other_profile"),
+        Some(&1),
+        "{report}"
+    );
+    // The other, premium with no end: no end it is.
+    source
+        .run(
+            "INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID)
+             VALUES (12, 9, '2025-06-01 00:00:00', NULL, '', '')",
+        )
+        .await;
+    import(&app, &source.url(), false).await;
+    assert_eq!(
+        brook(held_roles(&pool).await),
+        [("premium".to_owned(), None)]
+    );
+}
+
+/// A run with `--full` takes away the roles the importer granted that UNA
+/// no longer gives. A role an admin gave here, or gave again, stays; so
+/// does the site's last permanent admin's. Other runs never take away.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_full_run_takes_away_what_una_took_away(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "roles_gone", None).await;
+    // Dana is a moderator too, to begin with.
+    source
+        .run(
+            "INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID)
+             VALUES (4, 7, '2025-06-01 00:00:00', NULL, '', '')",
+        )
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = account_of(ADA);
+    // An admin here gives Brook moderator and gives Cyrus his again.
+    sqlx::query(
+        "INSERT INTO account_roles (account_id, role, granted_by) VALUES ($1, 'moderator', $2)",
+    )
+    .bind(account_of(BROOK))
+    .bind(ada)
+    .execute(&pool)
+    .await
+    .unwrap();
+    una_acl::assign_role(
+        app.state().db(),
+        una_core::Id::from_raw(account_of(CYRUS)),
+        "moderator",
+        None,
+        Some(una_core::Id::from_raw(ada)),
+    )
+    .await
+    .unwrap();
+    // UNA takes away Brook's premium, Cyrus's and Dana's levels, and Ada's
+    // Master.
+    source
+        .run("DELETE FROM sys_acl_levels_members WHERE IDMember IN (2, 3, 4)")
+        .await;
+    source
+        .run("UPDATE sys_std_roles_members SET role = 2 WHERE account_id = 1")
+        .await;
+    let held = [
+        (1, "admin".to_owned()),
+        (2, "moderator".to_owned()),
+        (2, "premium".to_owned()),
+        (3, "moderator".to_owned()),
+        (4, "moderator".to_owned()),
+    ];
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(who_holds(&pool).await, held);
+    assert_eq!(counts(&report, "account_role").removed, 0);
+
+    let report = import(&app, &source.url(), true).await;
+    let roles = counts(&report, "account_role");
+    assert_eq!(roles.removed, 2, "{report}");
+    // Ada is the site's only permanent admin: she keeps it, for now.
+    assert_eq!(roles.notes.get("last_admin_kept"), Some(&1), "{report}");
+    assert_eq!(
+        who_holds(&pool).await,
+        [
+            (1, "admin".to_owned()),
+            (2, "moderator".to_owned()),
+            (3, "moderator".to_owned()),
+        ]
+    );
+    // Once the site has another, the next full run takes hers.
+    sqlx::query(
+        "INSERT INTO account_roles (account_id, role, granted_by) VALUES ($1, 'admin', $2)",
+    )
+    .bind(account_of(BROOK))
+    .bind(ada)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&report, "account_role").removed, 1, "{report}");
+    assert_eq!(
+        who_holds(&pool).await,
+        [
+            (2, "admin".to_owned()),
+            (2, "moderator".to_owned()),
+            (3, "moderator".to_owned()),
+        ]
+    );
+    // Nothing of the importer's is left to take away.
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&report, "account_role").removed, 0, "{report}");
+    let remembered: Vec<i64> = sqlx::query_scalar(
+        "SELECT legacy_id FROM import_ids WHERE entity = 'account_role' ORDER BY legacy_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(remembered.is_empty(), "{remembered:?}");
+}
+
+/// A level query that fails fails the run, rather than importing nobody's
+/// roles.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_failing_level_query_fails_the_run(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "broken_levels", None).await;
+    // Only the level query reads `DateStarts`.
+    source
+        .alter("ALTER TABLE sys_acl_levels_members RENAME COLUMN DateStarts TO Starts")
+        .await;
+    let app = app(&pool).await;
+    let options = Options {
+        source: source.url(),
+        full: false,
+        files: None,
+    };
+    let failed = una_importer::run(app.state(), &options).await;
+    let error = format!("{:#}", failed.expect_err("the run fails"));
+    assert!(
+        error.starts_with("reading UNA's membership levels") && error.contains("DateStarts"),
+        "{error}"
+    );
+}
+
+/// Gives a role as `una admin grant-role` does: no account behind it.
+async fn cli_grant(app: &TestApp, legacy: i64, role: &str) {
+    una_acl::assign_role(
+        app.state().db(),
+        una_core::Id::from_raw(account_of(legacy)),
+        role,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+}
+
+/// A role someone took away here isn't given again while UNA gives it, on
+/// any kind of run.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_role_taken_away_here_stays_away(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    import(&app, &source, false).await;
+    // An admin here makes Brook one and takes Ada's admin role.
+    let ada = una_core::Id::from_raw(account_of(ADA));
+    una_acl::assign_role(
+        app.state().db(),
+        una_core::Id::from_raw(account_of(BROOK)),
+        "admin",
+        None,
+        Some(ada),
+    )
+    .await
+    .unwrap();
+    una_acl::revoke_role(app.state().db(), ada, "admin")
+        .await
+        .unwrap();
+    for full in [false, true, false] {
+        let report = import(&app, &source, full).await;
+        assert_eq!(
+            counts(&report, "account_role")
+                .notes
+                .get("role_removed_in_una_rs"),
+            Some(&1),
+            "full: {full}: {report}"
+        );
+        assert_eq!(
+            who_holds(&pool).await,
+            [
+                (2, "admin".to_owned()),
+                (2, "premium".to_owned()),
+                (3, "moderator".to_owned()),
+            ],
+            "full: {full}"
+        );
+    }
+}
+
+/// A row the importer didn't insert isn't its: a role given here (by
+/// `una admin`, with no account behind it) that UNA gives too keeps its
+/// end and survives UNA dropping it; and giving an imported role again here
+/// takes it out of the importer's hands.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn roles_given_here_are_not_the_importers(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "cli_roles", None).await;
+    source
+        .run("DELETE FROM sys_acl_levels_members WHERE IDMember = 2")
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    // Brook is given premium here, with no end; then UNA gives it to him
+    // until 2099.
+    cli_grant(&app, BROOK, "premium").await;
+    source
+        .run(
+            "INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID)
+             VALUES (2, 9, '2025-06-01 00:00:00', '2099-01-01 00:00:00', '', '')",
+        )
+        .await;
+    // Cyrus's moderator role, the importer's, is given again here.
+    cli_grant(&app, CYRUS, "moderator").await;
+    // And UNA ends Cyrus's level in 2098.
+    source
+        .run("UPDATE sys_acl_levels_members SET DateExpires = '2098-01-01 00:00:00' WHERE IDMember = 3")
+        .await;
+    let ends = |pool: PgPool| async move {
+        held_roles(&pool)
+            .await
+            .into_iter()
+            .filter(|h| h.0 == BROOK || h.0 == CYRUS)
+            .map(|h| (h.0, h.1, h.2))
+            .collect::<Vec<_>>()
+    };
+    let theirs = vec![
+        (BROOK, "premium".to_owned(), None),
+        (CYRUS, "moderator".to_owned(), None),
+    ];
+    import(&app, &source.url(), false).await;
+    assert_eq!(ends(pool.clone()).await, theirs);
+    // UNA drops both: a full run leaves them.
+    source
+        .run("DELETE FROM sys_acl_levels_members WHERE IDMember IN (2, 3)")
+        .await;
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&report, "account_role").removed, 0, "{report}");
+    assert_eq!(ends(pool.clone()).await, theirs);
+}
+
+/// The importer doesn't suspend or delete the site's last permanent admin
+/// when UNA locks or loses the account: it stays active and is counted,
+/// until the site has another.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_importer_keeps_the_last_admins_account(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "last_account", None).await;
+    let app = app(&pool).await;
+    let status = || async {
+        sqlx::query_scalar::<_, String>("SELECT status::text FROM accounts WHERE id = $1")
+            .bind(account_of(ADA))
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    import(&app, &source.url(), false).await;
+    // UNA locks Ada, the site's only admin here.
+    source
+        .run("UPDATE sys_accounts SET locked = 1, changed = changed + 1000 WHERE id = 1")
+        .await;
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        counts(&report, "account").notes.get("last_admin_kept"),
+        Some(&1),
+        "{report}"
+    );
+    assert_eq!(status().await, "active");
+
+    // UNA loses Ada's account: a full run keeps it, and remembers it.
+    source.run("DELETE FROM sys_accounts WHERE id = 1").await;
+    let report = import(&app, &source.url(), true).await;
+    let accounts = counts(&report, "account");
+    assert_eq!(accounts.notes.get("last_admin_kept"), Some(&1), "{report}");
+    assert_eq!(accounts.removed, 0, "{report}");
+    assert_eq!(status().await, "active");
+    // Her admin role, which UNA no longer gives, stays too.
+    assert_eq!(
+        counts(&report, "account_role").notes.get("last_admin_kept"),
+        Some(&1),
+        "{report}"
+    );
+
+    // With another permanent admin, the next full run deletes it.
+    una_acl::assign_role(
+        app.state().db(),
+        una_core::Id::from_raw(account_of(BROOK)),
+        "admin",
+        None,
+        Some(una_core::Id::from_raw(account_of(ADA))),
+    )
+    .await
+    .unwrap();
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&report, "account").removed, 1, "{report}");
+    assert_eq!(status().await, "deleted");
+}
+
+/// The same with UNA locking the account: suspended once the site has
+/// another permanent admin.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_last_admin_is_suspended_once_another_exists(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "last_locked", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    source
+        .run("UPDATE sys_accounts SET locked = 1, changed = changed + 1000 WHERE id = 1")
+        .await;
+    import(&app, &source.url(), false).await;
+    una_acl::assign_role(
+        app.state().db(),
+        una_core::Id::from_raw(account_of(BROOK)),
+        "admin",
+        None,
+        Some(una_core::Id::from_raw(account_of(ADA))),
+    )
+    .await
+    .unwrap();
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(
+        counts(&report, "account").notes.get("last_admin_kept"),
+        None
+    );
+    let status: String = sqlx::query_scalar("SELECT status::text FROM accounts WHERE id = $1")
+        .bind(account_of(ADA))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "suspended");
+}
+
+/// A level counts as UNA counts it: begun (a queued paid level isn't in
+/// effect), not ended (an end of zero has, as UNA compares it with now), on
+/// an active profile of an account the site counts confirmed; and its end
+/// runs on through rows of the same level that follow it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn levels_count_as_una_counts_them(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "levels_in_effect", None).await;
+    for change in [
+        // Dana: premium to 2030 and again to 2040, then a moderator level
+        // queued for 2098.
+        "INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID) VALUES
+           (4, 9, '2025-06-01 00:00:00', '2030-01-01 00:00:00', '', ''),
+           (4, 9, '2030-01-01 00:00:00', '2040-01-01 00:00:00', '', ''),
+           (4, 7, '2098-01-01 00:00:00', NULL, '', '')",
+        // Ada's organization: premium ended at zero and at the epoch. Her
+        // group, which nobody acts as: premium with no end.
+        "INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID) VALUES
+           (7, 9, '2025-06-01 00:00:00', '0000-00-00 00:00:00', '', ''),
+           (7, 9, '2025-07-01 00:00:00', '1970-01-01 00:00:00', '', ''),
+           (8, 9, '2025-06-01 00:00:00', NULL, '', '')",
+        // Flo's email isn't confirmed: her suspension still holds.
+        "UPDATE sys_accounts SET email_confirmed = 0 WHERE id = 7",
+        // Eli's profile waits for approval: his level doesn't count.
+        "INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID) VALUES
+           (5, 7, '2025-06-01 00:00:00', NULL, '', '')",
+        // Accounts count confirmed by their email alone: Cyrus isn't.
+        "UPDATE sys_options SET value = 'email' WHERE name = 'sys_account_confirmation_type'",
+    ] {
+        source.run(change).await;
+    }
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    assert_eq!(
+        held_roles(&pool).await,
+        [
+            (1, "admin".to_owned(), None, false),
+            (2, "premium".to_owned(), until("2099-01-01"), false),
+            (4, "premium".to_owned(), until("2040-01-01"), false),
+        ]
+    );
+    let flo: String = sqlx::query_scalar("SELECT status::text FROM profiles WHERE id = $1")
+        .bind(profile(10, 1_750_000_700))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(flo, "suspended");
+    // By phone: Cyrus is.
+    source
+        .run("UPDATE sys_options SET value = 'phone' WHERE name = 'sys_account_confirmation_type'")
+        .await;
+    import(&app, &source.url(), false).await;
+    assert!(
+        who_holds(&pool)
+            .await
+            .contains(&(CYRUS, "moderator".to_owned()))
+    );
+    // A site without the option asks for email, UNA's default.
+    source
+        .run("DELETE FROM sys_options WHERE name = 'sys_account_confirmation_type'")
+        .await;
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(counts(&report, "account_role").removed, 1, "{report}");
+    assert!(
+        !who_holds(&pool)
+            .await
+            .contains(&(CYRUS, "moderator".to_owned()))
+    );
+}
+
+/// Master is Studio role 1, as UNA has it: a role named `master` with
+/// another id isn't, and the bit of role 1 is, whatever its name.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn master_is_role_1(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "master_id", None).await;
+    source
+        .run("UPDATE sys_std_roles SET id = 5 WHERE name = 'master'")
+        .await;
+    // Ada holds the role named `master` (now 5, bit 16) and Operator (2);
+    // Eli role 1's bit.
+    source
+        .run("UPDATE sys_std_roles_members SET role = 18 WHERE account_id = 1")
+        .await;
+    source
+        .run("UPDATE sys_std_roles_members SET role = 1 WHERE account_id = 5")
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    assert_eq!(
+        notes(counts(&report, "account_role")),
+        [("operator_without_master", 1)]
+    );
+    assert_eq!(
+        who_holds(&pool)
+            .await
+            .into_iter()
+            .filter(|h| h.1 == "admin")
+            .collect::<Vec<_>>(),
+        [(ELI, "admin".to_owned())]
+    );
+}
+
+/// An account deleted here (`POST /me/delete`) is never written again,
+/// whatever UNA's copy says: not made active, its email and UNA password
+/// not brought back, its profiles left hidden. An admin's account, which
+/// kept its roles, too.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_account_deleted_here_stays_deleted(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "deleted_here", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    // Brook, a member, deletes his account. So does Ada, the admin, once
+    // Cyrus is another.
+    una_acl::assign_role(
+        app.state().db(),
+        una_core::Id::from_raw(account_of(CYRUS)),
+        "admin",
+        None,
+        Some(una_core::Id::from_raw(account_of(ADA))),
+    )
+    .await
+    .unwrap();
+    app.sync().await;
+    for (email, password) in [
+        ("brook@example.test", "battery staple"),
+        ("ada@example.test", "correct horse"),
+    ] {
+        let auth = sign_in(&app, email, password).await;
+        let deleted = app
+            .post(
+                "/api/v1/me/delete",
+                &auth,
+                serde_json::json!({ "current_password": password }),
+            )
+            .await;
+        assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    }
+    // UNA changes both.
+    source
+        .run("UPDATE sys_accounts SET changed = changed + 1000 WHERE id IN (1, 2)")
+        .await;
+    let state = || async {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT status::text, email::text FROM accounts WHERE id = ANY($1) ORDER BY id",
+        )
+        .bind(vec![account_of(ADA), account_of(BROOK)])
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let before = state().await;
+    assert!(before.iter().all(|s| s.0 == "deleted"), "{before:?}");
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        assert_eq!(
+            counts(&report, "account").notes.get("deleted_here"),
+            Some(&2),
+            "full: {full}: {report}"
+        );
+        assert_eq!(state().await, before, "full: {full}");
+        let hidden: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT status::text FROM profiles WHERE account_id = ANY($1) AND kind <> 'group'",
+        )
+        .bind(vec![account_of(ADA), account_of(BROOK)])
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(hidden, ["suspended"], "full: {full}");
+        for (email, password) in [
+            ("brook@example.test", "battery staple"),
+            ("ada@example.test", "correct horse"),
+        ] {
+            let login = app
+                .post(
+                    "/api/v1/auth/login",
+                    &Auth::None,
+                    serde_json::json!({ "email": email, "password": password, "client": "native" }),
+                )
+                .await;
+            assert_eq!(
+                login.status,
+                StatusCode::UNAUTHORIZED,
+                "{email}: {}",
+                login.body
+            );
+        }
+    }
+}
+
+/// The importer doesn't delete the site's last admin of any kind either:
+/// an admin until next month whom UNA lost stays.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_last_temporary_admin_is_kept(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "last_temporary", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    sqlx::query(
+        "UPDATE account_roles SET expires_at = now() + interval '30 days' WHERE account_id = $1",
+    )
+    .bind(account_of(ADA))
+    .execute(&pool)
+    .await
+    .unwrap();
+    source.run("DELETE FROM sys_accounts WHERE id = 1").await;
+    let report = import(&app, &source.url(), true).await;
+    assert_eq!(
+        counts(&report, "account").notes.get("last_admin_kept"),
+        Some(&1),
+        "{report}"
+    );
+    let status: String = sqlx::query_scalar("SELECT status::text FROM accounts WHERE id = $1")
+        .bind(account_of(ADA))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "active");
+}
+
+/// A record of what the importer granted that can't be read stops the
+/// run, rather than disowning every role it gave that account.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_unreadable_record_of_roles_fails_the_run(pool: PgPool) {
+    let Some(source) = fixture() else {
+        return;
+    };
+    let app = app(&pool).await;
+    import(&app, &source, false).await;
+    sqlx::query(
+        "UPDATE import_ids SET written = '{\"roles\": 5}' WHERE entity = 'account_role' AND legacy_id = 2",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let options = Options {
+        source: source.clone(),
+        full: true,
+        files: None,
+    };
+    let failed = una_importer::run(app.state(), &options).await;
+    let error = format!("{:#}", failed.expect_err("the run fails"));
+    assert!(
+        error.starts_with("reading what the importer granted UNA's account 2"),
+        "{error}"
+    );
+    // Brook's premium is as it was.
+    assert!(
+        who_holds(&pool)
+            .await
+            .contains(&(BROOK, "premium".to_owned()))
     );
 }

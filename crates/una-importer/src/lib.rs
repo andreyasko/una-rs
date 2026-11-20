@@ -451,6 +451,9 @@ pub(crate) struct Import<'a> {
     pub(crate) custom_page_uris: HashSet<String>,
     /// UNA's membership levels, once they were read (`picks`).
     pub(crate) una_levels: Option<Vec<i64>>,
+    /// Every profile's membership level in UNA now, by legacy profile id
+    /// (`people::current_levels`, read with the profiles).
+    pub(crate) profile_levels: HashMap<i64, people::ProfileLevel>,
 }
 
 impl Import<'_> {
@@ -683,6 +686,7 @@ pub async fn run(state: &AppState, options: &Options) -> anyhow::Result<Report> 
         comment_systems: None,
         layout_keys: HashSet::new(),
         una_levels: None,
+        profile_levels: HashMap::new(),
         page_paths: HashMap::new(),
         custom_page_uris: HashSet::new(),
     };

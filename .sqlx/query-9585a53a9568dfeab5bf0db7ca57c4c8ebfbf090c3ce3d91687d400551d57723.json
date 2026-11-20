@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO import_ids (entity, legacy_id, id, written)\n             SELECT $1, u.legacy, u.id, u.written::jsonb\n             FROM UNNEST($2::bigint[], $3::bigint[], $4::text[]) AS u (legacy, id, written)\n             ON CONFLICT (entity, legacy_id) DO UPDATE SET id = EXCLUDED.id, written = EXCLUDED.written\n                 WHERE (import_ids.id, import_ids.written) IS DISTINCT FROM (EXCLUDED.id, EXCLUDED.written)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array",
+        "Int8Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9585a53a9568dfeab5bf0db7ca57c4c8ebfbf090c3ce3d91687d400551d57723"
+}

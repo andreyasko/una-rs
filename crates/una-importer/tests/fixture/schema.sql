@@ -927,6 +927,24 @@ CREATE TABLE `sys_acl_levels_members` (
   `TransactionID` varchar(16) NOT NULL DEFAULT '',
   PRIMARY KEY (`IDMember`,`IDLevel`,`DateStarts`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_std_roles` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `name` varchar(64) NOT NULL DEFAULT '',
+  `title` varchar(255) NOT NULL,
+  `description` varchar(255) NOT NULL DEFAULT '',
+  `active` tinyint(4) NOT NULL DEFAULT 1,
+  `order` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `name` (`name`),
+  FULLTEXT KEY `searchable` (`title`,`description`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `sys_std_roles_members` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `account_id` int(11) unsigned NOT NULL DEFAULT 0,
+  `role` int(11) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `account` (`account_id`)
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `sys_privacy_groups_custom` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
   `profile_id` int(11) NOT NULL DEFAULT 0,

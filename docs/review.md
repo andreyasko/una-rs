@@ -1002,14 +1002,219 @@ private, and so does UNA's custom group, which UNA itself shows to
 nobody. Not done: NEO's picker (`docs/neo-pending-privacy-lists.md`);
 reusable lists such as close friends; profiles can't be `selected`.
 
+Access model (planned 20 November, [access-model.md](access-model.md)):
+member roles on profiles and Studio roles on accounts, an owner in place of
+UNA's Master, permissions instead of role names with no bypass for anyone,
+sensitive permissions that need a stated reason and leave an audit row per
+item opened (GDPR), and one audit log written in each change's transaction.
+Its slices A1 to A6 join the blockers: A1 first; A2 and A3 before the
+web track's Studio; A4 before payments; A5 and A6 before the pilot. UNA's
+side is in [una-php-access-alignment.md](una-php-access-alignment.md).
+
+A1 (20 November) stops the importer widening access and keeps a site's
+last admin. Only an operator holding UNA's Master Studio role (role 1, by
+its bit) becomes `admin`; other operators get no role until Studio roles
+exist (`operator_without_master`), and a UNA without Studio roles makes
+every operator admin, as it gave them all of Studio. Level 8 becomes
+`moderator`. Levels count as `BxDolAcl` counts them: begun and not ended
+(ends past 2038 read without `UNIX_TIMESTAMP`), on active person and
+organization profiles of confirmed accounts, the latest begun first and
+back-to-back rows run on; level 6 suspends the profile, not the account.
+The importer remembers each role it inserted with its `granted_at`: it
+changes or removes only those rows, a `--full` run takes away what UNA
+took away, a role removed in una-rs isn't given back, and a grant or
+re-grant here is never touched. An account deleted here stays deleted
+(before, a re-import brought a deleted admin back, able to sign in with
+the UNA password). One guard in `una_acl`, taken under locks on the admins
+and their grants in one order, keeps a site that has a permanent admin
+from losing it through the admin API, the CLI, account deletion (which
+also keeps the last admin of any kind) or the importer, which keeps such
+an account and notes `last_admin_kept`; `admin` can't be switched off.
+`una admin grant-role` and `revoke-role` write audit rows in the change's
+transaction. Not done: the guard counts an admin who can't act (unverified
+email, suspended profile); admin roles 0.6 gave level-8 members and
+scoped operators stay until removed (`admin_wider_than_una`); the lock
+order in the importer's accounts batches has no test of its own.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
+
+### Web client track: a Solid app served by una-rs (alongside Phase 4)
+
+Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
+and [web-client-candidates.md](web-client-candidates.md). Not started.
+
+One Solid 2 app with Solid Router, built to static files that una-rs serves
+on its own origin. No Node runs in production. Studio becomes a section of
+the app, so three deployments (una-rs, NEO web, Studio) become one. NEO
+native stays on Expo. Desktop stays Tauri 2, which can show the same bundle
+and run the sync core natively (Phase 5).
+
+The track is about 5 to 7 months for one engineer, most of it stage 4. Each
+stage ships on its own and leaves NEO web working until stage 4 retires it.
+
+| Stage | Size | Ends with |
+|---|---|---|
+| 0. UI library check and NEO gap audit | 3 to 5 days | UI SDK adopted or Ark UI instead; `docs/neo-ui-gap-audit.md` |
+| 1. `una-web` crate | 1 to 2 weeks | The release image serves the shell and hashed assets |
+| 2. Studio in the Solid app | 7 to 10 weeks | The Next Studio app and its deployment retired |
+| 3. Public pages from una-rs | 3 to 4 weeks | Guests served with no Node; purge by tag |
+| 4. The member app, route by route | 8 to 12 weeks | NEO web retired |
+| 5. Offline | 3 to 4 weeks, then ongoing | Outbox hardened, then a local store fed by `POST /sync` |
+
+**Stage 0: the UI library.** The evaluation named Ark UI for accessible
+components. The plan now uses Vercel's UI SDK (`@ui-sdk/solid`,
+0.1.0-beta.13, Apache-2.0, peers `solid-js ^2`; it has combobox, dialog,
+menu, listbox, drawer, hover card and more). The app imports it only through
+thin wrappers in its own `ui/` folder, so a beta that breaks, or a switch
+back to Ark UI, changes the wrappers and nothing else. Before adopting it:
+
+- Build a combobox with async options and typeahead, and a dialog that traps
+  focus and returns it on close, in `spike/solid/web-router`. Drive both with
+  the keyboard in headless Chrome and check focus order, `aria-*`, Escape and
+  outside-click dismissal, and reduced motion.
+- Measure what they add, gzipped, to the first load (39 KB today) and to a
+  lazy chunk. If the first load passes 50 KB, the components load lazily or
+  the choice is reopened.
+- Write `docs/neo-ui-gap-audit.md`: NEO's components (`neo/packages/app/ui`)
+  against UI SDK's behaviours (keyboard, focus, ARIA, dismissal, typeahead,
+  reduced motion, RTL), with what each lacks. It's a reference for NEO's
+  owners. Nothing in NEO adopts UI SDK, and no file under `neo/` changes.
+
+**Stage 1: the `una-web` crate.**
+
+- A crate that `una_server::main` mounts beside `/api/v1`. It owns the page
+  route table and asks `layout` for pages, so `Module::register` stays
+  API-only. A `Registrar` hook for page routes waits until a module outside
+  the repository needs one.
+- The app's source lives in `web/` at the repository root, its own package
+  beside `neo/`, typed from `openapi.json` like `una-rs-client`. CI builds it
+  and the release image embeds it (`include_dir!`). `[web] dir` serves a
+  directory instead, which is how a site ships its own build.
+- Hashed files under `/assets/` are `public, max-age=31536000, immutable`.
+  `/sw.js` and the shell are `no-cache` with an `ETag` of the build. Every
+  other GET outside `/api` answers the shell; a missing asset is a 404, never
+  the shell.
+- CSP `script-src 'self'` with no nonce, so pages stay cacheable. An inline
+  script, if one is ever needed (a theme bootstrap), is allowed by a hash the
+  build computes and writes into its manifest. Embedded data goes in
+  `<script type="application/json">` with `<` escaped.
+- Configuration in a declared `[web]` section and `una.example.toml`;
+  `http.app_url` becomes `public_url`. Metrics for shell and asset answers
+  go in `METRICS` and `docs/operations.md`.
+- Tests: the shell for unknown paths, `304` on a matching `ETag`, the cache
+  headers, CSP on every HTML answer, `/api` never answered by the shell, a
+  missing asset. A guardrail fails the build when the first-load JS passes
+  its gzipped budget.
+
+**Stage 2: Studio moves into the app.** Studio is client-only and admin-only,
+so it carries the least accessibility and SEO risk. It's also the first app
+on the new frame, so it pays for the frame:
+
+- The app frame (2 weeks): router, session and CSRF, the `/me/confirm`
+  dialog, translations from the catalog, problems rendered by `code`, the
+  realtime socket, design tokens.
+- The UI wrappers (1 to 2 weeks): dialog, menu, tabs, combobox, toast,
+  popover.
+- Studio's 58 screens (4 to 6 weeks), 70 to 80% mechanical. The languages
+  editor, the page and menu editors with drag and drop, and the agent chat
+  need real rework.
+- One app, one session: Studio is a section under `/studio` of the same
+  app, as Studio and the site share an install and a session in UNA, so an
+  operator moves between them without signing in again. It shows, and
+  loads, only for accounts holding a `studio.*` permission
+  ([access-model.md](access-model.md)); the server checks every route
+  anyway. Its code and heavy dependencies (drag and drop, schema forms, the
+  languages editor, the agent chat) are lazy chunks, and a build check fails
+  when a Studio module is a static import of the member entry.
+- Admin tools on member pages (an "edit this page" control, moderation on
+  the item, a module's settings from its page) use the same permissions.
+- A site that wants Studio apart sets `[web] studio_origin`, and the same
+  build answers there with its own session. M10's separate origin kept
+  script in the member app away from admin routes; with one session that
+  rests on the strict CSP, on Trusted Types where browsers have them, and
+  on a passkey for owner and role changes.
+- Removing the `studio` Railway service needs the user's go-ahead.
+
+**Stage 3: public pages rendered by una-rs.**
+
+- Post, discussion, profile header, group header, feed, media, landing text
+  and menus: about 12 to 15 block kinds, rendered with minijinja by calling
+  services in-process as a guest. Nothing reads the cookie, so the HTML is
+  the same for everyone and varies only on `Accept-Encoding`. A route the
+  guest can't see answers the shell, and the client asks again as the
+  viewer.
+- Each page embeds its block data; the client starts from it and replaces the
+  server's markup. Templates stay plain, with no menus or live state.
+- `public, max-age=0, s-maxage=60, stale-while-revalidate=600`, an `ETag`
+  from the documents' `version` and the build, and
+  `Cache-Tag: content:<id>,profile:<id>`.
+- Purging by tag (3 to 5 days): a subscriber turns `content_docs` version
+  changes and profile changes into purge calls to one CDN provider, deduped
+  by `Envelope::id`, configured in `[web.cdn]`. Without a CDN the `ETag`
+  still saves the bytes.
+- A snapshot guardrail from the first template: each template and its Solid
+  component render the same fixture, the trees are normalized and compared,
+  and a template with no component fails too.
+- Member routes get their first answer (layout, `/me`, the first page)
+  embedded in the shell as `private`, which removes a round trip after the
+  JS.
+- Phase 4's sitemap, page meta and redirects from UNA URLs land on this
+  stage's routes and templates.
+
+**Stage 4: the member app.** Route by route behind `[web] member_routes`, the
+list of route patterns the Solid app answers for members. The catch-all on
+`layout/resolve` sends a member on any other route to NEO web
+(`[web] neo_url`). Order by traffic: feeds and item views, the composer and
+comments, notifications, profiles, groups, the messenger, search, settings.
+It ends when NEO web is retired and its deployment removed (the user's
+go-ahead again).
+
+**Stage 5: offline.** First the spike's outbox, hardened: a write queued
+under an expired session waits for sign-in instead of being dropped, a write
+the server refuses is shown, sign-out clears the API cache and IndexedDB,
+layouts are precached by route pattern, and an offline navigation answers
+with the current shell. Parts of this land with stage 4's writes. Then a
+local store fed by `POST /sync`, which is an open decision:
+
+- the Rust sync core in WebAssembly: one implementation of cursor, holds,
+  tombstones and the outbox, shared with Tauri natively and with Swift and
+  Kotlin through UniFFI; estimated at 150 to 400 KB gzipped with SQLite on
+  OPFS in a worker, loaded after first paint;
+- TanStack DB: TypeScript, no Solid 2 binding yet (one would be written), and
+  the sync logic written again for each native app.
+
+The evaluation leans to the Rust core. A spike that builds it and measures
+its size decides, before the stage starts.
+
+**A design pass in every stage.** Parity means the jobs people can do, not
+UNA's screens. Before a group of screens is built, the user sees what UNA
+and NEO do there, the job each screen does, a proposed pattern where a
+better one exists, and variants side by side when the choice isn't
+obvious; the user picks, then it's built. Candidates already seen: admin
+tools on the page instead of separate Studio screens, a command palette
+(UI SDK has `command`), inline editing where UNA has edit pages, and
+whether Studio's launcher of apps still earns its place.
+
+**Access before Studio.** Studio's sections are gated by the Studio roles
+and permissions of [access-model.md](access-model.md), so its slices A2
+and A3 land before stage 2.
+
+**How it fits with Phase 4.** Phase 4's blockers are server work and touch
+other code, with two exceptions that are mostly client work: the messenger
+and the rich editor. The editor's core should be one that doesn't depend on
+React (ProseMirror, or Tiptap's or Lexical's core) so NEO web and the Solid
+app share it, and una-rs's sanitizer defines the HTML both produce. The
+pilot cutover can run on NEO web; it doesn't need stage 4. The order is the
+user's decision (open, 20 November).
 
 ### Phase 5: more clients
 
 - **Desktop (Tauri):** already on the shared shapes. Once Phase 2 lands it can
   point at una-rs by changing the server URL; add the WebSocket where una-rs
-  offers it.
+  offers it. Its frontend becomes the Solid app from the web client track,
+  with UNA's `src-tauri` (tray, notifications, deep links, updater) kept and
+  the sync core running natively behind Tauri commands.
 - **A shared client core in Rust.** The desktop app already has auth, sync,
   uploads and deep links in Rust. Extracting those into one crate (sign-in,
   token storage hooks, the change stream, the offline write queue, uploads)

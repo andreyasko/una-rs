@@ -138,3 +138,95 @@ async fn a_server_that_cant_bind_gives_its_node_id_back(pool: PgPool) {
     assert_eq!(held_and_released(&pool).await, (0, 1), "{said}");
     drop(taken);
 }
+
+/// Runs `una` with `args` to its end: whether it succeeded, and what it
+/// wrote to stderr.
+async fn run(pool: &PgPool, args: &[&str]) -> (bool, String) {
+    let mut command = una(pool, args);
+    let output = tokio::task::spawn_blocking(move || command.output().unwrap())
+        .await
+        .unwrap();
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// `una admin grant-role` and `revoke-role` record each change in the
+/// audit log as the command line's (no account, `"by": "cli"`), take a free
+/// node id for its id and give it back, and keep the site's last permanent
+/// admin, as the admin API does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admin_commands_are_audited_and_keep_the_last_admin(pool: PgPool) {
+    prepare(&pool).await;
+    sqlx::query(
+        "INSERT INTO accounts (id, email) VALUES (1, 'ada@example.test'), (2, 'bea@example.test')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let audit = || async {
+        sqlx::query_as::<_, (Option<i64>, String, String, serde_json::Value)>(
+            "SELECT account_id, action, target, details FROM admin_audit ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let admins = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT account_id FROM account_roles WHERE role = 'admin' ORDER BY account_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+
+    let (ok, err) = run(&pool, &["admin", "grant-role", "ada@example.test", "admin"]).await;
+    assert!(ok, "{err}");
+    assert_eq!(admins().await, [1]);
+    assert_eq!(
+        audit().await,
+        [(
+            None,
+            "role.grant".to_owned(),
+            "1".to_owned(),
+            serde_json::json!({ "role": "admin", "expires_at": null, "by": "cli" })
+        )]
+    );
+
+    // The only permanent admin keeps the role; nothing is recorded.
+    let (ok, err) = run(
+        &pool,
+        &["admin", "revoke-role", "ada@example.test", "admin"],
+    )
+    .await;
+    assert!(!ok);
+    assert!(err.contains("last_admin"), "{err}");
+    assert_eq!(admins().await, [1]);
+    assert_eq!(audit().await.len(), 1);
+
+    // With a second one, the first may go.
+    let (ok, err) = run(&pool, &["admin", "grant-role", "bea@example.test", "admin"]).await;
+    assert!(ok, "{err}");
+    let (ok, err) = run(
+        &pool,
+        &["admin", "revoke-role", "ada@example.test", "admin"],
+    )
+    .await;
+    assert!(ok, "{err}");
+    assert_eq!(admins().await, [2]);
+    let recorded = audit().await;
+    assert_eq!(recorded.len(), 3);
+    assert_eq!(
+        recorded[2],
+        (
+            None,
+            "role.revoke".to_owned(),
+            "1".to_owned(),
+            serde_json::json!({ "role": "admin", "by": "cli" })
+        )
+    );
+    // Every run gave its node id back, the refused one too.
+    assert_eq!(held_and_released(&pool).await.0, 0);
+}

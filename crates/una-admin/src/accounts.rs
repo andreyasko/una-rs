@@ -16,7 +16,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::{audit, require_role_assigner};
+use crate::{audit_in, require_role_assigner};
 
 /// Roles that follow from an account's state (signed in, email confirmed,
 /// suspended) rather than being assigned.
@@ -205,12 +205,17 @@ pub struct RoleGrant {
 }
 
 /// Gives an account a role, or changes when it ends.
+///
+/// The site's last permanent admin (an active account holding `admin`
+/// with no end date) can't be given an end date while no other one is
+/// left.
 #[utoipa::path(
     put, path = "/admin/accounts/{id}/roles/{role}", tag = "admin", operation_id = "grantRole",
     params(("id" = Id, Path), ("role" = String, Path)), request_body = RoleGrant,
     responses(
         (status = 204),
         (status = 404, description = "No such account or role.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`last_admin`: no other permanent administrator would be left.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`role_not_assignable`, `invalid_expiry`.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -246,17 +251,31 @@ async fn grant_role(
         None => None,
     };
     exists(&state, id).await?;
-    una_acl::assign_role(state.db(), id, &role, expires_in, Some(by)).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    una_acl::assign_role_in(&mut tx, id, &role, expires_in, Some(by)).await?;
+    let details = json!({ "role": role, "expires_at": grant.expires_at });
+    audit_in(
+        &mut tx,
+        &state,
+        by,
+        ip,
+        "role.grant",
+        &id.to_string(),
+        details,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
     if state.settings().get::<crate::RoleSettings>().email_on_grant {
         tell_granted(&state, id, &role, grant.expires_at).await?;
     }
-    let details = json!({ "role": role, "expires_at": grant.expires_at });
-    audit(&state, by, ip, "role.grant", &id.to_string(), details).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Takes a role away from an account. Admins can't take their own admin
 /// role, so a site always keeps the admin who is changing it.
+///
+/// Nor can anyone take the last permanent admin's (an active account
+/// holding `admin` with no end date).
 #[utoipa::path(
     delete, path = "/admin/accounts/{id}/roles/{role}", tag = "admin", operation_id = "revokeRole",
     params(("id" = Id, Path), ("role" = String, Path)),
@@ -264,6 +283,7 @@ async fn grant_role(
         (status = 204),
         (status = 403, description = "`own_admin_role`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`last_admin`: no other permanent administrator would be left.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn revoke_role(
@@ -280,8 +300,10 @@ async fn revoke_role(
         return Err(Error::forbidden("own_admin_role").into());
     }
     exists(&state, id).await?;
-    una_acl::revoke_role(state.db(), id, &role).await?;
-    audit(
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    una_acl::revoke_role_in(&mut tx, id, &role).await?;
+    audit_in(
+        &mut tx,
         &state,
         by,
         ip,
@@ -290,6 +312,7 @@ async fn revoke_role(
         json!({ "role": role }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

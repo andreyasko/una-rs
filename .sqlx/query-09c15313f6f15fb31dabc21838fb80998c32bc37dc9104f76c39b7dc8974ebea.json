@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM account_roles r\n             USING UNNEST($1::bigint[], $2::text[], $3::timestamptz[]) AS u (account, role, granted)\n             WHERE r.account_id = u.account AND r.role = u.role AND r.granted_at = u.granted",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "09c15313f6f15fb31dabc21838fb80998c32bc37dc9104f76c39b7dc8974ebea"
+}

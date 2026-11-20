@@ -381,7 +381,9 @@ pub struct DeleteAccountRequest {
 }
 
 /// Deletes the account: every session ends, its profiles are hidden and its
-/// email is freed. The site's last administrator can't delete theirs.
+/// email is freed. The site's last administrator can't delete theirs, nor
+/// its last permanent one (an active account holding `admin` with no end
+/// date) while the others' roles have end dates.
 #[utoipa::path(
     post,
     path = "/me/delete",
@@ -392,7 +394,7 @@ pub struct DeleteAccountRequest {
         (status = 204),
         (status = 401, description = "`invalid_credentials`.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many attempts.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`last_admin`: no other administrator would be left.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`last_admin`: no other administrator, or no other permanent one, would be left.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn delete_account(
@@ -409,22 +411,11 @@ pub(crate) async fn delete_account(
     )
     .await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    // The active administrators, locked: two of them deleting their accounts at
-    // once must not leave the site with none.
-    let admins = sqlx::query_scalar!(
-        r#"SELECT a.id AS "id: Id" FROM account_roles r JOIN accounts a ON a.id = r.account_id
-           WHERE r.role = 'admin' AND a.status = 'active'
-             AND (r.expires_at IS NULL OR r.expires_at > now())
-           FOR UPDATE OF a"#,
-    )
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(Error::from)?;
-    let is_admin = admins.contains(&account.id);
-    let others = admins.iter().filter(|id| **id != account.id).count();
-    if is_admin && others == 0 {
-        return Err(Error::conflict("last_admin").into());
-    }
+    // The site's last administrator keeps their account, and so does its
+    // last permanent one while others have end dates; the check locks the
+    // admins, so two of them deleting theirs at once can't leave the site
+    // with none.
+    una_acl::keep_an_admin(&mut tx, account.id).await?;
     sqlx::query!(
         "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,
              email = ('deleted-' || id || '@deleted.invalid')::citext, updated_at = now()

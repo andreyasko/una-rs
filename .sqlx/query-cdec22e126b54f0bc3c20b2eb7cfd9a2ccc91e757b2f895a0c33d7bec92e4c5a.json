@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.account_id FROM account_roles r JOIN import_ids i ON i.entity = 'account' AND i.id = r.account_id\n         WHERE r.role = $1 AND r.granted_by IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "account_roles",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cdec22e126b54f0bc3c20b2eb7cfd9a2ccc91e757b2f895a0c33d7bec92e4c5a"
+}

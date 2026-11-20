@@ -311,6 +311,7 @@ Each milestone ends with green CI (fmt, `clippy -D warnings`, tests, sqlx offlin
 | **M12 Core gaps** | Done: polls on posts, feed posts and discussions; link previews; video transcoding; invitations and invite-only sign-up; a spam check on new content and sign-ups. Then M13 to M17, in [After M11](#after-m11-which-una-modules-next). |
 | **M13 Media** | Done: photos, videos and files (three modules over one table, one item per upload) and albums of photos and videos, with the importer bringing their files, and NEO's lists, pages and upload forms. |
 | **Deploy** | Before the first site moves: one-command deployment of una-rs, NEO web and Studio (images, compose, health checks, migrations as a release step), and a staging run on Linux with the M8 load tests. |
+| **Web client (planned)** | One Solid 2 app with Solid Router, built to static files that una-rs serves on its own origin, with Studio as a section of it; no Node in production. Six stages: a UI library check (UI SDK behind thin wrappers) and a gap audit of NEO's components; a `una-web` crate (shell, hashed immutable assets, CSP, ETags); Studio moved in; public pages rendered by una-rs with minijinja, cached by CDN and purged by tag, held to their Solid components by a snapshot guardrail; the member app route by route, falling back to NEO web; offline. About 5 to 7 months, alongside Phase 4 ([review.md](review.md), "Web client track"). NEO native stays on Expo; Tauri can show the same app. |
 | **Later: NEO on PHP UNA** | Only if sites need one NEO for both backends during a long transition: an adapter that maps `api.php` onto NEO's una-rs data layer, the reverse of the M9 pilot. |
 
 **Performance targets** (single Postgres primary plus a replica, at M8 data scale):
@@ -357,7 +358,8 @@ NEO is the client for una-rs, but reshaped for its API rather than translated in
   3. *Forms and accounts:* forms rendered from `/forms/{name}` (sign-up, sign-in with two-factor, profile editing, post and discussion editors), bearer sessions on native.
   4. *Live and media:* realtime over `/realtime`, uploads, translation bundles from `/i18n`, a versioned client package; the M9 translation (`lib/una-rs/page.ts`, `units.ts`) is deleted.
  If a long transition needs one NEO for both backends, an adapter maps `api.php` onto the una-rs data layer, so it can be deleted once sites move.
-- **Studio:** its own app in the same workspace (`neo/apps/studio`), web only, on its own origin.
+- **Studio:** its own app in the same workspace (`neo/apps/studio`), web only, on its own origin. Planned to move into the Solid web app (below).
+- **Web client (planned, 20 November 2026):** a Solid 2 app in `web/`, served by una-rs, replaces NEO web and Studio in stages, measured in [web-solid-evaluation.md](web-solid-evaluation.md) and [web-client-candidates.md](web-client-candidates.md). una-rs renders public pages itself and the client takes over from them; members' routes move one at a time while the rest fall back to NEO web. NEO native is unaffected and keeps `neo/packages/app`. The stages and their sizes are in [review.md](review.md) under "Web client track".
 
 ## After M11: which UNA modules next
 

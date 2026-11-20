@@ -15,6 +15,14 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: a site that has a permanent administrator (an active account
+  holding `admin` with no end date) keeps one. `grantRole` giving the last
+  one's `admin` an end date and `revokeRole` taking it away, by another
+  admin too, answer `409 last_admin`; both document the response. `POST
+  /me/delete` (`deleteAccount`) goes on refusing the site's last
+  administrator, and now also refuses its last permanent one while every
+  other administrator's role has an end date, with the same code.
+  `updateRole` refuses to switch `admin` off (`422 role_required`).
 - New: items for people their author picks (UNA's "Specific friends" and
   "Specific membership levels"; `docs/api-shared.md`, "Selected
   audiences"). `Audience` has the value `selected`. Every write that

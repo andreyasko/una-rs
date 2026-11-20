@@ -1,0 +1,224 @@
+//! A site that has an active account holding `admin` with no end date
+//! keeps one: taking the role away or giving it an end date can't leave
+//! none, also when two such changes run at once.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::time::Duration;
+
+use sqlx::PgPool;
+use una_core::{Error, Id};
+use una_db::Db;
+
+async fn account(pool: &PgPool, id: i64) -> Id {
+    sqlx::query("INSERT INTO accounts (id, email) VALUES ($1, $2)")
+        .bind(id)
+        .bind(format!("a{id}@example.com"))
+        .execute(pool)
+        .await
+        .unwrap();
+    Id::from_raw(id)
+}
+
+async fn admin(pool: &PgPool, account: Id, expires: Option<&str>) {
+    sqlx::query(
+        "INSERT INTO account_roles (account_id, role, expires_at) VALUES ($1, 'admin', now() + $2::interval)",
+    )
+    .bind(account.get())
+    .bind(expires)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn roles(pool: &PgPool, account: Id) -> Vec<String> {
+    sqlx::query_scalar("SELECT role FROM account_roles WHERE account_id = $1 ORDER BY role")
+        .bind(account.get())
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// Until a session of this test's database waits for a lock.
+async fn waits_for_a_lock(pool: &PgPool) {
+    let waiting = async {
+        loop {
+            let blocked: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if blocked > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), waiting)
+        .await
+        .expect("the second change waits for the first");
+}
+
+fn last_admin(result: una_core::Result<()>) -> bool {
+    matches!(
+        result,
+        Err(Error::Conflict {
+            reason: "last_admin"
+        })
+    )
+}
+
+const DAY: Option<Duration> = Some(Duration::from_secs(86_400));
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_last_permanent_admin_keeps_the_role(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let (ada, bea, cy) = (
+        account(&pool, 1).await,
+        account(&pool, 2).await,
+        account(&pool, 3).await,
+    );
+    admin(&pool, ada, None).await;
+    // A temporary admin doesn't count, and can always go.
+    admin(&pool, bea, Some("1 day")).await;
+
+    assert!(last_admin(una_acl::revoke_role(&db, ada, "admin").await));
+    assert!(last_admin(
+        una_acl::assign_role(&db, ada, "admin", DAY, None).await
+    ));
+    assert_eq!(roles(&pool, ada).await, ["admin"]);
+    let permanent: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT expires_at FROM account_roles WHERE account_id = $1 AND role = 'admin'",
+    )
+    .bind(ada.get())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(permanent, None);
+    // Giving it again with no end, and other roles, are not held to it.
+    una_acl::assign_role(&db, ada, "admin", None, None)
+        .await
+        .unwrap();
+    una_acl::assign_role(&db, ada, "moderator", DAY, None)
+        .await
+        .unwrap();
+    una_acl::revoke_role(&db, ada, "moderator").await.unwrap();
+    una_acl::revoke_role(&db, bea, "admin").await.unwrap();
+
+    // With a second permanent admin, either one may go, once.
+    admin(&pool, cy, None).await;
+    una_acl::assign_role(&db, ada, "admin", DAY, None)
+        .await
+        .unwrap();
+    assert!(last_admin(una_acl::revoke_role(&db, cy, "admin").await));
+    una_acl::assign_role(&db, ada, "admin", None, None)
+        .await
+        .unwrap();
+    una_acl::revoke_role(&db, cy, "admin").await.unwrap();
+    assert!(last_admin(una_acl::revoke_role(&db, ada, "admin").await));
+
+    // A suspended admin isn't one the site can rely on.
+    admin(&pool, cy, None).await;
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(cy.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(last_admin(una_acl::revoke_role(&db, ada, "admin").await));
+    una_acl::revoke_role(&db, cy, "admin").await.unwrap();
+}
+
+/// A site with no permanent admin isn't held to the rule.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_site_without_a_permanent_admin_is_not_held(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let ada = account(&pool, 1).await;
+    admin(&pool, ada, Some("1 day")).await;
+    una_acl::assign_role(&db, ada, "admin", DAY, None)
+        .await
+        .unwrap();
+    una_acl::revoke_role(&db, ada, "admin").await.unwrap();
+    assert!(roles(&pool, ada).await.is_empty());
+}
+
+/// Two permanent admins taken away at once: the second change waits for
+/// the first, then counts without it, and is refused.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_changes_at_once_leave_one_admin(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let (ada, bea) = (account(&pool, 1).await, account(&pool, 2).await);
+    admin(&pool, ada, None).await;
+    admin(&pool, bea, None).await;
+
+    let mut first = pool.begin().await.unwrap();
+    una_acl::revoke_role_in(&mut first, ada, "admin")
+        .await
+        .unwrap();
+    // Bea's revoke starts while Ada's is open, and waits on its locks.
+    let second = tokio::spawn({
+        let db = db.clone();
+        async move { una_acl::revoke_role(&db, bea, "admin").await }
+    });
+    waits_for_a_lock(&pool).await;
+    first.commit().await.unwrap();
+    assert!(last_admin(second.await.unwrap()));
+    assert!(roles(&pool, ada).await.is_empty());
+    assert_eq!(roles(&pool, bea).await, ["admin"]);
+
+    // The same with an end date given while a revoke is open.
+    let cy = account(&pool, 3).await;
+    admin(&pool, cy, None).await;
+    let mut first = pool.begin().await.unwrap();
+    una_acl::revoke_role_in(&mut first, cy, "admin")
+        .await
+        .unwrap();
+    let second = tokio::spawn({
+        let db = db.clone();
+        async move { una_acl::assign_role(&db, bea, "admin", DAY, None).await }
+    });
+    waits_for_a_lock(&pool).await;
+    first.commit().await.unwrap();
+    assert!(last_admin(second.await.unwrap()));
+}
+
+/// An account that goes altogether keeps both rules: it can't be the last
+/// admin of any kind, nor the last permanent one.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_account_that_goes_keeps_an_admin(pool: PgPool) {
+    let (ada, bea) = (account(&pool, 1).await, account(&pool, 2).await);
+    let check = |losing: Id| {
+        let pool = pool.clone();
+        async move {
+            let mut tx = pool.begin().await.unwrap();
+            una_acl::keep_an_admin(&mut tx, losing).await
+        }
+    };
+    // Ada is the only admin, with an end date.
+    admin(&pool, ada, Some("1 day")).await;
+    assert!(last_admin(check(ada).await));
+    // Bea, a permanent one, joins: Ada may go, Bea not.
+    admin(&pool, bea, None).await;
+    check(ada).await.unwrap();
+    assert!(last_admin(check(bea).await));
+}
+
+/// Deleting an account that holds no admin role doesn't wait for a change
+/// of the admins.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_member_goes_without_waiting_for_the_admins(pool: PgPool) {
+    let (ada, bea) = (account(&pool, 1).await, account(&pool, 2).await);
+    admin(&pool, ada, None).await;
+    let mut changing = pool.begin().await.unwrap();
+    una_acl::lock_admins(&mut changing).await.unwrap();
+    let mut going = pool.begin().await.unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        una_acl::keep_an_admin(&mut going, bea),
+    )
+    .await
+    .expect("no wait for the admins' locks")
+    .unwrap();
+    changing.rollback().await.unwrap();
+}

@@ -1,10 +1,12 @@
 //! Accounts, profiles, roles, the social graph and group membership.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use anyhow::Context as _;
 use una_content::html::sanitize;
 use una_core::Id;
 use una_identity::FieldAudience;
+use una_kernel::roles;
 
 use crate::fields::{Raw, raw};
 use crate::map::{self, Entity, Held};
@@ -40,34 +42,62 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
         };
         after = last;
         let mut tx = import.state.db().rw().begin().await?;
+        // The admins first, as every change of them takes them: a batch
+        // that suspends one, or only writes an admin's account, can't
+        // deadlock with one.
+        let admins = una_acl::lock_admins(&mut tx).await?;
         // The accounts' email switches as they are, and what the importer
         // last wrote of each.
         let ids: Vec<i64> = rows
             .iter()
             .map(|r| Entity::Account.id(int(r, "id"), int(r, "added")).get())
             .collect();
-        let held: HashMap<i64, (Switches, String, Remembered)> = sqlx::query!(
-            "SELECT a.id, a.email_notifications, a.email_news, a.locale, i.written
-             FROM accounts a LEFT JOIN import_ids i ON i.entity = $2 AND i.id = a.id
-             WHERE a.id = ANY($1)",
+        let found = sqlx::query!(
+            r#"SELECT a.id, a.email_notifications, a.email_news, a.locale, a.status::text AS "status!", i.written
+               FROM accounts a LEFT JOIN import_ids i ON i.entity = $2 AND i.id = a.id
+               WHERE a.id = ANY($1)"#,
             &ids,
             name,
         )
         .fetch_all(&mut *tx)
-        .await?
-        .into_iter()
-        .map(|r| {
-            let remembered = r
-                .written
-                .and_then(|w| serde_json::from_value(w).ok())
-                .unwrap_or_default();
-            let switches = Switches {
-                notifications: r.email_notifications,
-                news: r.email_news,
-            };
-            (r.id, (switches, r.locale, remembered))
-        })
-        .collect();
+        .await?;
+        // Deleted here (`POST /me/delete`): never written again, whatever
+        // UNA's copy says, or it would come back active, its UNA password
+        // working again, with the roles it kept.
+        let deleted_here: HashSet<i64> = found
+            .iter()
+            .filter(|r| r.status == "deleted")
+            .map(|r| r.id)
+            .collect();
+        let held: HashMap<i64, (Switches, String, Remembered)> = found
+            .into_iter()
+            .map(|r| {
+                let remembered = r
+                    .written
+                    .and_then(|w| serde_json::from_value(w).ok())
+                    .unwrap_or_default();
+                let switches = Switches {
+                    notifications: r.email_notifications,
+                    news: r.email_news,
+                };
+                (r.id, (switches, r.locale, remembered))
+            })
+            .collect();
+        // Accounts UNA locked that are active here: the site's last admin,
+        // or its last permanent one, stays active (`last_admin_kept`), as
+        // for every other change that would leave the site without one.
+        let locking: Vec<i64> = rows
+            .iter()
+            .filter(|r| int(r, "locked") != 0)
+            .map(|r| Entity::Account.id(int(r, "id"), int(r, "added")).get())
+            .collect();
+        let locking: Vec<Id> = sqlx::query_scalar!(
+            r#"SELECT id AS "id: Id" FROM accounts WHERE id = ANY($1) AND status = 'active'"#,
+            &locking,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let staying = last_admins(admins, &locking);
         let mut remember: Vec<(i64, i64, Remembered)> = Vec::new();
         for row in &rows {
             import.report.counts(name).read += 1;
@@ -80,6 +110,11 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             }
             let added = int(row, "added");
             let id = Entity::Account.id(legacy, added);
+            if deleted_here.contains(&id.get()) {
+                import.report.note(name, "deleted_here");
+                import.remember(Entity::Account, legacy, id);
+                continue;
+            }
             let taken = sqlx::query_scalar!(
                 r#"SELECT EXISTS (SELECT 1 FROM accounts WHERE email = $1::text::citext AND id <> $2) AS "e!""#,
                 email,
@@ -105,10 +140,13 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             // What a version before languages were imported stored: UNA's
             // name of the language as it was, English for none.
             let legacy_locale = clip(una_language.map_or("en", String::as_str), 10);
-            let status = if int(row, "locked") != 0 {
-                "suspended"
-            } else {
+            let status = if int(row, "locked") == 0 {
                 "active"
+            } else if staying.contains(&id) {
+                import.report.note(name, "last_admin_kept");
+                "active"
+            } else {
+                "suspended"
             };
             // UNA's `receive_updates` and `receive_news` are the account's
             // switches for notification emails and the site's news. Unlike
@@ -193,9 +231,6 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
             .execute(&mut *tx)
             .await?;
-            if int(row, "role") & 2 != 0 {
-                grant(&mut tx, id, "admin", None).await?;
-            }
             import.remember(Entity::Account, legacy, id);
             import.report.counts(name).imported += 1;
         }
@@ -235,16 +270,28 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
             .into_iter()
             .filter(|(legacy, _)| !source.contains(legacy))
             .collect();
+        let mut tx = import.state.db().rw().begin().await?;
+        let admins = una_acl::lock_admins(&mut tx).await?;
+        // The site's last admin, or its last permanent one, isn't deleted
+        // with UNA's copy (`last_admin_kept`): it stays, and remembered, for
+        // a later run.
+        let losing: Vec<Id> = gone.iter().map(|g| g.1).collect();
+        let staying = last_admins(admins, &losing);
+        let (kept, gone): (Vec<_>, Vec<_>) = gone.into_iter().partition(|g| staying.contains(&g.1));
+        for _ in &kept {
+            import.report.note(name, "last_admin_kept");
+        }
         let ids: Vec<i64> = gone.iter().map(|g| g.1.get()).collect();
         sqlx::query!(
             "UPDATE accounts SET status = 'deleted', updated_at = now() WHERE id = ANY($1)",
             &ids
         )
-        .execute(import.state.db().rw())
+        .execute(&mut *tx)
         .await?;
         import.report.counts(name).removed += gone.len() as u64;
         let legacy: Vec<i64> = gone.iter().map(|g| g.0).collect();
-        import.forget(Entity::Account, &legacy).await?;
+        import.forget_in(&mut tx, Entity::Account, &legacy).await?;
+        tx.commit().await?;
     }
     Ok(())
 }
@@ -303,24 +350,6 @@ struct RememberedPrivacy {
     contactable_by: Option<FieldAudience>,
 }
 
-async fn grant(
-    conn: &mut sqlx::PgConnection,
-    account: Id,
-    role: &str,
-    expires: Option<chrono::DateTime<chrono::Utc>>,
-) -> anyhow::Result<()> {
-    sqlx::query!(
-        "INSERT INTO account_roles (account_id, role, expires_at) VALUES ($1, $2, $3)
-         ON CONFLICT (account_id, role) DO UPDATE SET expires_at = EXCLUDED.expires_at",
-        account.get(),
-        role,
-        expires,
-    )
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
 /// Person, organization and group profiles, with groups' settings.
 pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
     let name = Entity::Profile.name();
@@ -356,6 +385,31 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
             .event_profiles
             .insert(int(&row, "id"), int(&row, "content_id"));
     }
+    // Every profile's membership level, read once for the run: level 6 is
+    // "Suspended", that profile's, not its account's; the rest are roles
+    // (`roles`).
+    import.profile_levels = current_levels(import)
+        .await
+        .context("reading UNA's membership levels")?;
+    let accounts: Vec<i64> = import
+        .legacy_ids(Entity::Account)
+        .into_iter()
+        .map(|(_, id)| id.get())
+        .collect();
+    let deleted_here: HashSet<Id> = sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM accounts WHERE id = ANY($1) AND status = 'deleted'"#,
+        &accounts,
+    )
+    .fetch_all(import.state.db().rw())
+    .await?
+    .into_iter()
+    .collect();
+    let suspended: HashSet<i64> = import
+        .profile_levels
+        .iter()
+        .filter(|(_, l)| l.level == 6)
+        .map(|(profile, _)| *profile)
+        .collect();
     for row in sqlx::query(
         "SELECT p.id, d.allow_view_to FROM sys_profiles p JOIN bx_groups_data d ON d.id = p.content_id
          WHERE p.type = 'bx_groups'",
@@ -457,6 +511,12 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
                     import.report.skip(name, "no_account");
                     continue;
                 };
+                // The profiles of an account deleted here stay as its
+                // deletion left them.
+                if deleted_here.contains(&account) {
+                    import.report.note(name, "deleted_here");
+                    continue;
+                }
                 let added = int(row, "added");
                 let id = Entity::Profile.id(legacy, added);
                 // Who may see a person or an organization, and who may
@@ -532,6 +592,7 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
                     .get(&(module.to_owned(), int(row, "una_content_id")))
                     .and_then(|uri| map::handle(uri));
                 let status = match text(row, "una_status").as_str() {
+                    _ if suspended.contains(&legacy) => "suspended",
                     "pending" => "pending",
                     "suspended" => "suspended",
                     _ => "active",
@@ -641,40 +702,757 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Membership levels become account roles. UNA gave levels to profiles;
-/// una-rs gives roles to accounts, so an account gets every role any of
-/// its profiles had.
+/// A profile's membership level in UNA now, as UNA computes it
+/// (`BxDolAcl::getMemberMembershipInfo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Level {
+    pub(crate) level: i64,
+    /// When it ends, as a Unix time: the end of the last of the rows of
+    /// the same level that follow on from each other. `None`: never.
+    pub(crate) until: Option<i64>,
+}
+
+/// One row of `sys_acl_levels_members` that hasn't ended.
+#[derive(Debug, Clone, Copy)]
+struct LevelRow {
+    level: i64,
+    starts: i64,
+    /// `None`: no end.
+    expires: Option<i64>,
+}
+
+/// The rows of a profile's levels in effect at `at`, as
+/// `BxDolAclQuery::getLevelCurrent` picks it: begun by then (a queued paid
+/// level isn't in effect yet), not ended, the latest begun.
+fn level_at(rows: &[LevelRow], at: i64) -> Option<LevelRow> {
+    rows.iter()
+        .filter(|r| r.starts <= at && r.expires.is_none_or(|end| end > at))
+        // Begun at once, the lowest level: never wider.
+        .max_by_key(|r| (r.starts, std::cmp::Reverse(r.level)))
+        .copied()
+}
+
+/// The level a profile with `rows` holds at `now`, its end followed
+/// through the rows of the same level that begin as one ends.
+fn current_level(rows: &[LevelRow], now: i64) -> Option<Level> {
+    let current = level_at(rows, now)?;
+    let mut until = current.expires;
+    // Each step moves to a later end, so the rows bound it; the cap is for
+    // a source whose rows go round.
+    for _ in 0..=rows.len() {
+        let Some(end) = until else { break };
+        match level_at(rows, end) {
+            Some(next) if next.level == current.level => until = next.expires,
+            _ => break,
+        }
+    }
+    Some(Level {
+        level: current.level,
+        until,
+    })
+}
+
+/// Whether UNA counts an account confirmed (`BxDolAccount::isConfirmed`)
+/// under its `sys_account_confirmation_type`.
+fn confirmed(kind: &str, email: bool, phone: bool) -> bool {
+    match kind {
+        "none" => true,
+        "email" => email,
+        "phone" => phone,
+        "email_and_phone" => email && phone,
+        "email_or_phone" => email || phone,
+        _ => false,
+    }
+}
+
+/// A profile's membership level in UNA now, for the import.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProfileLevel {
+    pub(crate) level: i64,
+    /// When it ends, as a Unix time; `None`: never.
+    pub(crate) until: Option<i64>,
+    /// Whether its account is confirmed as the site asks: UNA counts the
+    /// level only then. Level 6 (suspended) is applied either way, since
+    /// that is narrower.
+    pub(crate) confirmed: bool,
+}
+
+/// The rows of `sys_acl_levels_members` that haven't ended, on the
+/// profiles a person acts as (persons and organizations; not an account's
+/// `system` profile, groups, events or other contexts), active ones. Times
+/// are seconds since 1970-01-01 in the source's time zone, from
+/// `TIMESTAMPDIFF`: `UNIX_TIMESTAMP` of a date after 2038 is NULL on
+/// MariaDB before 11.5 and 0 on MySQL 5.7, which would end a level that
+/// runs to 2099. `zone_offset` turns them into Unix times. An older UNA has no
+/// phone confirmation: its column is read only when the site asks for one
+/// ([`LEVELS_WITH_PHONE`]).
+const LEVELS: &str = "SELECT m.IDMember, m.IDLevel,
+            COALESCE(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', m.DateStarts), 0) AS starts,
+            m.DateExpires IS NULL AS forever,
+            COALESCE(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', m.DateExpires), 0) AS expires,
+            a.email_confirmed, 0 AS phone_confirmed,
+            TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', NOW()) AS now,
+            UNIX_TIMESTAMP() - TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', NOW()) AS zone_offset
+     FROM sys_acl_levels_members m
+     JOIN sys_profiles p ON p.id = m.IDMember AND p.status = 'active'
+                        AND p.type IN ('bx_persons', 'bx_organizations')
+     JOIN sys_accounts a ON a.id = p.account_id
+     WHERE m.DateExpires IS NULL OR m.DateExpires > NOW()";
+
+/// [`LEVELS`] with the accounts' phone confirmation.
+const LEVELS_WITH_PHONE: &str = "SELECT m.IDMember, m.IDLevel,
+            COALESCE(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', m.DateStarts), 0) AS starts,
+            m.DateExpires IS NULL AS forever,
+            COALESCE(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', m.DateExpires), 0) AS expires,
+            a.email_confirmed, a.phone_confirmed,
+            TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', NOW()) AS now,
+            UNIX_TIMESTAMP() - TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', NOW()) AS zone_offset
+     FROM sys_acl_levels_members m
+     JOIN sys_profiles p ON p.id = m.IDMember AND p.status = 'active'
+                        AND p.type IN ('bx_persons', 'bx_organizations')
+     JOIN sys_accounts a ON a.id = p.account_id
+     WHERE m.DateExpires IS NULL OR m.DateExpires > NOW()";
+
+/// Every profile's membership level in UNA now, by profile id. As UNA
+/// counts it: on an active person or organization; a row that hasn't
+/// begun or has ended (an end of zero has: UNA compares it with now) isn't
+/// in effect, and an end runs on through the rows of the same level that
+/// follow it. Whether its account is confirmed as the site's
+/// `sys_account_confirmation_type` says is kept beside it.
+pub(crate) async fn current_levels(
+    import: &Import<'_>,
+) -> anyhow::Result<HashMap<i64, ProfileLevel>> {
+    let kind =
+        sqlx::query("SELECT value FROM sys_options WHERE name = 'sys_account_confirmation_type'")
+            .fetch_optional(&import.source)
+            .await?
+            // UNA's default.
+            .map_or_else(|| "email".to_owned(), |r| text(&r, "value"));
+    let sql = if kind.contains("phone") {
+        LEVELS_WITH_PHONE
+    } else {
+        LEVELS
+    };
+    let mut rows: HashMap<i64, (bool, Vec<LevelRow>)> = HashMap::new();
+    let (mut now, mut offset) = (0, 0);
+    for row in sqlx::query(sql).fetch_all(&import.source).await? {
+        (now, offset) = (int(&row, "now"), int(&row, "zone_offset"));
+        let confirmed = confirmed(
+            &kind,
+            int(&row, "email_confirmed") != 0,
+            int(&row, "phone_confirmed") != 0,
+        );
+        let entry = rows
+            .entry(int(&row, "IDMember"))
+            .or_insert_with(|| (confirmed, Vec::new()));
+        entry.1.push(LevelRow {
+            level: int(&row, "IDLevel"),
+            starts: int(&row, "starts"),
+            expires: (int(&row, "forever") == 0).then(|| int(&row, "expires")),
+        });
+    }
+    Ok(rows
+        .into_iter()
+        .filter_map(|(profile, (confirmed, rows))| {
+            let level = current_level(&rows, now)?;
+            Some((
+                profile,
+                ProfileLevel {
+                    level: level.level,
+                    until: level.until.map(|t| t + offset),
+                    confirmed,
+                },
+            ))
+        })
+        .collect())
+}
+
+/// Of the accounts in `losing`, which are about to go (to be suspended or
+/// deleted), those that must stay: the site's last admin, or its last
+/// permanent one ([`una_acl::last_admin`]), as for an account deleted here.
+/// `admins` are those the transaction locked first
+/// ([`una_acl::lock_admins`]).
+fn last_admins(admins: Vec<una_acl::AdminHolder>, losing: &[Id]) -> HashSet<Id> {
+    staying(admins, losing, una_acl::last_admin)
+}
+
+/// Of the accounts in `losing`, taken one after another, those `last` says
+/// must stay among what is left of `admins`.
+fn staying(
+    mut admins: Vec<una_acl::AdminHolder>,
+    losing: &[Id],
+    last: fn(&[una_acl::AdminHolder], Id) -> bool,
+) -> HashSet<Id> {
+    let mut kept = HashSet::new();
+    for account in losing {
+        if last(&admins, *account) {
+            kept.insert(*account);
+        } else {
+            admins.retain(|a| a.account != *account);
+        }
+    }
+    kept
+}
+
+/// What the importer remembers of an account's roles
+/// (`import_ids.written` of `account_role`, keyed by UNA's account id).
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct GrantedRoles {
+    /// The roles it granted, each with the `granted_at` of the row it
+    /// inserted: the row is the importer's while that is unchanged, and
+    /// anyone giving the role again here (an admin, `una admin`) takes it
+    /// out of the importer's hands.
+    #[serde(default)]
+    roles: BTreeMap<String, chrono::DateTime<chrono::Utc>>,
+    /// Roles UNA gives that someone took away here: not given again while
+    /// UNA goes on giving them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    removed: BTreeSet<String>,
+}
+
+/// The later of two ends of a role, no end beating any date.
+fn later(
+    a: Option<chrono::DateTime<chrono::Utc>>,
+    b: Option<chrono::DateTime<chrono::Utc>>,
+) -> Option<chrono::DateTime<chrono::Utc>> {
+    a.zip(b).map(|(a, b)| a.max(b))
+}
+
+type Time = chrono::DateTime<chrono::Utc>;
+
+/// An account's role row as it is here.
+#[derive(Debug, Clone, Copy)]
+struct RoleRow {
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    granted_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// An account's roles from UNA, never wider than UNA's access: Studio's
+/// Master (an operator, `sys_accounts.role & 2`, whose Studio roles in
+/// `sys_std_roles_members` hold the bit of role 1, Master) is `admin`; an operator
+/// without Master gets no role here (`operator_without_master`), until
+/// una-rs has Studio roles; a UNA too old to have Studio roles gave every
+/// operator all of Studio, so there each one is `admin`
+/// (`operator_without_studio_roles`). Membership levels belong to profiles
+/// in UNA and roles to accounts here, so an account gets every role any of
+/// its profiles has now ([`current_levels`]), ending at the latest of their
+/// ends: level 7 and 8 (moderators and administrators, who have no Studio)
+/// are `moderator`, 9 `premium`; a role that comes from a profile other
+/// than the account's first person is counted (`role_from_other_profile`).
+/// Level 6 suspends its profile (`profiles`), not the account.
+///
+/// The importer writes only rows it inserted itself, and remembers each
+/// with its `granted_at`: one that was there before (given here, or by an
+/// earlier version) isn't claimed, and one given again here since is no
+/// longer its. A row of its own follows UNA's end; a run with `--full`
+/// removes it when UNA no longer gives it, other runs only add. A role
+/// someone removed here isn't given again while UNA gives it
+/// (`role_removed_in_una_rs`). The site's last permanent admin keeps the
+/// role (`last_admin_kept`). Counted besides: `admin` rows UNA doesn't
+/// give, left by an earlier version or given here without an account
+/// (`admin_wider_than_una`), and a site left with no permanent admin
+/// (`no_permanent_admin`).
 pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let rows = sqlx::query(
-        "SELECT IDMember, IDLevel, UNIX_TIMESTAMP(DateExpires) AS expires FROM sys_acl_levels_members
-         WHERE DateExpires IS NULL OR DateExpires > NOW() OR UNIX_TIMESTAMP(DateExpires) = 0",
+    let name = "account_role";
+    // What UNA gives each of its accounts: each role with its end.
+    let mut given: BTreeMap<i64, BTreeMap<&'static str, Option<chrono::DateTime<chrono::Utc>>>> =
+        BTreeMap::new();
+    let mut give = |account: i64, role: &'static str, until| {
+        given
+            .entry(account)
+            .or_default()
+            .entry(role)
+            .and_modify(|end| *end = later(*end, until))
+            .or_insert(until);
+    };
+    let operators: Vec<i64> = sqlx::query("SELECT id FROM sys_accounts WHERE role & 2 <> 0")
+        .fetch_all(&import.source)
+        .await?
+        .iter()
+        .map(|r| int(r, "id"))
+        .collect();
+    let studio: Option<HashMap<i64, i64>> =
+        if crate::media::table_exists(import, "sys_std_roles_members").await? {
+            Some(
+                sqlx::query("SELECT account_id, role FROM sys_std_roles_members")
+                    .fetch_all(&import.source)
+                    .await?
+                    .iter()
+                    .map(|r| (int(r, "account_id"), int(r, "role")))
+                    .collect(),
+            )
+        } else {
+            None
+        };
+    // Studio roles are a mask of their ids, `1 << (id - 1)`. Master is id 1,
+    // as UNA has it (`BX_DOL_STUDIO_ROLE_MASTER`), whatever a role is
+    // named.
+    let master_bit = 1_i64;
+    for operator in operators {
+        if import.id(Entity::Account, operator).is_none() {
+            continue;
+        }
+        match &studio {
+            None => {
+                import.report.note(name, "operator_without_studio_roles");
+                give(operator, roles::ADMIN, None);
+            }
+            Some(members) => {
+                if members
+                    .get(&operator)
+                    .is_some_and(|bits| bits & master_bit != 0)
+                {
+                    give(operator, roles::ADMIN, None);
+                } else {
+                    import.report.note(name, "operator_without_master");
+                }
+            }
+        }
+    }
+    // Each account's first person profile, which A4 gives its roles to.
+    let first_person: HashMap<i64, i64> = sqlx::query(
+        "SELECT account_id, MIN(id) AS id FROM sys_profiles WHERE type = 'bx_persons' GROUP BY account_id",
     )
     .fetch_all(&import.source)
-    .await
-    .unwrap_or_default();
-    let mut tx = import.state.db().rw().begin().await?;
-    for row in &rows {
-        let level = int(row, "IDLevel");
-        let Some(account) = import
-            .profile_accounts
-            .get(&int(row, "IDMember"))
-            .and_then(|a| import.id(Entity::Account, *a))
-        else {
+    .await?
+    .iter()
+    .map(|r| (int(r, "account_id"), int(r, "id")))
+    .collect();
+    let mut elsewhere: BTreeSet<i64> = BTreeSet::new();
+    let mut levels: Vec<(i64, ProfileLevel)> = import
+        .profile_levels
+        .iter()
+        .map(|(p, l)| (*p, *l))
+        .collect();
+    levels.sort_unstable_by_key(|l| l.0);
+    for (profile, level) in levels {
+        let Some(account) = import.profile_accounts.get(&profile).copied() else {
             continue;
         };
-        if level == 6 {
-            sqlx::query!(
-                "UPDATE accounts SET status = 'suspended' WHERE id = $1",
-                account.get()
-            )
-            .execute(&mut *tx)
-            .await?;
-        } else if let Some(role) = map::level_role(level) {
-            grant(&mut tx, account, role, time(int(row, "expires"))).await?;
+        // UNA counts a level only on a confirmed account.
+        if !level.confirmed {
+            continue;
         }
+        if let Some(role) = map::level_role(level.level) {
+            give(account, role, level.until.and_then(time));
+            if first_person.get(&account) != Some(&profile) {
+                elsewhere.insert(account);
+            }
+        }
+    }
+    drop(give);
+    for _ in &elsewhere {
+        import.report.note(name, "role_from_other_profile");
+    }
+
+    // What earlier runs granted.
+    // A record that can't be read stops the run: taken as empty, it would
+    // disown every row the importer gave that account.
+    let mut granted: HashMap<i64, (Id, GrantedRoles)> = HashMap::new();
+    for r in sqlx::query!(
+        "SELECT legacy_id, id, written FROM import_ids WHERE entity = $1",
+        name
+    )
+    .fetch_all(import.state.db().rw())
+    .await?
+    {
+        let written = match r.written {
+            Some(w) => serde_json::from_value(w).with_context(|| {
+                format!(
+                    "reading what the importer granted UNA's account {}",
+                    r.legacy_id
+                )
+            })?,
+            None => GrantedRoles::default(),
+        };
+        granted.insert(r.legacy_id, (Id::from_raw(r.id), written));
+    }
+    // Every account to look at: those UNA gives a role and those the
+    // importer gave one.
+    let mut accounts: BTreeMap<i64, Id> = given
+        .keys()
+        .filter_map(|legacy| Some((*legacy, import.id(Entity::Account, *legacy)?)))
+        .collect();
+    for (legacy, (id, _)) in &granted {
+        accounts.entry(*legacy).or_insert(*id);
+    }
+
+    let mut tx = import.state.db().rw().begin().await?;
+    // The admins first, once, in the order every change of them takes
+    // them, so this can't deadlock with one; what the step decides about
+    // them later reads these.
+    let mut holders = una_acl::lock_admins(&mut tx).await?;
+    let ids: Vec<i64> = accounts.values().map(|id| id.get()).collect();
+    let mut rows: HashMap<(i64, String), RoleRow> = HashMap::new();
+    for chunk in ids.chunks(5_000) {
+        for r in sqlx::query!(
+            "SELECT account_id, role, expires_at, granted_at FROM account_roles WHERE account_id = ANY($1)",
+            chunk,
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        {
+            let row = RoleRow {
+                expires_at: r.expires_at,
+                granted_at: r.granted_at,
+            };
+            rows.insert((r.account_id, r.role), row);
+        }
+    }
+
+    let no_roles = BTreeMap::new();
+    // What to write, and what is the importer's after.
+    let mut now: BTreeMap<i64, (Id, GrantedRoles)> = BTreeMap::new();
+    // (UNA's account, the account, the role, its end).
+    let mut inserts: Vec<(i64, i64, &'static str, Option<Time>)> = Vec::new();
+    // (the account, the role, its end, the `granted_at` that makes it the
+    // importer's).
+    let mut updates: Vec<(Id, String, Option<Time>, Time)> = Vec::new();
+    // (UNA's account, the account, the role, its `granted_at`).
+    let mut deletes: Vec<(i64, Id, String, Time)> = Vec::new();
+    for (legacy, account) in &accounts {
+        let before = granted.remove(legacy).map(|g| g.1).unwrap_or_default();
+        let gives = given.get(legacy).unwrap_or(&no_roles);
+        let mine = &mut now
+            .entry(*legacy)
+            .or_insert_with(|| (*account, GrantedRoles::default()))
+            .1;
+        for (role, until) in gives {
+            import.report.counts(name).read += 1;
+            let key = (account.get(), (*role).to_owned());
+            match (before.roles.get(*role), rows.get(&key)) {
+                // The importer's: it follows UNA's end.
+                (Some(at), Some(row)) if row.granted_at == *at => {
+                    if row.expires_at != *until {
+                        updates.push((*account, (*role).to_owned(), *until, *at));
+                    }
+                    mine.roles.insert((*role).to_owned(), *at);
+                }
+                // Given again here since: no longer the importer's.
+                (Some(_), Some(_)) | (None, Some(_)) => {}
+                // Taken away here, now or on an earlier run.
+                (Some(_), None) => {
+                    import.report.note(name, "role_removed_in_una_rs");
+                    mine.removed.insert((*role).to_owned());
+                }
+                (None, None) if before.removed.contains(*role) => {
+                    import.report.note(name, "role_removed_in_una_rs");
+                    mine.removed.insert((*role).to_owned());
+                }
+                (None, None) => inserts.push((*legacy, account.get(), role, *until)),
+            }
+        }
+        for (role, at) in &before.roles {
+            if gives.contains_key(role.as_str()) {
+                continue;
+            }
+            let key = (account.get(), role.clone());
+            // Gone already, or given again here: nothing of the
+            // importer's is left.
+            if rows.get(&key).is_none_or(|row| row.granted_at != *at) {
+                continue;
+            }
+            if import.full {
+                deletes.push((*legacy, *account, role.clone(), *at));
+            } else {
+                // Only a full run takes away: remembered until one does.
+                mine.roles.insert(role.clone(), *at);
+            }
+        }
+    }
+
+    let mut given_admin: Vec<i64> = Vec::new();
+    for chunk in inserts.chunks(BATCH as usize) {
+        let accounts: Vec<i64> = chunk.iter().map(|i| i.1).collect();
+        let roles: Vec<String> = chunk.iter().map(|i| i.2.to_owned()).collect();
+        let ends: Vec<Option<chrono::DateTime<chrono::Utc>>> = chunk.iter().map(|i| i.3).collect();
+        let legacy: HashMap<i64, i64> = chunk.iter().map(|i| (i.1, i.0)).collect();
+        // One that turned up since it was read isn't the importer's.
+        for r in sqlx::query!(
+            "INSERT INTO account_roles (account_id, role, expires_at)
+             SELECT * FROM UNNEST($1::bigint[], $2::text[], $3::timestamptz[])
+             ON CONFLICT (account_id, role) DO NOTHING
+             RETURNING account_id, role, granted_at, expires_at",
+            &accounts,
+            &roles,
+            &ends as &[Option<chrono::DateTime<chrono::Utc>>],
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        {
+            import.report.counts(name).imported += 1;
+            if r.role == roles::ADMIN && r.expires_at.is_none() {
+                given_admin.push(r.account_id);
+            }
+            if let Some(entry) = legacy.get(&r.account_id).and_then(|l| now.get_mut(l)) {
+                entry.1.roles.insert(r.role, r.granted_at);
+            }
+        }
+    }
+    // Permanent admins the run gave, on active accounts: the site has
+    // them too when it decides whose admin role may go.
+    let active = sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM accounts WHERE id = ANY($1) AND status = 'active'"#,
+        &given_admin,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    holders.extend(active.into_iter().map(|account| una_acl::AdminHolder {
+        account,
+        permanent: true,
+    }));
+    for chunk in updates.chunks(BATCH as usize) {
+        let accounts: Vec<i64> = chunk.iter().map(|u| u.0.get()).collect();
+        let roles: Vec<String> = chunk.iter().map(|u| u.1.clone()).collect();
+        let ends: Vec<Option<chrono::DateTime<chrono::Utc>>> = chunk.iter().map(|u| u.2).collect();
+        let at: Vec<chrono::DateTime<chrono::Utc>> = chunk.iter().map(|u| u.3).collect();
+        // A new end is a new term: the holder is reminded again before it.
+        let done = sqlx::query!(
+            "UPDATE account_roles r SET expires_at = u.ends, reminded_at = NULL
+             FROM UNNEST($1::bigint[], $2::text[], $3::timestamptz[], $4::timestamptz[]) AS u (account, role, ends, granted)
+             WHERE r.account_id = u.account AND r.role = u.role AND r.granted_at = u.granted",
+            &accounts,
+            &roles,
+            &ends as &[Option<chrono::DateTime<chrono::Utc>>],
+            &at,
+        )
+        .execute(&mut *tx)
+        .await?;
+        import.report.counts(name).imported += done.rows_affected();
+    }
+    // After the roles the run gave, which may give the site another
+    // admin: its last permanent one keeps the role.
+    let losing: Vec<Id> = deletes
+        .iter()
+        .filter(|d| d.2 == roles::ADMIN)
+        .map(|d| d.1)
+        .collect();
+    let staying = staying(holders, &losing, una_acl::last_permanent_admin);
+    let mut removing: Vec<&(i64, Id, String, chrono::DateTime<chrono::Utc>)> = Vec::new();
+    for delete in &deletes {
+        if delete.2 == roles::ADMIN && staying.contains(&delete.1) {
+            import.report.note(name, "last_admin_kept");
+            if let Some(entry) = now.get_mut(&delete.0) {
+                entry.1.roles.insert(delete.2.clone(), delete.3);
+            }
+        } else {
+            removing.push(delete);
+        }
+    }
+    for chunk in removing.chunks(BATCH as usize) {
+        let accounts: Vec<i64> = chunk.iter().map(|d| d.1.get()).collect();
+        let roles: Vec<String> = chunk.iter().map(|d| d.2.clone()).collect();
+        let at: Vec<chrono::DateTime<chrono::Utc>> = chunk.iter().map(|d| d.3).collect();
+        let done = sqlx::query!(
+            "DELETE FROM account_roles r
+             USING UNNEST($1::bigint[], $2::text[], $3::timestamptz[]) AS u (account, role, granted)
+             WHERE r.account_id = u.account AND r.role = u.role AND r.granted_at = u.granted",
+            &accounts,
+            &roles,
+            &at,
+        )
+        .execute(&mut *tx)
+        .await?;
+        import.report.counts(name).removed += done.rows_affected();
+    }
+
+    let (kept, dropped): (Vec<_>, Vec<_>) = now
+        .into_iter()
+        .partition(|(_, (_, g))| !g.roles.is_empty() || !g.removed.is_empty());
+    for chunk in kept.chunks(BATCH as usize) {
+        let legacy: Vec<i64> = chunk.iter().map(|k| k.0).collect();
+        let ids: Vec<i64> = chunk.iter().map(|k| k.1.0.get()).collect();
+        let written: Vec<String> = chunk
+            .iter()
+            .map(|k| serde_json::to_string(&k.1.1))
+            .collect::<Result<_, _>>()?;
+        sqlx::query!(
+            "INSERT INTO import_ids (entity, legacy_id, id, written)
+             SELECT $1, u.legacy, u.id, u.written::jsonb
+             FROM UNNEST($2::bigint[], $3::bigint[], $4::text[]) AS u (legacy, id, written)
+             ON CONFLICT (entity, legacy_id) DO UPDATE SET id = EXCLUDED.id, written = EXCLUDED.written
+                 WHERE (import_ids.id, import_ids.written) IS DISTINCT FROM (EXCLUDED.id, EXCLUDED.written)",
+            name,
+            &legacy,
+            &ids,
+            &written,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    let dropped: Vec<i64> = dropped.iter().map(|d| d.0).collect();
+    sqlx::query!(
+        "DELETE FROM import_ids WHERE entity = $1 AND legacy_id = ANY($2)",
+        name,
+        &dropped,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    // `admin` held by imported accounts that UNA doesn't make Master, not
+    // the importer's and given by no account here: an earlier version's,
+    // or `una admin`'s.
+    let ours: HashSet<i64> = kept
+        .iter()
+        .filter(|k| k.1.1.roles.contains_key(roles::ADMIN))
+        .map(|k| k.1.0.get())
+        .collect();
+    let masters: HashSet<i64> = given
+        .iter()
+        .filter(|(_, roles)| roles.contains_key(roles::ADMIN))
+        .filter_map(|(legacy, _)| import.id(Entity::Account, *legacy))
+        .map(Id::get)
+        .collect();
+    let admins = sqlx::query_scalar!(
+        "SELECT r.account_id FROM account_roles r JOIN import_ids i ON i.entity = 'account' AND i.id = r.account_id
+         WHERE r.role = $1 AND r.granted_by IS NULL",
+        roles::ADMIN,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for account in admins {
+        if !ours.contains(&account) && !masters.contains(&account) {
+            import.report.note(name, "admin_wider_than_una");
+        }
+    }
+    // A report, not a decision: a plain read.
+    let any_permanent = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM account_roles r JOIN accounts a ON a.id = r.account_id
+                          WHERE r.role = $1 AND r.expires_at IS NULL AND a.status = 'active') AS "any!""#,
+        roles::ADMIN,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !any_permanent {
+        import.report.note(name, "no_permanent_admin");
     }
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::{Level, LevelRow, confirmed, current_level};
+
+    const DAY: i64 = 86_400;
+
+    fn row(level: i64, starts: i64, expires: Option<i64>) -> LevelRow {
+        LevelRow {
+            level,
+            starts,
+            expires,
+        }
+    }
+
+    /// As UNA's `getLevelCurrent` and `getMemberMembershipInfo`: the
+    /// latest begun of the rows in effect, its end run on through rows of
+    /// the same level that follow it, a queued one not in effect yet.
+    #[test]
+    fn a_level_is_what_una_has_in_effect() {
+        let now = 100 * DAY;
+        // Queued: not yet.
+        assert_eq!(current_level(&[row(9, now + DAY, None)], now), None);
+        // Back to back: premium until the second ends; then a moderator
+        // level that starts as it ends doesn't run it on.
+        let rows = [
+            row(9, now - DAY, Some(now + DAY)),
+            row(9, now + DAY, Some(now + 3 * DAY)),
+            row(7, now + 3 * DAY, None),
+        ];
+        assert_eq!(
+            current_level(&rows, now),
+            Some(Level {
+                level: 9,
+                until: Some(now + 3 * DAY)
+            })
+        );
+        // A gap ends it.
+        let rows = [
+            row(9, now - DAY, Some(now + DAY)),
+            row(9, now + 2 * DAY, None),
+        ];
+        assert_eq!(
+            current_level(&rows, now),
+            Some(Level {
+                level: 9,
+                until: Some(now + DAY)
+            })
+        );
+        // Followed by one with no end: no end.
+        let rows = [row(9, now - DAY, Some(now + DAY)), row(9, now + DAY, None)];
+        assert_eq!(
+            current_level(&rows, now),
+            Some(Level {
+                level: 9,
+                until: None
+            })
+        );
+        // Two in effect: the latest begun.
+        let rows = [row(7, now - 2 * DAY, None), row(9, now - DAY, None)];
+        assert_eq!(
+            current_level(&rows, now),
+            Some(Level {
+                level: 9,
+                until: None
+            })
+        );
+    }
+
+    /// Begun at once: the lower level, never the wider one.
+    #[test]
+    fn a_tie_takes_the_lower_level() {
+        let now = 100 * DAY;
+        let rows = [row(9, now - DAY, None), row(7, now - DAY, None)];
+        assert_eq!(
+            current_level(&rows, now),
+            Some(Level {
+                level: 7,
+                until: None
+            })
+        );
+    }
+
+    /// The level queries never take `UNIX_TIMESTAMP` of a date column:
+    /// after 2038 it is NULL on MariaDB before 11.5 and 0 on MySQL 5.7, and
+    /// a premium level running to 2099 would read as ended. (The fixture's
+    /// MariaDB is newer, so a row can't show it.) They read only the
+    /// profiles a person acts as.
+    #[test]
+    fn level_times_go_past_2038() {
+        for sql in [super::LEVELS, super::LEVELS_WITH_PHONE] {
+            let squashed: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            for column in ["DateStarts", "DateExpires"] {
+                assert!(
+                    !squashed.contains(&format!("UNIX_TIMESTAMP(m.{column})")),
+                    "{squashed}"
+                );
+                assert!(
+                    squashed.contains(&format!(
+                        "TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', m.{column})"
+                    )),
+                    "{squashed}"
+                );
+            }
+            assert!(
+                squashed.contains("p.type IN ('bx_persons', 'bx_organizations')"),
+                "{squashed}"
+            );
+        }
+    }
+
+    #[test]
+    fn confirmation_follows_the_sites_option() {
+        assert!(confirmed("none", false, false));
+        assert!(confirmed("email", true, false) && !confirmed("email", false, true));
+        assert!(confirmed("phone", false, true) && !confirmed("phone", true, false));
+        assert!(
+            !confirmed("email_and_phone", true, false) && confirmed("email_and_phone", true, true)
+        );
+        assert!(
+            confirmed("email_or_phone", false, true) && !confirmed("email_or_phone", false, false)
+        );
+        assert!(!confirmed("something else", true, true));
+    }
 }
 
 /// Follows, friendships and requests (see `marks::graph`), and then each

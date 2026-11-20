@@ -263,6 +263,34 @@ pub async fn audit_in(
     Ok(())
 }
 
+/// Records a change made on the command line (`una admin`), which no
+/// account makes, in the caller's transaction: `account_id` is empty and
+/// `details` say `"by": "cli"`. `ids` are the command's own (a tool
+/// kernel's), as no request is behind it.
+pub async fn audit_cli_in(
+    conn: &mut sqlx::PgConnection,
+    ids: &una_core::IdGenerator,
+    action: &str,
+    target: &str,
+    mut details: Value,
+) -> Result<()> {
+    if let Value::Object(fields) = &mut details {
+        fields.insert("by".to_owned(), json!("cli"));
+    } else {
+        details = json!({ "by": "cli", "details": details });
+    }
+    sqlx::query!(
+        "INSERT INTO admin_audit (id, account_id, action, target, details) VALUES ($1, NULL, $2, $3, $4)",
+        ids.next_id()?.get(),
+        action,
+        target,
+        details,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub const NEEDS_ADMIN: &str = "`permission_denied` or `two_factor_required`.";
 
 /// Every settings group, with the JSON Schema of its value.

@@ -551,18 +551,22 @@ pub fn moderation(status_admin: &str) -> Moderation {
     }
 }
 
-/// una-rs roles for a UNA membership level.
+/// una-rs roles for a UNA membership level. Level 8, UNA's
+/// "Administrator", is staff among members and opens no Studio (operators
+/// do, `people::roles`): `moderator` here, as 7 is.
 pub fn level_role(level: i64) -> Option<&'static str> {
     match level {
-        7 => Some("moderator"),
-        8 => Some("admin"),
+        7 | 8 => Some("moderator"),
         9 => Some("premium"),
         _ => None,
     }
 }
 
 /// Roles allowed by a `visible_for_levels` bitmask (bit `level - 1`);
-/// `None` when every level is allowed.
+/// `None` when every level is allowed. Level 8 stays `admin`: its members
+/// are moderators here (`level_role`), so this is narrower than UNA, never
+/// wider. For the same reason moderators are let in for level 7 only when
+/// level 8 is let in too.
 pub fn levels_to_roles(mask: i64) -> Option<Vec<String>> {
     if mask == 2_147_483_647 || mask < 0 {
         return None;
@@ -583,7 +587,7 @@ pub fn levels_to_roles(mask: i64) -> Option<Vec<String>> {
             4 => add("unconfirmed"),
             5 => add("pending"),
             6 => add("suspended"),
-            7 => add("moderator"),
+            7 if mask & (1 << 7) != 0 => add("moderator"),
             8 => add("admin"),
             9 => add("premium"),
             _ => {}
@@ -596,8 +600,9 @@ pub fn levels_to_roles(mask: i64) -> Option<Vec<String>> {
 /// `levels` (the ids `sys_acl_levels` has) see, never more: `None` for
 /// everyone, and whether that is narrower than UNA's.
 ///
-/// A member in good standing here is a `member`, and moderators, admins
-/// and premium members have their role besides (`people::roles`); an
+/// A member in good standing here is a `member`, and moderators (levels 7
+/// and 8) and premium members have their role besides (`people::roles`);
+/// level 8 still lets in `admin` alone, narrower than UNA; an
 /// unconfirmed, pending or suspended one has that role alone
 /// (`una_acl::Standing::roles`), as UNA's levels 4, 5 and 6 are. So a
 /// level UNA shuts out takes the roles its members would have here out of
@@ -617,8 +622,8 @@ pub fn level_roles(mask: i64, levels: &[i64]) -> (Option<Vec<String>>, bool) {
             4 => &["unconfirmed"],
             5 => &["pending"],
             6 => &["suspended"],
-            7 => &["member", "moderator"],
-            8 => &["member", "admin"],
+            // Level 8's members are moderators here (`level_role`).
+            7 | 8 => &["member", "moderator"],
             9 => &["member", "premium"],
             _ => &["member"],
         }
@@ -645,6 +650,11 @@ pub fn level_roles(mask: i64, levels: &[i64]) -> (Option<Vec<String>>, bool) {
         for role in held(level) {
             narrowed |= roles.remove(role);
         }
+    }
+    // Level 8 lets in admins alone: its members, moderators here, are
+    // shut out unless level 7 lets them in.
+    if levels.contains(&8) && allowed(8) && !roles.contains("moderator") {
+        narrowed = true;
     }
     if roles.is_empty() {
         return (Some(vec!["admin".to_owned()]), true);
@@ -1037,6 +1047,37 @@ mod tests {
         );
         // A level of its own let in alone: no role here says it.
         assert_eq!(roles(1 << 9, &with_own), (some(&["admin"]), true));
+    }
+
+    /// UNA's level 8 opens no Studio: a moderator here, never an admin.
+    /// In a mask it keeps letting in admins alone, and a mask that shuts
+    /// it out lets no moderator in.
+    #[test]
+    fn level_8_is_a_moderator_and_masks_stay_narrow() {
+        assert_eq!(level_role(7), Some("moderator"));
+        assert_eq!(level_role(8), Some("moderator"));
+        assert_eq!(level_role(9), Some("premium"));
+        assert_eq!(level_role(6), None);
+        let some = |r: &[&str]| Some(r.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>());
+        // Level 8 alone, and 7 and 8 together.
+        assert_eq!(levels_to_roles(1 << 7), some(&["admin"]));
+        assert_eq!(
+            levels_to_roles((1 << 6) | (1 << 7)),
+            some(&["moderator", "admin"])
+        );
+        // Level 7 without 8: level 8's moderators were shut out.
+        assert_eq!(levels_to_roles(1 << 6), some(&[]));
+        let standard = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+        // Level 8 alone lets in admins, not the moderators its members are
+        // here: narrowed.
+        assert_eq!(level_roles(1 << 7, &standard), (some(&["admin"]), true));
+        assert_eq!(
+            level_roles((1 << 6) | (1 << 7), &standard),
+            (some(&["admin", "moderator"]), false)
+        );
+        let (seven, narrowed) = level_roles(1 << 6, &standard);
+        assert!(!seven.unwrap().contains(&"moderator".to_owned()));
+        assert!(narrowed);
     }
 
     #[test]

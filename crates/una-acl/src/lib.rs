@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
+use sqlx::{Postgres, Transaction};
 use una_core::{Error, Id, Result};
 use una_db::Db;
 use una_kernel::{
@@ -603,7 +604,9 @@ impl Acl {
     }
 }
 
-/// Grants or renews a role for an account.
+/// Grants or renews a role for an account. An end date for the site's last
+/// permanent admin is refused (`409 last_admin`, see
+/// [`keep_a_permanent_admin`]).
 pub async fn assign_role(
     db: &Db,
     account_id: Id,
@@ -611,8 +614,23 @@ pub async fn assign_role(
     expires_in: Option<Duration>,
     by: Option<Id>,
 ) -> Result<()> {
+    let mut tx = db.rw().begin().await?;
+    assign_role_in(&mut tx, account_id, role, expires_in, by).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// [`assign_role`] in the caller's transaction, so that what else the
+/// change writes (its audit row) commits with it or not at all.
+pub async fn assign_role_in(
+    tx: &mut Transaction<'_, Postgres>,
+    account_id: Id,
+    role: &str,
+    expires_in: Option<Duration>,
+    by: Option<Id>,
+) -> Result<()> {
     let active = sqlx::query_scalar!("SELECT active FROM roles WHERE key = $1", role)
-        .fetch_optional(db.rw())
+        .fetch_optional(&mut **tx)
         .await?
         .ok_or(Error::not_found("role"))?;
     if !active {
@@ -622,8 +640,12 @@ pub async fn assign_role(
             "This role is turned off.",
         ));
     }
+    if role == roles::ADMIN && expires_in.is_some() {
+        keep_a_permanent_admin(tx, account_id).await?;
+    }
     let expires = expires_in.map(|d| d.as_secs_f64());
     // A new end date is a new term: the holder is reminded again before it.
+    // A new `granted_at` also says the row is no longer the importer's.
     sqlx::query!(
         "INSERT INTO account_roles (account_id, role, expires_at, granted_by)
          VALUES ($1, $2, now() + make_interval(secs => $3), $4)
@@ -635,8 +657,99 @@ pub async fn assign_role(
         expires,
         by.map(Id::get),
     )
-    .execute(db.rw())
+    .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// An active account holding `admin` now, locked by [`lock_admins`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdminHolder {
+    pub account: Id,
+    /// The role has no end date.
+    pub permanent: bool,
+}
+
+/// The active accounts holding `admin` now (with no end date, or one still
+/// ahead), locked with their grants until the transaction ends: the
+/// accounts `FOR NO KEY UPDATE`, the grants `FOR UPDATE`, in the order of
+/// their ids, so two changes that both take them can't deadlock. Whatever
+/// else a change of who is admin locks, it takes these first.
+///
+/// A second transaction waits here for the first, then reads the rows as
+/// the first left them: a grant it deleted or gave an end date, or an
+/// account it suspended or deleted, is no longer counted.
+pub async fn lock_admins(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<AdminHolder>> {
+    let rows = sqlx::query!(
+        r#"SELECT a.id AS "id: Id", r.expires_at IS NULL AS "permanent!"
+           FROM account_roles r JOIN accounts a ON a.id = r.account_id
+           WHERE r.role = $1 AND a.status = 'active'
+             AND (r.expires_at IS NULL OR r.expires_at > now())
+           ORDER BY a.id
+           FOR NO KEY UPDATE OF a FOR UPDATE OF r"#,
+        roles::ADMIN,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| AdminHolder {
+            account: r.id,
+            permanent: r.permanent,
+        })
+        .collect())
+}
+
+/// Whether `losing` is the only one of `admins` that is permanent: a site
+/// that has a permanent admin must keep one.
+pub fn last_permanent_admin(admins: &[AdminHolder], losing: Id) -> bool {
+    let mut permanent = admins.iter().filter(|a| a.permanent);
+    permanent.next().is_some_and(|a| a.account == losing) && permanent.next().is_none()
+}
+
+/// Refuses (`409 last_admin`) a change that would leave a site without an
+/// active account holding `admin` with no end date, when it has one now:
+/// `losing` is the account that stops being one (its admin role taken
+/// away or given an end date). A site with no permanent admin isn't held
+/// to it, and a temporary admin can always go.
+///
+/// Call it in the change's transaction, before the change: it locks the
+/// admins and their grants ([`lock_admins`]), so of two such changes at
+/// once the second sees what the first did.
+pub async fn keep_a_permanent_admin(tx: &mut Transaction<'_, Postgres>, losing: Id) -> Result<()> {
+    if last_permanent_admin(&lock_admins(tx).await?, losing) {
+        return Err(Error::conflict("last_admin"));
+    }
+    Ok(())
+}
+
+/// Whether an account that goes altogether (deleted, suspended) must stay
+/// for the site to keep an admin: it is the only one of `admins`, or the
+/// only permanent one.
+pub fn last_admin(admins: &[AdminHolder], losing: Id) -> bool {
+    let only = admins.len() == 1 && admins[0].account == losing;
+    only || last_permanent_admin(admins, losing)
+}
+
+/// [`keep_a_permanent_admin`] for an account that goes altogether
+/// (deleted): refused when it is the site's last admin of any kind, with
+/// or without an end date, or its last permanent one ([`last_admin`]). An
+/// account that holds no admin role takes no locks, so ordinary deletions
+/// don't wait behind changes of the admins.
+pub async fn keep_an_admin(tx: &mut Transaction<'_, Postgres>, losing: Id) -> Result<()> {
+    let holds = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role = $2) AS "holds!""#,
+        losing.get(),
+        roles::ADMIN,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if !holds {
+        return Ok(());
+    }
+    if last_admin(&lock_admins(tx).await?, losing) {
+        return Err(Error::conflict("last_admin"));
+    }
     Ok(())
 }
 
@@ -653,13 +766,30 @@ pub async fn prune_usage(db: &Db, longest_period_secs: u32) -> Result<u64> {
     Ok(done.rows_affected())
 }
 
+/// Takes a role away from an account. The site's last permanent admin
+/// keeps theirs (`409 last_admin`, see [`keep_a_permanent_admin`]).
 pub async fn revoke_role(db: &Db, account_id: Id, role: &str) -> Result<()> {
+    let mut tx = db.rw().begin().await?;
+    revoke_role_in(&mut tx, account_id, role).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// [`revoke_role`] in the caller's transaction.
+pub async fn revoke_role_in(
+    tx: &mut Transaction<'_, Postgres>,
+    account_id: Id,
+    role: &str,
+) -> Result<()> {
+    if role == roles::ADMIN {
+        keep_a_permanent_admin(tx, account_id).await?;
+    }
     sqlx::query!(
         "DELETE FROM account_roles WHERE account_id = $1 AND role = $2",
         account_id.get(),
         role
     )
-    .execute(db.rw())
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }

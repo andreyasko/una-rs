@@ -124,12 +124,19 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Gives an account a role, or changes when it ends. */
+        /**
+         * Gives an account a role, or changes when it ends.
+         * @description The site's last permanent admin (an active account holding `admin`
+         *     with no end date) can't be given an end date while no other one is
+         *     left.
+         */
         put: operations["grantRole"];
         post?: never;
         /**
          * Takes a role away from an account. Admins can't take their own admin
          *     role, so a site always keeps the admin who is changing it.
+         * @description Nor can anyone take the last permanent admin's (an active account
+         *     holding `admin` with no end date).
          */
         delete: operations["revokeRole"];
         options?: never;
@@ -3108,7 +3115,9 @@ export interface paths {
         put?: never;
         /**
          * Deletes the account: every session ends, its profiles are hidden and its
-         *     email is freed. The site's last administrator can't delete theirs.
+         *     email is freed. The site's last administrator can't delete theirs, nor
+         *     its last permanent one (an active account holding `admin` with no end
+         *     date) while the others' roles have end dates.
          */
         post: operations["deleteAccount"];
         delete?: never;
@@ -10991,6 +11000,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description `last_admin`: no other permanent administrator would be left. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description `role_not_assignable`, `invalid_expiry`. */
             422: {
                 headers: {
@@ -11043,6 +11062,16 @@ export interface operations {
             404: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `last_admin`: no other permanent administrator would be left. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -20634,7 +20663,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `last_admin`: no other administrator would be left. */
+            /** @description `last_admin`: no other administrator, or no other permanent one, would be left. */
             409: {
                 headers: {
                     [name: string]: unknown;

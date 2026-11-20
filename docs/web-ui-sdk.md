@@ -23,7 +23,9 @@ Router spike:
   `AbortSignal` passed to `fetch`, typeahead by typing: the server filters).
   The text is a query: closing the list without a choice puts back the chosen
   label, and while the text is that label the list holds the chosen option
-  alone.
+  alone. Emptying the text chooses nobody, and Escape then brings back the
+  label and the value together. The trigger button keeps focus in the input
+  however it is pressed.
 - `src/ui/dialog.tsx`: `Dialog` and `DialogButton`, a modal dialog opened by a
   button, with a title, a description and a close icon. It reports why it
   opened or closed in its own words (`trigger`, `escape`, `outside`, `close`,
@@ -63,7 +65,7 @@ needs `--disable-renderer-backgrounding --disable-background-timer-throttling
 --disable-backgrounding-occluded-windows`: without them headless Chrome
 sometimes stops a page's frames for over a second (a 1.5 s frame gap was
 recorded) and checks that wait for a transition fail at random. With them, the
-script passed all 84 checks in 5 consecutive runs.
+script passed all 100 checks in 5 consecutive runs.
 
 Each check asserts an expected result and can fail. Four rows only record
 what happened where nothing is expected (the radio group's Home and End, and
@@ -71,11 +73,21 @@ whether a live region exists before the list opens); the script prints them
 as `OBSERVED` and leaves them out of the count. To see that the new checks can
 fail, they were run once against the wrappers with their fixes taken out (the
 list after a choice, the silent status with no match, the mapped dialog
-reasons): those six failed and the rest passed.
+reasons): those six failed and the rest passed. The sixteen checks of the
+trigger button and of clearing the text were run against the wrapper before it
+handled them: fourteen failed, and the two for Tab after clearing passed (Tab
+already left the input empty and nobody chosen).
+
+A mouse press sent over the protocol has no pressure (`force` 0 by default),
+and UI SDK takes a press with no pressure, a 1 by 1 pointer and no click count
+for a screen reader's virtual click (`source: "virtual"` in its change
+details). The script sends presses that way where it means a screen reader's,
+and with `force: 0.5`, as a real mouse's pointerdown has, where it means a
+mouse's; the trigger is checked both ways.
 
 ## Results
 
-84 checks, 84 passed, and 4 observations. Where a check ran in both
+100 checks, 100 passed, and 4 observations. Where a check ran in both
 directions it's one row.
 
 ### Loading
@@ -114,6 +126,14 @@ directions it's one row.
 | A failed search says so in the status region, and the empty message stays empty | pass | pass | "Couldn't search." on a 500 |
 | A press outside closes the list | pass | pass | `aria-expanded=false` |
 | Tab with the list open closes it without choosing, moves on, and puts back the chosen label | pass | pass | typed "jo", Tab: input "Anna Petrova", focus on `button:Invite…` |
+| A mouse press on the trigger after a choice: focus stays in the input, the list holds the chosen option, highlighted, and the label is selected | pass | pass | focus `combobox:Person`, options `["Anna Petrova"]`, selection 0–12 of 12, no request |
+| Typing after that replaces the label | pass | pass | input "jo", options `["Joanna Smith"]` (from the options' cache: "jo" was searched before) |
+| A virtual press (a screen reader's) on the trigger after a choice: the same | pass | pass | as with the mouse; before the fix focus went to the option (`option:Anna Petrova@anna`), `aria-activedescendant` was gone and typing gave "Anna Petrovajo" |
+| Typing after that replaces the label | pass | pass | input "jo", options `["Joanna Smith"]` |
+| Emptying the text chooses nobody; Escape then brings back the label and the value together | pass | pass | page "Nobody chosen", then Escape: input "Anna Petrova", page "Chosen: Anna Petrova", focus in the input. Before the fix the input read "Anna Petrova" and the page "Nobody chosen" |
+| Emptying the text and pressing Tab leaves the input empty and nobody chosen | pass | pass | input "", page "Nobody chosen", focus on `button:Invite…` |
+| A mouse press on the trigger with nothing typed or chosen: focus stays in the input, the list prompts for a name | pass | pass | `aria-expanded=true`, empty part "Type a name or handle.", status "" |
+| A virtual press on the trigger with nothing typed or chosen: the same | pass | pass | as with the mouse; before the fix focus went to the popup's `role=presentation` element and the popup was empty, 18 px tall |
 
 ### Dialog (ltr and rtl)
 
@@ -165,13 +185,13 @@ imports statically (here only the entry).
 | Build | First load | Lazy UI chunk | Other |
 |---|---|---|---|
 | Before UI SDK (no `/ui` route) | **38,922** | – | `studio` 1,637 |
-| Combobox, dialog and radio (the committed page), imported eagerly | **105,304** (+66,382) | – | sheet chunk 13,366 |
-| Combobox alone, eager | 92,910 | – | sheet 13,767 |
+| Combobox, dialog and radio (the committed page), imported eagerly | **105,674** (+66,752) | – | sheet chunk 13,367 |
+| Combobox alone, eager | 93,281 | – | sheet 13,767 |
 | Dialog alone, eager | 74,325 | – | sheet 13,394, announcer 476 |
 | Radio alone, eager | 60,710 | – | |
 | Dialog and radio, eager | 80,422 | – | sheet 13,394, announcer 476 |
-| **Combobox, dialog and radio on a lazy route (as committed)** | **45,121** (+6,199) | **60,887** JS + 937 CSS | sheet 13,328, never loaded here; announcer 90 |
-| Combobox alone, lazy | 45,118 | 48,584 | sheet 13,712 |
+| **Combobox, dialog and radio on a lazy route (as committed)** | **45,117** (+6,195) | **61,293** JS + 937 CSS | sheet 13,328, never loaded here; announcer 90 |
+| Combobox alone, lazy | 45,120 | 49,022 | sheet 13,712 |
 | Dialog alone, lazy | 45,114 | 30,081 | sheet 13,335, announcer 476 |
 | Radio alone, lazy | 44,731 | 16,958 | |
 
@@ -179,7 +199,8 @@ The per-component rows use the minimal pages, not the committed one, so they
 are a few hundred bytes from what the same wrapper costs on a real page. The
 first version of this table came from a script that wasn't committed and was
 70 to 400 bytes lower; the wrappers have also grown since (the combobox's
-chosen-option list and quiet status, the dialog's reason map).
+chosen-option list and quiet status, then its trigger and clearing fixes,
+about 400 bytes; the dialog's reason map).
 
 **The gate.** Imported eagerly, the components take the first load to 105 KB,
 past the 50 KB gate, so they must load lazily. Lazily, the first load is
@@ -189,7 +210,7 @@ What the numbers say:
 
 - UI SDK's cost is mostly its shared core (`@ui-sdk/core`: popups,
   positioning, layers, list engine, forms), which makes up most of the lazy
-  chunk's 174 KB raw. The first component pays for it; a radio group alone is
+  chunk's 175 KB raw. The first component pays for it; a radio group alone is
   17 KB gzipped, a dialog 30 KB, a combobox 49 KB, the three together 61 KB. Each
   further component should cost little, but that wasn't measured beyond these
   three.
@@ -237,6 +258,12 @@ These are the rules for the app's `ui/` folder in stage 2.
 - **The text is a query, not a value.** Closing the list without a choice
   (Escape, Tab, a press outside) puts back the chosen label, or empties the
   input when nothing was chosen; UI SDK does this, and the wrapper keeps it.
+  Emptying the text chooses nobody. Escape then undoes that edit: UI SDK
+  selects the cleared value again and puts back its label, and the wrapper
+  remembers the last chosen option so it reports that value too (it used to
+  report nobody while the input showed the label). Tab or a press outside
+  leaves the input empty and nobody chosen, so the text and the value always
+  agree.
   Tab doesn't choose the highlighted option. Typed text is therefore lost on
   Tab, which is the intended behaviour for a picker; a field that keeps free
   text is a different wrapper (UI SDK's `autocomplete`).
@@ -248,7 +275,17 @@ These are the rules for the app's `ui/` folder in stage 2.
   Anna highlighted.
 - **One message at a time.** With no match the empty part speaks and the
   status is empty (it used to say "0 people" beside "Nobody matches"); after a
-  failed search only the status speaks.
+  failed search only the status speaks. With too little typed to search, the
+  empty part says what to type (a catalog line), so a list opened from the
+  trigger with nothing typed isn't an empty box.
+- **The trigger keeps focus in the input.** UI SDK moves focus into the list
+  when the press looks like a screen reader's, which in an editable combobox
+  leaves the input: onto an option (and typing then appends to the label), or,
+  with nothing to list, onto the popup's `role=presentation` element. The
+  wrapper cancels that open and opens the list itself, so focus stays in the
+  input with `aria-activedescendant`, as the APG combobox pattern has it. On
+  every trigger press with the chosen label (or nothing) in the input, the
+  wrapper selects the text, so typing replaces it.
 - **Motion in CSS, with reduced motion.** Every animated part has a
   `prefers-reduced-motion: reduce` rule. Layout uses logical properties
   (`inset-inline-end`, `margin-inline-start`) so `dir="rtl"` works without
@@ -265,6 +302,10 @@ These are the rules for the app's `ui/` folder in stage 2.
 
 - Screen readers: nothing was listened to. The checks read the roles, names and
   `aria-*` a screen reader reads, not what VoiceOver, NVDA or TalkBack say.
+  The "virtual press" is a protocol click shaped the way UI SDK recognises a
+  screen reader's; no screen reader pressed the trigger.
+- A real mouse: the "mouse press" is a protocol click with pressure added, not
+  a hardware mouse in a headed browser.
 - Live region timing. The status and empty parts are polite live regions
   inside the popup, so neither exists before the list opens, and the first
   message lands in a region inserted at that moment, which screen readers
@@ -276,7 +317,7 @@ These are the rules for the app's `ui/` folder in stage 2.
   right for right-to-left text (ArrowLeft didn't move it at offset 2).
 - The popup's own placement at its normal width: it is as wide as the input,
   so its alignment is checked with a narrower popup forced by the script.
-- Browsers other than desktop Chrome 157 headless: no Safari, Firefox, mobile
+- Browsers other than desktop Chrome 157 and 158 headless: no Safari, Firefox, mobile
   Safari or Android Chrome.
 - Touch, the sheet presentation and its swipe dismissal, Android's back gesture.
 - The real una-rs: the search was answered from fixtures, not by `una serve`.

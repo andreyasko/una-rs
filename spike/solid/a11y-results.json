@@ -9,7 +9,7 @@
     "scenario": "load",
     "check": "/ui loads the lazy chunk; the sheet chunk waits for a sheet",
     "pass": true,
-    "observed": "index.js, index.css, ui-demo.js, ui-demo.css"
+    "observed": "index.css, index.js, ui-demo.js, ui-demo.css"
   },
   {
     "scenario": "combobox ltr",
@@ -162,6 +162,54 @@
     "observed": "{\"expanded\":\"false\",\"value\":\"Anna Petrova\",\"page\":\"Chosen: Anna Petrova\",\"focus\":\"button:Invite…\"}"
   },
   {
+    "scenario": "combobox ltr",
+    "check": "a mouse press on the trigger after a choice: focus stays in the input, the chosen option is highlighted, the label selected",
+    "pass": true,
+    "observed": "{\"focus\":\"combobox:Person\",\"expanded\":\"true\",\"highlighted\":\"Anna Petrova\",\"options\":[\"Anna Petrova\"],\"selected\":[0,12,12],\"value\":\"Anna Petrova\",\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "typing after a mouse press on the trigger replaces the label and searches for the new text",
+    "pass": true,
+    "observed": "{\"value\":\"jo\",\"options\":[\"Joanna Smith\"],\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "a virtual press on the trigger after a choice: focus stays in the input, the chosen option is highlighted, the label selected",
+    "pass": true,
+    "observed": "{\"focus\":\"combobox:Person\",\"expanded\":\"true\",\"highlighted\":\"Anna Petrova\",\"options\":[\"Anna Petrova\"],\"selected\":[0,12,12],\"value\":\"Anna Petrova\",\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "typing after a virtual press on the trigger replaces the label and searches for the new text",
+    "pass": true,
+    "observed": "{\"value\":\"jo\",\"options\":[\"Joanna Smith\"],\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "clearing the text clears the value, and Escape then brings back the label and the value together",
+    "pass": true,
+    "observed": "{\"cleared\":{\"value\":\"\",\"page\":\"Nobody chosen\"},\"undone\":{\"value\":\"Anna Petrova\",\"page\":\"Chosen: Anna Petrova\",\"expanded\":\"false\",\"focus\":\"combobox:Person\"}}"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "clearing the text and pressing Tab leaves the input empty and nobody chosen",
+    "pass": true,
+    "observed": "{\"value\":\"\",\"page\":\"Nobody chosen\",\"focus\":\"button:Invite…\"}"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "a mouse press on the trigger with nothing chosen: focus stays in the input and the list prompts for a name",
+    "pass": true,
+    "observed": "{\"focus\":\"combobox:Person\",\"expanded\":\"true\",\"empty\":\"Type a name or handle.\",\"status\":\"\"}"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "a virtual press on the trigger with nothing chosen: focus stays in the input and the list prompts for a name",
+    "pass": true,
+    "observed": "{\"focus\":\"combobox:Person\",\"expanded\":\"true\",\"empty\":\"Type a name or handle.\",\"status\":\"\"}"
+  },
+  {
     "scenario": "combobox rtl",
     "check": "input is a combobox named by its label, list autocomplete, collapsed",
     "pass": true,
@@ -310,6 +358,54 @@
     "check": "Tab with the list open closes it without choosing, moves on, and puts back the chosen label",
     "pass": true,
     "observed": "{\"expanded\":\"false\",\"value\":\"Anna Petrova\",\"page\":\"Chosen: Anna Petrova\",\"focus\":\"button:Invite…\"}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "a mouse press on the trigger after a choice: focus stays in the input, the chosen option is highlighted, the label selected",
+    "pass": true,
+    "observed": "{\"focus\":\"combobox:Person\",\"expanded\":\"true\",\"highlighted\":\"Anna Petrova\",\"options\":[\"Anna Petrova\"],\"selected\":[0,12,12],\"value\":\"Anna Petrova\",\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "typing after a mouse press on the trigger replaces the label and searches for the new text",
+    "pass": true,
+    "observed": "{\"value\":\"jo\",\"options\":[\"Joanna Smith\"],\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "a virtual press on the trigger after a choice: focus stays in the input, the chosen option is highlighted, the label selected",
+    "pass": true,
+    "observed": "{\"focus\":\"combobox:Person\",\"expanded\":\"true\",\"highlighted\":\"Anna Petrova\",\"options\":[\"Anna Petrova\"],\"selected\":[0,12,12],\"value\":\"Anna Petrova\",\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "typing after a virtual press on the trigger replaces the label and searches for the new text",
+    "pass": true,
+    "observed": "{\"value\":\"jo\",\"options\":[\"Joanna Smith\"],\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "clearing the text clears the value, and Escape then brings back the label and the value together",
+    "pass": true,
+    "observed": "{\"cleared\":{\"value\":\"\",\"page\":\"Nobody chosen\"},\"undone\":{\"value\":\"Anna Petrova\",\"page\":\"Chosen: Anna Petrova\",\"expanded\":\"false\",\"focus\":\"combobox:Person\"}}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "clearing the text and pressing Tab leaves the input empty and nobody chosen",
+    "pass": true,
+    "observed": "{\"value\":\"\",\"page\":\"Nobody chosen\",\"focus\":\"button:Invite…\"}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "a mouse press on the trigger with nothing chosen: focus stays in the input and the list prompts for a name",
+    "pass": true,
+    "observed": "{\"focus\":\"combobox:Person\",\"expanded\":\"true\",\"empty\":\"Type a name or handle.\",\"status\":\"\"}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "a virtual press on the trigger with nothing chosen: focus stays in the input and the list prompts for a name",
+    "pass": true,
+    "observed": "{\"focus\":\"combobox:Person\",\"expanded\":\"true\",\"empty\":\"Type a name or handle.\",\"status\":\"\"}"
   },
   {
     "scenario": "dialog ltr",
@@ -513,13 +609,13 @@
     "scenario": "motion",
     "check": "full motion (control): dialog transitions and settles after them",
     "pass": true,
-    "observed": "{\"runningAnimations\":\"opacity,opacity,scale,translate\",\"transitionDuration\":\"0.2s, 0.25s, 0.25s\",\"openToSettledMs\":292,\"maxFrameGapMs\":17,\"events\":\"open(trigger) opened\"}"
+    "observed": "{\"runningAnimations\":\"opacity,opacity,scale,translate\",\"transitionDuration\":\"0.2s, 0.25s, 0.25s\",\"openToSettledMs\":304,\"maxFrameGapMs\":17,\"events\":\"open(trigger) opened\"}"
   },
   {
     "scenario": "reduced motion",
     "check": "reduced motion: dialog opens with no transition and settles at once",
     "pass": true,
-    "observed": "{\"runningAnimations\":\"none\",\"transitionDuration\":\"0s\",\"openToSettledMs\":9,\"maxFrameGapMs\":17,\"events\":\"open(trigger) opened\"}"
+    "observed": "{\"runningAnimations\":\"none\",\"transitionDuration\":\"0s\",\"openToSettledMs\":12,\"maxFrameGapMs\":17,\"events\":\"open(trigger) opened\"}"
   },
   {
     "scenario": "reduced motion",

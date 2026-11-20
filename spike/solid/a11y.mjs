@@ -79,15 +79,18 @@ async function type(s, gapMs = 0) {
     }
     await sleep(20);
 }
-async function clickAt(x, y) {
+// A press from the protocol has no pressure, which pages (UI SDK among them) take for a screen reader's virtual
+// click; `mouse: true` gives it a mouse's pressure while the button is down, as a real mouse press has.
+async function clickAt(x, y, { mouse = false } = {}) {
+    const force = mouse ? { force: 0.5 } : {};
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1, buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1, buttons: 1, ...force });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
     await sleep(50);
 }
-async function clickOn(selector) {
+async function clickOn(selector, opts) {
     const r = await js(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-    await clickAt(r[0], r[1]);
+    await clickAt(r[0], r[1], opts);
 }
 /** What has focus, in words. */
 const FOCUSED = `(() => { const e = document.activeElement; if (!e || e === document.body) return 'body';
@@ -299,6 +302,64 @@ async function combobox(scenario, dir) {
     await sleep(150);
     const tabbed = await js(`({ expanded: ${input}.getAttribute('aria-expanded'), value: ${input}.value, page: document.getElementById('chosen').textContent, focus: ${FOCUSED} })`);
     check(scenario, 'Tab with the list open closes it without choosing, moves on, and puts back the chosen label', tabbed.expanded === 'false' && tabbed.value === pick && tabbed.page === 'Chosen: ' + pick && tabbed.focus === 'button:Invite…', tabbed);
+
+    // The trigger button, pressed with a mouse and as a screen reader presses it (a click with no pointer
+    // pressure): focus stays in the input, the list opens with the chosen option highlighted, and the label is
+    // selected, so typing replaces it.
+    const triggerSel = '[data-ui="combobox-trigger"]';
+    const pressState = `({ focus: ${FOCUSED}, expanded: ${input}.getAttribute('aria-expanded'), highlighted: ${activeOption},
+        options: [...document.querySelectorAll('[role=option]')].map((o) => (o.querySelector('span') ?? o).textContent.trim()),
+        selected: [${input}.selectionStart, ${input}.selectionEnd, ${input}.value.length], value: ${input}.value })`;
+    for (const [how, opts] of [['a mouse press', { mouse: true }], ['a virtual press', {}]]) {
+        api.requests.length = 0;
+        await clickOn(triggerSel, opts);
+        await until(`${input}.getAttribute('aria-expanded') === 'true'`);
+        await sleep(100);
+        const pressed = await js(pressState);
+        check(scenario, `${how} on the trigger after a choice: focus stays in the input, the chosen option is highlighted, the label selected`,
+            pressed.focus === 'combobox:Person' && pressed.expanded === 'true' && pressed.highlighted === pick && pressed.options.length === 1
+                && pressed.selected[0] === 0 && pressed.selected[1] === pressed.selected[2] && api.requests.length === 0, { ...pressed, requests: api.requests });
+        await type('jo');
+        // 'jo' was searched before, so the answer may come from the options' cache, with no request.
+        await until(`[...document.querySelectorAll('[role=option]')].some((o) => o.textContent.includes('Joanna'))`, 2000);
+        const typed = await js(`({ value: ${input}.value, options: [...document.querySelectorAll('[role=option]')].map((o) => (o.querySelector('span') ?? o).textContent.trim()) })`);
+        check(scenario, `typing after ${how} on the trigger replaces the label and searches for the new text`, typed.value === 'jo' && typed.options.length === 1 && typed.options[0] === 'Joanna Smith', { ...typed, requests: api.requests });
+        await key('Escape'); // closes, and the label comes back
+        await sleep(100);
+        await js(`document.getElementById('after').focus()`);
+    }
+
+    // Clearing the text clears the value. Escape then undoes the edit: the label and the value come back
+    // together. Tab leaves both empty.
+    await js(`${input}.focus(); ${input}.select()`);
+    await key('Backspace');
+    await sleep(100);
+    const cleared = await js(`({ value: ${input}.value, page: document.getElementById('chosen').textContent })`);
+    await key('Escape');
+    await sleep(150);
+    const undone = await js(`({ value: ${input}.value, page: document.getElementById('chosen').textContent, expanded: ${input}.getAttribute('aria-expanded'), focus: ${FOCUSED} })`);
+    check(scenario, 'clearing the text clears the value, and Escape then brings back the label and the value together',
+        cleared.value === '' && cleared.page === 'Nobody chosen' && undone.value === pick && undone.page === 'Chosen: ' + pick && undone.expanded === 'false' && undone.focus === 'combobox:Person', { cleared, undone });
+    await js(`${input}.select()`);
+    await key('Backspace');
+    await sleep(100);
+    await key('Tab');
+    await sleep(150);
+    const gone = await js(`({ value: ${input}.value, page: document.getElementById('chosen').textContent, focus: ${FOCUSED} })`);
+    check(scenario, 'clearing the text and pressing Tab leaves the input empty and nobody chosen', gone.value === "" && gone.page === "Nobody chosen" && gone.focus === "button:Invite…", gone);
+
+    // The trigger with nothing typed and nothing chosen: focus stays in the input and the list says what to do.
+    for (const [how, opts] of [['a mouse press', { mouse: true }], ['a virtual press', {}]]) {
+        await clickOn(triggerSel, opts);
+        await until(`${input}.getAttribute('aria-expanded') === 'true'`);
+        await sleep(100);
+        const blank = await js(`({ focus: ${FOCUSED}, expanded: ${input}.getAttribute('aria-expanded'), empty: ${emptyEl}?.textContent ?? null, status: document.querySelector('[role=status]')?.textContent ?? null })`);
+        check(scenario, `${how} on the trigger with nothing chosen: focus stays in the input and the list prompts for a name`,
+            blank.focus === 'combobox:Person' && blank.expanded === 'true' && blank.empty === 'Type a name or handle.' && blank.status === '', blank);
+        await key('Escape');
+        await sleep(100);
+        await js(`document.getElementById('after').focus()`);
+    }
 }
 
 // ---------- Dialog ----------

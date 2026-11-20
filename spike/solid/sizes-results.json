@@ -13,21 +13,21 @@
   },
   {
     "variant": "Combobox, dialog and radio (the committed page), eager",
-    "firstLoadJs": 105304,
+    "firstLoadJs": 105674,
     "firstLoadFiles": [
-      "assets/index-BnkDRhFY.js"
+      "assets/index-By1gz76B.js"
     ],
     "uiChunkJs": null,
     "uiChunkCss": null,
-    "sheetChunk": 13366,
+    "sheetChunk": 13367,
     "announceChunk": null,
-    "studioChunk": 1638
+    "studioChunk": 1639
   },
   {
     "variant": "Combobox alone, eager",
-    "firstLoadJs": 92910,
+    "firstLoadJs": 93281,
     "firstLoadFiles": [
-      "assets/index-C_Pf-LNp.js"
+      "assets/index-BXuov7rh.js"
     ],
     "uiChunkJs": null,
     "uiChunkCss": null,
@@ -73,27 +73,27 @@
   },
   {
     "variant": "Combobox, dialog and radio on a lazy route (as committed)",
-    "firstLoadJs": 45121,
+    "firstLoadJs": 45117,
     "firstLoadFiles": [
-      "assets/index-DWul9jyc.js"
+      "assets/index-ei8Lx03g.js"
     ],
-    "uiChunkJs": 60887,
+    "uiChunkJs": 61293,
     "uiChunkCss": 937,
     "sheetChunk": 13328,
     "announceChunk": 90,
-    "studioChunk": 1642
+    "studioChunk": 1641
   },
   {
     "variant": "Combobox alone, lazy",
-    "firstLoadJs": 45118,
+    "firstLoadJs": 45120,
     "firstLoadFiles": [
-      "assets/index-hGnqz_ov.js"
+      "assets/index-CHf4rYjp.js"
     ],
-    "uiChunkJs": 48584,
+    "uiChunkJs": 49022,
     "uiChunkCss": 937,
     "sheetChunk": 13712,
     "announceChunk": 90,
-    "studioChunk": 1641
+    "studioChunk": 1642
   },
   {
     "variant": "Dialog alone, lazy",

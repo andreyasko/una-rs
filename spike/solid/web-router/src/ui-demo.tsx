@@ -25,6 +25,7 @@ const text = {
     failed: "Couldn't search.",
     count: (n: number) => (n === 1 ? '1 person' : `${n} people`),
     empty: (q: string) => `Nobody matches “${q}”.`,
+    prompt: 'Type a name or handle.',
     show: 'Show people',
 };
 

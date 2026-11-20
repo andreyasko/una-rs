@@ -1042,7 +1042,8 @@ shapes and the silent `{}` fallback, and use the generated client everywhere.
 ### Web client track: a Solid app served by una-rs (alongside Phase 4)
 
 Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
-and [web-client-candidates.md](web-client-candidates.md). Not started.
+and [web-client-candidates.md](web-client-candidates.md). Stage 0 done 21
+November.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
@@ -1085,6 +1086,14 @@ back to Ark UI, changes the wrappers and nothing else. Before adopting it:
   against UI SDK's behaviours (keyboard, focus, ARIA, dismissal, typeahead,
   reduced motion, RTL), with what each lacks. It's a reference for NEO's
   owners. Nothing in NEO adopts UI SDK, and no file under `neo/` changes.
+
+Done 21 November ([web-ui-sdk.md](web-ui-sdk.md),
+[neo-ui-gap-audit.md](neo-ui-gap-audit.md)): UI SDK adopted behind the
+wrappers, loaded lazily. The combobox, the dialog and a radio group passed
+all 79 keyboard, focus, ARIA, dismissal, rtl and reduced-motion checks.
+Imported eagerly they take the first load to 105 KB gzipped; on a lazy route
+it's 45.1 KB and the route's chunk 60.7 KB. Screen readers, Safari, Firefox
+and touch weren't tested.
 
 **Stage 1: the `una-web` crate.**
 

@@ -121,6 +121,12 @@ pub const METRICS: &[MetricSpec] = &[
         "Requests refused before a handler ran, by `reason`: `process` when `http.max_in_flight` others were being answered (`503 overloaded`), `client` when their address alone held `http.max_in_flight_per_client` places (`429 rate_limited`).",
     ),
     metric(
+        "una_web_answers_total",
+        MetricKind::Counter,
+        &["answer"],
+        "Answers of the web app (`[web]`), by `answer`: `shell` (the app's page, for any path outside the API), `not_modified` (a `304` for the shell or a top file), `asset` (a hashed file under `/assets/`), `file` (a file at the top of the build, such as `/sw.js`) and `not_found` (an asset the build doesn't have).",
+    ),
+    metric(
         "una_db_pool_connections",
         MetricKind::Gauge,
         &["pool", "state"],

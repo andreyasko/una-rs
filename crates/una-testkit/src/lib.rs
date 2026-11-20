@@ -205,11 +205,12 @@ impl TestApp {
         pool: &PgPool,
         modules: Vec<Arc<dyn Module>>,
         metrics: una_kernel::telemetry::PrometheusHandle,
+        configure: impl FnOnce(&mut Config),
     ) -> Self {
         Self::build(
             pool,
             modules,
-            |_| {},
+            configure,
             Some(metrics),
             Db::from_pool(pool.clone()),
         )

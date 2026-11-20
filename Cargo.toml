@@ -53,6 +53,7 @@ una-realtime = { path = "crates/una-realtime" }
 una-search = { path = "crates/una-search" }
 una-mail = { path = "crates/una-mail" }
 una-fields = { path = "crates/una-fields" }
+una-web = { path = "crates/una-web" }
 
 ammonia = "4.2.4"
 anyhow = "1.0.104"

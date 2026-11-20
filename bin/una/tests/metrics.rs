@@ -116,7 +116,13 @@ fn documented_caches() -> BTreeSet<String> {
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: PgPool) {
     let handle = una_kernel::telemetry::install_metrics().unwrap();
-    let app = TestApp::with_metrics(&pool, modules::all(), handle).await;
+    // The web app from the small build its own tests serve.
+    let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/una-web/tests/fixture/dist");
+    let app = TestApp::with_metrics(&pool, modules::all(), handle, |config| {
+        config.sections.insert("web".into(), json!({ "dir": web }));
+    })
+    .await;
 
     // A request, a second one that finds its session in memory, and the
     // jobs they caused.
@@ -166,8 +172,39 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
     .await
     .unwrap();
 
+    // Each answer of the web app's: a page, the same page again from the
+    // tag the client holds, a hashed file, a file at the top and an asset
+    // the build doesn't have.
+    let page = |uri: &str, tag: Option<&str>| {
+        let mut request = Request::get(uri);
+        if let Some(tag) = tag {
+            request = request.header("if-none-match", tag);
+        }
+        app.router
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+    };
+    let shell = page("/posts/1", None).await.unwrap();
+    assert_eq!(shell.status(), StatusCode::OK);
+    let tag = shell.headers()["etag"].to_str().unwrap().to_owned();
+    for (uri, tag, status) in [
+        ("/", Some(tag.as_str()), StatusCode::NOT_MODIFIED),
+        ("/assets/index-Ab12Cd34.js", None, StatusCode::OK),
+        ("/sw.js", None, StatusCode::OK),
+        ("/assets/gone-00000000.js", None, StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(page(uri, tag).await.unwrap().status(), status, "{uri}");
+    }
+
     app.kernel.sample_metrics().await.unwrap();
     let before = Scrape::of(&app).await;
+    for answer in ["shell", "not_modified", "asset", "file", "not_found"] {
+        assert_eq!(
+            before.value("una_web_answers_total", &[("answer", answer)]),
+            1.0,
+            "{answer}"
+        );
+    }
     // The two members' confirmation emails went out; ana's notification waits.
     let system = [("class", "system"), ("outcome", "sent")];
     assert_eq!(before.value("una_mail_sent_total", &system), 2.0);

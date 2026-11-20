@@ -1042,7 +1042,8 @@ shapes and the silent `{}` fallback, and use the generated client everywhere.
 ### Web client track: a Solid app served by una-rs (alongside Phase 4)
 
 Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
-and [web-client-candidates.md](web-client-candidates.md). Not started.
+and [web-client-candidates.md](web-client-candidates.md). Stage 1 built 21
+November; the others not started.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
@@ -1088,10 +1089,12 @@ back to Ark UI, changes the wrappers and nothing else. Before adopting it:
 
 **Stage 1: the `una-web` crate.**
 
-- A crate that `una_server::main` mounts beside `/api/v1`. It owns the page
-  route table and asks `layout` for pages, so `Module::register` stays
-  API-only. A `Registrar` hook for page routes waits until a module outside
-  the repository needs one.
+- A crate beside `/api/v1` that owns the page route table and asks `layout`
+  for pages, so `Module::register` stays API-only. A `Registrar` hook for
+  page routes waits until a module outside the repository needs one. Built:
+  `una_web::WebModule` (a platform module) declares `[web]` and loads the
+  build when the server starts, and `una_api::app` mounts it as the API's
+  fallback, so its answers pass through the same middleware stack.
 - The app's source lives in `web/` at the repository root, its own package
   beside `neo/`, typed from `openapi.json` like `una-rs-client`. CI builds it
   and the release image embeds it (`include_dir!`). `[web] dir` serves a
@@ -1104,13 +1107,15 @@ back to Ark UI, changes the wrappers and nothing else. Before adopting it:
   script, if one is ever needed (a theme bootstrap), is allowed by a hash the
   build computes and writes into its manifest. Embedded data goes in
   `<script type="application/json">` with `<` escaped.
-- Configuration in a declared `[web]` section and `una.example.toml`;
-  `http.app_url` becomes `public_url`. Metrics for shell and asset answers
-  go in `METRICS` and `docs/operations.md`.
+- Configuration in a declared `[web]` section (`enabled`, `dir`) and
+  `una.example.toml`. `http.app_url` becoming `public_url` is left for a
+  later slice: NEO web still reads it. Metrics for shell and asset answers
+  go in `METRICS` and `docs/operations.md` (`una_web_answers_total`).
 - Tests: the shell for unknown paths, `304` on a matching `ETag`, the cache
   headers, CSP on every HTML answer, `/api` never answered by the shell, a
-  missing asset. A guardrail fails the build when the first-load JS passes
-  its gzipped budget.
+  missing asset. `web/scripts/budget.mjs` fails when the first-load JS
+  passes 50 KB gzipped; the `Web` workflow and both image builds run it.
+  The first build loads 25.9 KB.
 
 **Stage 2: Studio moves into the app.** Studio is client-only and admin-only,
 so it carries the least accessibility and SEO risk. It's also the first app

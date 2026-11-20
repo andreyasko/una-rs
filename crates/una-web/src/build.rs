@@ -1,0 +1,355 @@
+//! A build of the web app, read into memory once: the shell, the hashed
+//! assets, the files at its top, and the headers each is answered with.
+//!
+//! Requests are answered from these maps alone. No path a client sends is
+//! ever joined to a directory, so there is nothing to traverse: a name
+//! that isn't one of the build's files, `..` and its encodings included,
+//! is simply not found.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use anyhow::{Context as _, bail};
+use axum::http::HeaderValue;
+use bytes::Bytes;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+use crate::csp;
+
+/// The shell, served for every page.
+pub(crate) const SHELL: &str = "index.html";
+/// What the build says about itself beyond its files (`web/vite.config.ts`
+/// writes it): the hashes of the inline scripts its pages may run.
+pub(crate) const MANIFEST: &str = "una-web.json";
+/// Where the hashed files are, under the build and in URLs.
+pub(crate) const ASSETS: &str = "assets";
+
+/// The most files and bytes a directory may hold: a build is a few
+/// hundred files and a few megabytes; more is the wrong directory.
+const MAX_FILES: usize = 10_000;
+const MAX_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_DEPTH: usize = 16;
+
+/// One file of the build, ready to answer with.
+#[derive(Debug, Clone)]
+pub(crate) struct File {
+    pub(crate) body: Bytes,
+    pub(crate) content_type: HeaderValue,
+    /// `W/"…"`, of its bytes; weak because compression changes them.
+    pub(crate) tag: HeaderValue,
+}
+
+/// A build of the web app.
+#[derive(Debug)]
+pub struct Build {
+    source: String,
+    /// Of every file's name and bytes, so any change to the build changes
+    /// it: the shell's `ETag`.
+    tag: String,
+    pub(crate) shell: File,
+    pub(crate) csp: HeaderValue,
+    /// By path under `assets/`.
+    pub(crate) assets: HashMap<String, File>,
+    /// Files at the top of the build besides the shell and the manifest,
+    /// such as `sw.js`, by name.
+    pub(crate) top: HashMap<String, File>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct BuildManifest {
+    /// CSP source expressions, `sha256-<base64>`.
+    script_hashes: Vec<String>,
+}
+
+impl Build {
+    /// A build from its files, by path relative to the build with `/`
+    /// between names. `public_url` is where clients reach the server, for
+    /// the realtime socket's origin in the CSP.
+    pub fn from_files(
+        source: impl Into<String>,
+        files: impl IntoIterator<Item = (String, Bytes)>,
+        public_url: &str,
+    ) -> anyhow::Result<Self> {
+        let source = source.into();
+        let files: BTreeMap<String, Bytes> = files.into_iter().collect();
+        let Some(shell) = files.get(SHELL) else {
+            bail!(
+                "{source} has no {SHELL}: it isn't a build of the web app (npm run build in web/)"
+            );
+        };
+        let manifest: BuildManifest = match files.get(MANIFEST) {
+            Some(bytes) => serde_json::from_slice(bytes)
+                .with_context(|| format!("{source}: {MANIFEST} is not what the build writes"))?,
+            None => BuildManifest::default(),
+        };
+        let csp = csp::policy(public_url, &manifest.script_hashes)
+            .with_context(|| format!("{source}: {MANIFEST}"))?;
+
+        let mut whole = Sha256::new();
+        let mut assets = HashMap::new();
+        let mut top = HashMap::new();
+        for (path, body) in &files {
+            let digest = Sha256::digest(body);
+            whole.update(path.as_bytes());
+            whole.update([0]);
+            whole.update(digest);
+            if let Some(asset) = path.strip_prefix(ASSETS).and_then(|p| p.strip_prefix('/')) {
+                assets.insert(asset.to_owned(), file(path, body.clone(), &digest));
+            } else if !path.contains('/')
+                && path != SHELL
+                && path != MANIFEST
+                && !path.starts_with('.')
+            {
+                top.insert(path.clone(), file(path, body.clone(), &digest));
+            }
+        }
+        let tag = hex(&whole.finalize()[..16]);
+        let shell = File {
+            body: shell.clone(),
+            content_type: HeaderValue::from_static("text/html; charset=utf-8"),
+            tag: weak_tag(&tag),
+        };
+        Ok(Self {
+            source,
+            tag,
+            shell,
+            csp,
+            assets,
+            top,
+        })
+    }
+
+    /// The build in `dir`.
+    pub fn from_dir(dir: &Path, public_url: &str) -> anyhow::Result<Self> {
+        let mut files = Vec::new();
+        let mut bytes = 0;
+        read_dir(dir, "", 0, &mut files, &mut bytes)
+            .with_context(|| format!("reading the web app's build in {}", dir.display()))?;
+        Self::from_files(dir.display().to_string(), files, public_url)
+    }
+
+    /// The build in the binary, if it was built with one.
+    #[cfg(feature = "embed")]
+    pub fn embedded(public_url: &str) -> anyhow::Result<Option<Self>> {
+        static DIST: include_dir::Dir<'static> =
+            include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../web/dist");
+        fn walk(dir: &'static include_dir::Dir<'static>, into: &mut Vec<(String, Bytes)>) {
+            for entry in dir.entries() {
+                match entry {
+                    include_dir::DirEntry::Dir(dir) => walk(dir, into),
+                    include_dir::DirEntry::File(file) => {
+                        if let Some(path) = file.path().to_str() {
+                            into.push((
+                                path.replace('\\', "/"),
+                                Bytes::from_static(file.contents()),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&DIST, &mut files);
+        Self::from_files("the binary", files, public_url).map(Some)
+    }
+
+    /// The build in the binary: none, without the `embed` feature.
+    #[cfg(not(feature = "embed"))]
+    pub fn embedded(_public_url: &str) -> anyhow::Result<Option<Self>> {
+        Ok(None)
+    }
+
+    /// Where it was read from.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// Changes with any file of the build.
+    pub fn tag(&self) -> &str {
+        &self.tag
+    }
+
+    /// The `Content-Security-Policy` of its pages.
+    pub fn csp(&self) -> &str {
+        self.csp.to_str().unwrap_or_default()
+    }
+}
+
+fn read_dir(
+    dir: &Path,
+    prefix: &str,
+    depth: usize,
+    files: &mut Vec<(String, Bytes)>,
+    bytes: &mut u64,
+) -> anyhow::Result<()> {
+    if depth > MAX_DEPTH {
+        bail!("{} is nested too deep", dir.display());
+    }
+    for entry in std::fs::read_dir(dir).with_context(|| format!("{}", dir.display()))? {
+        let entry = entry?;
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let path = entry.path();
+        // Followed, so a build may be a link to one.
+        let meta = std::fs::metadata(&path).with_context(|| format!("{}", path.display()))?;
+        let relative = format!("{prefix}{name}");
+        if meta.is_dir() {
+            read_dir(&path, &format!("{relative}/"), depth + 1, files, bytes)?;
+        } else if meta.is_file() {
+            *bytes += meta.len();
+            if files.len() >= MAX_FILES || *bytes > MAX_BYTES {
+                bail!(
+                    "{} holds more than {MAX_FILES} files or {} MB: not a build of the web app",
+                    dir.display(),
+                    MAX_BYTES / 1024 / 1024
+                );
+            }
+            let body = std::fs::read(&path).with_context(|| format!("{}", path.display()))?;
+            files.push((relative, Bytes::from(body)));
+        }
+    }
+    Ok(())
+}
+
+fn file(path: &str, body: Bytes, digest: &[u8]) -> File {
+    File {
+        content_type: HeaderValue::from_static(content_type(path)),
+        tag: weak_tag(&hex(&digest[..12])),
+        body,
+    }
+}
+
+fn weak_tag(hex: &str) -> HeaderValue {
+    HeaderValue::from_str(&format!("W/\"{hex}\""))
+        .unwrap_or_else(|_| HeaderValue::from_static("W/\"\""))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// By extension: what a Vite build and its `public/` folder hold.
+pub(crate) fn content_type(path: &str) -> &'static str {
+    let extension = path
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "html" => "text/html; charset=utf-8",
+        "json" | "map" => "application/json",
+        "webmanifest" => "application/manifest+json",
+        "txt" => "text/plain; charset=utf-8",
+        "xml" => "application/xml",
+        "wasm" => "application/wasm",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn files(list: &[(&str, &str)]) -> Vec<(String, Bytes)> {
+        list.iter()
+            .map(|(p, b)| ((*p).to_owned(), Bytes::from((*b).to_owned())))
+            .collect()
+    }
+
+    #[test]
+    fn a_build_is_sorted_into_shell_assets_and_top_files() {
+        let build = Build::from_files(
+            "test",
+            files(&[
+                ("index.html", "<!doctype html>"),
+                ("una-web.json", "{}"),
+                ("sw.js", "self"),
+                ("assets/app-1a2b.js", "x"),
+                ("assets/fonts/a-1.woff2", "f"),
+                (".vite/manifest.json", "{}"),
+            ]),
+            "http://localhost:8080",
+        )
+        .unwrap();
+        let mut assets: Vec<_> = build.assets.keys().cloned().collect();
+        assets.sort();
+        assert_eq!(assets, ["app-1a2b.js", "fonts/a-1.woff2"]);
+        let top: Vec<_> = build.top.keys().cloned().collect();
+        assert_eq!(top, ["sw.js"]);
+        assert_eq!(build.shell.body, "<!doctype html>");
+        assert_eq!(build.tag().len(), 32);
+    }
+
+    #[test]
+    fn any_change_to_a_file_changes_the_builds_tag() {
+        let one = [("index.html", "a"), ("assets/x.js", "1")];
+        let other = [("index.html", "a"), ("assets/x.js", "2")];
+        let tag = |list: &[(&str, &str)]| {
+            Build::from_files("t", files(list), "http://x")
+                .unwrap()
+                .tag()
+                .to_owned()
+        };
+        assert_eq!(tag(&one), tag(&one));
+        assert_ne!(tag(&one), tag(&other));
+    }
+
+    #[test]
+    fn a_build_needs_its_shell() {
+        let error =
+            Build::from_files("dist", files(&[("assets/x.js", "1")]), "http://x").unwrap_err();
+        assert!(error.to_string().contains("index.html"), "{error}");
+    }
+
+    #[test]
+    fn a_manifest_that_isnt_one_is_refused() {
+        for manifest in ["nope", r#"{"script_hashes": ["'unsafe-inline'"]}"#] {
+            let result = Build::from_files(
+                "dist",
+                files(&[("index.html", "a"), ("una-web.json", manifest)]),
+                "http://x",
+            );
+            assert!(result.is_err(), "{manifest}");
+        }
+    }
+
+    #[test]
+    fn content_types_follow_the_extension() {
+        assert_eq!(
+            content_type("assets/a.JS"),
+            "text/javascript; charset=utf-8"
+        );
+        assert_eq!(content_type("assets/a.css"), "text/css; charset=utf-8");
+        assert_eq!(content_type("assets/a.woff2"), "font/woff2");
+        assert_eq!(
+            content_type("assets/noextension"),
+            "application/octet-stream"
+        );
+    }
+
+    #[test]
+    fn a_directory_is_read_with_its_subdirectories() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("assets/deep")).unwrap();
+        std::fs::write(dir.path().join("index.html"), "shell").unwrap();
+        std::fs::write(dir.path().join("assets/deep/a-1.js"), "a").unwrap();
+        let build = Build::from_dir(dir.path(), "http://x").unwrap();
+        assert!(build.assets.contains_key("deep/a-1.js"));
+        assert_eq!(build.shell.body, "shell");
+    }
+}

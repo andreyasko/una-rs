@@ -1,0 +1,40 @@
+[package]
+name = "una-web"
+description = "The web app's pages beside the API: the shell, its hashed assets and their headers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Builds web/dist into the binary, which then serves the app with no files
+# beside it. web/dist must exist: `npm ci && npm run build` in web/ first.
+embed = ["dep:include_dir"]
+
+[dependencies]
+una-kernel = { workspace = true }
+
+anyhow = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+bytes = { workspace = true }
+include_dir = { version = "0.7.4", optional = true }
+metrics = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+una-db = { workspace = true }
+una-testkit = { workspace = true }
+
+http-body-util = { workspace = true }
+sqlx = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true }
+
+[lints]
+workspace = true

@@ -127,7 +127,7 @@ on its own from `dir`, which nothing sets.
 | Native iOS sheet | n/a | lib | partial | yes | n/a | lib | lib |
 | DropdownPopup / DropdownMenu (menus) | partial | yes | partial | yes | no | yes | no |
 | Reactions popover (`molecules/objects/reactions.tsx`) | partial | yes | partial | yes | partial (emoji search) | n/a | no |
-| HoverCard, ProfileHoverCard | no | partial | partial | partial | n/a | partial | no |
+| HoverCard, ProfileHoverCard | no | no | partial | partial | n/a | partial | no |
 | Tooltip (`atoms/tooltip.web.tsx`) | yes | yes | partial | yes | n/a | n/a | unaffected |
 | Callout tooltip (`molecules/dialogs/tooltip.web.js`), dormant on the web | no | no | no | partial | n/a | no | no |
 | Snackbar (toast) | partial | no | yes | yes | n/a | yes (web) | unaffected |
@@ -258,10 +258,24 @@ Files: `atoms/dropdown-popup.tsx`, `atoms/dropdown-menu.tsx`,
   browser.
 - Focus: it renders `DropdownPopup` with `hoverMode` (`:284-290`), and
   `hoverMode` drops the backdrop's press cue and the scroll lock
-  (`dropdown-popup.tsx:688`, `:691`: no `RemoveScroll`), nothing else. Per the
-  code, opening it therefore takes the popup's focus and `inert` behaviour
-  above, which for a card shown on hover would move focus away from where the
-  pointer is; this wasn't checked in a browser.
+  (`dropdown-popup.tsx:688`, `:691`: no `RemoveScroll`), nothing else. Two
+  things follow, read from the code and not checked in a browser:
+  - On hover, the card takes keyboard focus from wherever it was, a text field
+    included. The card opens through HoverCard's own `setOpen`
+    (`hover-card.tsx:150-163`, called from the hover timer at `:187`), and
+    `DropdownPopup`'s open effect focuses the first focusable element in the
+    content whenever it is open (`dropdown-popup.tsx:378-386`), whatever
+    `hoverMode` says. In ProfileHoverCard that is the profile name's `Link`
+    (`profile-hover-card.js:37`; the avatar beside it has `showLinks={false}`).
+    Someone typing a comment while the pointer passes over an author's name in
+    the feed (`components/elements/feed-item-parts.js:567`, `:619`) loses the
+    caret to the card.
+  - Focus isn't given back when the card closes. The close effect returns focus
+    to `restoreFocusRef` (`dropdown-popup.tsx:338-356`), which only
+    `handleToggle(true)` sets (`:270`; the ref is created empty at `:152`), and
+    the hover card never opens through `handleToggle`. The effect finds no node
+    and returns, the card unmounts, and focus is left on `body`: the next keys
+    go nowhere, and the caret's place in the text field is lost.
 - ARIA: the popup's `dialog` (as above), and the trigger's misleading
   `aria-haspopup`. The APG has no hover-card pattern; the usual reading is a
   non-modal popup that doesn't take focus.
@@ -510,8 +524,9 @@ For NEO's owners to weigh; listed by how many components above share each.
    emoji picker), but none exposes `combobox` with an active descendant or
    announces the count.
 7. **Hover-only surfaces.** On the web the hover card opens on hover only;
-   its trigger is a focusable popup button that does nothing, and it reaches
-   for modal focus behaviour when it opens.
+   its trigger is a focusable popup button that does nothing, and by the code
+   opening it on hover takes keyboard focus from wherever it was (a text field
+   included) and doesn't give it back on close.
 8. **Focusable wrappers.** `app/design/view`'s `Pressable` makes anything
    with `onPress` a `role=button` Tab stop that swallows Enter from inside:
    the unsaved confirm's backdrop and box, `DropdownPopup`'s wrapper around a

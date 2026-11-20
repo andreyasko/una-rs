@@ -1,5 +1,8 @@
 // Drives the spike's /ui route (UI SDK behind src/ui/) with the keyboard and the mouse in headless Chrome
-// over the DevTools protocol, and prints each check as PASS or FAIL with what was observed.
+// over the DevTools protocol, and prints each check as PASS or FAIL with what was observed; rows that only
+// record behaviour (OBSERVED) are not counted as checks.
+// It finds parts by ARIA roles and by the `data-ui` attributes the wrappers in src/ui/ set, never by the
+// library's own attributes, so it checks the wrappers' contract whatever library is underneath.
 //   node a11y.mjs [--json out.json]
 // Chrome must be listening: --headless=new --remote-debugging-port=9333 --disable-renderer-backgrounding
 //   --disable-background-timer-throttling --disable-backgrounding-occluded-windows
@@ -67,8 +70,9 @@ async function key(k, { shift = false } = {}) {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     await sleep(30);
 }
-async function type(s) {
-    for (const ch of s) {
+async function type(s, gapMs = 0) {
+    for (const [n, ch] of [...s].entries()) {
+        if (n && gapMs) await sleep(gapMs);
         const code = 'Key' + ch.toUpperCase();
         await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code, text: ch, unmodifiedText: ch, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0) });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0) });
@@ -90,9 +94,12 @@ const FOCUSED = `(() => { const e = document.activeElement; if (!e || e === docu
     const name = e.getAttribute('aria-label') || (e.tagName === 'A' && e.id) || e.labels?.[0]?.textContent.trim() || e.textContent.trim().slice(0, 24) || e.id;
     return (e.getAttribute('role') || e.tagName.toLowerCase()) + ':' + name; })()`;
 const focused = () => js(FOCUSED);
-const input = `document.querySelector('[data-slot="combobox-input"]')`;
-const dialogEl = `document.querySelector('[data-slot="dialog-content"]')`;
-const trigger = `document.querySelector('[data-slot="dialog-trigger"]')`;
+const part = (name) => `document.querySelector('[data-ui="${name}"]')`;
+const input = part('combobox-input');
+const popupEl = part('combobox-popup');
+const emptyEl = part('combobox-empty');
+const dialogEl = part('dialog');
+const trigger = part('dialog-opener');
 const activeOption = `(() => { const id = ${input}.getAttribute('aria-activedescendant'); const o = id && document.getElementById(id); return o ? (o.querySelector('span') ?? o).textContent.trim() : null; })()`;
 
 const results = [];
@@ -100,14 +107,20 @@ function check(scenario, name, pass, observed) {
     results.push({ scenario, check: name, pass: !!pass, observed: typeof observed === 'string' ? observed : JSON.stringify(observed) });
     console.log(`${pass ? 'PASS' : 'FAIL'}  [${scenario}] ${name}: ${typeof observed === 'string' ? observed : JSON.stringify(observed)}`);
 }
+/** Records what happened where nothing is expected; not a check, and not counted as one. */
+function observe(scenario, name, observed) {
+    results.push({ scenario, check: name, pass: null, observed: typeof observed === 'string' ? observed : JSON.stringify(observed) });
+    console.log(`OBSERVED  [${scenario}] ${name}: ${typeof observed === 'string' ? observed : JSON.stringify(observed)}`);
+}
 
 await send('Page.enable'); await send('Network.enable'); await send('Runtime.enable');
 // A tab opened over the protocol is in the background: bring it forward so animation frames run, and let it keep focus.
 await send('Page.bringToFront');
 await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-// Counts requests the page aborts (an AbortSignal handed to fetch firing).
-await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const f = window.fetch; window.__aborted = 0;
-    window.fetch = (u, init) => { init?.signal?.addEventListener('abort', () => window.__aborted++); return f(u, init); }; })()` });
+// Records the URLs of requests the page aborts (an AbortSignal handed to fetch firing while the request runs).
+await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const f = window.fetch; window.__aborted = [];
+    window.fetch = (u, init) => { let done = false; init?.signal?.addEventListener('abort', () => { if (!done) window.__aborted.push(String(u)); });
+        return f(u, init).finally(() => { done = true; }); }; })()` });
 // The spike's service worker caches every build; this page doesn't need it, so it's kept out.
 await send('Storage.clearDataForOrigin', { origin: BASE, storageTypes: 'service_workers,cache_storage' });
 await send('Network.setBlockedURLs', { urls: ['*/sw.js'] });
@@ -144,7 +157,7 @@ const log = () => js(`window.__ui.map((e) => e.event + (e.detail != null ? '(' +
 // ---------- Combobox ----------
 async function combobox(scenario, dir) {
     await load({ dir });
-    const roles = await js(`(() => { const i = ${input}; const t = document.querySelector('[data-slot="combobox-trigger"]');
+    const roles = await js(`(() => { const i = ${input}; const t = ${part('combobox-trigger')};
         return { role: i.getAttribute('role'), autocomplete: i.getAttribute('aria-autocomplete'), expanded: i.getAttribute('aria-expanded'),
                  name: i.labels?.[0]?.textContent ?? (i.getAttribute('aria-labelledby') && document.getElementById(i.getAttribute('aria-labelledby'))?.textContent),
                  triggerTabIndex: t.tabIndex, triggerLabel: t.getAttribute('aria-label') }; })()`);
@@ -160,17 +173,20 @@ async function combobox(scenario, dir) {
     for (let i = 0; i < 3; i++) { await key('Tab', { shift: true }); back.push(await focused()); }
     check(scenario, 'Shift+Tab walks it back', back.join(' → ') === 'button:Invite… → combobox:Person → a:before', back.join(' → '));
 
-    // Typing loads options; the first is highlighted, focus stays in the input.
+    // No live region waits in the page before the list opens: the status and empty parts are inside the popup.
+    observe(scenario, 'live regions in the page before the list opens', await js(`[...document.querySelectorAll('[role=status], [aria-live]')].map((e) => (e.getAttribute('role') ?? '') + '/' + (e.getAttribute('aria-live') ?? '')).join(', ') || 'none'`));
+
+    // Typing loads options; the first is highlighted, focus stays in the input. The keys are 100 ms apart, inside the 150 ms debounce.
     await js(`${input}.focus()`);
     api.requests.length = 0; api.canceled = 0;
-    await type('an');
+    await type('an', 100);
     const opened = await until(`${input}.getAttribute('aria-expanded') === 'true' && document.querySelectorAll('[role=option]').length > 0`);
     const st = await js(`(() => { const i = ${input}; const l = document.getElementById(i.getAttribute('aria-controls'));
         return { expanded: i.getAttribute('aria-expanded'), controls: l?.getAttribute('role'), options: [...document.querySelectorAll('[role=option]')].map((o) => (o.querySelector('span') ?? o).textContent.trim()),
                  status: document.querySelector('[role=status]')?.textContent.trim(), focus: document.activeElement === i }; })()`);
     check(scenario, 'typing opens the listbox it controls (aria-controls) with the loaded options', opened && st.controls === 'listbox' && st.options.length >= 3, st);
     check(scenario, 'one request for a burst of typing (debounce)', api.requests.length === 1 && api.requests[0] === 'an', `requests: ${JSON.stringify(api.requests)}`);
-    check(scenario, 'status region announces the count', /\d+ people/.test(st.status ?? ''), st.status);
+    check(scenario, 'status region (role=status) holds the count', /^\d+ people$/.test(st.status ?? ''), st.status);
     const first = await js(activeOption);
     const dump = await js(`({ input: [...${input}.attributes].map((a) => a.name + '=' + a.value).join(' '), options: [...document.querySelectorAll('[role=option]')].slice(0, 2).map((o) => [...o.attributes].map((a) => a.name + '=' + a.value).join(' ')), vis: document.visibilityState, focus: document.hasFocus() })`);
     check(scenario, 'first match highlighted via aria-activedescendant while focus stays in the input', first === st.options[0] && st.focus, { activedescendant: first, focusInInput: st.focus, dump });
@@ -193,12 +209,19 @@ async function combobox(scenario, dir) {
     const left = await js(`[${input}.selectionStart, ${activeOption}]`);
     await key('ArrowRight');
     const right = await js(`[${input}.selectionStart, ${activeOption}]`);
-    // In rtl the caret moves visually, so which way the offset goes depends on the text's own direction.
+    // Only that the highlight stays and the caret moved is checked; which way the offset goes in rtl isn't.
     check(scenario, `ArrowLeft / ArrowRight move the caret, not the highlight (${dir})`, left[0] !== right[0] && left[1] === wrapped && right[1] === wrapped, { left, right });
-    if (dir === 'rtl') {
-        const pos = await js(`(() => { const i = ${input}.getBoundingClientRect(); const p = document.querySelector('[data-slot="combobox-content"]').getBoundingClientRect();
-            return { inputRight: Math.round(i.right), popupRight: Math.round(p.right), popupDir: getComputedStyle(document.querySelector('[data-slot="combobox-content"]')).direction }; })()`);
-        check(scenario, 'popup follows the right-to-left reading direction', pos.popupDir === 'rtl' && Math.abs(pos.inputRight - pos.popupRight) <= 40, pos);
+    // The popup is aligned at the input's inline start. Its width normally equals the input's, which would hide
+    // a popup placed by its physical left edge in rtl, so here it is narrower than the input.
+    {
+        await js(`(() => { const s = document.createElement('style'); s.id = 'narrow'; s.textContent = '[data-ui="combobox-popup"] { width: 260px !important; }'; document.head.append(s); })()`);
+        await key('ArrowDown'); await key('ArrowUp'); // let the popup place itself again
+        await sleep(100);
+        const pos = await js(`(() => { const i = ${input}.getBoundingClientRect(); const p = ${popupEl}.getBoundingClientRect();
+            return { input: [Math.round(i.left), Math.round(i.right)], popup: [Math.round(p.left), Math.round(p.right)] }; })()`);
+        await js(`document.getElementById('narrow').remove()`);
+        const startAligned = dir === 'rtl' ? Math.abs(pos.input[1] - pos.popup[1]) <= 1 : Math.abs(pos.input[0] - pos.popup[0]) <= 1;
+        check(scenario, `a popup narrower than the input sits at its inline start (${dir === 'rtl' ? 'right' : 'left'} edges meet)`, startAligned && pos.popup[1] - pos.popup[0] === 260, pos);
     }
 
     // Enter chooses.
@@ -211,9 +234,18 @@ async function combobox(scenario, dir) {
     check(scenario, 'Enter chooses the highlighted option, closes, keeps focus', chosen.value === pick && chosen.expanded === 'false' && chosen.page === 'Chosen: ' + pick && chosen.focus === 'combobox:Person', chosen);
     check(scenario, 'choosing makes no request (the wrapper searches only on typing)', api.requests.length === 0, `requests: ${JSON.stringify(api.requests)}`);
 
+    // Reopening after a choice lists the chosen option alone, highlighted: the list matches the text, with no request.
+    await key('ArrowDown');
+    await until(`${input}.getAttribute('aria-expanded') === 'true'`);
+    await sleep(50);
+    const reopened = await js(`({ options: [...document.querySelectorAll('[role=option]')].map((o) => (o.querySelector('span') ?? o).textContent.trim()), highlighted: ${activeOption}, value: ${input}.value })`);
+    check(scenario, 'ArrowDown after a choice lists the chosen option, highlighted, with no request', reopened.options.length === 1 && reopened.options[0] === pick && reopened.highlighted === pick && reopened.value === pick && api.requests.length === 0, { ...reopened, requests: api.requests });
+    await key('Escape');
+
     // Typeahead replaces the results; a request overtaken by newer text is canceled.
     await js(`(() => { const i = ${input}; i.select(); })()`);
     api.requests.length = 0; api.canceled = 0;
+    await js('window.__aborted.length = 0');
     await type('slow');
     await sleep(300); // the 'slow' request is now in flight (900 ms)
     await js(`${input}.select()`);
@@ -222,7 +254,7 @@ async function combobox(scenario, dir) {
     await sleep(1000);
     const after = await js(`[...document.querySelectorAll('[role=option]')].map((o) => (o.querySelector('span') ?? o).textContent.trim())`);
     const aborted = await js('window.__aborted');
-    check(scenario, 'a newer query aborts the older request, and stale results never show', aborted >= 1 && after.length === 1 && after[0].startsWith('Joanna'), { requests: api.requests, abortedSignals: aborted, options: after });
+    check(scenario, "a newer query aborts the 'slow' request while it runs, and stale results never show", aborted.some((u) => u.includes('q=slow')) && after.length === 1 && after[0].startsWith('Joanna'), { requests: api.requests, abortedWhileRunning: aborted, canceledByChrome: api.canceled, options: after });
 
     // aria-busy while loading.
     await js(`${input}.select()`);
@@ -240,12 +272,15 @@ async function combobox(scenario, dir) {
     // Nothing found, and a failed search.
     await js(`${input}.select()`);
     await type('qqq');
-    await until(`document.querySelector('[data-slot="combobox-empty"]')?.textContent.includes('Nobody')`, 2000);
-    check(scenario, 'no match shows the empty message', true, await js(`document.querySelector('[data-slot="combobox-empty"]')?.textContent`));
+    const empty = await until(`${emptyEl}?.textContent.includes('Nobody')`, 2000);
+    const said = await js(`({ empty: ${emptyEl}?.textContent ?? null, emptyLive: ${emptyEl}?.getAttribute('aria-live') ?? ${emptyEl}?.getAttribute('role') ?? null, status: document.querySelector('[role=status]')?.textContent ?? null })`);
+    check(scenario, 'no match shows the empty message', empty, said.empty);
+    check(scenario, 'no match: the status is silent, so one message is spoken', empty && said.status === '', said);
     await js(`${input}.select()`);
     await type('err');
     const failed = await until(`document.querySelector('[role=status]')?.textContent.includes("Couldn't")`, 2000);
-    check(scenario, 'a failed search says so in the status region', failed, await js(`document.querySelector('[role=status]')?.textContent`));
+    const failSaid = await js(`({ status: document.querySelector('[role=status]')?.textContent ?? null, empty: ${emptyEl}?.textContent ?? null })`);
+    check(scenario, 'a failed search says so in the status region, and only there', failed && !failSaid.empty, failSaid);
 
     // An outside press closes.
     await js(`${input}.select()`);
@@ -254,6 +289,16 @@ async function combobox(scenario, dir) {
     await clickOn('h1');
     await sleep(100);
     check(scenario, 'a press outside closes the list', await js(`${input}.getAttribute('aria-expanded') === 'false'`), await js(`${input}.getAttribute('aria-expanded')`));
+
+    // Tab while the list is open: it closes without choosing, focus moves on, and the typed text gives way to
+    // the chosen label (the text is a query, as with Escape).
+    await js(`${input}.focus(); ${input}.select()`);
+    await type('jo');
+    await until(`${input}.getAttribute('aria-expanded') === 'true' && [...document.querySelectorAll('[role=option]')].some((o) => o.textContent.includes('Joanna'))`);
+    await key('Tab');
+    await sleep(150);
+    const tabbed = await js(`({ expanded: ${input}.getAttribute('aria-expanded'), value: ${input}.value, page: document.getElementById('chosen').textContent, focus: ${FOCUSED} })`);
+    check(scenario, 'Tab with the list open closes it without choosing, moves on, and puts back the chosen label', tabbed.expanded === 'false' && tabbed.value === pick && tabbed.page === 'Chosen: ' + pick && tabbed.focus === 'button:Invite…', tabbed);
 }
 
 // ---------- Dialog ----------
@@ -269,7 +314,8 @@ async function dialog(scenario, dir) {
     const d = await js(`(() => { const d = ${dialogEl}; const by = (a) => d.getAttribute(a)?.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ');
         return { role: d.getAttribute('role'), modal: d.getAttribute('aria-modal'), labelledby: by('aria-labelledby'), describedby: by('aria-describedby'),
                  expanded: ${trigger}.getAttribute('aria-expanded'), focus: ${FOCUSED}, focusInside: d.contains(document.activeElement),
-                 outsideInert: !!document.getElementById('before').closest('[inert]'), ariaHidden: !!document.getElementById('before').closest('[aria-hidden=true]'), topLayer: ${dialogEl}.matches(':modal, :popover-open'), vis: document.visibilityState,
+                 outsideInert: !!document.getElementById('before').closest('[inert]'), ariaHidden: !!document.getElementById('before').closest('[aria-hidden=true]'),
+                 element: d.tagName.toLowerCase() + (d.getAttribute('popover') ? '[popover=' + d.getAttribute('popover') + ']' : ''), modalPseudo: d.matches(':modal'), popoverOpen: d.matches(':popover-open'), vis: document.visibilityState,
                  scrollLocked: getComputedStyle(document.documentElement).overflow + '/' + getComputedStyle(document.body).overflow }; })()`);
     check(scenario, 'Enter on the opener opens it: role=dialog, aria-modal, labelled by its title, described by its text', d.role === 'dialog' && d.modal === 'true' && d.labelledby === 'Invite to the group' && d.describedby?.startsWith('They get'), d);
     check(scenario, 'focus moves into the dialog (first field)', d.focusInside && d.focus === 'input:Message', d.focus);
@@ -303,7 +349,7 @@ async function dialog(scenario, dir) {
     check(scenario, 'ArrowDown / ArrowUp keep their direction', down === 'Moderator' && up === 'Member', `${down} → ${up}`);
     await key('End'); const e = await checked();
     await key('Home'); const h = await checked();
-    check(scenario, 'Home / End on the radio group (not in the APG radio pattern; observed)', true, `End → ${e}, Home → ${h}`);
+    observe(scenario, 'Home / End on the radio group (not in the APG radio pattern)', `End → ${e}, Home → ${h}`);
 
     await key('Escape');
     await until(`!${dialogEl}?.checkVisibility()`, 2000);
@@ -322,7 +368,7 @@ async function dialog(scenario, dir) {
     await key('Enter');
     await until(dialogEl);
     await sleep(350);
-    await clickOn('[data-slot="dialog-content"] .ui-dialog-description');
+    await clickOn('[data-ui="dialog"] .ui-dialog-description');
     const stays = await js(`${dialogEl}?.checkVisibility()`);
     check(scenario, 'a press inside keeps it open', stays, stays);
     await js(`[...${dialogEl}.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').focus()`);
@@ -336,7 +382,10 @@ async function dialog(scenario, dir) {
         check(scenario, 'the close icon sits at the inline end (left in rtl; wrapper CSS)', x.closeOnLeft, x);
         await key('Escape'); await sleep(350);
     }
-    check(scenario, 'open/close reasons reported to the wrapper', true, await log());
+    // The page hears the wrapper's reasons, and the value of the button that closed it.
+    const events = (await log()).split(' ').filter((e) => /^(open|close)\(/.test(e)).join(' ');
+    const expected = 'open(trigger) close(escape) open(trigger) close(outside) open(trigger) close(close:cancel)' + (dir === 'rtl' ? ' open(trigger) close(escape)' : '');
+    check(scenario, "open and close reasons reach the page in the wrapper's words, with the closing button's value", events === expected, events);
 }
 
 // ---------- Motion ----------
@@ -360,7 +409,7 @@ async function motion(scenario, reduce) {
     await until(`${input}.getAttribute('aria-expanded') === 'true'`);
     await sleep(16);
     const popupAnims = await js(`document.getAnimations().length`);
-    const popupDur = await js(`getComputedStyle(document.querySelector('[data-slot="combobox-content"]')).transitionDuration`);
+    const popupDur = await js(`getComputedStyle(${popupEl}).transitionDuration`);
     if (reduce) {
         check(scenario, 'reduced motion: dialog opens with no transition and settles at once', settled && running === '' && /^0s/.test(dur) && ms < 120, { runningAnimations: running || 'none', transitionDuration: dur, openToSettledMs: ms, maxFrameGapMs, events });
         check(scenario, 'reduced motion: combobox popup has no transition', popupAnims === 0 && /^0s/.test(popupDur), { animations: popupAnims, transitionDuration: popupDur });
@@ -379,9 +428,10 @@ try {
 } catch (e) {
     check('harness', 'ran to the end', false, String(e?.stack ?? e));
 }
-const failed = results.filter((r) => !r.pass).length;
+const asserted = results.filter((r) => r.pass !== null);
+const failed = asserted.filter((r) => !r.pass).length;
 if (errors.length) console.log('page errors:', errors);
-console.log(`\n${results.length - failed} passed, ${failed} failed`);
+console.log(`\n${asserted.length - failed} of ${asserted.length} checks passed, ${failed} failed; ${results.length - asserted.length} observations`);
 const out = process.argv.indexOf('--json');
 if (out > 0) fs.writeFileSync(process.argv[out + 1], JSON.stringify(results, null, 2));
 await fetch(`http://127.0.0.1:9333/json/close/${tab.id}`);

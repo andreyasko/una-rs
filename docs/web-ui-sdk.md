@@ -21,8 +21,13 @@ Router spike:
   `GET /api/v1/search/profiles?q=`, built on UI SDK's `Combobox` and
   `useAsyncOptions` (debounce 150 ms, one character minimum, the request's
   `AbortSignal` passed to `fetch`, typeahead by typing: the server filters).
+  The text is a query: closing the list without a choice puts back the chosen
+  label, and while the text is that label the list holds the chosen option
+  alone.
 - `src/ui/dialog.tsx`: `Dialog` and `DialogButton`, a modal dialog opened by a
-  button, with a title, a description and a close icon.
+  button, with a title, a description and a close icon. It reports why it
+  opened or closed in its own words (`trigger`, `escape`, `outside`, `close`,
+  `other`) and the `value` of the `DialogButton` that closed it.
 - `src/ui/radio.tsx`: `Choice`, a radio group, put in the dialog so a
   horizontal control could test arrow keys in right-to-left text.
 - `src/ui/ui.css`: the wrappers' styles. UI SDK ships none; parts are styled by
@@ -37,8 +42,13 @@ UI SDK's installation notes say; production builds don't.
 ## How it was tested
 
 [`spike/solid/a11y.mjs`](../spike/solid/a11y.mjs) drives the production build
-(`vite preview`) in headless Chrome 157 over the DevTools protocol, with no
-dependencies. The keys and the mouse are trusted input events
+(`vite preview`) in headless Chrome over the DevTools protocol, with no
+dependencies. The results below are from Chrome 158 (the first version of
+this page ran on 157 with the same outcome). It finds parts by their ARIA
+roles and by `data-ui` attributes the wrappers set (`combobox-input`,
+`combobox-popup`, `dialog`, `dialog-opener` and so on), never by UI SDK's own
+`data-slot` attributes or id formats, so it checks the wrappers' contract and
+can run unchanged over wrappers built on Ark UI. The keys and the mouse are trusted input events
 (`Input.dispatchKeyEvent`, `Input.dispatchMouseEvent`), so Tab moves focus as
 it does for a person. `/api/v1/search/profiles` is answered by the script from
 fixtures (`Fetch.requestPaused`), 120 ms late, 900 ms for `slow` and a 500 for
@@ -53,11 +63,20 @@ needs `--disable-renderer-backgrounding --disable-background-timer-throttling
 --disable-backgrounding-occluded-windows`: without them headless Chrome
 sometimes stops a page's frames for over a second (a 1.5 s frame gap was
 recorded) and checks that wait for a transition fail at random. With them, the
-script passed all 79 checks in 7 consecutive runs.
+script passed all 84 checks in 5 consecutive runs.
+
+Each check asserts an expected result and can fail. Four rows only record
+what happened where nothing is expected (the radio group's Home and End, and
+whether a live region exists before the list opens); the script prints them
+as `OBSERVED` and leaves them out of the count. To see that the new checks can
+fail, they were run once against the wrappers with their fixes taken out (the
+list after a choice, the silent status with no match, the mapped dialog
+reasons): those six failed and the rest passed.
 
 ## Results
 
-79 checks, 79 passed. Where a check ran in both directions it's one row.
+84 checks, 84 passed, and 4 observations. Where a check ran in both
+directions it's one row.
 
 ### Loading
 
@@ -74,32 +93,36 @@ script passed all 79 checks in 7 consecutive runs.
 | The trigger button is out of the tab order (`tabindex=-1`) and named | pass | pass | `aria-label` "Show people" |
 | Tab order: link, combobox, dialog opener, link | pass | pass | `a:before → combobox:Person → button:Invite… → a:after` |
 | Shift+Tab walks it back | pass | pass | `button:Invite… → combobox:Person → a:before` |
+| Live regions in the page before the list opens | observed | observed | none: the status and empty parts are inside the popup |
 | Typing opens the `listbox` named by `aria-controls`, with the loaded options | pass | pass | 5 options for "an", `aria-expanded=true` |
-| A burst of typing makes one request | pass | pass | requests `["an"]` |
-| The `status` region announces the count | pass | pass | "5 people" |
+| A burst of typing makes one request (keys 100 ms apart, under the 150 ms debounce) | pass | pass | requests `["an"]` |
+| The status region (`role=status`, `aria-live=polite`) holds the count | pass | pass | "5 people" |
 | The first match is highlighted through `aria-activedescendant`; focus stays in the input | pass | pass | `aria-activedescendant=ui-sdk-cl-0-option-p1`, option has `data-highlighted` |
 | ArrowDown and ArrowUp move the highlight | pass | pass | Anna → Andrey → Anna |
 | ArrowUp from the first option wraps to the last | pass | pass | Ivan Anokhin |
 | Home and End move the caret, not the highlight (APG: they belong to the text field) | pass | pass | caret 0, then 2 of 2; highlight unchanged |
-| ArrowLeft and ArrowRight move the caret, not the highlight | pass | pass | ltr: caret 1 then 2; rtl: 2 then 1 (the caret moves visually) |
-| The popup follows the reading direction | – | pass | popup's `direction: rtl`, right edges aligned (944 px) |
+| ArrowLeft and ArrowRight move the caret, not the highlight | pass | pass | highlight unchanged; ltr: caret 2, ArrowLeft 1, ArrowRight 2; rtl: ArrowLeft stayed at 2, ArrowRight went to 1 |
+| A popup narrower than the input sits at the input's inline start | pass | pass | popup forced to 260 px for the check; ltr: left edges at 336; rtl: right edges at 944 (popup 684–944, input 372–944) |
 | Enter chooses the highlighted option, closes, keeps focus in the input | pass | pass | input "Anna Petrova", page "Chosen: Anna Petrova" |
 | Choosing makes no request | pass | pass | requests `[]` (see the wrapper's `onQueryChange` below) |
-| A newer query aborts the older request; stale results never show | pass | pass | `slow` in flight, replaced by `jo`: signal aborted, only "Joanna Smith" shown |
+| ArrowDown after a choice reopens the list with the chosen option alone, highlighted, and no request | pass | pass | options `["Anna Petrova"]`, highlighted "Anna Petrova" |
+| A newer query aborts the older request while it runs; stale results never show | pass | pass | `slow` in flight, replaced by `jo`: the signal of `?q=slow` aborted before it finished, only "Joanna Smith" shown |
 | While loading, the listbox is `aria-busy` and the status says so | pass | pass | `aria-busy=true`, "Searching…" |
 | Escape closes, keeps focus and brings back the chosen label | pass | pass | input back to "Anna Petrova" after typing "slow" |
-| No match shows the empty message | pass | pass | "Nobody matches “qqq”." |
-| A failed search says so in the status region | pass | pass | "Couldn't search." on a 500 |
+| No match shows the empty message | pass | pass | "Nobody matches “qqq”." (the empty part is a polite live region too) |
+| With no match the status is empty, so one message is spoken | pass | pass | status "", empty message shown |
+| A failed search says so in the status region, and the empty message stays empty | pass | pass | "Couldn't search." on a 500 |
 | A press outside closes the list | pass | pass | `aria-expanded=false` |
+| Tab with the list open closes it without choosing, moves on, and puts back the chosen label | pass | pass | typed "jo", Tab: input "Anna Petrova", focus on `button:Invite…` |
 
 ### Dialog (ltr and rtl)
 
 | Check | ltr | rtl | Observed |
 |---|---|---|---|
 | The opener has `aria-haspopup=dialog` | pass | pass | no `aria-expanded`, which the APG doesn't ask of a dialog opener |
-| Enter on the opener opens it: `role=dialog`, `aria-modal=true`, labelled by its title, described by its description | pass | pass | in the top layer (`:modal`) |
+| Enter on the opener opens it: `role=dialog`, `aria-modal=true`, labelled by its title, described by its description | pass | pass | a `div` with `popover=manual`, in the top layer through the popover (`:popover-open`; `:modal` is false, so not a native modal `<dialog>`) |
 | Focus moves to the first field | pass | pass | `input:Message` |
-| The page behind is `inert` and doesn't scroll | pass | pass | `inert` on the page, `overflow: hidden` on `<html>` |
+| The page behind is `inert` and doesn't scroll | pass | pass | UI SDK sets `inert` on the dialog's siblings, `overflow: hidden` on `<html>` |
 | Tab cycles inside and wraps; the radio group is one tab stop | pass | pass | `Message → Member → Cancel → Send → Close → Message` |
 | Shift+Tab from the first wraps to the last | pass | pass | `Message → Close` |
 | Focus can't be moved to the page behind (`focus()` from script) | pass | pass | stays on `Close` |
@@ -108,11 +131,11 @@ script passed all 79 checks in 7 consecutive runs.
 | Radio: Home and End | observed | observed | no effect (End → Member, Home → Member); the APG radio pattern defines neither |
 | Escape closes, returns focus to the opener, the page is usable again | pass | pass | `inert` removed |
 | Space on the opener opens it | pass | pass | |
-| A press on the backdrop closes and returns focus to the opener | pass | pass | reason `outside-press` |
+| A press on the backdrop closes and returns focus to the opener | pass | pass | |
 | A press inside keeps it open | pass | pass | |
-| A Close button closes and returns focus to the opener | pass | pass | reason `close-press` |
+| A Close button closes and returns focus to the opener | pass | pass | |
 | The close icon sits at the inline end | – | pass | left in rtl: the wrapper's CSS uses `inset-inline-end` |
-| Open and close reasons reach the wrapper | pass | pass | `trigger-press`, `escape-key`, `outside-press`, `close-press` |
+| The page hears each open and close in the wrapper's words, with the closing button's value | pass | pass | `open(trigger) close(escape) open(trigger) close(outside) open(trigger) close(close:cancel)`, compared with that sequence exactly |
 
 ### Motion
 
@@ -128,24 +151,35 @@ frame. Reduced motion is the wrapper's CSS's job, not UI SDK's.
 
 ## Sizes
 
-Production builds (Vite 8, `es2022`), bytes after `gzip -9`, as the 39 KB of
+Production builds (Vite 8, `es2022`), bytes of `gzip -9 -c`, as the 39 KB of
 [web-client-candidates.md](web-client-candidates.md) was measured.
+[`spike/solid/sizes.mjs`](../spike/solid/sizes.mjs) makes every row: it builds
+each variant through Vite's API with the project's config, replacing
+`src/main.tsx` (no `/ui` route, the route eager, or lazy as committed) and
+`src/ui-demo.tsx` (a minimal page with only the named wrappers) in memory, and
+gzips the output. Its last output is
+[`spike/solid/sizes-results.json`](../spike/solid/sizes-results.json); two runs
+gave the same bytes. The first load is the entry chunk and the chunks it
+imports statically (here only the entry).
 
-| Build | First load (`index-*.js`) | Lazy UI chunk | Other |
+| Build | First load | Lazy UI chunk | Other |
 |---|---|---|---|
-| Before UI SDK | **38,922** | – | `studio` 1,637 |
-| Combobox, dialog and radio, imported eagerly | **104,916** (+65,994) | – | sheet chunk 13,358 |
-| Combobox alone, eager | 92,563 | – | |
-| Dialog alone, eager | 74,143 | – | |
-| Radio alone, eager | 60,688 | – | |
-| Dialog and radio, eager | 80,135 | – | |
-| **Combobox, dialog and radio on a lazy route (as committed)** | **45,120** (+6,198) | **60,670** JS + 937 CSS + 90 | sheet chunk 13,328, never loaded here |
-| Combobox alone, lazy | 44,991 | 48,262 | |
-| Dialog alone, lazy | 44,986 | 29,909 | |
-| Radio alone, lazy | 44,602 | 16,889 | |
+| Before UI SDK (no `/ui` route) | **38,922** | – | `studio` 1,637 |
+| Combobox, dialog and radio (the committed page), imported eagerly | **105,304** (+66,382) | – | sheet chunk 13,366 |
+| Combobox alone, eager | 92,910 | – | sheet 13,767 |
+| Dialog alone, eager | 74,325 | – | sheet 13,394, announcer 476 |
+| Radio alone, eager | 60,710 | – | |
+| Dialog and radio, eager | 80,422 | – | sheet 13,394, announcer 476 |
+| **Combobox, dialog and radio on a lazy route (as committed)** | **45,121** (+6,199) | **60,887** JS + 937 CSS | sheet 13,328, never loaded here; announcer 90 |
+| Combobox alone, lazy | 45,118 | 48,584 | sheet 13,712 |
+| Dialog alone, lazy | 45,114 | 30,081 | sheet 13,335, announcer 476 |
+| Radio alone, lazy | 44,731 | 16,958 | |
 
-(The per-component rows are from a script that rebuilds with each wrapper
-alone; Node's zlib at level 9, which lands within a few bytes of `gzip -9`.)
+The per-component rows use the minimal pages, not the committed one, so they
+are a few hundred bytes from what the same wrapper costs on a real page. The
+first version of this table came from a script that wasn't committed and was
+70 to 400 bytes lower; the wrappers have also grown since (the combobox's
+chosen-option list and quiet status, the dialog's reason map).
 
 **The gate.** Imported eagerly, the components take the first load to 105 KB,
 past the 50 KB gate, so they must load lazily. Lazily, the first load is
@@ -154,8 +188,9 @@ past the 50 KB gate, so they must load lazily. Lazily, the first load is
 What the numbers say:
 
 - UI SDK's cost is mostly its shared core (`@ui-sdk/core`: popups,
-  positioning, layers, list engine, forms): about 152 KB of the lazy chunk's 173 KB raw. The first component pays for it; a radio group alone is 17 KB
-  gzipped, a dialog 30 KB, a combobox 48 KB, the three together 61 KB. Each
+  positioning, layers, list engine, forms), which makes up most of the lazy
+  chunk's 174 KB raw. The first component pays for it; a radio group alone is
+  17 KB gzipped, a dialog 30 KB, a combobox 49 KB, the three together 61 KB. Each
   further component should cost little, but that wasn't measured beyond these
   three.
 - Loading lazily still adds 6.2 KB to the first load: parts of Solid's own
@@ -179,8 +214,13 @@ What the numbers say:
 These are the rules for the app's `ui/` folder in stage 2.
 
 - **One door.** Only `ui/` imports `@ui-sdk/*`. A check in the app's CI fails
-  on an import elsewhere. Pages see the wrappers' props, never UI SDK's types,
-  so a broken beta or a switch to Ark UI changes `ui/` and nothing else.
+  on an import elsewhere. Pages see the wrappers' props and types, never
+  UI SDK's: a reason is the wrapper's union (the dialog's `trigger`, `escape`,
+  `outside`, `close`, `other`), not UI SDK's strings. Tests are on the same
+  side of the door: they find parts by role and by the wrappers' `data-ui`
+  attributes, never by UI SDK's `data-slot` or ids. So a broken beta or a
+  switch to Ark UI changes `ui/` and nothing else, and the a11y script checks
+  the new wrappers unchanged.
 - **Lazy by default.** A wrapper is imported by the route that uses it, or on
   intent (pointer over or focus on the opener) for a dialog on a member page.
   Stage 1's guardrail on the first load's gzipped size keeps this honest.
@@ -194,6 +234,21 @@ These are the rules for the app's `ui/` folder in stage 2.
   the loader, which searched for "Anna Petrova" after every choice; the wrapper
   now searches only when `details.reason` is `input-change`. Requests take the
   `AbortSignal`, have a minimum length and a debounce.
+- **The text is a query, not a value.** Closing the list without a choice
+  (Escape, Tab, a press outside) puts back the chosen label, or empties the
+  input when nothing was chosen; UI SDK does this, and the wrapper keeps it.
+  Tab doesn't choose the highlighted option. Typed text is therefore lost on
+  Tab, which is the intended behaviour for a picker; a field that keeps free
+  text is a different wrapper (UI SDK's `autocomplete`).
+- **The list matches the text.** While the text is the chosen label, the
+  wrapper's list is the chosen option alone (`autoHighlight="always"`
+  highlights it), so reopening with ArrowDown after a choice shows what the
+  input says, not the last search's results, and makes no request. Before
+  this, reopening listed the five results for "an" under "Andrey Ivanov", with
+  Anna highlighted.
+- **One message at a time.** With no match the empty part speaks and the
+  status is empty (it used to say "0 people" beside "Nobody matches"); after a
+  failed search only the status speaks.
 - **Motion in CSS, with reduced motion.** Every animated part has a
   `prefers-reduced-motion: reduce` rule. Layout uses logical properties
   (`inset-inline-end`, `margin-inline-start`) so `dir="rtl"` works without
@@ -203,12 +258,24 @@ These are the rules for the app's `ui/` folder in stage 2.
   `onDismissAttempt`; `initialFocus` and `finalFocus` when the defaults (first
   field, the opener) are wrong.
 - **Pinned and checked.** Exact versions. An upgrade runs the a11y script,
-  which moves into the app's CI with the wrappers.
+  which moves into the app's CI with the wrappers, and `sizes.mjs`, whose
+  rows compare byte for byte with the last run.
 
 ## Not verified
 
 - Screen readers: nothing was listened to. The checks read the roles, names and
   `aria-*` a screen reader reads, not what VoiceOver, NVDA or TalkBack say.
+- Live region timing. The status and empty parts are polite live regions
+  inside the popup, so neither exists before the list opens, and the first
+  message lands in a region inserted at that moment, which screen readers
+  often don't read. A status region that stays in the page outside the popup,
+  or UI SDK's announcer, would avoid it; the wrapper hasn't been changed to
+  either.
+- Which way the caret moves in rtl: the check shows ArrowLeft and ArrowRight
+  leave the highlight alone and move the caret, not that the movement is
+  right for right-to-left text (ArrowLeft didn't move it at offset 2).
+- The popup's own placement at its normal width: it is as wide as the input,
+  so its alignment is checked with a narrower popup forced by the script.
 - Browsers other than desktop Chrome 157 headless: no Safari, Firefox, mobile
   Safari or Android Chrome.
 - Touch, the sheet presentation and its swipe dismissal, Android's back gesture.

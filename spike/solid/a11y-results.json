@@ -37,6 +37,12 @@
   },
   {
     "scenario": "combobox ltr",
+    "check": "live regions in the page before the list opens",
+    "pass": null,
+    "observed": "none"
+  },
+  {
+    "scenario": "combobox ltr",
     "check": "typing opens the listbox it controls (aria-controls) with the loaded options",
     "pass": true,
     "observed": "{\"expanded\":\"true\",\"controls\":\"listbox\",\"options\":[\"Anna Petrova\",\"Andrey Ivanov\",\"Hannah Lee\",\"Joanna Smith\",\"Ivan Anokhin\"],\"status\":\"5 people\",\"focus\":true}"
@@ -49,7 +55,7 @@
   },
   {
     "scenario": "combobox ltr",
-    "check": "status region announces the count",
+    "check": "status region (role=status) holds the count",
     "pass": true,
     "observed": "5 people"
   },
@@ -57,7 +63,7 @@
     "scenario": "combobox ltr",
     "check": "first match highlighted via aria-activedescendant while focus stays in the input",
     "pass": true,
-    "observed": "{\"activedescendant\":\"Anna Petrova\",\"focusInInput\":true,\"dump\":{\"input\":\"data-slot=combobox-input role=combobox id=ui-sdk-cl-0-input type=text autocomplete=off autocapitalize=none spellcheck=false aria-autocomplete=list aria-expanded=true placeholder=Type a name or handle class=ui-input aria-labelledby=ui-sdk-cl-0-label aria-controls=ui-sdk-cl-0-list data-open= aria-activedescendant=ui-sdk-cl-0-option-p1\",\"options\":[\"data-slot=combobox-item role=option id=ui-sdk-cl-0-option-p1 aria-selected=false class=ui-option data-highlighted=\",\"data-slot=combobox-item role=option id=ui-sdk-cl-0-option-p2 aria-selected=false class=ui-option\"],\"vis\":\"visible\",\"focus\":true}}"
+    "observed": "{\"activedescendant\":\"Anna Petrova\",\"focusInInput\":true,\"dump\":{\"input\":\"data-slot=combobox-input role=combobox id=ui-sdk-cl-0-input type=text autocomplete=off autocapitalize=none spellcheck=false aria-autocomplete=list aria-expanded=true data-ui=combobox-input placeholder=Type a name or handle class=ui-input aria-labelledby=ui-sdk-cl-0-label aria-controls=ui-sdk-cl-0-list data-open= aria-activedescendant=ui-sdk-cl-0-option-p1\",\"options\":[\"data-slot=combobox-item role=option id=ui-sdk-cl-0-option-p1 aria-selected=false class=ui-option data-highlighted=\",\"data-slot=combobox-item role=option id=ui-sdk-cl-0-option-p2 aria-selected=false class=ui-option\"],\"vis\":\"visible\",\"focus\":true}}"
   },
   {
     "scenario": "combobox ltr",
@@ -85,6 +91,12 @@
   },
   {
     "scenario": "combobox ltr",
+    "check": "a popup narrower than the input sits at its inline start (left edges meet)",
+    "pass": true,
+    "observed": "{\"input\":[336,908],\"popup\":[336,596]}"
+  },
+  {
+    "scenario": "combobox ltr",
     "check": "Enter chooses the highlighted option, closes, keeps focus",
     "pass": true,
     "observed": "{\"value\":\"Anna Petrova\",\"expanded\":\"false\",\"page\":\"Chosen: Anna Petrova\",\"focus\":\"combobox:Person\"}"
@@ -97,9 +109,15 @@
   },
   {
     "scenario": "combobox ltr",
-    "check": "a newer query aborts the older request, and stale results never show",
+    "check": "ArrowDown after a choice lists the chosen option, highlighted, with no request",
     "pass": true,
-    "observed": "{\"requests\":[\"slow\",\"jo\"],\"abortedSignals\":1,\"options\":[\"Joanna Smith\"]}"
+    "observed": "{\"options\":[\"Anna Petrova\"],\"highlighted\":\"Anna Petrova\",\"value\":\"Anna Petrova\",\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "a newer query aborts the 'slow' request while it runs, and stale results never show",
+    "pass": true,
+    "observed": "{\"requests\":[\"slow\",\"jo\"],\"abortedWhileRunning\":[\"/api/v1/search/profiles?q=slow\"],\"canceledByChrome\":1,\"options\":[\"Joanna Smith\"]}"
   },
   {
     "scenario": "combobox ltr",
@@ -121,15 +139,27 @@
   },
   {
     "scenario": "combobox ltr",
-    "check": "a failed search says so in the status region",
+    "check": "no match: the status is silent, so one message is spoken",
     "pass": true,
-    "observed": "Couldn't search."
+    "observed": "{\"empty\":\"Nobody matches “qqq”.\",\"emptyLive\":\"polite\",\"status\":\"\"}"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "a failed search says so in the status region, and only there",
+    "pass": true,
+    "observed": "{\"status\":\"Couldn't search.\",\"empty\":\"\"}"
   },
   {
     "scenario": "combobox ltr",
     "check": "a press outside closes the list",
     "pass": true,
     "observed": "false"
+  },
+  {
+    "scenario": "combobox ltr",
+    "check": "Tab with the list open closes it without choosing, moves on, and puts back the chosen label",
+    "pass": true,
+    "observed": "{\"expanded\":\"false\",\"value\":\"Anna Petrova\",\"page\":\"Chosen: Anna Petrova\",\"focus\":\"button:Invite…\"}"
   },
   {
     "scenario": "combobox rtl",
@@ -157,6 +187,12 @@
   },
   {
     "scenario": "combobox rtl",
+    "check": "live regions in the page before the list opens",
+    "pass": null,
+    "observed": "none"
+  },
+  {
+    "scenario": "combobox rtl",
     "check": "typing opens the listbox it controls (aria-controls) with the loaded options",
     "pass": true,
     "observed": "{\"expanded\":\"true\",\"controls\":\"listbox\",\"options\":[\"Anna Petrova\",\"Andrey Ivanov\",\"Hannah Lee\",\"Joanna Smith\",\"Ivan Anokhin\"],\"status\":\"5 people\",\"focus\":true}"
@@ -169,7 +205,7 @@
   },
   {
     "scenario": "combobox rtl",
-    "check": "status region announces the count",
+    "check": "status region (role=status) holds the count",
     "pass": true,
     "observed": "5 people"
   },
@@ -177,7 +213,7 @@
     "scenario": "combobox rtl",
     "check": "first match highlighted via aria-activedescendant while focus stays in the input",
     "pass": true,
-    "observed": "{\"activedescendant\":\"Anna Petrova\",\"focusInInput\":true,\"dump\":{\"input\":\"data-slot=combobox-input role=combobox id=ui-sdk-cl-0-input type=text autocomplete=off autocapitalize=none spellcheck=false aria-autocomplete=list aria-expanded=true placeholder=Type a name or handle class=ui-input aria-labelledby=ui-sdk-cl-0-label aria-controls=ui-sdk-cl-0-list data-open= aria-activedescendant=ui-sdk-cl-0-option-p1\",\"options\":[\"data-slot=combobox-item role=option id=ui-sdk-cl-0-option-p1 aria-selected=false class=ui-option data-highlighted=\",\"data-slot=combobox-item role=option id=ui-sdk-cl-0-option-p2 aria-selected=false class=ui-option\"],\"vis\":\"visible\",\"focus\":true}}"
+    "observed": "{\"activedescendant\":\"Anna Petrova\",\"focusInInput\":true,\"dump\":{\"input\":\"data-slot=combobox-input role=combobox id=ui-sdk-cl-0-input type=text autocomplete=off autocapitalize=none spellcheck=false aria-autocomplete=list aria-expanded=true data-ui=combobox-input placeholder=Type a name or handle class=ui-input aria-labelledby=ui-sdk-cl-0-label aria-controls=ui-sdk-cl-0-list data-open= aria-activedescendant=ui-sdk-cl-0-option-p1\",\"options\":[\"data-slot=combobox-item role=option id=ui-sdk-cl-0-option-p1 aria-selected=false class=ui-option data-highlighted=\",\"data-slot=combobox-item role=option id=ui-sdk-cl-0-option-p2 aria-selected=false class=ui-option\"],\"vis\":\"visible\",\"focus\":true}}"
   },
   {
     "scenario": "combobox rtl",
@@ -205,9 +241,9 @@
   },
   {
     "scenario": "combobox rtl",
-    "check": "popup follows the right-to-left reading direction",
+    "check": "a popup narrower than the input sits at its inline start (right edges meet)",
     "pass": true,
-    "observed": "{\"inputRight\":944,\"popupRight\":944,\"popupDir\":\"rtl\"}"
+    "observed": "{\"input\":[372,944],\"popup\":[684,944]}"
   },
   {
     "scenario": "combobox rtl",
@@ -223,9 +259,15 @@
   },
   {
     "scenario": "combobox rtl",
-    "check": "a newer query aborts the older request, and stale results never show",
+    "check": "ArrowDown after a choice lists the chosen option, highlighted, with no request",
     "pass": true,
-    "observed": "{\"requests\":[\"slow\",\"jo\"],\"abortedSignals\":1,\"options\":[\"Joanna Smith\"]}"
+    "observed": "{\"options\":[\"Anna Petrova\"],\"highlighted\":\"Anna Petrova\",\"value\":\"Anna Petrova\",\"requests\":[]}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "a newer query aborts the 'slow' request while it runs, and stale results never show",
+    "pass": true,
+    "observed": "{\"requests\":[\"slow\",\"jo\"],\"abortedWhileRunning\":[\"/api/v1/search/profiles?q=slow\"],\"canceledByChrome\":1,\"options\":[\"Joanna Smith\"]}"
   },
   {
     "scenario": "combobox rtl",
@@ -247,15 +289,27 @@
   },
   {
     "scenario": "combobox rtl",
-    "check": "a failed search says so in the status region",
+    "check": "no match: the status is silent, so one message is spoken",
     "pass": true,
-    "observed": "Couldn't search."
+    "observed": "{\"empty\":\"Nobody matches “qqq”.\",\"emptyLive\":\"polite\",\"status\":\"\"}"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "a failed search says so in the status region, and only there",
+    "pass": true,
+    "observed": "{\"status\":\"Couldn't search.\",\"empty\":\"\"}"
   },
   {
     "scenario": "combobox rtl",
     "check": "a press outside closes the list",
     "pass": true,
     "observed": "false"
+  },
+  {
+    "scenario": "combobox rtl",
+    "check": "Tab with the list open closes it without choosing, moves on, and puts back the chosen label",
+    "pass": true,
+    "observed": "{\"expanded\":\"false\",\"value\":\"Anna Petrova\",\"page\":\"Chosen: Anna Petrova\",\"focus\":\"button:Invite…\"}"
   },
   {
     "scenario": "dialog ltr",
@@ -267,7 +321,7 @@
     "scenario": "dialog ltr",
     "check": "Enter on the opener opens it: role=dialog, aria-modal, labelled by its title, described by its text",
     "pass": true,
-    "observed": "{\"role\":\"dialog\",\"modal\":\"true\",\"labelledby\":\"Invite to the group\",\"describedby\":\"They get a notification and can accept or decline.\",\"expanded\":null,\"focus\":\"input:Message\",\"focusInside\":true,\"outsideInert\":true,\"ariaHidden\":false,\"topLayer\":true,\"vis\":\"visible\",\"scrollLocked\":\"hidden/visible\"}"
+    "observed": "{\"role\":\"dialog\",\"modal\":\"true\",\"labelledby\":\"Invite to the group\",\"describedby\":\"They get a notification and can accept or decline.\",\"expanded\":null,\"focus\":\"input:Message\",\"focusInside\":true,\"outsideInert\":true,\"ariaHidden\":false,\"element\":\"div[popover=manual]\",\"modalPseudo\":false,\"popoverOpen\":true,\"vis\":\"visible\",\"scrollLocked\":\"hidden/visible\"}"
   },
   {
     "scenario": "dialog ltr",
@@ -313,8 +367,8 @@
   },
   {
     "scenario": "dialog ltr",
-    "check": "Home / End on the radio group (not in the APG radio pattern; observed)",
-    "pass": true,
+    "check": "Home / End on the radio group (not in the APG radio pattern)",
+    "pass": null,
     "observed": "End → Member, Home → Member"
   },
   {
@@ -349,9 +403,9 @@
   },
   {
     "scenario": "dialog ltr",
-    "check": "open/close reasons reported to the wrapper",
+    "check": "open and close reasons reach the page in the wrapper's words, with the closing button's value",
     "pass": true,
-    "observed": "open(trigger-press) opened role(moderator) role(member) role(moderator) role(member) close(escape-key) closed open(trigger-press) opened close(outside-press) closed open(trigger-press) opened close(close-press) closed"
+    "observed": "open(trigger) close(escape) open(trigger) close(outside) open(trigger) close(close:cancel)"
   },
   {
     "scenario": "dialog rtl",
@@ -363,7 +417,7 @@
     "scenario": "dialog rtl",
     "check": "Enter on the opener opens it: role=dialog, aria-modal, labelled by its title, described by its text",
     "pass": true,
-    "observed": "{\"role\":\"dialog\",\"modal\":\"true\",\"labelledby\":\"Invite to the group\",\"describedby\":\"They get a notification and can accept or decline.\",\"expanded\":null,\"focus\":\"input:Message\",\"focusInside\":true,\"outsideInert\":true,\"ariaHidden\":false,\"topLayer\":true,\"vis\":\"visible\",\"scrollLocked\":\"hidden/visible\"}"
+    "observed": "{\"role\":\"dialog\",\"modal\":\"true\",\"labelledby\":\"Invite to the group\",\"describedby\":\"They get a notification and can accept or decline.\",\"expanded\":null,\"focus\":\"input:Message\",\"focusInside\":true,\"outsideInert\":true,\"ariaHidden\":false,\"element\":\"div[popover=manual]\",\"modalPseudo\":false,\"popoverOpen\":true,\"vis\":\"visible\",\"scrollLocked\":\"hidden/visible\"}"
   },
   {
     "scenario": "dialog rtl",
@@ -409,8 +463,8 @@
   },
   {
     "scenario": "dialog rtl",
-    "check": "Home / End on the radio group (not in the APG radio pattern; observed)",
-    "pass": true,
+    "check": "Home / End on the radio group (not in the APG radio pattern)",
+    "pass": null,
     "observed": "End → Member, Home → Member"
   },
   {
@@ -451,21 +505,21 @@
   },
   {
     "scenario": "dialog rtl",
-    "check": "open/close reasons reported to the wrapper",
+    "check": "open and close reasons reach the page in the wrapper's words, with the closing button's value",
     "pass": true,
-    "observed": "open(trigger-press) opened role(moderator) role(member) role(moderator) role(member) close(escape-key) closed open(trigger-press) opened close(outside-press) closed open(trigger-press) opened close(close-press) closed open(trigger-press) opened close(escape-key) closed"
+    "observed": "open(trigger) close(escape) open(trigger) close(outside) open(trigger) close(close:cancel) open(trigger) close(escape)"
   },
   {
     "scenario": "motion",
     "check": "full motion (control): dialog transitions and settles after them",
     "pass": true,
-    "observed": "{\"runningAnimations\":\"opacity,opacity,scale,translate\",\"transitionDuration\":\"0.2s, 0.25s, 0.25s\",\"openToSettledMs\":286,\"maxFrameGapMs\":17,\"events\":\"open(trigger-press) opened\"}"
+    "observed": "{\"runningAnimations\":\"opacity,opacity,scale,translate\",\"transitionDuration\":\"0.2s, 0.25s, 0.25s\",\"openToSettledMs\":292,\"maxFrameGapMs\":17,\"events\":\"open(trigger) opened\"}"
   },
   {
     "scenario": "reduced motion",
     "check": "reduced motion: dialog opens with no transition and settles at once",
     "pass": true,
-    "observed": "{\"runningAnimations\":\"none\",\"transitionDuration\":\"0s\",\"openToSettledMs\":5,\"maxFrameGapMs\":17,\"events\":\"open(trigger-press) opened\"}"
+    "observed": "{\"runningAnimations\":\"none\",\"transitionDuration\":\"0s\",\"openToSettledMs\":9,\"maxFrameGapMs\":17,\"events\":\"open(trigger) opened\"}"
   },
   {
     "scenario": "reduced motion",

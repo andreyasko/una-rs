@@ -10,7 +10,8 @@ A throwaway spike for [docs/web-solid-evaluation.md](../../docs/web-solid-evalua
 - `web-router/`: the same app on Solid Router 2.0.0. Its `/ui` route is the UI SDK check ([docs/web-ui-sdk.md](../../docs/web-ui-sdk.md)):
   `npm ci && npx vite build && npx vite preview --port 8150`, then `node a11y.mjs [--json out.json]` with Chrome started as
   `--headless=new --remote-debugging-port=9333 --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows`.
-  It answers `/api/v1/search/profiles` from fixtures, so no una-rs is needed.
+  It answers `/api/v1/search/profiles` from fixtures, so no una-rs is needed. `node sizes.mjs [--json sizes-results.json]`
+  builds each variant of the size table (no `/ui` route, eager, lazy, one wrapper alone) and prints `gzip -9` bytes.
 
 una-rs ran against its own database: `una migrate` and `una seed --people 50 --follows 10 --posts 4 --groups 3`
 with `http.bind = 127.0.0.1:8130` and `public_url = http://localhost:8140`. Seeded people sign in as `seedN@example.test` / `password`.

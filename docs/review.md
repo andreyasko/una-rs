@@ -1090,10 +1090,11 @@ back to Ark UI, changes the wrappers and nothing else. Before adopting it:
 Done 21 November ([web-ui-sdk.md](web-ui-sdk.md),
 [neo-ui-gap-audit.md](neo-ui-gap-audit.md)): UI SDK adopted behind the
 wrappers, loaded lazily. The combobox, the dialog and a radio group passed
-all 79 keyboard, focus, ARIA, dismissal, rtl and reduced-motion checks.
-Imported eagerly they take the first load to 105 KB gzipped; on a lazy route
-it's 45.1 KB and the route's chunk 60.7 KB. Screen readers, Safari, Firefox
-and touch weren't tested.
+all 84 asserted keyboard, focus, ARIA, dismissal, rtl and reduced-motion
+checks; 4 further rows record behaviour nothing is expected of. Imported
+eagerly they take the first load to 105 KB gzipped; on a lazy route it's
+45.1 KB and the route's chunk 60.9 KB (`spike/solid/sizes.mjs` rebuilds every
+variant). Screen readers, Safari, Firefox and touch weren't tested.
 
 **Stage 1: the `una-web` crate.**
 

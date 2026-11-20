@@ -53,7 +53,7 @@ export function UiCheck() {
                 title="Invite to the group"
                 description="They get a notification and can accept or decline."
                 closeLabel="Close"
-                onOpenChange={(open, reason) => note(open ? 'open' : 'close', reason)}
+                onOpenChange={(open, c) => note(open ? 'open' : 'close', c.value ? `${c.reason}:${c.value}` : c.reason)}
                 onSettled={(open) => note(open ? 'opened' : 'closed')}
             >
                 <label class="ui-field">

@@ -243,40 +243,13 @@ fn vouches(
             .is_some_and(|p| p.trust_email)
 }
 
-/// Whether a link shows its person proved some address: its provider
-/// verified the link's own and the site takes its word on it. A link to a
-/// provider no longer configured is taken at the provider's word, since
-/// whether the site trusted it can't be known any more. A link that
-/// doesn't (Microsoft's without `xms_edov`, a provider with `trust_email`
-/// off, an address typed on the form) proves nothing whatever its email
-/// says, since its person may set that email at will.
-fn proven(
-    providers: Option<&super::ExternalProviders>,
-    provider: &str,
-    link_verified: bool,
-) -> bool {
-    link_verified
-        && providers
-            .and_then(|p| p.get(provider))
-            .is_none_or(|p| p.trust_email)
-}
-
-/// A link of `account` that doesn't vouch for its address.
-pub(crate) struct Unvouched {
-    pub id: i64,
-    /// Whether it proved any address at all ([`proven`]): one that did
-    /// went because the address changed away from it, or the provider was
-    /// removed, not because whoever is at it never proved the mailbox.
-    pub proven: bool,
-}
-
 /// The links of `account` that don't vouch for `email`, its address.
 pub(crate) async fn unvouched(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     account: Id,
     email: &str,
-) -> una_core::Result<Vec<Unvouched>> {
+) -> una_core::Result<Vec<i64>> {
     let links = sqlx::query!(
         r#"SELECT id, provider, email::text AS email, email_verified
            FROM external_identities WHERE account_id = $1"#,
@@ -296,10 +269,7 @@ pub(crate) async fn unvouched(
                 email,
             )
         })
-        .map(|l| Unvouched {
-            id: l.id,
-            proven: proven(providers.as_deref(), &l.provider, l.email_verified),
-        })
+        .map(|l| l.id)
         .collect())
 }
 
@@ -349,24 +319,26 @@ pub(crate) async fn vouching_providers(
 /// Drops the links of `account` that don't vouch for `email`: whoever just
 /// proved they hold that mailbox (a password reset) has the account, and
 /// someone at a provider who never proved it doesn't keep a way in.
-/// Answers how many of the links dropped never proved any address
-/// ([`proven`]): only those show that whoever set the account's second
-/// factor may never have proved the mailbox.
+/// Answers how many went: any one of them may be whoever set the account's
+/// second factor, whether or not its provider verified the link's own
+/// address, since nothing kept tells its owner from a squatter who changed
+/// the account's address to someone else's.
 pub(crate) async fn forget_unvouched(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     account: Id,
     email: &str,
-) -> una_core::Result<usize> {
-    let links = unvouched(conn, state, account, email).await?;
-    if links.is_empty() {
+) -> una_core::Result<u64> {
+    let ids = unvouched(conn, state, account, email).await?;
+    if ids.is_empty() {
         return Ok(0);
     }
-    let ids: Vec<i64> = links.iter().map(|l| l.id).collect();
-    sqlx::query!("DELETE FROM external_identities WHERE id = ANY($1)", &ids)
-        .execute(&mut *conn)
-        .await?;
-    Ok(links.iter().filter(|l| !l.proven).count())
+    Ok(
+        sqlx::query!("DELETE FROM external_identities WHERE id = ANY($1)", &ids)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected(),
+    )
 }
 
 #[cfg(test)]
@@ -434,24 +406,5 @@ mod tests {
             true,
             "ana@x.example"
         ));
-    }
-
-    #[test]
-    fn a_link_proves_an_address_only_on_its_providers_trusted_word() {
-        let config: super::super::SignInConfig = serde_json::from_value(serde_json::json!({ "providers": {
-            "google": { "kind": "google", "client_id": "g", "client_secret": "s" },
-            "loose": { "kind": "oidc", "issuer": "https://idp.example", "client_id": "o", "client_secret": "s", "trust_email": false },
-        } }))
-        .unwrap();
-        let providers = super::super::ExternalProviders::new(&config).unwrap();
-        let p = Some(&providers);
-        assert!(proven(p, "google", true));
-        assert!(!proven(p, "google", false));
-        // Whatever it says, its person may say it at will.
-        assert!(!proven(p, "loose", true));
-        // A provider removed from config: its own word is all there is.
-        assert!(proven(p, "gone", true));
-        assert!(!proven(p, "gone", false));
-        assert!(proven(None, "google", true));
     }
 }

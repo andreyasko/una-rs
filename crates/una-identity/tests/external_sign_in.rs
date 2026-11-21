@@ -2736,10 +2736,13 @@ async fn password_sign_in(app: &TestApp, email: &str, password: &str) -> String 
 /// Ana signs up through a provider that vouches for her address, turns
 /// two-factor on, and then changes her address (verified). A reset by
 /// whoever holds the new mailbox drops her link, which no longer vouches,
-/// but keeps her second factor: the link proved the address it was made
-/// with, so it shows nothing about who set the second factor.
+/// and her second factor with it, saying so: the link proved the address
+/// it was made with, but a squatter's does too (see
+/// `a_squatter_at_a_trusted_provider_loses_her_second_factor_to_a_recovery`),
+/// and nothing kept tells them apart (docs/sign-in-providers.md, "Not
+/// done").
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_reset_after_an_address_change_keeps_the_second_factor(pool: PgPool) {
+async fn a_reset_after_an_address_change_clears_the_second_factor(pool: PgPool) {
     let (app, idp, _loose) = trusted_and_loose(&pool).await;
     with_two_factor(
         &app,
@@ -2760,28 +2763,26 @@ async fn a_reset_after_an_address_change_keeps_the_second_factor(pool: PgPool) {
         0
     );
     assert_eq!(
-        count(
-            &pool,
-            "SELECT count(*) FROM totp_credentials WHERE enabled_at IS NOT NULL"
-        )
-        .await,
-        1
+        count(&pool, "SELECT count(*) FROM totp_credentials").await,
+        0
     );
-    assert!(
+    assert_eq!(count(&pool, "SELECT count(*) FROM recovery_codes").await, 0);
+    assert_eq!(
         mails_to(&app, "ana@work.example", TWO_FACTOR_OFF)
             .await
-            .is_empty()
+            .len(),
+        1
     );
     assert_eq!(
         password_sign_in(&app, "ana@work.example", "a passphrase of her own").await,
-        "two_factor_required"
+        "signed_in"
     );
 }
 
-/// The same where passwords are off: the recovery asks for her second
-/// factor rather than signing the mailbox's holder in.
+/// The same where passwords are off: the recovery signs the mailbox's
+/// holder in.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_recovery_after_an_address_change_asks_for_the_second_factor(pool: PgPool) {
+async fn a_recovery_after_an_address_change_clears_the_second_factor(pool: PgPool) {
     let (app, idp, _loose) = trusted_and_loose_without_passwords(&pool).await;
     with_two_factor(
         &app,
@@ -2799,25 +2800,21 @@ async fn a_recovery_after_an_address_change_asks_for_the_second_factor(pool: PgP
     let recovered = recover(&app, "ana@work.example").await;
     assert_eq!(
         (recovered.status, recovered.body["status"].as_str()),
-        (StatusCode::OK, Some("two_factor_required")),
+        (StatusCode::OK, Some("signed_in")),
         "{}",
         recovered.body
     );
     assert_eq!(
-        count(
-            &pool,
-            "SELECT count(*) FROM totp_credentials WHERE enabled_at IS NOT NULL"
-        )
-        .await,
-        1
+        count(&pool, "SELECT count(*) FROM totp_credentials").await,
+        0
     );
 }
 
 /// A link to a provider since removed from the configuration goes at a
-/// reset, but the second factor stays: the provider had verified the
-/// address, and nothing says the site didn't take its word.
+/// reset, and the second factor with it: whoever is at it may have been a
+/// squatter whose provider verified some other address.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_reset_keeps_the_second_factor_of_a_removed_providers_link(pool: PgPool) {
+async fn a_reset_clears_the_second_factor_of_a_removed_providers_link(pool: PgPool) {
     let (app, idp, _loose) = trusted_and_loose(&pool).await;
     with_two_factor(
         &app,
@@ -2839,16 +2836,125 @@ async fn a_reset_keeps_the_second_factor_of_a_removed_providers_link(pool: PgPoo
         0
     );
     assert_eq!(
-        count(
-            &pool,
-            "SELECT count(*) FROM totp_credentials WHERE enabled_at IS NOT NULL"
-        )
-        .await,
-        1
+        count(&pool, "SELECT count(*) FROM totp_credentials").await,
+        0
     );
     assert_eq!(
         password_sign_in(&app, "ana@example.com", "a passphrase of her own").await,
-        "two_factor_required"
+        "signed_in"
+    );
+}
+
+/// Mallory signs up through the trusted provider with her own address,
+/// confirms there, moves the account to vic@example.com (`/me/email`),
+/// gives it a password when `password` is set, and turns two-factor on.
+/// Answers her session.
+async fn squat_from_a_trusted_provider(app: &TestApp, idp: &Idp, password: bool) -> Auth {
+    let hers = json!({ "sub": "mallory", "email": "mallory@gmail.example" });
+    let mallory = bearer(&sign_in_through(app, idp, "idp", hers.clone()).await);
+    let started = start(app, "idp", &mallory, json!({ "purpose": "confirm" })).await;
+    let code = idp.approve(&started, hers);
+    let confirmed = callback(app, "idp", &mallory, &code, &started).await;
+    assert_eq!(confirmed.body["status"], "confirmed", "{}", confirmed.body);
+    let moved = app
+        .post(
+            "/api/v1/me/email",
+            &mallory,
+            json!({ "email": "vic@example.com" }),
+        )
+        .await;
+    assert_eq!(moved.status, StatusCode::NO_CONTENT, "{}", moved.body);
+    if password {
+        let set = app
+            .post(
+                "/api/v1/me/password",
+                &mallory,
+                json!({ "new_password": "mallory's long passphrase" }),
+            )
+            .await;
+        assert_eq!(set.status, StatusCode::NO_CONTENT, "{}", set.body);
+    }
+    two_factor_on(app, &mallory).await;
+    mallory
+}
+
+/// Where passwords are off, Mallory moves an account she made through the
+/// trusted provider onto Vic's address and turns two-factor on; Vic opens
+/// the verification mail, then recovers. Mallory's link is one her
+/// provider verified, for her own address, but it goes with her second
+/// factor, so Vic gets in without her code.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_squatter_at_a_trusted_provider_loses_her_second_factor_to_a_recovery(pool: PgPool) {
+    let (app, idp, _loose) = trusted_and_loose_without_passwords(&pool).await;
+    let mallory = squat_from_a_trusted_provider(&app, &idp, false).await;
+    let verify = mails_to(&app, "vic@example.com", "Confirm your email").await;
+    let verified = app
+        .post(
+            "/api/v1/auth/email/verify",
+            &Auth::None,
+            json!({ "token": link_token(&verify[0]) }),
+        )
+        .await;
+    assert_eq!(verified.status, StatusCode::NO_CONTENT, "{}", verified.body);
+    let me = app.get("/api/v1/me", &mallory).await;
+    assert_eq!(me.body["account"]["email_verified"], true, "{}", me.body);
+
+    let vic = recover(&app, "vic@example.com").await;
+    assert_eq!(
+        (vic.status, vic.body["status"].as_str()),
+        (StatusCode::OK, Some("signed_in")),
+        "{}",
+        vic.body
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM totp_credentials").await,
+        0
+    );
+    assert_eq!(count(&pool, "SELECT count(*) FROM recovery_codes").await, 0);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+    assert_eq!(
+        mails_to(&app, "vic@example.com", TWO_FACTOR_OFF)
+            .await
+            .len(),
+        1
+    );
+    assert_eq!(
+        app.get("/api/v1/me", &mallory).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+/// Where passwords are on, the same squatter also gives the account a
+/// password; Vic resets it without ever opening the verification mail,
+/// and signs in with her own password and no code.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_squatter_at_a_trusted_provider_with_a_password_loses_her_second_factor(pool: PgPool) {
+    let (app, idp, _loose) = trusted_and_loose(&pool).await;
+    squat_from_a_trusted_provider(&app, &idp, true).await;
+    reset(&app, "vic@example.com", "vic's own passphrase").await;
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM totp_credentials").await,
+        0
+    );
+    assert_eq!(
+        password_sign_in(&app, "vic@example.com", "vic's own passphrase").await,
+        "signed_in"
+    );
+    let mallorys = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": "vic@example.com", "password": "mallory's long passphrase", "client": "native" }),
+        )
+        .await;
+    assert_eq!(
+        mallorys.code(),
+        Some("invalid_credentials"),
+        "{}",
+        mallorys.body
     );
 }
 

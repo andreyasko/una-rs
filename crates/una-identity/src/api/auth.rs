@@ -1127,18 +1127,20 @@ pub(crate) async fn reset_password(
     // provider's person who never proved that address (someone who signed
     // up with it through a provider that doesn't verify it, or a link
     // the address changed away from) loses their way in with the sessions.
-    let unproven =
+    let dropped =
         crate::external::resolve::forget_unvouched(&mut tx, &state, account.id, &account.email)
             .await?;
     // Whether whoever turned the second factor on may never have proved
-    // the address: someone came in by a link that never proved any
-    // address (just dropped; one dropped because the address changed away
-    // from its verified one, or its provider was removed, shows nothing),
-    // or the account had no password and nobody had confirmed the address
-    // before this link. Their second factor would keep the holder out, so
-    // it goes. Otherwise it stays, also for an address never verified, or
-    // a phished mailbox alone would take an account that had two-factor on.
-    let squatted = unproven > 0 || (confirmed && account.password_hash.is_none());
+    // the address: someone came in by a link that doesn't vouch for it
+    // (just dropped, whether or not its provider verified the link's own
+    // address: a squatter's verified link to her own mailbox, from which
+    // she changed the account's address to someone else's, looks like an
+    // owner's), or the account had no password and nobody had confirmed
+    // the address before this link. Their second factor would keep the
+    // holder out, so it goes. Otherwise it stays, also for an address
+    // never verified, or a phished mailbox alone would take an account
+    // that had two-factor on.
+    let squatted = dropped > 0 || (confirmed && account.password_hash.is_none());
     if squatted && forget_second_factor(&mut tx, account.id).await? {
         // The holder hears of it, once (keyed by the link, spent here).
         let name = display_name_for(&state, account.id).await?;

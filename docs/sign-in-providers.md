@@ -278,19 +278,18 @@ provider with their own address keeps their link until a reset, after
 which they sign in with the password, and link the provider again once O4
 builds that. A reset link also confirms the address it was mailed to (the
 token holds it), as a verification link would. The account's
-authenticator and recovery codes go too when the reset dropped a link
-that never proved any address (its provider didn't say it verified the
-link's own email, or the site doesn't take its word on it; a link to a
-provider removed from `una.toml` is taken at the provider's word), or
-when the account has no password and this link is what confirms its
-address: whoever turned two-factor on may never have proved the
-mailbox, and their second factor would keep its holder out. That holds
-when the owner opened the verification mail first, which confirms the
-address but drops nothing. Otherwise the second factor stays, also for an
-address never verified, so a phished mailbox alone doesn't take an
-account that had two-factor on. A link dropped only because the account's
-address changed away from the one its provider verified, or because its
-provider was removed, keeps the second factor too. When it goes, a mail tells the address
+authenticator and recovery codes go too when the reset dropped any
+link, whether or not its provider verified the link's own email (a link
+to a provider removed from `una.toml` included), or when the account has
+no password and this link is what confirms its address: whoever turned
+two-factor on may never have proved the mailbox, and their second factor
+would keep its holder out. That holds when the owner opened the
+verification mail first, which confirms the address but drops nothing,
+and when a squatter's own link is one her provider verified for her own
+address, from which she moved the account onto the owner's
+(`/me/email`). Otherwise the second factor stays, also for an address
+never verified, so a phished mailbox alone doesn't take an account that
+had two-factor on. When it goes, a mail tells the address
 (`identity.email.two_factor_off`, keyed by the reset link so it is sent
 once). A reset, and a
 password change, also retire the account's open two-factor challenges,
@@ -499,21 +498,33 @@ From O3's review, round 5 (21 November 2026):
   keeps their second factor. Single-tenant configurations aren't treated
   as vouching by themselves; the claim is what says the domain is the
   tenant's.
-- The second factor goes at a reset only for a dropped link that never
-  proved any address, whatever its email now says, since its person sets
-  that email at will (a later sign-in rewrites it). A link its provider
-  verified, and whose word the site takes, went because the account's
-  address changed away from it, or the provider changed its address: it
-  keeps the second factor. A link to a provider removed from `una.toml`
-  is taken at the provider's word, since whether the site trusted it
-  can't be known any more. A provider whose `trust_email` an operator
-  turns off counts as never having proved anything, as that setting says.
+- (Withdrawn in round 6.) The second factor went at a reset only for a
+  dropped link that never proved any address, so one its provider
+  verified (or one to a provider removed from `una.toml`) kept it.
 - A link that never vouched can't be told from a squatter's, so a
   mailbox's holder clears the second factor of every account linked only
   to such a provider (Microsoft without `xms_edov`, any provider with
   `trust_email` off), and where passwords are off signs it in by mail,
   past the provider's own checks. `una.example.toml` says so next to
   `trust_email`, and Studio's help (`form.sign_in.password.help`) does.
+
+From O3's review, round 6 (21 November 2026):
+
+- The second factor goes at a reset whenever the reset drops a link, as
+  round 4 had it, or when the account has no password and the reset is
+  what confirms the address. Round 5's exception for a link its provider
+  verified is withdrawn: a squatter signs up through Google with her own
+  address, confirms there, moves the account onto the owner's address
+  with `/me/email` and turns two-factor on, and her verified link then
+  looks exactly like an owner's whose address changed away from it. The
+  owner who opened the verification mail, or who resets where passwords
+  are on, would have been asked for the squatter's code, with the
+  squatter's link and sessions gone: nobody could reach the account or
+  the address without an operator. A link to a provider removed from
+  `una.toml` counts as dropped the same way.
+- Recording the address, and whether it was verified, when two-factor is
+  turned on doesn't tell them apart either: the squatter waits for the
+  owner to open the verification mail before turning it on.
 
 ## Not done
 
@@ -555,5 +566,16 @@ From O3's review, round 5 (21 November 2026):
   and conditional access. Telling such an owner from a squatter needs a
   record of who proved the address when the second factor was set, which
   isn't kept. Operators add `xms_edov` (`una.example.toml`).
+- An owner whose address changed away from the one her provider verified
+  (`/me/email`), or whose provider was removed from `una.toml`, loses her
+  second factor at a reset or recovery by mail to the account's address,
+  and where passwords are off the mail alone signs her in; a mail says it
+  went (`identity.email.two_factor_off`). Nothing kept tells her from a
+  squatter who moved an account onto someone else's address from a link
+  her provider verified for her own, and keeping it would lock that
+  address's owner out. Telling them apart needs a record of who proved
+  the current address (a mail opened from the session that asked, or a
+  provider vouching for it) when the second factor was set, which isn't
+  kept.
 - Studio has no sign-in settings page yet (O8); `form.sign_in.password`
   and its help are in the catalog for it.

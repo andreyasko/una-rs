@@ -1,0 +1,89 @@
+/*
+ * The wrappers' look, from the tokens. UI SDK ships no styles: parts are
+ * styled by class and by its data-* states. Every transition uses the
+ * duration tokens, which are 0 under reduced motion, and the rule at the end
+ * removes them outright, as UI SDK waits for a part's transitions before it
+ * settles. Layout uses logical properties only.
+ */
+/* Fields (.ui-field, .ui-label, .ui-input) are styled in app.css: forms outside the wrappers use them too. */
+.ui-icon-button {
+    display: inline-grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;
+    border-radius: var(--radius-s); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer;
+}
+.ui-icon-button:hover { background: var(--surface-2); }
+
+/* Popups: combobox lists, menus, popovers. */
+.ui-popup {
+    min-inline-size: 200px; max-block-size: min(360px, var(--available-height, 360px)); overflow: auto;
+    background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius-m);
+    padding: var(--space-1); box-shadow: var(--shadow-2);
+    transition: opacity var(--dur-fast), translate var(--dur) var(--ease), scale var(--dur) var(--ease);
+    transform-origin: var(--transform-origin, top);
+}
+.ui-popup:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 -4px; scale: 0.98; }
+.ui-popup[data-ui='combobox-popup'] { inline-size: var(--anchor-width); }
+.ui-status { font-size: var(--text-xs); color: var(--muted); padding: 4px 8px; }
+.ui-empty { padding: 4px 8px; color: var(--muted); }
+.ui-empty:empty, .ui-status:empty { display: none; }
+.ui-option, .ui-menu-item {
+    display: flex; align-items: center; gap: var(--space-2); padding: 7px 10px; border-radius: var(--radius-s);
+    cursor: default; color: inherit; text-decoration: none; outline: none;
+}
+.ui-option { justify-content: space-between; }
+.ui-option small, .ui-menu-text small { color: var(--muted); font-size: var(--text-xs); }
+.ui-option[data-highlighted], .ui-menu-item[data-highlighted] { background: var(--accent-soft); }
+.ui-option[data-selected] { font-weight: 600; }
+.ui-menu-item[data-destructive] { color: var(--danger); }
+.ui-menu-item[data-destructive][data-highlighted] { background: var(--danger-soft); }
+.ui-menu-item[data-pending] { opacity: 0.6; }
+.ui-menu-text { display: grid; }
+.ui-menu-label { padding: 6px 10px 2px; font-size: var(--text-xs); color: var(--muted); font-weight: 600; }
+.ui-menu-check { inline-size: 16px; display: inline-grid; place-items: center; }
+.ui-menu-check::before { content: ''; inline-size: 8px; block-size: 8px; border-radius: 50%; }
+.ui-menu-item[data-checked] .ui-menu-check::before { background: var(--accent); }
+.ui-separator { block-size: 1px; background: var(--line); margin: var(--space-1) 0; }
+.ui-popover { padding: var(--space-4); inline-size: min(300px, calc(100vw - 32px)); }
+.ui-popover-title { margin: 0 0 var(--space-3); font-size: var(--text-m); }
+
+/* Dialogs. */
+.ui-backdrop { position: fixed; inset: 0; background: var(--backdrop); transition: opacity var(--dur); }
+.ui-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
+.ui-dialog {
+    position: fixed; inset: 0; margin: auto; block-size: fit-content; inline-size: min(420px, calc(100vw - 32px));
+    background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius-l);
+    padding: var(--space-5); box-shadow: var(--shadow-2);
+    transition: opacity var(--dur), translate var(--dur-slow) var(--ease), scale var(--dur-slow) var(--ease);
+}
+.ui-dialog:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 12px; scale: 0.97; }
+.ui-dialog-title { margin: 0 0 var(--space-1); font-size: var(--text-l); padding-inline-end: var(--space-6); }
+.ui-dialog-description { margin: 0 0 var(--space-4); color: var(--muted); }
+.ui-dialog-x { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); }
+
+/* Tabs. */
+.ui-tab-list { display: flex; gap: var(--space-1); border-block-end: 1px solid var(--line); margin-block-end: var(--space-4); overflow-x: auto; }
+.ui-tab {
+    font: inherit; color: var(--muted); background: none; border: 0; padding: 10px 12px; cursor: pointer;
+    border-block-end: 2px solid transparent; margin-block-end: -1px; border-radius: var(--radius-s) var(--radius-s) 0 0;
+    transition: color var(--dur-fast), border-color var(--dur-fast);
+}
+.ui-tab:hover { color: var(--fg); }
+.ui-tab[data-selected] { color: var(--fg); border-block-end-color: var(--accent); font-weight: 600; }
+.ui-tab-panel:focus-visible { outline-offset: 4px; }
+
+/* Toasts. */
+.ui-toasts { position: fixed; inset-block-end: var(--space-4); inset-inline-end: var(--space-4); display: grid; gap: var(--space-2); z-index: 50; list-style: none; margin: 0; padding: 0; }
+.ui-toast {
+    display: flex; gap: var(--space-3); align-items: flex-start; min-inline-size: 260px; max-inline-size: min(380px, calc(100vw - 32px));
+    background: var(--fg); color: var(--bg); border-radius: var(--radius-m); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+    box-shadow: var(--shadow-2); transition: opacity var(--dur), translate var(--dur-slow) var(--ease);
+}
+.ui-toast:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 8px; }
+.ui-toast[data-type='error'] { background: var(--danger); color: var(--on-danger); }
+.ui-toast-text { flex: 1; display: grid; gap: 2px; }
+.ui-toast-title { font-weight: 600; }
+.ui-toast-description { opacity: 0.85; font-size: var(--text-s); }
+.ui-toast .ui-icon-button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+    .ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast { transition: none; }
+}

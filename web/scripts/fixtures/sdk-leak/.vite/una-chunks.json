@@ -1,0 +1,73 @@
+{
+  "entry": "assets/index-Ab12.js",
+  "chunks": {
+    "assets/index-Ab12.js": {
+      "imports": [],
+      "dynamicImports": [
+        "assets/member-home-Cd34.js",
+        "assets/studio-gate-Ef56.js"
+      ],
+      "facade": "index.html",
+      "modules": [
+        "node_modules/@ui-sdk/core/dist/index.js",
+        "node_modules/solid-js/dist/solid.js",
+        "src/main.tsx",
+        "src/pages/home.tsx",
+        "src/ui/menu.tsx"
+      ]
+    },
+    "assets/member-home-Cd34.js": {
+      "imports": [
+        "assets/index-Ab12.js"
+      ],
+      "dynamicImports": [],
+      "facade": "src/pages/member-home.tsx",
+      "modules": [
+        "src/pages/member-home.tsx"
+      ]
+    },
+    "assets/studio-gate-Ef56.js": {
+      "imports": [
+        "assets/index-Ab12.js"
+      ],
+      "dynamicImports": [
+        "assets/studio-Gh78.js"
+      ],
+      "facade": "src/frame/studio-gate.tsx",
+      "modules": [
+        "src/frame/studio-gate.tsx"
+      ]
+    },
+    "assets/studio-Gh78.js": {
+      "imports": [
+        "assets/index-Ab12.js",
+        "assets/areas-Ij90.js"
+      ],
+      "dynamicImports": [
+        "assets/settings-Kl12.js"
+      ],
+      "facade": "src/studio/studio.tsx",
+      "modules": [
+        "src/studio/studio.tsx"
+      ]
+    },
+    "assets/areas-Ij90.js": {
+      "imports": [],
+      "dynamicImports": [],
+      "facade": null,
+      "modules": [
+        "src/studio/areas.ts"
+      ]
+    },
+    "assets/settings-Kl12.js": {
+      "imports": [
+        "assets/areas-Ij90.js"
+      ],
+      "dynamicImports": [],
+      "facade": "src/studio/settings.tsx",
+      "modules": [
+        "src/studio/settings.tsx"
+      ]
+    }
+  }
+}

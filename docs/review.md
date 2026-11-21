@@ -1187,8 +1187,8 @@ shapes and the silent `{}` fallback, and use the generated client everywhere.
 ### Web client track: a Solid app served by una-rs (alongside Phase 4)
 
 Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
-and [web-client-candidates.md](web-client-candidates.md). Stages 0 and 1
-done 21 November; the others not started.
+and [web-client-candidates.md](web-client-candidates.md). Stages 0, 1 and
+2a (the frame) done 21 November; the others not started.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
@@ -1298,6 +1298,41 @@ on the new frame, so it pays for the frame:
   script in the member app away from admin routes; with one session that
   rests on the strict CSP, on Trusted Types where browsers have them, and
   on a passkey for owner and role changes.
+
+Stage 2a, the frame and the wrappers, built 21 November 2026
+([web-frame.md](web-frame.md)): Solid Router with lazy routes, the typed
+client (session cookie, `X-CSRF-Token`, `Idempotency-Key` per intent),
+sign-in with the authenticator step, the `/me/confirm` dialog that sends the
+refused write again with a new key (una-rs keeps the 403 under the first),
+problems and the app's own words (`web.*`, added to the catalog by
+`una_web::WebModule`, English and Russian) from `GET /i18n/{locale}`, the
+realtime socket with backoff, tokens for light, dark, rtl and reduced
+motion; dialog, menu, tabs, combobox, toast and popover in `web/src/ui/`,
+loaded on intent; a Studio skeleton behind `canOpenStudio(me)`, the one place
+A3's field replaces. The first load is 49.3 KB of the 50 KB gate: about 12
+KB of it is Solid code only the lazy UI SDK chunks use. `check-build` fails
+on a Studio module or UI SDK in the first load and on `@ui-sdk` outside
+`src/ui/`, proven over fixtures and a real build; a browser check against
+`una serve` passes 52 of 52 and made the screenshots in `web/docs-shots/`.
+Decided here: stage 0 and 1 merged into the slice's branch; the app's words
+in the server's catalog, not the bundle; busy buttons `aria-disabled`;
+guests at `/studio` asked to sign in, members without access told so; the
+member home and the socket lazy. The main navigation is the user's pick from
+three patterns in web-frame.md (recommended: a rail and a phone bottom bar
+for members, plus a ⌘K palette). After review: writes refused for
+confirmation at once share one dialog and are all sent again; writes that
+carry a password or a one-time code (`/me/confirm`, the password, email,
+two-factor and deletion routes) go without an Idempotency-Key and aren't
+repeated, since una-rs keeps a SHA-256 of keyed bodies (the server should
+stop recording them; noted in web-frame.md); `csrf_failed` asks `/me` again;
+an unknown session (`/me` failing at boot) isn't taken for a guest;
+check-build follows lazy imports too, so a Studio module reachable from a
+member page fails, and fails on inline styles; page titles, focus on
+navigation, a skip link that moves focus, the unread count in the account
+button's name, contrast tokens for focus, fields and errors, the people
+search's two-character minimum; e2e.mjs owns its Chrome and checks 74 things,
+the combobox, popover, toast region, 320-px reflow, two tabs and the unknown
+session among them. First load 49.8 KB.
 
 **Stage 3: public pages rendered by una-rs.**
 

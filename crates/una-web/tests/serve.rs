@@ -507,3 +507,32 @@ async fn a_process_that_serves_no_pages_never_reads_the_build(pool: PgPool) {
         "{error:#}"
     );
 }
+
+/// The app's own words come with the catalog, in every language the server
+/// ships, so the app shows no key and no English in Russian.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_apps_words_are_in_the_catalog(pool: PgPool) {
+    let app = app(&pool).await;
+    let answer = get(&app, "/api/v1/i18n/en").await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let catalog: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    let english: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+    for (key, message) in &english {
+        assert!(key.starts_with("web."), "{key}");
+        assert_eq!(&catalog["messages"][key], message, "{key}");
+    }
+    assert_eq!(
+        catalog["messages"]["web.account.unread"],
+        "{count, plural, one {# unread notification} other {# unread notifications}}"
+    );
+    // Russian has every key; bin/una's russian test checks each is worded.
+    let russian: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(include_str!("../i18n/ru.json")).unwrap();
+    let mut missing: Vec<&String> = english
+        .keys()
+        .filter(|k| !russian.contains_key(*k))
+        .collect();
+    missing.sort();
+    assert!(missing.is_empty(), "no Russian for {missing:?}");
+}

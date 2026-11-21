@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>una</title>
-<link rel="stylesheet" href="/src/app.css">
+<!-- No nonce: UI SDK adds its CSS as constructed style sheets, which una-rs's CSP (style-src 'self') allows; without this tag it writes <style> elements the CSP blocks. -->
+<meta property="csp-nonce">
+<script>try{var t=localStorage.getItem('una.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
 <div id="app"></div>

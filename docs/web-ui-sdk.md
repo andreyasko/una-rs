@@ -298,6 +298,34 @@ These are the rules for the app's `ui/` folder in stage 2.
   which moves into the app's CI with the wrappers, and `sizes.mjs`, whose
   rows compare byte for byte with the last run.
 
+## In the app (stage 2a)
+
+The rules above moved into `web/src/ui/` with the frame
+([web-frame.md](web-frame.md)): the combobox and the dialog from here, and
+menu, tabs, toast and popover new, with `data-ui` parts for tests and words
+from the catalog. What the app added:
+
+- **CSP.** UI SDK writes some CSS of its own as `<style>` elements, which
+  una-rs's `style-src 'self'` blocks (the spike had no CSP). A
+  `<meta property="csp-nonce">` with no nonce in `index.html` makes it use
+  constructed style sheets, which no policy blocks (UI SDK's
+  `styling-and-animation.md`, "Content Security Policy").
+- **Lazy on intent, not per route.** Controls in the frame (the account
+  menu, display settings) are plain look-alike buttons until pressed; a
+  pointer over or focus starts the chunk loading, a press swaps in the real
+  control already open. The confirm dialog loads with the first write that
+  asks for it, toasts with the first toast.
+- **The first load still pays.** With six wrappers lazy the first load
+  carries about 12 KB of Solid's runtime that only UI SDK uses (6.2 KB with
+  the spike's three), because those modules are the entry's too.
+- **A prompt the app opens** (`Prompt`) refuses outside presses and asks the
+  app on Escape and the close icon (`dismissible={false}`,
+  `onDismissAttempt`); its `finalFocus` is what had focus when the request
+  was made, since a busy button may have lost focus by the time una-rs asks.
+  Busy buttons are `aria-disabled`, never `disabled`, for the same reason.
+- The browser check (`web/scripts/e2e.mjs`) drives the menu, tabs and
+  dialog by keyboard, in rtl and with reduced motion, against `una serve`.
+
 ## Not verified
 
 - Screen readers: nothing was listened to. The checks read the roles, names and

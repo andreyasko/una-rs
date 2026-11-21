@@ -1,29 +1,62 @@
-// Fails when the build's una-web.json doesn't allow exactly the inline
-// scripts its index.html runs.
+// Checks a build and the sources it was made from. Fails when:
 //
-// una-rs answers every page with `script-src 'self'` plus the hashes in
-// una-web.json (crates/una-web), so an inline script whose hash is missing
-// is blocked in the browser, with nothing failing on the server. This
-// reads dist/index.html as it was written, hashes each inline script
-// that runs (not `src=` files, not `type="application/json"` data) and
-// compares. Run after `npm run build`.
+// 1. dist/una-web.json doesn't allow exactly the inline scripts
+//    dist/index.html runs. una-rs answers every page with
+//    `script-src 'self'` plus the hashes in una-web.json (crates/una-web),
+//    so an inline script whose hash is missing is blocked in the browser,
+//    with nothing failing on the server.
+// 2. dist/index.html has an inline style: a <style> element or a style=
+//    attribute. una-rs's `style-src 'self'` blocks both, and una-web.json
+//    carries script hashes only, so there is no way to allow one.
+// 3. A Studio module (anything under src/studio/) is in the first load:
+//    Studio is a lazy chunk the member entry never imports statically
+//    (review.md, stage 2, "One app, one session").
+// 4. A Studio module is reachable from the entry, through static or lazy
+//    imports, other than through the Studio gate's lazy import of
+//    src/studio/studio.tsx. A member page that imports a Studio module, lazy
+//    as the page is, puts it in a chunk members download; the bundler may
+//    even move it into a chunk shared with Studio, which that page then
+//    imports.
+// 5. UI SDK is in the first load: the wrappers load lazily
+//    (docs/web-ui-sdk.md, "Lazy by default").
+// 6. A file outside src/ui/ imports @ui-sdk: only the wrappers do
+//    ("One door").
+//
+// The chunks are the ones the una-manifest plugin (vite.config.ts) lists in
+// dist/.vite/una-chunks.json: each with what it imports statically and
+// lazily and its source modules, so a Studio module bundled into another
+// chunk is caught too. Run after `npm run build`:
+//
+//   node scripts/check-build.mjs [dist] [--src dir]
+//
+// scripts/test-checks.mjs runs it over fixtures, and over real builds whose
+// entry, or a lazy member page, imports Studio, to show each check can fail.
 
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
-const dist = process.argv[2] ?? fileURLToPath(new URL('../dist/', import.meta.url));
+const args = process.argv.slice(2);
+const at = args.indexOf('--src');
+const src = at >= 0 ? args.splice(at, 2)[1] : fileURLToPath(new URL('../src/', import.meta.url));
+const dist = args[0] ?? fileURLToPath(new URL('../dist/', import.meta.url));
+
 let html;
 let manifest;
+let graph;
 try {
     html = readFileSync(join(dist, 'index.html'), 'utf8');
     manifest = JSON.parse(readFileSync(join(dist, 'una-web.json'), 'utf8'));
+    graph = JSON.parse(readFileSync(join(dist, '.vite/una-chunks.json'), 'utf8'));
 } catch (e) {
     console.error(`No build to check (${e.message}): run npm run build first.`);
     process.exit(2);
 }
 
+const failures = [];
+
+// 1. Inline scripts and their hashes.
 const inline = [];
 for (const m of html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)) {
     const attributes = m[1] ?? '';
@@ -33,10 +66,64 @@ for (const m of html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)) {
 const listed = new Set(manifest.script_hashes ?? []);
 const missing = inline.filter((hash) => !listed.has(hash));
 const extra = [...listed].filter((hash) => !inline.includes(hash));
-if (missing.length > 0 || extra.length > 0) {
-    if (missing.length > 0) console.error(`Inline scripts una-web.json doesn't allow: ${missing.join(', ')}`);
-    if (extra.length > 0) console.error(`Hashes in una-web.json no inline script has: ${[...extra].join(', ')}`);
-    console.error('The CSP would block them: see the una-manifest plugin in vite.config.ts.');
+if (missing.length > 0) failures.push(`Inline scripts una-web.json doesn't allow: ${missing.join(', ')} (the CSP would block them: see the una-manifest plugin in vite.config.ts)`);
+if (extra.length > 0) failures.push(`Hashes in una-web.json no inline script has: ${extra.join(', ')}`);
+
+// 2. Inline styles, outside comments and scripts (whose text may say "style=").
+const markup = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script(\s[^>]*)?>[\s\S]*?<\/script>/gi, '<script></script>');
+const styles = [...markup.matchAll(/<style[\s>]/gi)].length;
+const attributes = [...markup.matchAll(/<[a-z][^>]*\sstyle\s*=/gi)].length;
+if (styles > 0) failures.push(`index.html has ${styles} <style> element(s): style-src 'self' blocks them; use a stylesheet`);
+if (attributes > 0) failures.push(`index.html has ${attributes} style= attribute(s): style-src 'self' blocks them; use a class`);
+
+// 3 and 5. What the first load runs: the entry and what it imports statically.
+const chunks = graph.chunks ?? {};
+const reach = (from, follow) => {
+    const seen = new Set();
+    const visit = (name) => {
+        if (!chunks[name] || seen.has(name)) return;
+        seen.add(name);
+        for (const next of follow(chunks[name])) visit(next);
+    };
+    if (from) visit(from);
+    return seen;
+};
+const firstLoad = reach(graph.entry, (c) => c.imports);
+const modules = [...new Set([...firstLoad].flatMap((name) => chunks[name].modules))].sort();
+const isStudio = (m) => /(^|\/)src\/studio\//.test(m);
+const studio = modules.filter(isStudio);
+if (studio.length > 0) failures.push(`Studio modules in the first load (import them lazily): ${studio.join(', ')}`);
+const sdk = modules.filter((m) => /node_modules\/@ui-sdk\//.test(m));
+if (sdk.length > 0) failures.push(`UI SDK in the first load (load the wrapper that uses it lazily): ${sdk.slice(0, 5).join(', ')}${sdk.length > 5 ? ` and ${sdk.length - 5} more` : ''}`);
+
+// 4. What members can load: every chunk the entry reaches, statically or lazily, but past the gate's
+// lazy import of Studio. That edge alone leads into Studio's chunks.
+const GATE = 'src/studio/studio.tsx';
+const member = reach(graph.entry, (c) => [...c.imports, ...c.dynamicImports.filter((d) => chunks[d]?.facade !== GATE)]);
+const leaked = [...member].flatMap((name) => chunks[name].modules.filter(isStudio).map((m) => `${m} (in ${name})`));
+if (leaked.length > 0) failures.push(`Studio modules members can load, outside the Studio gate's lazy import of ${GATE}: ${leaked.join(', ')}`);
+if (studio.length === 0 && leaked.length === 0 && !Object.values(chunks).some((c) => c.facade === GATE)) {
+    failures.push(`No chunk starts at ${GATE}: the Studio gate's lazy import is gone, or the check needs the gate's new name`);
+}
+
+// 6. Only src/ui/ imports UI SDK.
+const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](@ui-sdk\/[^'"]*)['"]/g;
+const walk = (dir) =>
+    readdirSync(dir).flatMap((name) => {
+        const path = join(dir, name);
+        return statSync(path).isDirectory() ? walk(path) : /\.(tsx?|jsx?|mjs)$/.test(name) ? [path] : [];
+    });
+for (const file of walk(src)) {
+    const rel = relative(src, file).split('\\').join('/');
+    if (rel.startsWith('ui/')) continue;
+    for (const m of readFileSync(file, 'utf8').matchAll(IMPORT)) failures.push(`${rel} imports ${m[1]}: only src/ui/ may`);
+}
+
+if (failures.length > 0) {
+    for (const f of failures) console.error(f);
     process.exit(1);
 }
-console.log(`${inline.length} inline script(s), each allowed by its hash in una-web.json`);
+console.log(`${inline.length} inline script(s), each allowed by its hash in una-web.json; no inline style`);
+console.log(`${modules.length} first-load modules: no Studio module, nothing of UI SDK`);
+console.log(`${member.size} chunks members can load: no Studio module outside the gate's lazy import`);
+console.log('only src/ui/ imports @ui-sdk');

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT target_id AS \"id: Id\" FROM reports WHERE id = $1 AND status = 'open'",
+  "query": "SELECT conversation_id AS \"id: Id\" FROM messages WHERE id = $1 AND deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -9,8 +9,8 @@
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "reports",
-            "name": "target_id"
+            "table": "messages",
+            "name": "conversation_id"
           }
         }
       }
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "996b29149c801479b23a0354a9a6c41964fc10c697e82cd5a06a00fac4abfbb3"
+  "hash": "a284399035f38563ecdcf92295550ae23fe24547f2338795c28776868f60bff8"
 }

@@ -99,7 +99,7 @@ async fn ctx_of(state: &AppState, viewer: &Viewer) -> Result<(MaybeViewer, Viewe
 
 /// The `posted` activity of a feed post the viewer may see.
 async fn posted_activity(state: &AppState, ctx: &ViewerCtx, post: Id) -> Result<(ContentMeta, Id)> {
-    let item = una_content::visible(state.db(), ctx, post).await?;
+    let item = una_content::visible(state, ctx, post).await?;
     if item.kind != KIND {
         return Err(Error::not_found("feed_post"));
     }
@@ -341,6 +341,7 @@ async fn moderates(state: &AppState, viewer: &Viewer, context: Option<Id>) -> Re
 async fn delete_feed_post(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let (_, ctx) = ctx_of(&state, &viewer).await?;
@@ -348,8 +349,19 @@ async fn delete_feed_post(
     if !ctx.owns(item.author_id) && !moderates(&state, &viewer, item.context_id).await? {
         return Err(Error::forbidden("permission_denied").into());
     }
-    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
-    una_content::set_state(&mut conn, id, ContentState::Deleted).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    una_social::kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        una_social::kind::StaffChange::Delete,
+    )
+    .await?;
+    una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -373,7 +385,7 @@ async fn seen(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<Seen> {
     .fetch_optional(state.db().rw())
     .await?
     .ok_or(Error::not_found("activity"))?;
-    let object = una_content::visible(state.db(), ctx, row.object_id)
+    let object = una_content::visible(state, ctx, row.object_id)
         .await
         .map_err(|_| Error::not_found("activity"))?;
     if let Some(me) = ctx.acting
@@ -469,6 +481,11 @@ async fn repost(
     let (_, ctx) = ctx_of(&state, &viewer).await?;
     let source = seen(&state, &ctx, id).await?;
     let object = source.object;
+    // Reposting is taking part: not what report access or an elevation
+    // opens for reading.
+    una_content::visible_to_take_part(&state, &ctx, object.id)
+        .await
+        .map_err(|_| Error::not_found("activity"))?;
     if !matches!(object.audience, Audience::Public | Audience::Members)
         || object.state != ContentState::Published
     {

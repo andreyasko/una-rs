@@ -81,6 +81,7 @@ impl Module for AlbumsModule {
             description,
             granted_to,
             quota,
+            sensitive: false,
         };
         r.permission(permission(
             permissions::CREATE,

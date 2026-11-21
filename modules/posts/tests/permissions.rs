@@ -33,6 +33,23 @@ async fn post(app: &TestApp, author: &Member, body: Value) -> String {
     reply.body["id"].as_str().unwrap().to_owned()
 }
 
+/// Gives `role` `permission`, as a site gives a sensitive one.
+async fn allow(app: &TestApp, role: &str, permission: &str) {
+    app.state()
+        .ext::<Acl>()
+        .set_grant(
+            app.state().db(),
+            role,
+            permission,
+            Some(Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+}
+
 /// Takes `permission` from `role` as an admin's override would.
 async fn deny(app: &TestApp, role: &str, permission: &str) {
     app.state()
@@ -48,67 +65,6 @@ async fn deny(app: &TestApp, role: &str, permission: &str) {
         )
         .await
         .unwrap();
-}
-
-fn titles(page: &Value) -> Vec<String> {
-    page["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["title"].as_str().unwrap().to_owned())
-        .collect()
-}
-
-#[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn taking_view_any_hides_private_items_from_staff(pool: PgPool) {
-    let app = app(&pool).await;
-    let (ana, bob, moderator, admin) = (
-        app.member("ana").await,
-        app.member("bob").await,
-        app.member("moe").await,
-        app.member("boss").await,
-    );
-    app.grant(&moderator, "moderator").await;
-    app.grant(&admin, "admin").await;
-    let id = post(
-        &app,
-        &ana,
-        json!({ "title": "Diary", "body_html": "<p>mine</p>", "audience": "private" }),
-    )
-    .await;
-    let uri = format!("/api/v1/posts/{id}");
-    let list = format!("/api/v1/posts?author={}", ana.profile_id);
-
-    assert_eq!(app.get(&uri, &bob.auth).await.status, StatusCode::NOT_FOUND);
-    for staff in [&moderator, &admin] {
-        assert_eq!(app.get(&uri, &staff.auth).await.status, StatusCode::OK);
-        assert_eq!(titles(&app.get(&list, &staff.auth).await.body), ["Diary"]);
-    }
-
-    deny(&app, "moderator", una_content::permissions::VIEW_ANY).await;
-    assert_eq!(
-        app.get(&uri, &moderator.auth).await.status,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        titles(&app.get(&list, &moderator.auth).await.body),
-        Vec::<String>::new()
-    );
-    assert_eq!(
-        app.get(&uri, &admin.auth).await.status,
-        StatusCode::OK,
-        "admins keep what they hold by default"
-    );
-
-    // No bypass for admins either: an override counts for them too. The
-    // admin API refuses one for now (`admin_holds_everything`), so it is
-    // made here as a site's data could hold it.
-    deny(&app, "admin", una_content::permissions::VIEW_ANY).await;
-    assert_eq!(
-        app.get(&uri, &admin.auth).await.status,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(app.get(&uri, &ana.auth).await.status, StatusCode::OK);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -306,10 +262,38 @@ async fn taking_view_picks_hides_whom_items_are_for(pool: PgPool) {
     )
     .await;
     let uri = format!("/api/v1/posts/{id}");
+    // Both sensitive (A5): a site gives them, and staff open them.
+    for role in ["moderator", "admin"] {
+        for permission in [
+            una_content::permissions::VIEW_PRIVATE,
+            una_content::permissions::VIEW_PICKS,
+        ] {
+            allow(&app, role, permission).await;
+        }
+    }
     for who in [&moderator, &admin] {
+        assert_eq!(app.get(&uri, &who.auth).await.status, StatusCode::NOT_FOUND);
+        app.confirm(who).await;
+        for permission in ["content.view_private", "content.view_picks"] {
+            let opened = app
+                .post(
+                    "/api/v1/me/elevations",
+                    &who.auth,
+                    json!({ "permission": permission, "reason": "Checking report 12 about this post" }),
+                )
+                .await;
+            assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+        }
         let seen = app.get(&uri, &who.auth).await.body;
         assert_eq!(seen["selected"]["roles"], json!(["premium"]), "{seen}");
     }
+    let told: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit WHERE action = 'elevation.read' AND details->>'read' = 'picks'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(told, 2, "each told, audited");
 
     for role in ["moderator", "admin"] {
         deny(&app, role, una_content::permissions::VIEW_PICKS).await;

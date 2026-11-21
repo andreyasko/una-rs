@@ -423,6 +423,16 @@ async fn update_post(
         .ok_or(Error::not_found("post"))?;
     let edit = PostEdit::check(&state, &item, &current, &changes).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        kind::StaffChange::Edit,
+    )
+    .await?;
     save_edit(
         &mut tx, &state, &viewer, ip, &item, &current, &changes, &edit,
     )
@@ -583,12 +593,23 @@ async fn save_edit(
 async fn delete_post(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        kind::StaffChange::Delete,
+    )
+    .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     publish(&mut tx, state.ids(), &PostDeleted { post_id: id }).await?;
     tx.commit().await.map_err(Error::from)?;
@@ -686,6 +707,7 @@ async fn create_category(
 ) -> ApiResult<(StatusCode, Json<Category>)> {
     let account = manages_categories(&state, &viewer).await?;
     validate_category(&input)?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let category = sqlx::query_as!(
         Category,
         r#"INSERT INTO post_categories (id, slug, name, position) VALUES ($1, $2::text, $3, $4)
@@ -695,10 +717,11 @@ async fn create_category(
         input.name.trim(),
         input.position,
     )
-    .fetch_one(state.db().rw())
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| Error::taken(e, "slug_taken"))?;
-    audit_category(&state, account, ip, "created", category.id).await?;
+    audit_category(&mut tx, &state, account, ip, "created", category.id).await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::CREATED, Json(category)))
 }
 
@@ -712,6 +735,7 @@ async fn update_category(
 ) -> ApiResult<Json<Category>> {
     let account = manages_categories(&state, &viewer).await?;
     validate_category(&input)?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let category = sqlx::query_as!(
         Category,
         r#"UPDATE post_categories SET slug = $2::text, name = $3, position = $4 WHERE id = $1
@@ -721,11 +745,12 @@ async fn update_category(
         input.name.trim(),
         input.position,
     )
-    .fetch_optional(state.db().rw())
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|e| Error::taken(e, "slug_taken"))?
     .ok_or(Error::not_found("category"))?;
-    audit_category(&state, account, ip, "updated", id).await?;
+    audit_category(&mut tx, &state, account, ip, "updated", id).await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(category))
 }
 
@@ -738,13 +763,15 @@ async fn delete_category(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let account = manages_categories(&state, &viewer).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let deleted = sqlx::query!("DELETE FROM post_categories WHERE id = $1", id.get())
-        .execute(state.db().rw())
+        .execute(&mut *tx)
         .await
         .map_err(Error::from)?;
     if deleted.rows_affected() > 0 {
-        audit_category(&state, account, ip, "deleted", id).await?;
+        audit_category(&mut tx, &state, account, ip, "deleted", id).await?;
     }
+    tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -762,13 +789,15 @@ async fn manages_categories(state: &AppState, viewer: &Viewer) -> una_core::Resu
 
 /// Records a change to the categories in the audit log.
 async fn audit_category(
+    conn: &mut sqlx::PgConnection,
     state: &AppState,
     account: Id,
     ip: ClientIp,
     what: &str,
     id: Id,
 ) -> Result<()> {
-    una_admin::audit(
+    una_admin::audit_in(
+        conn,
         state,
         account,
         ip,

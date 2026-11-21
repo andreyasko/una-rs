@@ -345,6 +345,9 @@ pub struct FormRequest<'a> {
     pub account: Option<Id>,
     /// The profile the viewer acts as, when they have one.
     pub acting: Option<Id>,
+    /// The viewer's session, for what opens only under an elevation on it
+    /// (a sensitive permission's values); `None` for a guest.
+    pub session: Option<Id>,
     /// The edited item, when the form was asked for with one the viewer
     /// may edit, as its `source` answered it.
     pub item: Option<(Id, &'a Value)>,

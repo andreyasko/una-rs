@@ -9,7 +9,7 @@ use una_acl::Acl;
 use una_content::{ViewerCtx, push_visible};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
 use una_kernel::{AppState, Enqueue, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -322,10 +322,11 @@ pub struct GroupChanges {
 async fn update_group(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(changes): Json<GroupChanges>,
 ) -> ApiResult<Json<Group>> {
-    let maybe = MaybeViewer(Some(viewer));
+    let maybe = MaybeViewer(Some(viewer.clone()));
     let looker = looker(&state, &maybe);
     let (row, membership) = visible_group(&state, looker, id).await?;
     let admin = membership
@@ -353,6 +354,26 @@ async fn update_group(
     let visibility = changes.visibility.unwrap_or(row.visibility);
 
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if !admin {
+        crate::members::audit_staff_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            "edit",
+            id,
+            None,
+            serde_json::json!({
+                "display_name": changes.display_name.is_some(),
+                "handle": changes.handle.is_some(),
+                "about": changes.about.is_some(),
+                "visibility": changes.visibility,
+                "join_policy": changes.join_policy,
+                "post_policy": changes.post_policy,
+            }),
+        )
+        .await?;
+    }
     sqlx::query!(
         "UPDATE profiles SET display_name = COALESCE($2, display_name), handle = COALESCE($3::text::citext, handle),
                              about = COALESCE($4, about), updated_at = now()
@@ -396,9 +417,10 @@ async fn update_group(
 async fn delete_group(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let maybe = MaybeViewer(Some(viewer));
+    let maybe = MaybeViewer(Some(viewer.clone()));
     let looker = looker(&state, &maybe);
     let (_, membership) = visible_group(&state, looker, id).await?;
     let owner = membership.and_then(|m| m.active_role()) == Some(Role::Owner);
@@ -406,6 +428,19 @@ async fn delete_group(
         return Err(Error::forbidden("permission_denied").into());
     }
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    if !owner {
+        crate::members::audit_staff_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            "delete",
+            id,
+            None,
+            serde_json::json!({}),
+        )
+        .await?;
+    }
     sqlx::query!(
         "UPDATE profiles SET status = 'deleted' WHERE id = $1 AND kind = 'group'",
         id.get()

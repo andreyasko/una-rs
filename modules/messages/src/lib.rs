@@ -25,8 +25,10 @@
 //!   messages from before search by a job ([`search`]).
 //! - Members save messages to read again in one list, their own, from the
 //!   conversations they're still in.
-//! - Staff with `messages.moderate` may read any conversation's messages,
-//!   not search them.
+//! - Staff holding the sensitive `messages.moderate` read a conversation
+//!   they aren't in (`listMessages`, `getMessage`) only under an open
+//!   elevation with a stated reason, each read audited for every member;
+//!   they don't search it, react, save or write in it.
 //! - New messages go out by email and push (the `messages.message`
 //!   notification, never shown in the app): one per recipient and
 //!   conversation while something in it is unseen, worded when it's sent
@@ -68,7 +70,8 @@ pub mod permissions {
     pub const REACT: &str = "messages.react";
     /// Start conversations; quota 60 an hour.
     pub const START: &str = "messages.start";
-    /// Read any conversation.
+    /// Sensitive: read a conversation one isn't in, under an elevation,
+    /// each read audited.
     pub const MODERATE: &str = "messages.moderate";
 }
 
@@ -154,6 +157,7 @@ impl Module for MessagesModule {
                 count: 600,
                 period_secs: 3_600,
             }),
+            sensitive: false,
         });
         r.permission(PermissionSpec {
             key: permissions::REACT,
@@ -163,6 +167,7 @@ impl Module for MessagesModule {
                 count: 600,
                 period_secs: 3_600,
             }),
+            sensitive: false,
         });
         r.permission(PermissionSpec {
             key: permissions::START,
@@ -172,12 +177,16 @@ impl Module for MessagesModule {
                 count: 60,
                 period_secs: 3_600,
             }),
+            sensitive: false,
         });
+        // Sensitive: nobody holds it until a site grants it, and a holder
+        // opens it with a reason (`POST /me/elevations`), each read audited.
         r.permission(PermissionSpec {
             key: permissions::MODERATE,
-            description: "Read anyone's private conversations.",
-            granted_to: roles::STAFF,
+            description: "Read private conversations one isn't in, opened with a stated reason, each read recorded.",
+            granted_to: &[],
             quota: None,
+            sensitive: true,
         });
         r.sync_type(una_kernel::PayloadSpec::of::<view::Conversation>(
             "conversation",

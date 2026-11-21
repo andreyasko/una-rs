@@ -111,6 +111,7 @@ impl Module for ForeignPermission {
             description: "Not ours.",
             granted_to: &[],
             quota: None,
+            sensitive: false,
         });
     }
 }
@@ -137,6 +138,7 @@ impl Module for StudioPermission {
             description: "A part of Studio.",
             granted_to: self.holders,
             quota: None,
+            sensitive: false,
         });
     }
 }

@@ -1382,11 +1382,13 @@ async fn a_profiles_audiences_are_its_owners_to_set(pool: PgPool) {
         ("friends".to_owned(), "followers".to_owned())
     );
 
-    // Staff who may edit any profile may, and read it in full.
+    // Staff who may edit any profile may change them, but read it as its
+    // audience lets them (A5): past it only under an elevation of the
+    // sensitive `identity.profiles.view_restricted`.
     let (_, seen) = app.get(&uri, &mod_).await;
     assert_eq!(
         (&seen["restricted"], &seen["about"]),
-        (&json!(false), &json!("Sails more."))
+        (&json!(true), &json!(""))
     );
     let (status, body) = app
         .call(

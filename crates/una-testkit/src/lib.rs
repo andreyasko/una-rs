@@ -587,6 +587,35 @@ impl TestApp {
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     }
 
+    /// Gives `role` the sensitive `permission` (a site's grant: nobody holds
+    /// one by default) and opens it on the member's session with a reason,
+    /// after confirming it's them, as a holder does before reading
+    /// what it reaches (docs/access-model.md, A5).
+    pub async fn elevate(&self, member: &Member, role: &str, permission: &str) {
+        self.state()
+            .ext::<una_acl::Acl>()
+            .set_grant(
+                self.state().db(),
+                role,
+                permission,
+                Some(una_acl::Grant {
+                    allowed: true,
+                    quota: None,
+                }),
+            )
+            .await
+            .unwrap();
+        self.confirm(member).await;
+        let reply = self
+            .post(
+                "/api/v1/me/elevations",
+                &member.auth,
+                json!({ "permission": permission, "reason": "A test reads past an audience" }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    }
+
     /// The change listener every test app runs, for waiting on changes
     /// made outside a request.
     pub async fn listen(&self) -> Listening<'_> {

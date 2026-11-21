@@ -611,6 +611,13 @@ impl Registrar<'_> {
             ));
             return;
         }
+        if spec.sensitive && (studio || !spec.granted_to.is_empty() || spec.quota.is_some()) {
+            self.registry.errors.push(format!(
+                "sensitive permission `{}` is of Studio or names default holders or a quota: a site grants it on purpose",
+                spec.key
+            ));
+            return;
+        }
         if self.registry.permissions.iter().any(|p| p.key == spec.key) {
             self.registry
                 .errors
@@ -919,6 +926,21 @@ impl Modules {
 
     /// Enables or disables a module on every node.
     pub async fn set_enabled(&self, db: &Db, name: &str, enabled: bool) -> una_core::Result<()> {
+        let mut tx = db.rw().begin().await?;
+        self.set_enabled_in(&mut tx, name, enabled).await?;
+        tx.commit().await?;
+        self.reloaded(db).await
+    }
+
+    /// [`Modules::set_enabled`] in the caller's transaction, so that the
+    /// change and its audit row commit together. Call
+    /// [`Modules::reloaded`] after the commit.
+    pub async fn set_enabled_in(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        name: &str,
+        enabled: bool,
+    ) -> una_core::Result<()> {
         let manifest = self
             .manifests
             .iter()
@@ -927,18 +949,20 @@ impl Modules {
         if manifest.core && !enabled {
             return Err(una_core::Error::conflict("core_module"));
         }
-        let mut tx = db.rw().begin().await?;
         sqlx::query!(
             "UPDATE modules SET enabled = $2, updated_at = now() WHERE name = $1",
             name,
             enabled,
         )
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-        listener::notify_change(&mut tx, listener::MODULES_CHANGED).await?;
-        tx.commit().await?;
-        self.reload(db).await?;
+        listener::notify_change(conn, listener::MODULES_CHANGED).await?;
         Ok(())
+    }
+
+    /// Reads which modules are enabled again, after a change committed.
+    pub async fn reloaded(&self, db: &Db) -> una_core::Result<()> {
+        self.reload(db).await.map_err(una_core::Error::Internal)
     }
 }
 

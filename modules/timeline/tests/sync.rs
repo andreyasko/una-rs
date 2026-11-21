@@ -1264,12 +1264,13 @@ async fn batched_rounds_answer_each_viewer_as_sync_does(pool: PgPool) {
             who.profile_id
         );
     }
-    // What each saw: Ana and Eve both, Bob both with his reaction, Dan the
-    // public one, Cyd neither (blocked).
+    // What each saw: Ana both, Bob both with his reaction, Dan and Eve the
+    // public one (Eve moderates, which shows her no group she isn't in: A5),
+    // Cyd neither (blocked).
     let seen = |n: usize| sockets[n].2.as_array().unwrap().len();
     assert_eq!(
         (seen(0), seen(1), seen(2), seen(3), seen(4)),
-        (2, 2, 1, 1, 2)
+        (2, 2, 1, 1, 1)
     );
 }
 

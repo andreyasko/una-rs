@@ -139,12 +139,12 @@ async fn picked_friends_and_holders_of_picked_roles_see_it(pool: PgPool) {
     assert_eq!(picked_ids(&post), sorted(ids(&[&bob, &dee, &fay, &gus])));
     assert_eq!(post["selected"]["roles"], json!(["premium"]));
 
-    // The author and staff see it, with whom it is for; a picked friend
-    // and a holder of a picked role see it without; a friend who wasn't
-    // picked, someone else and a guest don't.
+    // The author sees it, with whom it is for; a picked friend and a holder
+    // of a picked role see it without; a friend who wasn't picked, staff
+    // (A5: only under an elevation), someone else and a guest don't.
     for (who, seen) in [
         (&ana.auth, true),
-        (&mod_.auth, true),
+        (&mod_.auth, false),
         (&bob.auth, true),
         (&eve.auth, true),
         (&cyd.auth, false),
@@ -153,6 +153,32 @@ async fn picked_friends_and_holders_of_picked_roles_see_it(pool: PgPool) {
         assert_eq!(sees(&app, who, &post).await, seen, "{who:?}");
     }
     let id = post["id"].as_str().unwrap();
+    for permission in ["content.view_private", "content.view_picks"] {
+        app.state()
+            .ext::<una_acl::Acl>()
+            .set_grant(
+                app.state().db(),
+                "moderator",
+                permission,
+                Some(una_acl::Grant {
+                    allowed: true,
+                    quota: None,
+                }),
+            )
+            .await
+            .unwrap();
+    }
+    app.confirm(&mod_).await;
+    for permission in ["content.view_private", "content.view_picks"] {
+        let opened = app
+            .post(
+                "/api/v1/me/elevations",
+                &mod_.auth,
+                json!({ "permission": permission, "reason": "Checking report 12 about this post" }),
+            )
+            .await;
+        assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    }
     let as_staff = app
         .get(&format!("/api/v1/posts/{id}"), &mod_.auth)
         .await

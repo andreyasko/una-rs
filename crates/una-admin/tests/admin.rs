@@ -408,7 +408,8 @@ async fn admins_assign_roles_to_accounts(pool: PgPool) {
         .iter()
         .map(|e| e["action"].as_str().unwrap())
         .collect();
-    assert_eq!(actions, ["role.revoke", "role.grant"]);
+    // The search by address that found the account is recorded too.
+    assert_eq!(actions, ["role.revoke", "role.grant", "account.lookup"]);
 }
 
 /// A site with a permanent admin (an active account holding `admin` with

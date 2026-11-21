@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use una_admin::{audit, require_admin, require_admin_change};
+use una_admin::{audit_in, require_admin, require_admin_change};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::Viewer;
 use una_kernel::AppState;
@@ -188,6 +188,7 @@ pub(super) async fn create_provider(
         None => None,
     };
     let id = state.new_id()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
         "INSERT INTO agent_providers (id, name, kind, base_url, model, api_key, effort, max_tokens, active)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
@@ -201,10 +202,11 @@ pub(super) async fn create_provider(
         input.max_tokens,
         input.active,
     )
-    .execute(state.db().rw())
+    .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         by,
         ip,
@@ -213,6 +215,7 @@ pub(super) async fn create_provider(
         json!({ "name": input.name, "model": input.model }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::CREATED, Json(provider_info(&state, id).await?)))
 }
 
@@ -273,9 +276,9 @@ pub(super) async fn update_provider(
         .await
         .map_err(Error::from)?;
     }
-    tx.commit().await.map_err(Error::from)?;
     let details = json!({ "name": changes.name, "model": changes.model, "key_changed": changes.api_key.is_some(), "active": changes.active });
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         by,
         ip,
@@ -284,6 +287,7 @@ pub(super) async fn update_provider(
         details,
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(provider_info(&state, id).await?))
 }
 
@@ -302,11 +306,13 @@ pub(super) async fn delete_provider(
     if provider_info(&state, id).await?.agents > 0 {
         return Err(Error::conflict("provider_in_use").into());
     }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!("DELETE FROM agent_providers WHERE id = $1", id.get())
-        .execute(state.db().rw())
+        .execute(&mut *tx)
         .await
         .map_err(Error::from)?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         by,
         ip,
@@ -315,6 +321,7 @@ pub(super) async fn delete_provider(
         json!({}),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

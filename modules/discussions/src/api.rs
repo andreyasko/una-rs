@@ -9,7 +9,7 @@ use una_core::{Error, FieldError, Id, Result};
 use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use una_kernel::{AppState, publish};
-use una_social::kind;
+use una_social::kind::{self, StaffChange};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -392,6 +392,16 @@ async fn update_discussion(
         kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
     }
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        StaffChange::Edit,
+    )
+    .await?;
     publish(
         &mut tx,
         state.ids(),
@@ -411,6 +421,7 @@ async fn update_discussion(
 async fn delete_discussion(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
@@ -419,6 +430,16 @@ async fn delete_discussion(
         require_moderator(&state, &viewer, &item).await?;
     }
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        StaffChange::Delete,
+    )
+    .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     publish(
         &mut tx,
@@ -434,6 +455,7 @@ async fn delete_discussion(
 async fn set_flag(
     state: &AppState,
     viewer: &Viewer,
+    ip: Option<std::net::IpAddr>,
     id: Id,
     flag: Flag,
     on: bool,
@@ -442,6 +464,13 @@ async fn set_flag(
     let item = kind::visible(state, &ctx, &SPEC, id).await?;
     require_moderator(state, viewer, &item).await?;
     let mut tx = state.db().rw().begin().await?;
+    let change = match (flag, on) {
+        (Flag::Locked, true) => StaffChange::Lock,
+        (Flag::Locked, false) => StaffChange::Unlock,
+        (Flag::Pinned, true) => StaffChange::Pin,
+        (Flag::Pinned, false) => StaffChange::Unpin,
+    };
+    kind::audit_staff_change_in(&mut tx, state, viewer, ip, &ctx, &item, change).await?;
     match flag {
         Flag::Locked => sqlx::query!(
             "UPDATE discussions SET locked_at = CASE WHEN $2 THEN COALESCE(locked_at, now()) END WHERE id = $1",
@@ -482,10 +511,11 @@ enum Flag {
 async fn lock(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
     Ok(Json(
-        set_flag(&state, &viewer, id, Flag::Locked, true).await?,
+        set_flag(&state, &viewer, ip.0, id, Flag::Locked, true).await?,
     ))
 }
 
@@ -497,10 +527,11 @@ async fn lock(
 async fn unlock(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
     Ok(Json(
-        set_flag(&state, &viewer, id, Flag::Locked, false).await?,
+        set_flag(&state, &viewer, ip.0, id, Flag::Locked, false).await?,
     ))
 }
 
@@ -514,10 +545,11 @@ async fn unlock(
 async fn pin(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
     Ok(Json(
-        set_flag(&state, &viewer, id, Flag::Pinned, true).await?,
+        set_flag(&state, &viewer, ip.0, id, Flag::Pinned, true).await?,
     ))
 }
 
@@ -529,10 +561,11 @@ async fn pin(
 async fn unpin(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
     Ok(Json(
-        set_flag(&state, &viewer, id, Flag::Pinned, false).await?,
+        set_flag(&state, &viewer, ip.0, id, Flag::Pinned, false).await?,
     ))
 }
 
@@ -569,6 +602,7 @@ async fn may_resolve(
 async fn resolve(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<Resolution>,
 ) -> ApiResult<Json<Discussion>> {
@@ -597,6 +631,7 @@ async fn resolve(
             .into());
         }
     }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let updated = sqlx::query!(
         "UPDATE discussions SET resolved_at = COALESCE(resolved_at, now()), resolved_by = $2, answer_id = $3
          WHERE id = $1 AND resolvable",
@@ -604,12 +639,23 @@ async fn resolve(
         resolver.get(),
         request.answer_id.map(Id::get),
     )
-    .execute(state.db().rw())
+    .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
     if updated.rows_affected() == 0 {
         return Err(Error::conflict("not_resolvable").into());
     }
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        StaffChange::Resolve,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(load(&state, &ctx, id, true).await?))
 }
 
@@ -621,18 +667,31 @@ async fn resolve(
 async fn unresolve(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     may_resolve(&state, &viewer, &ctx, &item).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     sqlx::query!(
         "UPDATE discussions SET resolved_at = NULL, resolved_by = NULL, answer_id = NULL WHERE id = $1",
         id.get()
     )
-    .execute(state.db().rw())
+    .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        StaffChange::Unresolve,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(load(&state, &ctx, id, true).await?))
 }
 
@@ -649,7 +708,8 @@ async fn subscribe_to(
 ) -> ApiResult<StatusCode> {
     let profile = viewer.require_profile()?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    kind::visible(&state, &ctx, &SPEC, id).await?;
+    // Following a discussion's replies is taking part in it.
+    kind::visible_to_take_part(&state, &ctx, &SPEC, id).await?;
     let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
     subscribe(&mut conn, id, profile).await?;
     Ok(StatusCode::NO_CONTENT)

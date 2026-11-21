@@ -41,6 +41,83 @@ before, and by reading the commits between them.
   with `invalid_length` under `errors` otherwise): only groups whose name
   holds it or whose handle starts with it. Secret groups are never listed.
 
+- New: elevations (docs/access-model.md, A5). `POST /me/elevations`
+  (`openElevation`) opens a sensitive permission the viewer holds on the
+  session for `elevation.minutes` (15), with `reason` (10 to 500
+  characters) and, where the site lists reasons, `reason_choice`; it needs
+  a recent `POST /me/confirm` (`403 confirmation_required`), refuses a
+  permission not held (`403 permission_denied`) and one that isn't
+  sensitive (`422`, `not_sensitive`). `GET /me/elevations`
+  (`listElevations`) answers the open ones, the sensitive permissions the
+  viewer may open and the site's reasons; `DELETE /me/elevations/{id}`
+  (`closeElevation`) ends one. `listPermissions` marks each permission
+  `sensitive`.
+- Changed: sensitive permissions have no holders by default, `admin`
+  included: `messages.moderate`, `fields.view_hidden`, `content.view_picks`
+  and the new `content.view_private`. A holder reaches what they open only
+  under an open elevation, by id, and each read is in the audit log. Staff
+  reading a conversation they aren't in (`listMessages`, `getMessage`),
+  hidden profile field values (`getProfileInfo`), whom a `selected` item
+  is shown to, or an item whose audience leaves them out now get `404`
+  without one. `content.view_any` is gone: `content.view_unpublished`
+  opens waiting, rejected and scheduled items by id (moderators and admins
+  by default), and lists, feeds and search show staff only what their
+  audience shows them. A moderator (`social.moderate`) opens an item with
+  an open report, or one a reported comment is on, by id, audited. The
+  settings groups `audit` and `elevation` are new, and owners' only.
+- New: `listAudit` filters on the server: `action` (one, or a family before
+  the first dot), `actor`, `subject_account` or `subject_item` (not both,
+  `422` `one_subject`) and `since`/`until` (`422` `invalid_range`), on the
+  same keyset. Each `AuditEntry` also answers `profile_id`,
+  `subject_account_id`, `subject_profile_id`, `subject_item_id` and
+  `elevation_id`. The log records moderation decisions
+  (`moderation.approve`, `moderation.reject`, `moderation.report_*`),
+  staff edits and deletes of others' items (`moderation.edit`,
+  `moderation.delete`), elevations (`elevation.open`, `elevation.close`)
+  and reads under them (`elevation.read`), and reads of reported items
+  (`report.read`).
+- Changed: what an elevation or report access opens is read, never
+  joined. `createComment` (and replies), `react`, `vote`, `favorite`,
+  `recordView`, `report`, `votePoll`, `repost`, answering an event and
+  `subscribeToDiscussion` answer `404` for an item the viewer's own
+  audience doesn't show them, staff included.
+- Changed: a profile's `visible_to` and blocks bind staff: holders of
+  `identity.profiles.edit_any` get a restricted profile, `403
+  profile_restricted` for its connections and zero counts, unless they
+  have the new sensitive `identity.profiles.view_restricted` open (each
+  read audited). `getConnections`' `can_contact` is unchanged for them.
+  The profile edit form fills in values hidden by their fields' audiences
+  only under an open elevation of `fields.view_hidden`.
+- Changed: `setGrant` of a sensitive permission with `"allowed": true`,
+  and `createRole` with a `copy_from` that holds one, are owners' only
+  (`403 owners_only`); a sensitive permission isn't given to `guest`,
+  `account`, `unconfirmed`, `pending`, `suspended` or `member` (`422`,
+  `sensitive_role`). `role.create` entries name `sensitive_copied`.
+- New: problem code `staff_self_membership` (`403`): staff acting as a
+  group's owner can't invite or approve themselves (or another profile of
+  their account), nor join by an invite link they made. Staff actions in
+  groups are in the audit log (`group.*`), and so are discussions' staff
+  locks, pins and resolutions (`moderation.lock`, `.unlock`, `.pin`,
+  `.unpin`, `.resolve`, `.unresolve`), waiting items a moderator's
+  `listPendingContent` showed past their audience (`moderation.read`) and
+  each `listAudit` page asked with a subject (`audit.read`, which that
+  page also answers).
+- New: `AdminAccount.email_shown`. `listAccounts` masks other accounts'
+  addresses (`b***@e***.com`) unless the viewer has the new sensitive
+  `identity.accounts.view_email` open, each account on the page recorded
+  (`elevation.read`); the viewer's own address and one searched for by
+  address are shown whole. `email` stays a string.
+- New: `listAccounts` takes `id`, one account by its id (the other filters
+  ignored), as a client reloads a card it shows. A search by address that
+  finds another account is recorded about it (`account.lookup`, `by:
+  email`).
+- Changed: `grantRole` of a role that holds a sensitive permission is
+  owners' only (`403 owners_only`), and `role.grant` entries name the
+  sensitive permissions it reaches (`sensitive`). `joinGroup` answers
+  `403 staff_self_membership` to staff using a link any profile of their
+  account made, or joining an open group they opened as staff; other
+  joins by holders of `groups.manage_any` are recorded (`group.join`).
+
 - New: member roles held by profiles (docs/access-model.md, A4).
   `grantRole` takes an optional `profile` in its body and `revokeRole` a
   `profile` query parameter: one of the account's person or organization

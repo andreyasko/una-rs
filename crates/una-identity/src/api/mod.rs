@@ -4,6 +4,8 @@ pub use account::{CONFIRM_WINDOW_SECS, recently_confirmed};
 pub use profiles::{ListClass, ProfileImage, profile_to_edit, set_profile_image};
 mod auth;
 mod external;
+
+mod elevation;
 mod oauth;
 mod profiles;
 mod unsubscribe;
@@ -311,6 +313,12 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(account::disable_totp))
         .routes(routes!(account::confirm))
         .routes(routes!(account::send_confirmation_email))
+
+        .routes(routes!(
+            elevation::list_elevations,
+            elevation::open_elevation
+        ))
+        .routes(routes!(elevation::close_elevation))
         .routes(routes!(profiles::create_profile))
         .routes(routes!(profiles::get_profile, profiles::update_profile))
         .routes(routes!(profiles::get_profile_by_handle))

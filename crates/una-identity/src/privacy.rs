@@ -5,8 +5,14 @@
 //! Everything that asks reads the same ties (blocks, friendship, follow)
 //! with the one query here: a profile's fields, its page, its connections,
 //! its timeline and conversations. A profile open to the public costs no
-//! query, and neither does a guest, the owner or staff: their answer
-//! follows from the audience alone.
+//! query, and neither does a guest or the owner: their answer follows from
+//! the audience alone.
+//!
+//! Staff are bound by a profile's audience and blocks like anyone (A5):
+//! only an elevation of the sensitive `identity.profiles.view_restricted`
+//! open on the session lets them past, and each read it lets through is
+//! audited (`elevation.read`, [`record_staff_read`]). Starting a
+//! conversation is another rule ([`Looker::signed_in`]).
 
 use std::collections::HashMap;
 
@@ -124,27 +130,58 @@ pub struct Looker {
     pub account: Option<Id>,
     /// The profile it acts as.
     pub acting: Option<Id>,
-    /// Whether the viewer passes every audience: for a profile's privacy,
-    /// whoever may edit any profile ([`Looker::of`]); for its fields'
-    /// values, the fields module's own permission.
+    /// Whether the viewer passes every audience: for reading a profile,
+    /// an open elevation of `identity.profiles.view_restricted`
+    /// ([`Looker::of`]); for starting a conversation, whoever may edit any
+    /// profile ([`Looker::signed_in`]); for its fields' values, the fields
+    /// module's own permission.
     pub staff: bool,
 }
 
 impl Looker {
-    /// The viewer as profile privacy sees them: staff are those who may
-    /// edit any profile, as UNA lets its moderators past `allow_view_to`.
-    pub fn of(state: &AppState, viewer: &MaybeViewer) -> Self {
-        match &viewer.0 {
-            Some(viewer) => Self::signed_in(state, viewer),
-            None => Self {
+    /// The viewer as profile privacy sees them for reading a profile:
+    /// staff are those with an elevation of the sensitive
+    /// `identity.profiles.view_restricted` open on this session (one query,
+    /// from the primary, for its holders alone). UNA let its moderators
+    /// past `allow_view_to` by their role; here the role is a reason to
+    /// ask, and each read past an audience is audited.
+    pub async fn of(state: &AppState, viewer: &MaybeViewer) -> Result<Self> {
+        let Some(viewer) = &viewer.0 else {
+            return Ok(Self {
                 account: None,
                 acting: None,
                 staff: false,
-            },
+            });
+        };
+        let staff = state
+            .ext::<Acl>()
+            .allows(&viewer.roles, permissions::PROFILES_VIEW_RESTRICTED)
+            && una_acl::elevation::open_for(
+                state.db(),
+                viewer.session_id,
+                permissions::PROFILES_VIEW_RESTRICTED,
+            )
+            .await?
+            .is_some();
+        Ok(Self {
+            account: Some(viewer.account_id),
+            acting: viewer.profile_id,
+            staff,
+        })
+    }
+
+    /// The same viewer with no way past an audience: what their own ties
+    /// show them.
+    pub fn as_themselves(self) -> Self {
+        Self {
+            staff: false,
+            ..self
         }
     }
 
-    /// [`Looker::of`] someone signed in.
+    /// The viewer as starting a conversation sees them: staff are those
+    /// who may edit any profile, whom every `contactable_by` takes a
+    /// message from, as UNA's moderators.
     pub fn signed_in(state: &AppState, viewer: &Viewer) -> Self {
         Self {
             account: Some(viewer.account_id),
@@ -208,9 +245,75 @@ pub async fn may_view(state: &AppState, viewer: &MaybeViewer, profile: &Profile)
     if profile.visible_to == FieldAudience::Public {
         return Ok(true);
     }
-    let looker = Looker::of(state, viewer);
-    let relation = relation(state.db().ro(), looker, profile.id, profile.account_id).await?;
-    Ok(relation.sees(profile.visible_to))
+    let looker = Looker::of(state, viewer).await?;
+    may_view_as(state, viewer, looker, profile).await
+}
+
+/// [`may_view`] for a viewer whose [`Looker::of`] was read already, so
+/// staff's elevation is looked up once a request.
+pub async fn may_view_as(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    looker: Looker,
+    profile: &Profile,
+) -> Result<bool> {
+    if profile.visible_to == FieldAudience::Public {
+        return Ok(true);
+    }
+    let relation = relation(
+        state.db().ro(),
+        looker.as_themselves(),
+        profile.id,
+        profile.account_id,
+    )
+    .await?;
+    if relation.sees(profile.visible_to) {
+        return Ok(true);
+    }
+    if looker.staff {
+        record_staff_read(state, viewer, profile.id, "profile").await?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Records a read of `profile` that only the viewer's open elevation of
+/// `identity.profiles.view_restricted` let through (`elevation.read`, with
+/// its reason, about the profile's account), before it is served: a read
+/// whose record fails isn't served. `what` names what was read.
+pub async fn record_staff_read(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    profile: Id,
+    what: &str,
+) -> Result<()> {
+    let Some(viewer) = &viewer.0 else {
+        return Err(Error::forbidden("profile_restricted"));
+    };
+    let Some(elevation) = una_acl::elevation::open_for(
+        state.db(),
+        viewer.session_id,
+        permissions::PROFILES_VIEW_RESTRICTED,
+    )
+    .await?
+    else {
+        return Err(Error::forbidden("profile_restricted"));
+    };
+    let mut conn = state.db().rw().acquire().await?;
+    una_acl::elevation::record_read(
+        &mut conn,
+        state.ids(),
+        una_acl::Reader {
+            account: viewer.account_id,
+            profile: viewer.profile_id,
+            session: viewer.session_id,
+        },
+        &elevation,
+        profile.to_string(),
+        una_acl::Subject::profile(profile),
+        serde_json::json!({ "read": what }),
+    )
+    .await
 }
 
 /// [`may_view`], or `403 profile_restricted`.

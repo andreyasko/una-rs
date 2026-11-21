@@ -434,7 +434,7 @@ async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<Medi
         None => Err(Error::not_found("media")),
         Some(content) => {
             let ctx = ViewerCtx::load(state, viewer).await?;
-            una_content::visible(state.db(), &ctx, Id::from_raw(content)).await?;
+            una_content::visible(state, &ctx, Id::from_raw(content)).await?;
             Ok(row)
         }
     }

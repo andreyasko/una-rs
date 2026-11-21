@@ -1047,6 +1047,20 @@ await media();
     await clickOn(`${card} [data-ui="studio-role-chip"][data-role="operator"] [data-ui="revoke"]`);
     const noOperator = await until(`!document.querySelector('${card} [data-ui="studio-role-chip"][data-role="operator"]')`, 6000);
     check(s, 'accounts: and taken away', noOperator && !(await held()).studio_roles.some((r) => r.role === 'operator'), noOperator);
+    // Reached by @handle the address is masked; a change still reloads the card (by its id).
+    await js(`${ui('accounts-q')}.select()`);
+    await typeText(`@mira${tag}`);
+    await key('Enter');
+    const masked = await until(`document.querySelectorAll('[data-ui="account"]').length === 1 && document.querySelector('[data-ui="account"]').dataset.email.includes('***')`, 6000);
+    check(s, 'accounts: an @handle finds the account, its address masked', masked, await js(`document.querySelector('[data-ui="account"]')?.dataset.email ?? null`));
+    const byHandle = '[data-ui="account"]';
+    await js(`(() => { const s = document.querySelector('${byHandle} [data-ui="grant-role"] select'); s.value = 'premium'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await clickOn(`${byHandle} [data-ui="grant-role"] [data-ui="grant"]`);
+    const premiumByHandle = await until(`document.querySelector('${byHandle} [data-ui="role-chip"][data-role="premium"]')`, 6000);
+    check(s, 'accounts: Give on a card with a masked address shows the new chip', premiumByHandle && (await held()).roles.some((r) => r.role === 'premium'), (await held()).roles.map((r) => r.role));
+    await clickOn(`${byHandle} [data-ui="role-chip"][data-role="premium"] [data-ui="revoke"]`);
+    const goneByHandle = await until(`!document.querySelector('${byHandle} [data-ui="role-chip"][data-role="premium"]')`, 6000);
+    check(s, "accounts: and its chip's × takes it away", goneByHandle && !(await held()).roles.some((r) => r.role === 'premium'), goneByHandle);
     // The owner's own owner role: only another owner takes it, and una-rs says so beside the account.
     await js(`${ui('accounts-q')}.select()`);
     await typeText(admin.email);
@@ -1061,16 +1075,26 @@ await media();
     const refusal = await js(`document.querySelector('${self} [data-ui="account-problem"]')?.textContent`);
     check(s, "accounts: taking an owner's own owner role is refused in una-rs's words (owners_only), beside the account", refusal === words['problem.owners_only'] && (await held()) && !!(await api('GET', `/admin/accounts?q=${encodeURIComponent(admin.email)}`, undefined, admin.token)).items[0].studio_roles.some((r) => r.role === 'owner'), refusal);
 
-    // Audit: the changes just made, newest first; narrowed by kind.
+    // Audit: the changes just made, newest first; narrowed on the server by
+    // kind and by whom an entry is about, in the address too.
     await go('/studio/audit');
     await until(`document.querySelector('[data-ui="audit-row"]')`, 8000);
     const actions = await js(`[...document.querySelectorAll('[data-ui="audit-row"]')].map((r) => r.dataset.action)`);
     check(s, 'audit: the role, Studio role, grant and settings changes are rows', ['role.grant', 'role.revoke', 'studio_role.grant', 'studio_role.revoke'].every((a) => actions.includes(a)) && actions.some((a) => a.startsWith('settings') || a.startsWith('setting')), [...new Set(actions)]);
     await js(`(() => { const s = ${ui('audit-kind')}; s.value = 'studio_role'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await sleep(150);
+    await until(`(() => { const rows = [...document.querySelectorAll('[data-ui="audit-row"]')]; return rows.length > 0 && rows.every((r) => r.dataset.action.startsWith('studio_role.')); })()`, 6000);
     const narrowed = await js(`[...document.querySelectorAll('[data-ui="audit-row"]')].map((r) => r.dataset.action)`);
-    check(s, 'audit: narrowed to one kind of change, and it says how many of those loaded', narrowed.length > 0 && narrowed.every((a) => a.startsWith('studio_role.')) && (await js(`${ui('audit-count')}.textContent`)).includes(String(narrowed.length)), { narrowed: narrowed.length, count: await js(`${ui('audit-count')}.textContent`) });
-    await js(`(() => { const s = ${ui('audit-kind')}; s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const served = (await api('GET', '/admin/audit?action=studio_role&limit=50', undefined, admin.token)).items.length;
+    check(s, 'audit: the server narrows to one kind of change, the address says so, and it says how many loaded', narrowed.length === served && narrowed.every((a) => a.startsWith('studio_role.')) && (await js('location.search')).includes('action=studio_role') && (await js(`${ui('audit-count')}.textContent`)).includes(String(narrowed.length)), { narrowed: narrowed.length, served, count: await js(`${ui('audit-count')}.textContent`) });
+    await clickOn('[data-ui="audit-about-account"]');
+    await until(`location.search.includes('subject_account=')`, 6000);
+    const about = new URLSearchParams(await js('location.search')).get('subject_account');
+    await until(`[...document.querySelectorAll('[data-ui="audit-about-account"]')].every((b) => b.textContent.includes(${JSON.stringify(about)}))`, 6000);
+    const aboutRows = await js(`document.querySelectorAll('[data-ui="audit-row"]').length`);
+    const aboutServed = (await api('GET', `/admin/audit?action=studio_role&subject_account=${about}&limit=50`, undefined, admin.token)).items.length;
+    check(s, 'audit: an entry about an account narrows the log to that account', aboutRows > 0 && aboutRows === aboutServed, { about, aboutRows, aboutServed });
+    await clickOn('[data-ui="audit-reset"]');
+    await until(`!location.search && document.querySelectorAll('[data-ui="audit-row"]').length >= ${actions.length}`, 6000);
     await shot('studio-audit-1280-light');
 
     // Phone width, light: each area.

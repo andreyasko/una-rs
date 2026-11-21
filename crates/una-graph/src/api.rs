@@ -62,7 +62,8 @@ async fn connectable(state: &AppState, id: Id, acting: Option<Id>) -> Result<(Pr
 }
 
 /// Whether blocks bind the viewer as to this profile: not its owner, nor
-/// staff who may edit any profile, who see past them.
+/// staff with an open elevation of `identity.profiles.view_restricted`,
+/// who see past them, recorded.
 fn bound(looker: &Looker, profile: &Profile) -> bool {
     looker.account != Some(profile.account_id) && !looker.staff
 }
@@ -79,11 +80,15 @@ fn bound(looker: &Looker, profile: &Profile) -> bool {
 async fn listable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<Option<Id>> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
     let (profile, blocking) = connectable(state, id, acting).await?;
-    let looker = Looker::of(state, viewer);
-    if bound(&looker, &profile) && blocking.either() {
+    let looker = Looker::of(state, viewer).await?;
+    if blocking.either() && looker.account != Some(profile.account_id) {
+        if !looker.staff {
+            return Err(Error::forbidden("profile_restricted"));
+        }
+        una_identity::record_staff_read(state, viewer, profile.id, "connections").await?;
+    } else if !una_identity::may_view_as(state, viewer, looker, &profile).await? {
         return Err(Error::forbidden("profile_restricted"));
     }
-    una_identity::require_view(state, viewer, &profile).await?;
     Ok(acting.filter(|_| !looker.staff))
 }
 
@@ -598,7 +603,7 @@ async fn connections(
 ) -> ApiResult<Json<Connections>> {
     let signed_in_as = viewer.0.as_ref().and_then(|v| v.profile_id);
     let (profile, blocking) = connectable(&state, id, signed_in_as).await?;
-    let looker = Looker::of(&state, &viewer);
+    let looker = Looker::of(&state, &viewer).await?;
     let acting = signed_in_as.filter(|actor| *actor != profile.id);
     let relation = match acting {
         None => None,
@@ -633,11 +638,28 @@ async fn connections(
     let standing = looker.relation_from(profile.account_id, ties);
     let reaches =
         |audience: FieldAudience| audience == FieldAudience::Public || standing.sees(audience);
-    let can_contact =
-        acting.is_some() && !ties.is_some_and(|t| t.blocked) && reaches(profile.contactable_by);
+    // Who may start a conversation is the conversations' rule
+    // (`Looker::signed_in`: staff who may edit any profile), not reading's.
+    let contacting = viewer.0.as_ref().map_or(standing, |v| {
+        Looker::signed_in(&state, v).relation_from(profile.account_id, ties)
+    });
+    let can_contact = acting.is_some()
+        && !ties.is_some_and(|t| t.blocked)
+        && (profile.contactable_by == FieldAudience::Public
+            || contacting.sees(profile.contactable_by));
     // Across a block the profile is private, whatever its audience.
     let closed = bound(&looker, &profile) && blocking.either();
+    // Counts only staff's elevation shows them are a read past the
+    // profile's audience, recorded first.
+    let own = looker
+        .as_themselves()
+        .relation_from(profile.account_id, ties);
+    let own_sight = !(looker.account != Some(profile.account_id) && blocking.either())
+        && (profile.visible_to == FieldAudience::Public || own.sees(profile.visible_to));
     let stats = if !closed && reaches(profile.visible_to) {
+        if !own_sight {
+            una_identity::record_staff_read(&state, &viewer, profile.id, "connections").await?;
+        }
         sqlx::query!(
             "SELECT followers, following, friends FROM profile_stats WHERE profile_id = $1",
             profile.id.get()

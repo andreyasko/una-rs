@@ -67,5 +67,6 @@
   "problem.too_many_entries": "A file holds at most 5000 messages. Split it.",
   "problem.core_module": "This module is part of the core and stays on.",
   "problem.required_by": "Modules that are on need this one. Switch them off first.",
-  "problem.missing_dependency": "This module needs others that are off. Switch them on first."
+  "problem.missing_dependency": "This module needs others that are off. Switch them on first.",
+  "problem.sensitive_role": "Give a permission that reaches private data to a staff role, not to a role every visitor or member holds."
 }

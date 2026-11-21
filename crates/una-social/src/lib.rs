@@ -112,6 +112,7 @@ impl Module for SocialModule {
             description,
             granted_to,
             quota,
+            sensitive: false,
         };
         r.permission(permission(
             permissions::COMMENT,
@@ -463,7 +464,7 @@ pub async fn visible_item(
     ctx: &una_content::ViewerCtx,
     id: Id,
 ) -> Result<una_content::ContentMeta> {
-    let item = una_content::visible(state.db(), ctx, id).await?;
+    let item = una_content::visible(state, ctx, id).await?;
     if item.kind == "comment" {
         let target = sqlx::query_scalar!(
             r#"SELECT target_id AS "id: Id" FROM comments WHERE id = $1"#,
@@ -472,7 +473,29 @@ pub async fn visible_item(
         .fetch_optional(state.db().ro())
         .await?
         .ok_or(una_core::Error::not_found("content"))?;
-        una_content::visible(state.db(), ctx, target).await?;
+        una_content::visible(state, ctx, target).await?;
+    }
+    Ok(item)
+}
+
+/// An item the viewer may take part in ([`una_content::visible_to_take_part`]):
+/// what its audience shows them, never what only report access or an
+/// elevation opens for reading. For a comment, the item it's on too.
+pub async fn item_to_take_part(
+    state: &AppState,
+    ctx: &una_content::ViewerCtx,
+    id: Id,
+) -> Result<una_content::ContentMeta> {
+    let item = una_content::visible_to_take_part(state, ctx, id).await?;
+    if item.kind == "comment" {
+        let target = sqlx::query_scalar!(
+            r#"SELECT target_id AS "id: Id" FROM comments WHERE id = $1"#,
+            id.get()
+        )
+        .fetch_optional(state.db().ro())
+        .await?
+        .ok_or(una_core::Error::not_found("content"))?;
+        una_content::visible_to_take_part(state, ctx, target).await?;
     }
     Ok(item)
 }

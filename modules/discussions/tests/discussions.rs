@@ -962,3 +962,83 @@ async fn viewers_see_what_they_did_and_may_do(pool: PgPool) {
     );
     assert_eq!(replies(carl.auth.clone()).await["can_comment"], false);
 }
+
+/// What staff do to someone else's discussion is recorded with it, in the
+/// change's transaction (A6): an edit, a lock and a pin and their undoing,
+/// a resolution and a delete. The author's own changes record nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn staff_changes_to_others_discussions_are_audited_with_them(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, moe) = (app.member("ana").await, app.member("moe").await);
+    app.grant(&moe, "moderator").await;
+    let hers = start(
+        &app,
+        &ana,
+        json!({ "title": "Hers", "body_html": "<p>x</p>", "resolvable": true }),
+    )
+    .await;
+    let own = start(&app, &ana, simple("Own")).await;
+    let own_edit = app
+        .patch(
+            &format!("/api/v1/discussions/{own}"),
+            &ana.auth,
+            json!({ "title": "Own, edited" }),
+        )
+        .await;
+    assert_eq!(own_edit.status, StatusCode::OK, "{}", own_edit.body);
+
+    let base = format!("/api/v1/discussions/{hers}");
+    let edited = app
+        .patch(&base, &moe.auth, json!({ "title": "Hers, tidied" }))
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    for path in ["lock", "pin"] {
+        let on = app
+            .post(&format!("{base}/{path}"), &moe.auth, json!({}))
+            .await;
+        assert_eq!(on.status, StatusCode::OK, "{path}: {}", on.body);
+        let off = app.delete(&format!("{base}/{path}"), &moe.auth).await;
+        assert_eq!(off.status, StatusCode::OK, "{path}: {}", off.body);
+    }
+    let resolved = app
+        .post(&format!("{base}/resolution"), &moe.auth, json!({}))
+        .await;
+    assert_eq!(resolved.status, StatusCode::OK, "{}", resolved.body);
+    let unresolved = app.delete(&format!("{base}/resolution"), &moe.auth).await;
+    assert_eq!(unresolved.status, StatusCode::OK, "{}", unresolved.body);
+    let deleted = app.delete(&base, &moe.auth).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+
+    let rows: Vec<AuditRow> = sqlx::query_as(
+        "SELECT action, account_id, subject_account_id, subject_item_id FROM admin_audit
+         WHERE starts_with(action, 'moderation.') ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let item: i64 = hers.parse().unwrap();
+    let expected: Vec<AuditRow> = [
+        "moderation.edit",
+        "moderation.lock",
+        "moderation.unlock",
+        "moderation.pin",
+        "moderation.unpin",
+        "moderation.resolve",
+        "moderation.unresolve",
+        "moderation.delete",
+    ]
+    .iter()
+    .map(|a| {
+        (
+            (*a).to_owned(),
+            Some(moe.account_id.get()),
+            Some(ana.account_id.get()),
+            Some(item),
+        )
+    })
+    .collect();
+    assert_eq!(rows, expected, "nothing for Ana's own edit");
+}
+
+/// `(action, actor, subject, subject item)` of an audit row.
+type AuditRow = (String, Option<i64>, Option<i64>, Option<i64>);

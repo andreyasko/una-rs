@@ -73,12 +73,14 @@ impl Module for InvitesModule {
                 count: 20,
                 period_secs: 86_400,
             }),
+            sensitive: false,
         });
         r.permission(PermissionSpec {
             key: permissions::MANAGE,
             description: "Review requests for invitations and revoke any invitation.",
             granted_to: roles::STAFF,
             quota: None,
+            sensitive: false,
         });
         r.on(
             "befriend_inviter",

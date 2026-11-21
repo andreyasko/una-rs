@@ -41,6 +41,9 @@ pub struct AccountsQuery {
     pub role: Option<String>,
     /// Only accounts holding this Studio role, such as `owner`.
     pub studio_role: Option<String>,
+    /// One account by its id, as a client reloads a card it shows; the
+    /// other filters are ignored.
+    pub id: Option<Id>,
     pub cursor: Option<String>,
     #[param(minimum = 1, maximum = 100)]
     pub limit: Option<u32>,
@@ -71,7 +74,12 @@ pub struct AdminProfile {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AdminAccount {
     pub id: Id,
+    /// The address, masked (`b***@e***.com`) unless `email_shown`.
     pub email: String,
+    /// Whether `email` is the whole address: the viewer's own, the one
+    /// searched for (the lookup recorded), or read under an elevation of the sensitive
+    /// `identity.accounts.view_email` (recorded).
+    pub email_shown: bool,
     pub email_verified: bool,
     /// `active`, `suspended` or `deleted`.
     pub status: String,
@@ -102,10 +110,18 @@ struct Row {
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(Id);
 
-/// Accounts, newest first: one by email or handle, the holders of a role
+/// Accounts, newest first: one by id, email or handle, the holders of a role
 /// (given to the account or to one of its profiles) or of a Studio role,
 /// or all of them. Each comes with its profiles and every role given to it
 /// and to them.
+///
+/// Others' addresses are masked: an address is personal data, read under
+/// an elevation of the sensitive `identity.accounts.view_email`, each
+/// account's on the page recorded (`elevation.read`, about it) before the
+/// page is served. The viewer's own, and the one searched for by address,
+/// are shown as they are; a search by address that finds someone else's
+/// account is recorded as a lookup of it (`account.lookup`), since it
+/// tells whose the address is.
 #[utoipa::path(
     get, path = "/admin/accounts", tag = "admin", operation_id = "listAccounts", params(AccountsQuery),
     extensions(("x-una-permission" = json!(["studio.users", "admin.assign_roles"]))),
@@ -114,6 +130,7 @@ struct Cursor(Id);
 async fn list_accounts(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Query(query): Query<AccountsQuery>,
 ) -> ApiResult<Json<Page<AdminAccount>>> {
     require_role_assigner(&state, &viewer, false).await?;
@@ -131,8 +148,21 @@ async fn list_accounts(
     }
     // Each case is one indexed lookup: by email, by handle, by role (the
     // accounts' grants and the profiles', each read newest first up to a
-    // page), by Studio role, by id.
+    // page), by Studio role, by id (first: a card's reload).
     let rows = match (q, query.role.as_deref(), query.studio_role.as_deref()) {
+        _ if query.id.is_some() => sqlx::query_as!(
+            Row,
+            r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
+                      a.status::text AS "status!", p.display_name AS "display_name?", p.handle::text AS "handle?", a.created_at
+               FROM accounts a
+               LEFT JOIN LATERAL (SELECT display_name, handle FROM profiles
+                                  WHERE account_id = a.id AND kind = 'person' ORDER BY id LIMIT 1) p ON true
+               WHERE a.id = $1 AND a.id < $2"#,
+            query.id.map(Id::get),
+            before,
+        )
+        .fetch_all(db)
+        .await,
         (Some(q), _, _) if !q.starts_with('@') && q.contains('@') => sqlx::query_as!(
             Row,
             r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
@@ -208,6 +238,67 @@ async fn list_accounts(
         .await,
     }
     .map_err(Error::from)?;
+
+    // Who may see whole addresses: the searcher of one, which the row
+    // matched, and the holder of an open elevation, each read recorded.
+    let by_address =
+        query.id.is_none() && q.is_some_and(|q| !q.starts_with('@') && q.contains('@'));
+    // Finding whose an address is reads the address-to-person mapping as
+    // much as reading a known account's address does: recorded, about the
+    // account found, before it is served (`account.lookup`). An address
+    // that matches no one, or the viewer's own, is about nobody else.
+    if by_address && let Some(found) = rows.first().filter(|r| r.id != viewer.account_id) {
+        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        una_acl::Record {
+            action: "account.lookup",
+            target: found.id.to_string(),
+            details: json!({ "by": "email", "operation": "listAccounts" }),
+            account: Some(viewer.account_id),
+            profile: viewer.profile_id,
+            ip: ip.0,
+            subject: una_acl::Subject::account(found.id),
+            elevation: None,
+        }
+        .write_in(&mut conn, state.ids())
+        .await?;
+    }
+    let elevation = if !by_address
+        && state.ext::<una_acl::Acl>().allows(
+            &viewer.roles,
+            una_identity::permissions::ACCOUNTS_VIEW_EMAIL,
+        ) {
+        una_acl::elevation::open_for(
+            state.db(),
+            viewer.session_id,
+            una_identity::permissions::ACCOUNTS_VIEW_EMAIL,
+        )
+        .await?
+    } else {
+        None
+    };
+    if let Some(elevation) = &elevation {
+        let reads: Vec<(String, una_acl::Subject)> = rows
+            .iter()
+            .take(usize::try_from(request.limit()).unwrap_or(usize::MAX))
+            .filter(|r| r.id != viewer.account_id)
+            .map(|r| (r.id.to_string(), una_acl::Subject::account(r.id)))
+            .collect();
+        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        una_acl::elevation::record_reads(
+            &mut conn,
+            state.ids(),
+            una_acl::Reader {
+                account: viewer.account_id,
+                profile: viewer.profile_id,
+                session: viewer.session_id,
+            },
+            elevation,
+            &reads,
+            json!({ "read": "email", "operation": "listAccounts" }),
+        )
+        .await?;
+    }
+    let shown = |id: Id| by_address || id == viewer.account_id || elevation.is_some();
 
     let ids: Vec<i64> = rows.iter().map(|r| r.id.get()).collect();
     // Every kind of role, and the profiles (each once, with or without
@@ -291,8 +382,13 @@ async fn list_accounts(
             roles: roles.remove(&r.id).unwrap_or_default(),
             profiles: profiles.remove(&r.id).unwrap_or_default(),
             studio_roles: studio_roles.remove(&r.id).unwrap_or_default(),
+            email_shown: shown(r.id),
+            email: if shown(r.id) {
+                r.email
+            } else {
+                mask_email(&r.email)
+            },
             id: r.id,
-            email: r.email,
             email_verified: r.email_verified,
             status: r.status,
             display_name: r.display_name,
@@ -305,6 +401,20 @@ async fn list_accounts(
         request.limit(),
         |a: &AdminAccount| Cursor(a.id),
     )))
+}
+
+/// An address with all but the first letter of its name and of its
+/// domain hidden, and the domain's last label kept: `b***@e***.com`.
+fn mask_email(email: &str) -> String {
+    let (name, domain) = email.rsplit_once('@').unwrap_or((email, ""));
+    let (host, top) = domain.rsplit_once('.').unwrap_or((domain, ""));
+    let first = |s: &str| s.chars().next().map(String::from).unwrap_or_default();
+    let top = if top.is_empty() {
+        String::new()
+    } else {
+        format!(".{top}")
+    };
+    format!("{}***@{}***{top}", first(name), first(host))
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -354,7 +464,9 @@ async fn grantee(state: &AppState, id: Id, profile: Option<Id>) -> una_core::Res
 
 /// Gives a member role to one of an account's profiles, or to the account
 /// itself, or changes when it ends. The staff roles (`moderator`, `admin`)
-/// need `studio.users`; other roles `admin.assign_roles` will do.
+/// need `studio.users`; other roles `admin.assign_roles` will do. A role
+/// holding a sensitive permission only an owner gives (`403 owners_only`),
+/// and every owner is mailed of the new holder.
 ///
 /// The site's last permanent admin (an active account holding `admin`
 /// with no end date, itself or through a profile) can't be given an end
@@ -365,6 +477,7 @@ async fn grantee(state: &AppState, id: Id, profile: Option<Id>) -> una_core::Res
     params(("id" = Id, Path), ("role" = String, Path)), request_body = RoleGrant,
     responses(
         (status = 204),
+        (status = 403, description = "`staff_role`: a staff role needs `studio.users`; `owners_only`: the role holds a sensitive permission.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such account, profile of it or role.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`last_admin`: no other permanent administrator would be left.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`role_not_assignable`, `invalid_expiry`.", body = Problem, content_type = "application/problem+json"),
@@ -381,6 +494,15 @@ async fn grant_role(
     if !full && STAFF.contains(&role.as_str()) {
         return Err(Error::forbidden("staff_role").into());
     }
+    // A role holding a sensitive permission reaches members' private data:
+    // handing it out is the owners' choice, as giving the permission is
+    // (setGrant), and the owners hear of each new holder.
+    let sensitive = state
+        .ext::<una_acl::Acl>()
+        .sensitive_held(&una_acl::RoleSet::from_names([role.clone()]));
+    if !sensitive.is_empty() && !crate::is_owner(&viewer) {
+        return Err(Error::forbidden("owners_only").into());
+    }
     let expires_in = match grant.expires_at {
         Some(at) => Some(
             (at - Utc::now())
@@ -396,7 +518,9 @@ async fn grant_role(
     let to = grantee(&state, id, grant.profile).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     una_acl::grant_role_in(&mut tx, to, &role, expires_in, Some(by)).await?;
-    let details = json!({ "role": role, "expires_at": grant.expires_at, "profile": grant.profile });
+    let details = json!({
+        "role": role, "expires_at": grant.expires_at, "profile": grant.profile, "sensitive": sensitive,
+    });
     audit_in(
         &mut tx,
         &state,
@@ -407,6 +531,10 @@ async fn grant_role(
         details,
     )
     .await?;
+    if !sensitive.is_empty() {
+        una_acl::tell_owners_sensitive_holder_in(&mut tx, state.ids(), id, &role, &sensitive)
+            .await?;
+    }
     tx.commit().await.map_err(Error::from)?;
     if state.settings().get::<crate::RoleSettings>().email_on_grant {
         tell_granted(&state, id, grant.profile, &role, grant.expires_at).await?;

@@ -90,11 +90,12 @@ impl Tree {
             })
     }
 
+    /// Whether the viewer's roles open the category, as its discussions
+    /// are opened (`allowed_roles`): no permission sees past it, staff
+    /// included, as no list shows what its audience leaves out.
     pub(crate) fn visible(&self, id: Id, ctx: &ViewerCtx) -> bool {
-        ctx.view_any
-            || self
-                .effective(id)
-                .is_none_or(|allowed| allowed.iter().any(|r| ctx.roles.contains(r)))
+        self.effective(id)
+            .is_none_or(|allowed| allowed.iter().any(|r| ctx.roles.contains(r)))
     }
 
     /// `id` and everything under it.
@@ -295,13 +296,15 @@ async fn admin_tx(
 
 /// Records a change to the categories in the audit log.
 async fn audit_category(
+    conn: &mut sqlx::PgConnection,
     state: &AppState,
     account: Id,
     ip: ClientIp,
     what: &str,
     id: Id,
 ) -> Result<()> {
-    una_admin::audit(
+    una_admin::audit_in(
+        conn,
         state,
         account,
         ip,
@@ -343,8 +346,8 @@ async fn create_category(
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| Error::taken(e, "slug_taken"))?;
+    audit_category(&mut tx, &state, account, ip, "created", category.id).await?;
     tx.commit().await.map_err(Error::from)?;
-    audit_category(&state, account, ip, "created", category.id).await?;
     Ok((StatusCode::CREATED, Json(category)))
 }
 
@@ -389,8 +392,8 @@ async fn update_category(
     .map_err(|e| Error::taken(e, "slug_taken"))?;
     let tree = Tree::load(&mut tx).await?;
     apply_limits(&mut tx, &tree, id).await?;
+    audit_category(&mut tx, &state, account, ip, "updated", id).await?;
     tx.commit().await.map_err(Error::from)?;
-    audit_category(&state, account, ip, "updated", id).await?;
     Ok(Json(category))
 }
 
@@ -462,7 +465,7 @@ async fn delete_category(
         .execute(&mut *tx)
         .await
         .map_err(Error::from)?;
+    audit_category(&mut tx, &state, account, ip, "deleted", id).await?;
     tx.commit().await.map_err(Error::from)?;
-    audit_category(&state, account, ip, "deleted", id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

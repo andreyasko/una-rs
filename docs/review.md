@@ -1425,6 +1425,127 @@ quota shared across profiles over HTTP. Decided: the fix edits
 `20261121000320` in place, since no database outside tests has applied it
 (the slice isn't merged), rather than adding a correcting file.
 
+A6 and A5 (22 November 2026) make the audit log the record GDPR sites need
+and put members' private data behind a permission, a reason and a record
+([access-model.md](access-model.md), "How A6 built it" and "How A5 built
+it"). A6: one writer (`una_acl::Record`), always in the change's
+transaction; the after-commit `audit()` is gone and its thirty callers do
+their change and their row together, caches reloaded after the commit. Rows
+name the acting profile and whom they are about (account, profile, item);
+moderation decisions, staff edits and deletes of others' items, elevations
+and private reads are recorded. The database refuses to change a row or
+remove one younger than `audit.retention_days` (a trigger, every role),
+retention runs daily in batches through a `SECURITY DEFINER` function, and
+`listAudit` filters by action or family, actor, subject and time on its
+keyset, each with an index and a guardrail budget; the web app's Audit log
+filters on the server and keeps the filters in the address. A5: sensitive
+permissions are declared (`PermissionSpec::sensitive`), held by nobody by
+default, opened per session with a reason for 15 minutes
+(`POST /me/elevations`), each read audited with the reason; the visibility
+predicate lost its staff clause (`content.view_any` split into
+`content.view_unpublished`, by id only, and the sensitive
+`content.view_private`); moderators read reported items by id without an
+elevation, audited; staff read a conversation they aren't in through the
+same audited read, one row per member, and still can't search, react or
+save there; hidden profile fields need the elevation in `getProfileInfo`.
+Decided where the brief left room: the append-only guard is a trigger that
+holds for every role, with a privileges recipe for sites that run the app
+as a role that doesn't own the tables (docs/upgrade.md), rather than a
+second database role una-rs itself needs; retention is 30 to 3650 days,
+read by the database too, and with the elevation settings an owners' group;
+a reason is always written (10 to 500 characters) and, where a site lists
+reasons, one is also chosen; an elevation is per session and replaced by a
+new one for the same permission; a holder without an open elevation gets
+`404`, not a code saying elevation would help; a read's row is written
+before what was read is served and stays if serving fails after (tested);
+`messages.moderate` keeps its key and becomes sensitive rather than a new
+`messages.read_any`; a page of messages is audited once per member, naming
+the messages, rather than once per message; picks shown in feeds go to the
+author only; discussions' restricted categories and events' attendees
+follow the viewer's roles and blocks, staff included; account email
+addresses in Studio's accounts screen stay `studio.users`' (a question
+in access-model.md). Not done: profile edit forms and writes still ask
+for `fields.view_hidden` held, not open; no client opens elevations yet;
+the Next Studio's audit screen uses no filters until its client is
+regenerated; una-rs has no suspension route to audit; passkeys.
+
+Review round 1 of A6 and A5 (22 November 2026). What an elevation or report
+access opens is read, never joined: every write that takes part in an item
+(comments, reactions, votes, favorites, polls, views, reports, reposts,
+event answers, discussion subscriptions) asks the audience rule alone
+(`una_content::visible_to_take_part`), so a moderator can't comment on a
+private diary or report an item they read under an elevation and so open
+it to every moderator. The review queue records reading a waiting item
+whose audience leaves the moderator out (`moderation.read`), and report
+access is read from the primary. Profiles' audiences and blocks bind staff
+(the new sensitive `identity.profiles.view_restricted` opens them, each
+read recorded), and the edit form's hidden field values wait for an
+elevation of `fields.view_hidden`, recorded. Staff in groups are recorded
+(`group.*`) and can't make themselves members as staff. Discussions'
+staff edits, deletes, locks, pins and resolutions are recorded. A sensitive
+permission is the owners' to give, never to a role everyone or every
+member holds, and a role copied from one that holds it is a grant, mailed.
+The retention's history is kept by the database and a shorter retention
+waits for the longer one, so shortening it erases nothing; pruning and
+`listAudit`'s time range read id ranges; subject queries are recorded
+(`audit.read`); the audit migrations are split so that the key's drop is
+the only lock on `accounts`. Decided where the brief left room: staff
+reading a profile past its audience needs an elevation rather than only a
+record, since a profile's `visible_to` is a member's privacy choice like an
+item's audience, and starting a conversation stays `edit_any`'s; the
+review queue records rather than withholds, since a moderator can't judge
+what they can't read; a subject query's own `audit.read` row is written
+first and shows in its own answer; staff joining a group by a link they
+made as staff is refused, not only recorded; `content.reveal_anonymous`
+stays a plain permission (an open question), as do the several
+`report.read` rows of one view (operations.md, "Size"). Not fixed here:
+the NEO generated client, which the coordinator regenerates after the
+merge (this slice may not change `neo/packages/una-rs-client`).
+
+Review round 2 of A6 and A5 (22 November 2026). Staff can't walk around
+the group rule: a link made by any profile of their account lets none of
+them in, and staff who opened a group's visibility or join policy as staff
+can't then join it (`staff_self_membership`); any other join of theirs is
+recorded in its transaction (`group.join`). Handing out a role that holds a
+sensitive permission is owners' only, recorded with what it reaches, and
+every owner is mailed the new holder's name. Other accounts' addresses in
+`listAccounts` are masked unless the new sensitive
+`identity.accounts.view_email` is open, each account on the page recorded.
+Decided where the review left room: the "opened it" rule reads the staff
+member's own `group.edit` rows rather than a new column, so it needs no
+migration and holds for as long as the log keeps the edit; an owner may
+give a sensitive role to themselves (recorded, mailed), since they could
+give the permission to a role they hold; an address searched for is shown
+whole and records nothing, since the row only confirms what the searcher
+typed; the masked form keeps `email` a string, so Studio's clients don't
+break. Still not done here: the NEO generated client and the web Studio's
+local `AuditEntry` widening, both waiting for the coordinator's
+regeneration after the merge.
+
+Review round 3 of A6 and A5 (22 November 2026). A search of Studio's
+accounts by address is recorded as a lookup of the account it finds
+(`account.lookup`, `by: email`), so the member's data access query shows
+who found them by their address; an address that matches no one, or the
+viewer's own, records nothing. `listAccounts?id=` reloads one account, and
+the web Studio's cards reload that way after a role change: by the
+address, which is masked on a page listed by role, Studio role or handle,
+they found nothing and kept the old roles (an e2e step now changes a card
+reached by handle). Decided where the review left room: the lookup is
+recorded rather than put behind an elevation, since finding the account
+of a member who wrote in is Accounts' everyday work and the record is what
+the rule asks; a card that showed a whole address keeps showing it after
+its reload, which doesn't search for the address again and so records no
+second lookup. Not fixed here, as before: regenerating the NEO client,
+which the job's rules leave to the coordinator after the merge (no
+`neo/packages/una-rs-client` change and no `package.json` version bump on
+a slice branch); the web app's two local widenings (`AuditEntry`,
+`AdminAccount.email_shown`) go with it. The browser check's setup gives
+`member` with `una admin grant-role ... member --verify-email`, which A4's
+derived-role rule refuses (`role_not_assignable`), so `npm run e2e` stops
+before its first check on this base; with that step verifying the address
+instead (a local wrapper, not committed) it passed 118 of 118. The setup
+lines are outside what this slice may edit.
+
 O1 and O2 (21 November) lay the base for social and OIDC sign-in
 ([sign-in-providers.md](sign-in-providers.md)). O1: every call to an
 address someone else supplied goes through one pinned client in the kernel

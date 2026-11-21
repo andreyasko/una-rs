@@ -206,12 +206,14 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                 signed_in: true,
                 acting: Some(Id::from_raw(4)),
                 owned: vec![Id::from_raw(4)],
-                view_any: true,
+                // Staff see in lists what their audience shows them, like
+                // anyone: the predicate has no clause for them.
+                view_unpublished: true,
                 reveal_anonymous: true,
                 view_picks: true,
-                contexts: vec![],
-                moderates: vec![],
+                reports: true,
                 roles: vec!["admin".into(), "member".into()],
+                ..ViewerCtx::default()
             },
         ];
         for me in 1..=PEOPLE {
@@ -229,16 +231,13 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                 signed_in: true,
                 acting: Some(Id::from_raw(me)),
                 owned,
-                view_any: false,
-                reveal_anonymous: false,
-                view_picks: false,
                 contexts,
-                moderates: vec![],
                 roles: if rng.random_bool(0.3) {
                     vec!["member".into(), "premium".into()]
                 } else {
                     vec!["member".into()]
                 },
+                ..ViewerCtx::default()
             });
         }
         // Account 1 acting as its organization.
@@ -271,7 +270,10 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
             hidden += ITEMS - expected.len();
             // The single-item query uses the same predicate; spot-check it.
             for id in ids.iter().filter(|_| seed < 4) {
-                let single = una_content::visible(&db, viewer, *id).await.is_ok();
+                let single = una_content::check(&db, viewer, *id)
+                    .await
+                    .unwrap()
+                    .is_some_and(|c| c.seen);
                 assert_eq!(
                     single,
                     expected.contains(&id.get()),

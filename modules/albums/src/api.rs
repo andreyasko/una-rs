@@ -308,6 +308,16 @@ async fn update_album(
     )
     .await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        kind::StaffChange::Edit,
+    )
+    .await?;
     sqlx::query!(
         "UPDATE albums SET title = $2, text_html = $3, text = $4 WHERE id = $1",
         id.get(),
@@ -351,12 +361,23 @@ async fn update_album(
 async fn delete_album(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let item = kind::visible(&state, &ctx, &SPEC, id).await?;
     kind::require_delete(&state, &viewer, &ctx, &SPEC, &item).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    kind::audit_staff_change_in(
+        &mut tx,
+        &state,
+        &viewer,
+        ip.0,
+        &ctx,
+        &item,
+        kind::StaffChange::Delete,
+    )
+    .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     sqlx::query!(
         "UPDATE content SET state = 'deleted', updated_at = now()

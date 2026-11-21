@@ -305,6 +305,12 @@ pub struct WrittenSettings {
 }
 
 impl WrittenSettings {
+    /// The normalized value as it is stored, before the commit: what an
+    /// audit row written in the same transaction records.
+    pub fn value(&self) -> &Value {
+        &self.normalized
+    }
+
     /// The transaction committed: this server answers with the value
     /// from now on. Returns the normalized value.
     pub fn committed(self) -> Value {

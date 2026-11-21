@@ -26,7 +26,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::{NEEDS_ADMIN, audit, audit_in, require_admin, require_admin_change};
+use crate::{NEEDS_ADMIN, audit_in, require_admin, require_admin_change};
 
 const NEEDS_CONFIRMED_ADMIN: &str =
     "`permission_denied`, `two_factor_required` or `confirmation_required`.";
@@ -1190,9 +1190,9 @@ async fn set_override(
             Error::invalid("key", "too_many", "A locale has at most 2000 custom keys.").into(),
         );
     }
-    let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let stored = i18n::set_message(
-        &mut conn,
+        &mut tx,
         &locale,
         &key,
         &request.message,
@@ -1200,9 +1200,8 @@ async fn set_override(
     )
     .await
     .map_err(Error::from)?;
-    drop(conn);
-    reread_message(&state, &locale, &key).await;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -1211,6 +1210,8 @@ async fn set_override(
         json!({ "locale": locale, "key": key, "message": request.message }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    reread_message(&state, &locale, &key).await;
     Ok(Json(MessageOverride::of(&state, stored)).into_response())
 }
 
@@ -1222,12 +1223,11 @@ async fn remove_override(
     locale: &str,
     key: &str,
 ) -> Result<(), Error> {
-    let mut conn = state.db().rw().acquire().await?;
-    let removed = i18n::remove_message(&mut conn, locale, key).await?;
-    drop(conn);
+    let mut tx = state.db().rw().begin().await?;
+    let removed = i18n::remove_message(&mut tx, locale, key).await?;
     if removed {
-        reread_message(state, locale, key).await;
-        audit(
+        audit_in(
+            &mut tx,
             state,
             account,
             ip,
@@ -1236,6 +1236,10 @@ async fn remove_override(
             json!({ "locale": locale, "key": key }),
         )
         .await?;
+    }
+    tx.commit().await?;
+    if removed {
+        reread_message(state, locale, key).await;
     }
     Ok(())
 }

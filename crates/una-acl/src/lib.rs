@@ -31,8 +31,12 @@ use una_kernel::{
 };
 use utoipa::ToSchema;
 
+pub mod audit;
+pub mod elevation;
 mod studio;
 
+pub use audit::{AuditSettings, PruneAudit, Record, Subject};
+pub use elevation::{Elevation, ElevationSettings, Reader};
 pub use studio::*;
 
 const CHANGE_TOPIC: &str = "acl";
@@ -60,6 +64,11 @@ impl Module for AclModule {
         });
         r.job::<PruneUsage>();
         r.cron("acl.prune_usage", "0 23 4 * * *", PruneUsage);
+        r.settings::<AuditSettings>();
+        r.settings::<ElevationSettings>();
+        r.job::<PruneAudit>();
+        // The audit log's retention, daily.
+        r.cron("acl.prune_audit", "0 41 4 * * *", PruneAudit);
         // The emails to owners when the set of owners changes.
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
@@ -220,7 +229,11 @@ impl Acl {
                         .filter(|r| **r != roles::ADMIN)
                         .map(|r| (*r, s.quota))
                         .collect();
-                    holders.push((roles::ADMIN, None));
+                    // A sensitive permission is a site's grant on purpose,
+                    // to `admin` too.
+                    if !s.sensitive {
+                        holders.push((roles::ADMIN, None));
+                    }
                     (s.key, holders)
                 })
                 .collect(),
@@ -458,6 +471,24 @@ impl Acl {
             .unwrap_or_default()
     }
 
+    /// Whether `permission` is declared sensitive: using it takes an
+    /// elevation ([`elevation`]), and every read under one is audited.
+    pub fn is_sensitive(&self, permission: &str) -> bool {
+        self.specs.get(permission).is_some_and(|s| s.sensitive)
+    }
+
+    /// The declared sensitive permissions `roles` hold, sorted.
+    pub fn sensitive_held(&self, roles: &RoleSet) -> Vec<&'static str> {
+        let mut held: Vec<&'static str> = self
+            .specs
+            .values()
+            .filter(|s| s.sensitive && self.allows(roles, s.key))
+            .map(|s| s.key)
+            .collect();
+        held.sort_unstable();
+        held
+    }
+
     /// Declared permissions, Studio ones too, sorted by key.
     pub fn specs(&self) -> Vec<PermissionSpec> {
         let mut specs: Vec<PermissionSpec> = self.specs.values().copied().collect();
@@ -497,13 +528,29 @@ impl Acl {
         permission: &str,
         grant: Option<Grant>,
     ) -> Result<()> {
+        let mut tx = db.rw().begin().await?;
+        self.set_grant_in(&mut tx, role, permission, grant).await?;
+        tx.commit().await?;
+        self.reload(db).await?;
+        Ok(())
+    }
+
+    /// [`Acl::set_grant`] in the caller's transaction, so that the change
+    /// and its audit row commit together; [`Acl::reload`] after the
+    /// commit (every server reloads by the change's notification anyway).
+    pub async fn set_grant_in(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        role: &str,
+        permission: &str,
+        grant: Option<Grant>,
+    ) -> Result<()> {
         if !self.specs.contains_key(permission) {
             return Err(Error::not_found("permission"));
         }
         if is_studio(permission) {
             return Err(Error::forbidden("studio_permission"));
         }
-        let mut tx = db.rw().begin().await?;
         match grant {
             None => {
                 sqlx::query!(
@@ -511,13 +558,13 @@ impl Acl {
                     role,
                     permission
                 )
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             }
             Some(grant) => {
                 let found =
                     sqlx::query_scalar!("SELECT 1 AS \"one!\" FROM roles WHERE key = $1", role)
-                        .fetch_optional(&mut *tx)
+                        .fetch_optional(&mut **tx)
                         .await?;
                 if found.is_none() {
                     return Err(Error::not_found("role"));
@@ -534,13 +581,11 @@ impl Acl {
                     grant.quota.map(|q| q.count as i32),
                     grant.quota.map(|q| q.period_secs as i32),
                 )
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             }
         }
-        notify(&mut tx, CHANGE_TOPIC).await?;
-        tx.commit().await?;
-        self.reload(db).await?;
+        notify(tx, CHANGE_TOPIC).await?;
         Ok(())
     }
 }
@@ -559,14 +604,17 @@ pub struct RoleProps {
 impl Acl {
     /// Adds a role, holding what `copy_from` holds (its defaults and this
     /// site's overrides) so a new tier starts from an existing one.
-    pub async fn create_role(
+    /// Answers the sensitive permissions it copied, which the caller
+    /// records and tells the owners of, as a grant of one
+    /// ([`tell_owners_sensitive_in`]).
+    pub async fn create_role_in(
         &self,
-        db: &Db,
+        tx: &mut Transaction<'_, Postgres>,
         key: &str,
         props: &RoleProps,
         copy_from: Option<&str>,
-    ) -> Result<()> {
-        let mut tx = db.rw().begin().await?;
+    ) -> Result<Vec<String>> {
+        let mut sensitive = Vec::new();
         let inserted = sqlx::query!(
             "INSERT INTO roles (key, title, description, icon, active, position, storage_bytes, storage_files, max_file_bytes)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (key) DO NOTHING",
@@ -580,7 +628,7 @@ impl Acl {
             props.limits.files,
             props.limits.max_file_bytes,
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         if inserted.rows_affected() == 0 {
             return Err(Error::conflict("role_taken"));
@@ -588,7 +636,7 @@ impl Acl {
         if let Some(source) = copy_from {
             let exists =
                 sqlx::query_scalar!("SELECT 1 AS \"one!\" FROM roles WHERE key = $1", source)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?;
             if exists.is_none() {
                 return Err(Error::not_found("role"));
@@ -604,20 +652,26 @@ impl Acl {
                         quota.map(|q| q.count as i32),
                         quota.map(|q| q.period_secs as i32),
                     )
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
+                    if spec.sensitive {
+                        sensitive.push(spec.key.to_owned());
+                    }
                 }
             }
         }
-        notify(&mut tx, CHANGE_TOPIC).await?;
-        tx.commit().await?;
-        self.reload(db).await?;
-        Ok(())
+        sensitive.sort();
+        notify(tx, CHANGE_TOPIC).await?;
+        Ok(sensitive)
     }
 
     /// Changes a role's properties.
-    pub async fn update_role(&self, db: &Db, key: &str, props: &RoleProps) -> Result<()> {
-        let mut tx = db.rw().begin().await?;
+    pub async fn update_role_in(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        key: &str,
+        props: &RoleProps,
+    ) -> Result<()> {
         let updated = sqlx::query!(
             "UPDATE roles SET title = $2, description = $3, icon = $4, active = $5, position = $6,
                               storage_bytes = $7, storage_files = $8, max_file_bytes = $9
@@ -632,20 +686,21 @@ impl Acl {
             props.limits.files,
             props.limits.max_file_bytes,
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         if updated.rows_affected() == 0 {
             return Err(Error::not_found("role"));
         }
-        notify(&mut tx, CHANGE_TOPIC).await?;
-        tx.commit().await?;
-        self.reload(db).await?;
+        notify(tx, CHANGE_TOPIC).await?;
         Ok(())
     }
 
     /// Deletes a role nobody holds; built-in roles stay.
-    pub async fn delete_role(&self, db: &Db, key: &str) -> Result<()> {
-        let mut tx = db.rw().begin().await?;
+    pub async fn delete_role_in(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        key: &str,
+    ) -> Result<()> {
         let row = sqlx::query!(
             r#"SELECT is_system,
                       EXISTS (SELECT 1 FROM account_roles WHERE role = $1)
@@ -653,7 +708,7 @@ impl Acl {
                FROM roles WHERE key = $1 FOR UPDATE"#,
             key,
         )
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?
         .ok_or(Error::not_found("role"))?;
         if row.is_system {
@@ -663,9 +718,42 @@ impl Acl {
             return Err(Error::conflict("role_in_use"));
         }
         sqlx::query!("DELETE FROM roles WHERE key = $1", key)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        notify(&mut tx, CHANGE_TOPIC).await?;
+        notify(tx, CHANGE_TOPIC).await?;
+        Ok(())
+    }
+}
+
+impl Acl {
+    /// [`Acl::create_role_in`] in a transaction of its own.
+    pub async fn create_role(
+        &self,
+        db: &Db,
+        key: &str,
+        props: &RoleProps,
+        copy_from: Option<&str>,
+    ) -> Result<Vec<String>> {
+        let mut tx = db.rw().begin().await?;
+        let sensitive = self.create_role_in(&mut tx, key, props, copy_from).await?;
+        tx.commit().await?;
+        self.reload(db).await?;
+        Ok(sensitive)
+    }
+
+    /// [`Acl::update_role_in`] in a transaction of its own.
+    pub async fn update_role(&self, db: &Db, key: &str, props: &RoleProps) -> Result<()> {
+        let mut tx = db.rw().begin().await?;
+        self.update_role_in(&mut tx, key, props).await?;
+        tx.commit().await?;
+        self.reload(db).await?;
+        Ok(())
+    }
+
+    /// [`Acl::delete_role_in`] in a transaction of its own.
+    pub async fn delete_role(&self, db: &Db, key: &str) -> Result<()> {
+        let mut tx = db.rw().begin().await?;
+        self.delete_role_in(&mut tx, key).await?;
         tx.commit().await?;
         self.reload(db).await?;
         Ok(())
@@ -1197,18 +1285,21 @@ mod tests {
                 count: 10,
                 period_secs: 3600,
             }),
+            sensitive: false,
         },
         PermissionSpec {
             key: "posts.moderate",
             description: "",
             granted_to: roles::STAFF,
             quota: None,
+            sensitive: false,
         },
         PermissionSpec {
             key: "posts.view",
             description: "",
             granted_to: roles::EVERYONE,
             quota: None,
+            sensitive: false,
         },
     ];
 

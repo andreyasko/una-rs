@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::PgConnection;
-use una_admin::{NEEDS_ADMIN, audit, require_admin, require_admin_change};
+use una_admin::{NEEDS_ADMIN, audit_in, require_admin, require_admin_change};
 use una_content::html::sanitize;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::Viewer;
@@ -622,13 +622,8 @@ async fn create_page(
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     save_page(&mut tx, &state, id, &input, params, true).await?;
     let page = load_page(&mut tx, id).await?;
-    tx.commit().await.map_err(Error::from)?;
-    // Other nodes hear the trigger's notification; this one reloads now.
-    state
-        .ext::<crate::cache::LayoutCache>()
-        .reload(state.db())
-        .await?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -637,6 +632,12 @@ async fn create_page(
         json!({ "id": id }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    // Other nodes hear the trigger's notification; this one reloads now.
+    state
+        .ext::<crate::cache::LayoutCache>()
+        .reload(state.db())
+        .await?;
     Ok((StatusCode::CREATED, Json(page)))
 }
 
@@ -675,13 +676,8 @@ async fn update_page(
         return Err(Error::not_found("page").into());
     }
     let page = load_page(&mut tx, id).await?;
-    tx.commit().await.map_err(Error::from)?;
-    // Other nodes hear the trigger's notification; this one reloads now.
-    state
-        .ext::<crate::cache::LayoutCache>()
-        .reload(state.db())
-        .await?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -690,6 +686,12 @@ async fn update_page(
         json!({ "id": id }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    // Other nodes hear the trigger's notification; this one reloads now.
+    state
+        .ext::<crate::cache::LayoutCache>()
+        .reload(state.db())
+        .await?;
     Ok(Json(page))
 }
 
@@ -715,19 +717,17 @@ async fn delete_page(
     if system == Some(true) {
         return Err(Error::conflict("system_page").into());
     }
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let uri = sqlx::query_scalar!(
         "DELETE FROM pages WHERE id = $1 AND NOT system RETURNING uri",
         id.get()
     )
-    .fetch_optional(state.db().rw())
+    .fetch_optional(&mut *tx)
     .await
     .map_err(Error::from)?;
-    state
-        .ext::<crate::cache::LayoutCache>()
-        .reload(state.db())
-        .await?;
     if let Some(uri) = uri {
-        audit(
+        audit_in(
+            &mut tx,
             &state,
             account,
             ip,
@@ -737,6 +737,11 @@ async fn delete_page(
         )
         .await?;
     }
+    tx.commit().await.map_err(Error::from)?;
+    state
+        .ext::<crate::cache::LayoutCache>()
+        .reload(state.db())
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1004,13 +1009,8 @@ async fn put_menu(
             insert_link(&mut tx, state.new_id()?, &name, Some(id), j, child).await?;
         }
     }
-    tx.commit().await.map_err(Error::from)?;
-    // Other nodes hear the trigger's notification; this one reloads now.
-    state
-        .ext::<crate::cache::LayoutCache>()
-        .reload(state.db())
-        .await?;
-    audit(
+    audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -1019,6 +1019,12 @@ async fn put_menu(
         json!({ "items": count }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
+    // Other nodes hear the trigger's notification; this one reloads now.
+    state
+        .ext::<crate::cache::LayoutCache>()
+        .reload(state.db())
+        .await?;
     Ok(Json(MenuDefinition {
         name,
         items: input.items,
@@ -1036,16 +1042,27 @@ async fn delete_menu(
     Path(name): Path<String>,
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let deleted = sqlx::query!("DELETE FROM menus WHERE name = $1", name)
-        .execute(state.db().rw())
+        .execute(&mut *tx)
         .await
         .map_err(Error::from)?;
+    if deleted.rows_affected() == 1 {
+        audit_in(
+            &mut tx,
+            &state,
+            account,
+            ip,
+            "layout.menu_deleted",
+            &name,
+            json!({}),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
     state
         .ext::<crate::cache::LayoutCache>()
         .reload(state.db())
         .await?;
-    if deleted.rows_affected() == 1 {
-        audit(&state, account, ip, "layout.menu_deleted", &name, json!({})).await?;
-    }
     Ok(StatusCode::NO_CONTENT)
 }

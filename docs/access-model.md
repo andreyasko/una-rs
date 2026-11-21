@@ -105,10 +105,16 @@ account is Master; Master can't be granted and its actions can't be edited.
   `admin` with no end date) can't be revoked, given an end date or
   deleted, through the API or the CLI (`una_acl::keep_a_permanent_admin`);
   A3 keeps the last owner the same way.
-- **The audit** covers Studio changes and, since A1, CLI role changes
-  (`"by": "cli"`), but not moderation decisions, staff edits or deletes or
-  any read; most rows are written after the change commits; nothing prunes
-  it.
+- **The audit (A6)** covers Studio changes, CLI role changes (`"by":
+  "cli"`), imports' owner changes, moderation decisions, staff edits and
+  deletes of others' items, elevations and every read of private data,
+  each row in its change's transaction; the database refuses to change a
+  row or remove one before its retention, and a daily job prunes in
+  batches. `listAudit` filters on the server, and by subject answers a data
+  access request.
+- **Private data behind a reason (A5).** Sensitive permissions have no
+  holders by default and open only through an elevation with a reason,
+  each read audited; the visibility predicate has no staff clause.
 - **The importer no longer widens access (A1).** Before A1, UNA level 8 and
   every operator (scoped ones too) became `admin`, a suspended UNA profile
   suspended the whole account, re-imports never took a role away, and a
@@ -410,7 +416,7 @@ One registry, declared by modules as today, in three families:
     audience, state or moderation, and past blocks (the predicate's staff
     clause, discussions' restricted categories, an event's attendees). A5
     splits it into `content.view_unpublished` and the sensitive
-    `content.view_private`.
+    `content.view_private` (done: see "How A5 built it").
   - `content.reveal_anonymous`: anonymous authors, in items, feeds and
     search.
   - `content.view_picks`: whom a `selected` item is shown to (A5 makes it
@@ -469,6 +475,8 @@ the holder:
 - `messages.read_any`: a conversation the viewer isn't in.
 - `fields.view_hidden`: profile field values hidden from the viewer.
 - `content.view_picks`: who an item's author picked.
+- `identity.profiles.view_restricted` (review round 1): a profile its
+  `visible_to` or a block keeps from the viewer.
 
 How they work:
 
@@ -496,6 +504,164 @@ Whether to tell the data subject that their item was opened is a site
 choice (`acl.notify_subject`, off by default); GDPR requires that access be
 lawful and recorded, not announced.
 
+How A5 built it (22 November):
+
+- **Declared sensitive.** `PermissionSpec::sensitive`; `Registrar::permission`
+  refuses a sensitive permission with default holders or a quota, or of
+  Studio, and `Acl::new` doesn't add `admin` to its holders: nobody holds
+  one until a site grants it (`setGrant`), and that grant is audited
+  (`permission.set` with `"sensitive": true`) and emails every active owner
+  (`acl.email.sensitive_granted`, keyed mail jobs in the change's
+  transaction). `listPermissions` marks them `sensitive`. The four:
+  `content.view_private` (new), `content.view_picks`, `messages.moderate`
+  (the key stays; it was always "read anyone's conversations") and
+  `fields.view_hidden`.
+- **Elevations.** `POST /me/elevations {permission, reason, reason_choice?}`
+  opens one on the session (`elevations`, `una_acl::elevation`): the viewer
+  holds the permission (`403 permission_denied`), it is sensitive (`422
+  not_sensitive`), the session confirmed recently (`403
+  confirmation_required`), the written reason has 10 to 500 characters,
+  and `reason_choice` is one of the site's `elevation.reasons` when it
+  lists any (required then, refused otherwise). It lasts
+  `elevation.minutes` (15, 1 to 240), and opening the same permission
+  again replaces the open one. `GET /me/elevations` lists the open ones,
+  what may be opened and the site's reasons; `DELETE /me/elevations/{id}`
+  ends one early. Opening and ending are audited (`elevation.open`,
+  `elevation.close`, with the address); each item read under one is
+  audited (`elevation.read`) with the permission, the reason and the
+  elevation's id, so a row says why by itself. A role's grant taken away
+  closes nothing in the table but opens nothing either: every use asks the
+  ACL first. Elevations are read from the primary, only for viewers who
+  hold a sensitive permission, so nobody else pays a query.
+- **The predicate has no staff clause.** `push_visible` is the audience
+  rule and the author's own items, for everyone; `content.view_any` is gone.
+  Lists, feeds, search and counts show staff what their audience shows
+  them. By id (`una_content::visible`, one query as before) an item is also
+  served: waiting, rejected, scheduled or processing to holders of
+  `content.view_unpublished` (moderators and admins by default; a site's
+  overrides of `content.view_any` moved to it), as its audience would see
+  it published, not audited (not private data); with an open report on it
+  or on a comment on it, to holders of `social.moderate`, audited
+  (`report.read`) without an elevation; and under an open elevation of
+  `content.view_private`, whatever its audience, a draft or a block,
+  audited. Discussions' restricted categories and an event's attendees
+  lost their staff exceptions with it: they follow the viewer's roles and
+  blocks.
+- **Picks.** Whom a `selected` item is shown to is told to its author, and
+  to a holder of `content.view_picks` with it open, every item told audited
+  in one statement for the page; feeds (built for many viewers at once)
+  tell the author only.
+- **Messages.** `listMessages` and `getMessage` of a conversation the viewer
+  isn't in answer `404` unless they hold `messages.moderate` and have it
+  open; then the read is audited before it is served, one row for each
+  profile that has been a member (subject profile and account, the
+  conversation as item, the messages read in `details`), so each member's
+  subject query finds it. Search, reactions, saves, sending and the
+  conversation itself stay members' (`404`): an elevation reads, it never
+  takes part (the MS2 question, and reactions' `404` for staff, answered so).
+- **Profile fields.** `getProfileInfo` passes field privacy for a holder of
+  `fields.view_hidden` only with it open, audited (`elevation.read`, the
+  field names read). The edit form and writes of another's profile still
+  ask only for the permission held (see "Not done").
+- **When a read fails halfway.** The row is written on the primary before
+  what was read is served, in a statement of its own: if it can't be
+  written the item isn't served; once written it stays even if serving
+  fails after (`a_read_stays_recorded_when_serving_it_fails_after`), as
+  the access was granted. Reads that are a page (messages, picks) are one
+  row per subject, written in one statement.
+- **Read, never joined (review, round 1).** What report access or an
+  elevation opens is read only: `una_content::visible` stays the read
+  gate, and every write that takes part in an item asks
+  `una_content::visible_to_take_part` (`una_social::item_to_take_part`,
+  `kind::visible_to_take_part`), which is the audience rule alone, the
+  author's own items included. Commenting and replying, reacting, voting,
+  favoriting, answering a poll, counting a view, reporting, reposting,
+  answering an event and subscribing to a discussion answer `404` for an
+  item the viewer's own audience doesn't show them
+  (`an_elevation_or_report_access_reads_but_never_takes_part`). Reporting
+  is taking part, so a moderator can't report an item they read only
+  through an elevation and so open it, by report access, to every
+  moderator for as long as the report stays open. Edits and deletes by
+  staff still read through the gate (they are moderation, audited).
+- **The review queue.** `listPendingContent` shows moderators every
+  waiting item, whatever its audience, since judging it means reading it;
+  each one whose audience leaves the moderator out is recorded
+  (`moderation.read`, `via: pending`) in one statement for the page,
+  before the cards are served. Moderators' answers about open reports
+  come from the primary, so a report resolved a moment ago opens nothing
+  on a lagging standby.
+- **Profiles (review, round 1).** Editing any profile
+  (`identity.profiles.edit_any`) no longer passes a profile's `visible_to`
+  or a block: the sensitive `identity.profiles.view_restricted` does,
+  under an elevation, each read past the audience recorded
+  (`elevation.read`, `read`: `profile`, `connections` or `profile_info`).
+  Who may start a conversation is unchanged (`Looker::signed_in`: `edit_any`
+  holders pass `contactable_by`). The edit form of another's profile fills
+  in values its fields' audiences keep from the viewer only under an
+  elevation of `fields.view_hidden`, recorded with the field names.
+- **Groups (review, round 1).** `groups.manage_any` (staff) still acts as
+  any group's owner, and what it does there is recorded with the group as
+  subject item (`group.invite`, `approve`, `remove`, `ban`, `unban`,
+  `set_role`, `transfer`, `invite_link`, `edit`, `delete`); listing who is
+  in a secret group they aren't in, or requests, invitations and bans
+  where they don't moderate, is `group.members_read`. Staff can't make
+  themselves members that way (`403 staff_self_membership`: inviting or
+  approving a profile of their own account, or joining by a link they
+  made as staff), so a group's members-only content stays behind
+  membership. Since review round 2 neither does a way around it: a link
+  made by any profile of the joiner's account lets none of them in, and
+  staff who changed a group's visibility or join policy as staff (a
+  `group.edit` of theirs naming either) can't then join it while it is
+  open (`staff_self_membership`). Any other join of a holder of
+  `groups.manage_any`, by an open door, a link or an invitation, is
+  recorded in the join's transaction (`group.join`, `via`), so a
+  moderator reading a group's content as a member is in the log.
+- **Sensitive grants are owners'.** `setGrant` of a sensitive permission
+  and `createRole` copying one are owners' alone (`403 owners_only`), and
+  never to `guest`, `account`, `unconfirmed`, `pending`, `suspended` or
+  `member` (`422 sensitive_role`); a copy is recorded
+  (`sensitive_copied`) and mailed to the owners as a grant is. Since
+  review round 2 handing out a role that holds one is too: `grantRole` of
+  such a role is owners' (`403 owners_only`), whoever it is for, so a
+  holder of `admin.assign_roles` or `studio.users` gives it neither to
+  another account nor to their own; the grant records what it reaches
+  (`role.grant`, `sensitive`) and every owner is mailed the new holder by
+  name, never by address (`acl.email.sensitive_holder`). An owner may give
+  it to themselves, recorded and mailed to every owner: they could give
+  the permission to a role they hold anyway.
+- **Email addresses (review, round 2).** `listAccounts` masks other
+  accounts' addresses (`b***@e***.com`, `email_shown: false`): the whole
+  address is read under an elevation of the sensitive
+  `identity.accounts.view_email`, and each account on the page is recorded
+  as read (`elevation.read`, `read: email`, about it) in one statement
+  before the page is served. The viewer's own address and the one searched
+  for by address (`q=<address>`, which the row only confirms) are shown
+  whole. Nobody holds the permission until an owner gives it.
+  The field stays a string, so clients built before it keep working and
+  show the masked form.
+- **Looking someone up by address (review, round 3).** A search by
+  address tells whose the address is, the same mapping read the other way
+  round, so it is recorded: `account.lookup`, about the account found,
+  `by: email`, in the request before the page is served, and the member's
+  data access query (`listAudit?subject_account=`) shows it. It needs no
+  elevation: support finding the account of a member who wrote in is
+  Accounts' everyday job, and the record is what keeps a list of leaked
+  addresses from being unmasked unseen. Nothing is recorded when the
+  address matches no one (about nobody) or is the viewer's own; a search
+  by handle reads nothing private. `listAccounts?id=` reloads one account
+  by its id, its address masked as the list shows it, so a client that
+  changed a card doesn't search for an address again (Studio's cards
+  reload this way; a reload by a masked address found nothing).
+- **Not done.**
+  `content.reveal_anonymous` (staff told who wrote an anonymous item) is
+  a plain permission with no record, since three renderers (posts, feeds,
+  search) tell it and a site may give it to guests, who have no session to
+  elevate on (an open question below); staff starting a conversation with
+  a profile whose `contactable_by` leaves them out isn't recorded; there
+  is no passkey yet, so the recent confirmation is what an elevation asks;
+  `acl.notify_subject` isn't built; no client opens elevations yet (the API
+  is there).
+
 ### The audit log
 
 - **One log** (`admin_audit`, renamed `audit` when convenient) for Studio
@@ -513,6 +679,79 @@ lawful and recorded, not announced.
 - **Reading it**: `studio.audit`. A person's own entries (who opened what of
   theirs) can be answered for a data access request with
   `GET /admin/audit?subject=<profile>`.
+
+How A6 built it (22 November):
+
+- **One writer, in the transaction.** `una_acl::Record::write_in` is the
+  only way a row is written (`una_admin::audit_in` and `audit_cli_in` wrap
+  it); the after-commit `audit()` is gone, and every caller of it (settings,
+  modules, permissions, member roles, i18n, layout, fields, branding,
+  agents, categories) does its change and its row in one transaction,
+  caches reloaded after the commit. A row names the acting account and
+  profile, the address, whom it is about (`subject_account_id`,
+  `subject_profile_id`, `subject_item_id`; an item's or a profile's account
+  is filled in from the profile) and the elevation a read was made under.
+  Role changes name their account as subject, and the migration gave the
+  rows already there the same.
+- **What is recorded besides Studio.** `moderation.approve` and
+  `moderation.reject` (`decidePendingContent`),
+  `moderation.report_dismiss`, `_reject` and `_delete` (`resolveReport`),
+  `moderation.edit` and `moderation.delete` for an item someone else wrote,
+  by a holder of the kind's edit-any or delete-any permission or a group's
+  moderator (`by` says which; posts, events, albums, photos, videos, files,
+  feed posts, comments, and since review round 1 discussions, with their
+  `moderation.lock`, `unlock`, `pin`, `unpin`, `resolve` and `unresolve`),
+  staff in groups (`group.*`, above), elevations and reads (A5). The
+  author's own changes record nothing. una-rs has no suspension route
+  yet; the importer's suspensions are UNA's and its owner changes are
+  audited `by: import`.
+- **Append-only at the database.** The table keeps no key to `accounts`
+  (a record outlives its actor), and a trigger refuses `UPDATE`,
+  `TRUNCATE` and the `DELETE` of a row younger than the retention, for
+  every role but the tables' owner, who can drop the trigger. Retention
+  removes rows only through `audit_prune(batch)`, `SECURITY DEFINER` with
+  a fixed `search_path`, so a site may run the application as a role that
+  owns nothing, with `INSERT` and `SELECT` on the table, `SELECT` on the
+  retention's history and `EXECUTE` on that function alone
+  (docs/upgrade.md, with `EXECUTE` taken from `PUBLIC`). The brief's
+  "append-only role" is that option; the trigger is what holds by
+  default, since una-rs runs migrations and the server as one role.
+- **Retention.** `audit.retention_days` (the `audit` settings group, 400 by
+  default, 30 to 3650). Since review round 1 the database keeps its
+  history (`audit_retention_log`, written by a `SECURITY DEFINER` trigger
+  on `settings`), and the retention in force is the longest one set
+  within its own number of days (`audit_retention_days()`): a shorter one
+  waits until the longer one has passed, so shortening the retention, by
+  an owner or by SQL with the application's credential, erases nothing
+  recorded before the change; a longer one holds at once. `acl.prune_audit`
+  runs daily under `una_kernel::jobs::in_batches` (1,000 a statement, 20
+  seconds a run) and reads the primary key's range up to the cutoff, ids
+  being time-ordered, so a day with nothing to prune reads nothing; a
+  second delivery removes nothing more. The `audit` and `elevation`
+  groups are owners' settings, as `studio` is: an operator with the
+  settings app can't shorten what records them.
+- **Migrations that lock little.** The foreign key's drop, which locks
+  `accounts`, is a file of its own; adding the columns, the role rows'
+  backfill (row locks only), the trigger and functions, the `elevations`
+  table and the `content.view_any` split are one file each
+  (`20261121000370` to `..375`), and the four indexes are built
+  concurrently (`..376` to `..379`).
+- **Reading it.** `listAudit` takes `action` (one, or a family before the
+  first dot), `actor`, `subject_account` or `subject_item` (not both) and
+  `since`/`until` (the row's `created_at`), on the same keyset by id: the
+  time range is an id range too (`Id::min_at`, ten minutes' margin each way,
+  `created_at` deciding), so the primary key's index reads only the range.
+  Action, actor and subject each have an index, built concurrently. A
+  subject query is itself a lookup of a person or an item and is recorded
+  first (`audit.read`, about them, with the filters), so their own data
+  access request shows who asked. The guardrails budget it plain, by
+  subject and by a time range over seeded rows. Studio's
+  Audit log in the web app filters on the server, keeps the filters in the
+  address, and narrows to an account or an item from any row about it;
+  the Next Studio's audit screen keeps working unchanged, and both pick up
+  the new fields' types when the coordinator regenerates the NEO client
+  with the merge (this slice may not change `neo/packages/una-rs-client`;
+  until then the web app widens `AuditEntry` and `AdminAccount` locally).
 
 ### Importing UNA
 
@@ -555,8 +794,8 @@ Each is a slice with the usual review and verify:
 | A2 | Permissions instead of role names, `is_admin()` bypass removed, the guardrail; behaviour unchanged by defaults (done 21 November) | 1 week |
 | A3 | Studio roles, owner, `studio.*` permissions on every admin route, launcher filtered by them, passkey for owner changes (done 21 November; the passkey is a setting until una-rs has passkeys) | 1–1.5 weeks |
 | A4 | Member roles on profiles, the `account` role, quotas still per account; importer per profile (done 21 November) | 1 week |
-| A5 | Sensitive permissions, elevation, the predicate without its staff clause, reported-item access | 1–1.5 weeks |
-| A6 | Audit in the transaction, moderation and staff actions recorded, append-only role, retention, subject query | 4–5 days |
+| A5 | Sensitive permissions, elevation, the predicate without its staff clause, reported-item access (done 22 November; profile edit forms and email addresses not yet) | 1–1.5 weeks |
+| A6 | Audit in the transaction, moderation and staff actions recorded, append-only role, retention, subject query (done 22 November; the append-only role is an operator's option beside the trigger) | 4–5 days |
 
 A1 is a fix and goes first. A2 and A3 come before the web track's stage 2,
 since Studio's sections are gated by `studio.*`. A4 comes before payments,
@@ -574,9 +813,27 @@ pilot holds real members' data.
   counting the grant, so the guard never trusts an admin nobody can use;
   `una admin grant-role` recovers a site left without one.
 
-- Whether `moderator` keeps seeing pending and rejected items in every
-  module by default (`content.view_unpublished`), as today.
+- Decided in A5: `moderator` keeps opening pending and rejected items of
+  every module by id by default (`content.view_unpublished`), never in
+  lists; the moderation queue lists them.
 - Whether an organization profile's member roles can be managed by the
   people who run it, or only by staff.
-- The elevation window and whether its reason is free text or chosen from a
-  list a site defines.
+- Decided in A5: the elevation lasts 15 minutes by default
+  (`elevation.minutes`), and its reason is always written, with a choice
+  from the site's list as well when the site lists reasons.
+- Whether staff seeing accounts' email addresses in Studio's accounts
+  screen should be a sensitive read too (A5 left it to `studio.users`, as
+  UNA's accounts app shows them).
+- Whether a holder without an open elevation should be told so (`403
+  elevation_required`) rather than `404`, which A5 answers so as not to
+  confirm that a private thing exists.
+- Whether `content.view_unpublished` should be audited too: A5 doesn't,
+  since a waiting item is shown to its audience once approved.
+- Whether `content.reveal_anonymous` should be sensitive (an elevation,
+  each author told recorded, as picks are) or recorded per page: either
+  takes it from moderators by default or adds a write to every staff
+  page of feeds, posts and search, and a site that gives it to guests
+  would lose it (review round 1 left it as it was).
+- Whether reading the audit log should be `studio.audit`, owners' by
+  default, rather than `studio.extensions`: subject queries are recorded
+  since review round 1, plain pages aren't.

@@ -722,9 +722,9 @@ pub(crate) async fn create_field(
     .map_err(definition_error)?;
     let mut words = Words::new(&state);
     write_labels(&mut tx, &mut words, labels).await?;
-    tx.commit().await.map_err(Error::from)?;
     let details = serde_json::to_value(&new).map_err(|e| Error::Internal(e.into()))?;
-    una_admin::audit(
+    una_admin::audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -733,6 +733,7 @@ pub(crate) async fn create_field(
         json!({ "id": id, "field": details }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::CREATED, Json(row.admin(&words))))
 }
 
@@ -966,9 +967,9 @@ pub(crate) async fn update_field(
     .map_err(definition_error)?;
     let mut words = Words::new(&state);
     write_labels(&mut tx, &mut words, labels).await?;
-    tx.commit().await.map_err(Error::from)?;
     let details = serde_json::to_value(&update).map_err(|e| Error::Internal(e.into()))?;
-    una_admin::audit(
+    una_admin::audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -977,6 +978,7 @@ pub(crate) async fn update_field(
         json!({ "id": id, "changes": details }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(row.admin(&words)))
 }
 
@@ -1017,8 +1019,8 @@ pub(crate) async fn delete_field(
         .map_err(Error::from)?
         .send(&mut tx, state.ids())
         .await?;
-    tx.commit().await.map_err(Error::from)?;
-    una_admin::audit(
+    una_admin::audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -1027,6 +1029,7 @@ pub(crate) async fn delete_field(
         json!({ "id": id }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1109,8 +1112,8 @@ pub(crate) async fn reorder_fields(
     .await
     .map_err(Error::from)?;
     let rows = field_rows(&mut *tx, order.form).await?;
-    tx.commit().await.map_err(Error::from)?;
-    una_admin::audit(
+    una_admin::audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -1119,6 +1122,7 @@ pub(crate) async fn reorder_fields(
         json!({ "fields": order.fields }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(Words::new(&state).fields(rows)))
 }
 
@@ -1580,9 +1584,18 @@ pub(crate) async fn create_list(
     let mut words = Words::new(&state);
     write_labels(&mut tx, &mut words, labels).await?;
     let detail = list_detail(&mut tx, &new.key, &words).await?;
-    tx.commit().await.map_err(Error::from)?;
     let details = serde_json::to_value(&new).map_err(|e| Error::Internal(e.into()))?;
-    una_admin::audit(&state, account, ip, "fields.list_create", &new.key, details).await?;
+    una_admin::audit_in(
+        &mut tx,
+        &state,
+        account,
+        ip,
+        "fields.list_create",
+        &new.key,
+        details,
+    )
+    .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
@@ -1657,9 +1670,9 @@ async fn relabel(
     let mut words = Words::new(state);
     write_labels(&mut tx, &mut words, labels).await?;
     let detail = list_detail(&mut tx, key, &words).await?;
-    tx.commit().await.map_err(Error::from)?;
     let details = serde_json::to_value(&update).map_err(|e| Error::Internal(e.into()))?;
-    una_admin::audit(state, account, ip, action, label_key, details).await?;
+    una_admin::audit_in(&mut tx, state, account, ip, action, label_key, details).await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(detail))
 }
 
@@ -1713,8 +1726,8 @@ pub(crate) async fn delete_list(
         .execute(&mut *tx)
         .await
         .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
-    una_admin::audit(
+    una_admin::audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -1723,6 +1736,7 @@ pub(crate) async fn delete_list(
         json!({ "values": list.size }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1786,9 +1800,9 @@ pub(crate) async fn add_list_value(
     let mut words = Words::new(&state);
     write_labels(&mut tx, &mut words, labels).await?;
     let detail = list_detail(&mut tx, &key, &words).await?;
-    tx.commit().await.map_err(Error::from)?;
     let details = serde_json::to_value(&new).map_err(|e| Error::Internal(e.into()))?;
-    una_admin::audit(
+    una_admin::audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -1797,6 +1811,7 @@ pub(crate) async fn add_list_value(
         details,
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
@@ -1903,8 +1918,8 @@ pub(crate) async fn delete_list_value(
     .execute(&mut *tx)
     .await
     .map_err(Error::from)?;
-    tx.commit().await.map_err(Error::from)?;
-    una_admin::audit(
+    una_admin::audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -1913,6 +1928,7 @@ pub(crate) async fn delete_list_value(
         json!({}),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1971,8 +1987,8 @@ pub(crate) async fn reorder_list_values(
     .map_err(Error::from)?;
     let words = Words::new(&state);
     let detail = list_detail(&mut tx, &key, &words).await?;
-    tx.commit().await.map_err(Error::from)?;
-    una_admin::audit(
+    una_admin::audit_in(
+        &mut tx,
         &state,
         account,
         ip,
@@ -1981,6 +1997,7 @@ pub(crate) async fn reorder_list_values(
         json!({ "values": order.values }),
     )
     .await?;
+    tx.commit().await.map_err(Error::from)?;
     Ok(Json(detail))
 }
 

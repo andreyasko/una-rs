@@ -29,7 +29,9 @@ struct Cast {
     blocked: Member,
     /// They blocked ana.
     blocker: Member,
-    /// May edit any profile.
+    /// A moderator holding `identity.profiles.view_restricted`, with an
+    /// elevation of it open: past every audience and block, each read
+    /// recorded.
     staff: Member,
 }
 
@@ -63,6 +65,35 @@ fn reached(audience: &str) -> &'static [&'static str] {
     }
 }
 
+const RESTRICTED: &str = "identity.profiles.view_restricted";
+
+/// Gives moderators the sensitive permission and opens it on `who`'s
+/// session, with a reason.
+async fn elevate(app: &TestApp, who: &Member) {
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "moderator",
+            RESTRICTED,
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+    app.confirm(who).await;
+    let opened = app
+        .post(
+            "/api/v1/me/elevations",
+            &who.auth,
+            json!({ "permission": RESTRICTED, "reason": "Report 77 names this profile" }),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+}
+
 async fn post_ok(app: &TestApp, uri: &str, who: &Member) {
     let reply = app.post(uri, &who.auth, json!({})).await;
     assert!(reply.status.is_success(), "{uri}: {}", reply.body);
@@ -79,6 +110,7 @@ async fn cast(app: &TestApp) -> Cast {
         staff: app.member("staff").await,
     };
     app.grant(&cast.staff, "moderator").await;
+    elevate(app, &cast.staff).await;
     let ana = cast.ana.profile_id;
     post_ok(
         app,
@@ -392,8 +424,10 @@ async fn embedded_copies_follow_a_change_of_audience(pool: PgPool) {
 
 /// A public profile costs no query more than before audiences were, and
 /// one that isn't costs a signed-in stranger exactly one: their ties.
-/// Guests, the owner and staff never need them read, nor a viewer across
-/// a block, which is read with the profile.
+/// Guests and the owner never need them read, nor a viewer across a
+/// block, which is read with the profile. Staff past the audience read
+/// theirs too, to tell a read the audience wouldn't let through, and pay
+/// for recording it (their elevation, and the row).
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn only_a_signed_in_viewer_of_a_closed_profile_pays_for_ties(pool: PgPool) {
     let app = app(&pool).await;
@@ -428,17 +462,68 @@ async fn only_a_signed_in_viewer_of_a_closed_profile_pays_for_ties(pool: PgPool)
             app.get(uri, &auth).await;
             let (_, closed) = app.statements(|| app.get(uri, &auth)).await;
             // A block is read with the profile, and settles it.
-            let asked = i64::from(!matches!(
-                who,
-                "guest" | "owner" | "staff" | "blocked" | "blocker"
-            ));
+            let asked = i64::from(!matches!(who, "guest" | "owner" | "blocked" | "blocker"));
             assert_eq!(ties(&closed), asked, "friends, {who}, {uri}: {closed:#?}");
+            let recorded = if who == "staff" { 2 } else { 0 };
             // A refused viewer's list ends there, so it may cost less.
             let closed: i64 = closed.iter().map(|(_, calls)| calls).sum();
             assert!(
-                closed <= open + asked,
-                "{who}, {uri}: {closed} > {open} + {asked}"
+                closed <= open + asked + recorded,
+                "{who}, {uri}: {closed} > {open} + {asked} + {recorded}"
             );
         }
     }
+}
+
+/// Editing any profile doesn't pass its audience (A5): a moderator sees a
+/// friends-only profile restricted, and a block keeps them out, until
+/// they open the sensitive `identity.profiles.view_restricted` with a
+/// reason; each read past the audience is then recorded about its owner.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn staff_pass_a_profiles_audience_only_under_an_elevation_recorded(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, moe) = (app.member("ana").await, app.member("moe").await);
+    app.grant(&moe, "moderator").await;
+    set(
+        &app,
+        &ana,
+        json!({ "visible_to": "friends", "about": ABOUT }),
+    )
+    .await;
+    let by_id = format!("/api/v1/profiles/{}", ana.profile_id);
+    let followers = format!("{by_id}/followers");
+    let reads = || async {
+        sqlx::query_as::<_, (i64, Option<i64>, Option<String>)>(
+            "SELECT count(*), max(subject_account_id), max(details->>'reason') FROM admin_audit
+             WHERE action = 'elevation.read'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    let page = app.get(&by_id, &moe.auth).await;
+    assert_eq!(page.body["restricted"], true, "{}", page.body);
+    let listed = app.get(&followers, &moe.auth).await;
+    assert_eq!(listed.code(), Some("profile_restricted"), "{}", listed.body);
+    assert_eq!(reads().await.0, 0);
+
+    elevate(&app, &moe).await;
+    let page = app.get(&by_id, &moe.auth).await;
+    assert_eq!(page.body["restricted"], false, "{}", page.body);
+    assert_eq!(page.body["about"], ABOUT);
+    let listed = app.get(&followers, &moe.auth).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    assert_eq!(
+        reads().await,
+        (
+            2,
+            Some(ana.account_id.get()),
+            Some("Report 77 names this profile".to_owned())
+        )
+    );
+    // A public profile is no read past an audience.
+    set(&app, &ana, json!({ "visible_to": "public" })).await;
+    assert_eq!(app.get(&by_id, &moe.auth).await.status, StatusCode::OK);
+    assert_eq!(reads().await.0, 2);
 }

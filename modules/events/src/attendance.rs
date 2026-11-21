@@ -59,7 +59,9 @@ async fn answerable(
     ctx: &ViewerCtx,
     id: Id,
 ) -> una_core::Result<una_content::ContentMeta> {
-    let item = visible_event(state, ctx, id).await?;
+    // Answering is taking part: an event staff read through report access
+    // or an elevation isn't one they answer.
+    let item = una_social::kind::visible_to_take_part(state, ctx, &crate::SPEC, id).await?;
     if item.state != ContentState::Published {
         return Err(Error::conflict("event_not_published"));
     }
@@ -233,7 +235,7 @@ async fn list_attendees(
         after.as_ref().map(|c| c.t),
         after.as_ref().map_or(0, |c| c.id.get()),
         request.fetch_limit(),
-        ctx.acting.filter(|_| !ctx.view_any).map(Id::get),
+        ctx.acting.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await

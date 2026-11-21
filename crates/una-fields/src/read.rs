@@ -276,23 +276,49 @@ pub(crate) async fn get_profile_info(
     // One reading of the viewer's ties answers for the profile's audience
     // and for its values'. Staff of either kind skip it only when they pass
     // both: who may see hidden values needn't be who may see any profile.
-    let fields = looker(
+    let mut fields = looker(
         &state,
         viewer.account_id(),
         viewer.0.as_ref().and_then(|v| v.profile_id),
         &roles,
     );
-    let profiles = Looker::of(&state, &viewer);
+    // `fields.view_hidden` is sensitive: holding it opens nothing; an
+    // elevation open on this session does, and the read is audited.
+    let elevation = match &viewer.0 {
+        Some(v) if fields.staff => {
+            una_acl::elevation::open_for(state.db(), v.session_id, permissions::VIEW_HIDDEN).await?
+        }
+        _ => None,
+    };
+    fields.staff = elevation.is_some();
+    let profiles = Looker::of(&state, &viewer).await?;
     let open = profile.visible_to == FieldAudience::Public;
     let asked = Looker {
         staff: fields.staff && (open || profiles.staff),
         ..fields
     };
     let relation = una_identity::relation(state.db().ro(), asked, id, profile.account_id).await?;
-    let admitted =
-        open || relation == Relation::Owner || profiles.staff || relation.sees(profile.visible_to);
-    if !admitted {
+    // Whether the viewer's own ties show the profile, staff or not.
+    let own_sight = open
+        || match relation {
+            Relation::Staff => {
+                let own = una_identity::relation(
+                    state.db().ro(),
+                    asked.as_themselves(),
+                    id,
+                    profile.account_id,
+                )
+                .await?;
+                own == Relation::Owner || own.sees(profile.visible_to)
+            }
+            other => other == Relation::Owner || other.sees(profile.visible_to),
+        };
+    if !own_sight && !profiles.staff {
         return Err(Error::forbidden("profile_restricted").into());
+    }
+    if !own_sight {
+        // Past the profile's audience under an elevation: recorded first.
+        una_identity::record_staff_read(&state, &viewer, id, "profile_info").await?;
     }
     let relation = match relation {
         Relation::Guest | Relation::Owner => relation,
@@ -318,7 +344,26 @@ pub(crate) async fn get_profile_info(
             audience: sees_every_field(relation).then_some(s.audience),
             value: s.value,
         })
-        .collect();
+        .collect::<Vec<_>>();
+    // Read as staff under the elevation: audited before it is served.
+    if let (Relation::Staff, Some(elevation), Some(v)) = (relation, &elevation, &viewer.0) {
+        let mut conn = state.db().rw().acquire().await.map_err(Error::from)?;
+        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        una_acl::elevation::record_read(
+            &mut conn,
+            state.ids(),
+            una_acl::Reader {
+                account: v.account_id,
+                profile: v.profile_id,
+                session: v.session_id,
+            },
+            elevation,
+            id.to_string(),
+            una_acl::Subject::profile(id),
+            serde_json::json!({ "read": "profile_fields", "fields": names }),
+        )
+        .await?;
+    }
     Ok(Json(ProfileInfo {
         profile_id: id,
         fields,

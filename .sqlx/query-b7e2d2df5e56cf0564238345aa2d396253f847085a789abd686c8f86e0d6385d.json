@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO admin_audit\n                   (id, account_id, profile_id, action, target, details, ip,\n                    subject_account_id, subject_profile_id, subject_item_id, elevation_id)\n               VALUES ($1, $2, $3, $4, $5, $6, $7,\n                       COALESCE($8, (SELECT account_id FROM profiles WHERE id = $9)), $9, $10, $11)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7e2d2df5e56cf0564238345aa2d396253f847085a789abd686c8f86e0d6385d"
+}

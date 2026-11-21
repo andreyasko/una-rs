@@ -268,8 +268,31 @@ async fn only_current_members_search(pool: PgPool) {
         .status,
         StatusCode::UNAUTHORIZED
     );
-    // Not a member, staff too: they may read the history, never search it.
+    // Not a member, staff too: with the sensitive `messages.moderate` open
+    // they may read the history (audited), never search it.
     app.grant(&dan, "moderator").await;
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "moderator",
+            "messages.moderate",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+    app.confirm(&dan).await;
+    let opened = app
+        .post(
+            "/api/v1/me/elevations",
+            &dan.auth,
+            json!({ "permission": "messages.moderate", "reason": "Abuse report 77 quotes this group" }),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
     let staff = app
         .get(
             &format!("/api/v1/conversations/{group}/messages"),

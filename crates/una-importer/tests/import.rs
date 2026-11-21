@@ -5846,10 +5846,21 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
         replies.body["items"][0]["author"]["id"],
         member(ADA).to_string()
     );
-    // A moderator sees the held one too.
+    // A moderator finds the held one in the moderation queue, never in a
+    // list (A5: lists show staff what their audience shows them).
     assert_eq!(
         comments_of(&app, fog, &ada).await,
-        ["Could barely see the pier.", "Cheap watches, ask me."]
+        ["Could barely see the pier."]
+    );
+    let pending = app.get("/api/v1/moderation/pending", &ada).await;
+    assert!(
+        pending.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["kind"] == "comment"),
+        "{}",
+        pending.body
     );
     let held: (String, String) =
         sqlx::query_as("SELECT state::text, moderation::text FROM content WHERE id = $1")
@@ -5951,8 +5962,8 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
     assert_eq!(social(&app, fog, &Auth::None).await["stats"]["comments"], 3);
     assert_eq!(
         comments_of(&app, fog, &ada).await.len(),
-        3,
-        "the held one, Brook's and the new one"
+        2,
+        "Brook's and the new one; the held one is in the moderation queue (A5)"
     );
 }
 

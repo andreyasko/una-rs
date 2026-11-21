@@ -300,16 +300,17 @@ async fn reader(
     viewer: &Viewer,
     id: Id,
     staff: bool,
-) -> Result<Option<Id>> {
+) -> Result<Reading> {
     let me = viewer.require_profile()?;
     match membership(&mut *conn, id, me, false).await {
-        Ok(member) => Ok((member.kind == ConversationKind::Group).then_some(me)),
-        Err(Error::NotFound { .. })
-            if staff
-                && state
-                    .ext::<Acl>()
-                    .allows(&viewer.roles, permissions::MODERATE) =>
-        {
+        Ok(member) => Ok(Reading {
+            hiding: (member.kind == ConversationKind::Group).then_some(me),
+            elevation: None,
+        }),
+        Err(Error::NotFound { .. }) if staff => {
+            let Some(elevation) = staff_elevation(state, viewer).await? else {
+                return Err(Error::not_found("conversation"));
+            };
             let exists = sqlx::query_scalar!(
                 r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1) AS "exists!""#,
                 id.get()
@@ -319,10 +320,79 @@ async fn reader(
             if !exists {
                 return Err(Error::not_found("conversation"));
             }
-            Ok(None)
+            Ok(Reading {
+                hiding: None,
+                elevation: Some(elevation),
+            })
         }
         Err(e) => Err(e),
     }
+}
+
+/// How the viewer reads a conversation: as a member, hiding what the
+/// profiles it blocks write in a group, or as staff under an elevation.
+struct Reading {
+    hiding: Option<Id>,
+    elevation: Option<una_acl::Elevation>,
+}
+
+/// The viewer's open elevation of the sensitive `messages.moderate`, when
+/// they hold it: what lets staff read a conversation they aren't in.
+/// Holding it alone opens nothing.
+async fn staff_elevation(state: &AppState, viewer: &Viewer) -> Result<Option<una_acl::Elevation>> {
+    if !state
+        .ext::<Acl>()
+        .allows(&viewer.roles, permissions::MODERATE)
+    {
+        return Ok(None);
+    }
+    una_acl::elevation::open_for(state.db(), viewer.session_id, permissions::MODERATE).await
+}
+
+/// Audits staff reading `messages` of a conversation under `elevation`
+/// (`elevation.read`), before they are served: one row for each profile
+/// that has been a member, so each finds the read among what is recorded
+/// about them, naming the messages read.
+async fn audit_staff_read(
+    state: &AppState,
+    viewer: &Viewer,
+    elevation: &una_acl::Elevation,
+    conversation: Id,
+    messages: &[Id],
+) -> Result<()> {
+    let mut conn = state.db().rw().acquire().await?;
+    let everyone = sqlx::query_scalar!(
+        r#"SELECT profile_id AS "id: Id" FROM conversation_members WHERE conversation_id = $1 ORDER BY profile_id"#,
+        conversation.get()
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let reads: Vec<(String, una_acl::Subject)> = everyone
+        .into_iter()
+        .map(|member| {
+            (
+                conversation.to_string(),
+                una_acl::Subject {
+                    profile: Some(member),
+                    item: Some(conversation),
+                    ..una_acl::Subject::default()
+                },
+            )
+        })
+        .collect();
+    una_acl::elevation::record_reads(
+        &mut conn,
+        state.ids(),
+        una_acl::Reader {
+            account: viewer.account_id,
+            profile: viewer.profile_id,
+            session: viewer.session_id,
+        },
+        elevation,
+        &reads,
+        json!({ "read": "messages", "conversation": conversation, "messages": messages }),
+    )
+    .await
 }
 
 /// A conversation's messages, newest first, or from a message either way
@@ -356,7 +426,8 @@ async fn list_messages(
         },
     };
     let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
-    let hiding = reader(&mut conn, &state, &viewer, id, true).await?;
+    let reading = reader(&mut conn, &state, &viewer, id, true).await?;
+    let hiding = reading.hiding;
     // The page's ids one way or the other (the branch not asked for reads
     // nothing), then the page itself in that order. A bound that isn't
     // there is the end it stands for rather than `$2 IS NULL OR`, so it is
@@ -421,6 +492,10 @@ async fn list_messages(
             Cursor::Older(r.id)
         }
     });
+    if let Some(elevation) = &reading.elevation {
+        let read: Vec<Id> = page.items.iter().map(|r| r.id).collect();
+        audit_staff_read(&state, &viewer, elevation, id, &read).await?;
+    }
     let items = view::render_messages(&state, me, page.items).await?;
     Ok(Json(Page {
         items,
@@ -940,7 +1015,21 @@ async fn get_message(
     .await
     .map_err(Error::from)?;
     if !seen {
-        return Err(Error::not_found("message").into());
+        // Staff read a message of a conversation they aren't in only
+        // under an open elevation of `messages.moderate`, audited before
+        // it is served; holding the permission alone is a `404`.
+        let Some(elevation) = staff_elevation(&state, &viewer).await? else {
+            return Err(Error::not_found("message").into());
+        };
+        let conversation = sqlx::query_scalar!(
+            r#"SELECT conversation_id AS "id: Id" FROM messages WHERE id = $1 AND deleted_at IS NULL"#,
+            id.get()
+        )
+        .fetch_optional(state.db().ro())
+        .await
+        .map_err(Error::from)?
+        .ok_or(Error::not_found("message"))?;
+        audit_staff_read(&state, &viewer, &elevation, conversation, &[id]).await?;
     }
     Ok(Json(view::load_message(&state, me, id).await?))
 }
@@ -1008,7 +1097,7 @@ async fn search_messages(
     };
     let after: Option<Id> = request.after()?;
     let mut conn = state.db().ro().acquire().await.map_err(Error::from)?;
-    let hiding = reader(&mut conn, &state, &viewer, id, false).await?;
+    let hiding = reader(&mut conn, &state, &viewer, id, false).await?.hiding;
     // The conversation's messages with the words (`message_search_query`
     // in `migrations/*_messages_search.sql`): those the words' index finds,
     // which is planned for all of them and so goes through that index,

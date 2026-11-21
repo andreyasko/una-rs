@@ -80,6 +80,13 @@ pub struct PermissionSpec {
     /// Default rate cap for every granted role except `admin`, which holds
     /// every permission with no quota unless a site overrides it.
     pub quota: Option<Quota>,
+    /// Reaches data its owner didn't share with the holder (another
+    /// member's private messages, hidden profile fields, items whose
+    /// audience leaves the holder out). Holding it isn't using it: a holder
+    /// opens it for a while with a stated reason (an elevation, `una_acl`),
+    /// and each item read under it is audited. A sensitive permission has
+    /// no default holders, `admin` included: a site grants it on purpose.
+    pub sensitive: bool,
 }
 
 /// At most `count` uses per `period_secs`; a period of 0 is a lifetime cap.

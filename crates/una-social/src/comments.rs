@@ -179,7 +179,7 @@ async fn list_comments(
     Query(request): Query<PageRequest>,
 ) -> ApiResult<Json<Page<Comment>>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    una_content::visible(state.db(), &ctx, id).await?;
+    una_content::visible(&state, &ctx, id).await?;
     Ok(Json(page(&state, &ctx, Scope::Target(id), &request).await?))
 }
 
@@ -320,7 +320,9 @@ async fn place(
     target: Id,
     parent: Option<Id>,
 ) -> Result<Placement> {
-    let target = una_content::visible(state.db(), ctx, target).await?;
+    // Taking part: staff reading an item through report access or an
+    // elevation don't comment on it.
+    let target = una_content::visible_to_take_part(state, ctx, target).await?;
     if target.kind == "comment" {
         return Err(Error::not_found("content"));
     }
@@ -339,7 +341,7 @@ async fn place(
             hooks,
         });
     };
-    una_content::visible(state.db(), ctx, parent_id).await?;
+    una_content::visible_to_take_part(state, ctx, parent_id).await?;
     let parent = sqlx::query!(
         r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", depth FROM comments WHERE id = $1 AND target_id = $2"#,
         parent_id.get(),
@@ -514,6 +516,7 @@ async fn edit_comment(
 async fn delete_comment(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
@@ -531,6 +534,20 @@ async fn delete_comment(
         .allows(&viewer.roles, permissions::MODERATE);
     if !(ctx.owns(comment.author_id) || ctx.owns(target.author_id) || moderator) {
         return Err(Error::forbidden("permission_denied").into());
+    }
+    // Staff deleting a comment neither theirs nor on their item is audited
+    // with the delete; the item's author tidying their own thread isn't.
+    if !ctx.owns(target.author_id) {
+        crate::kind::audit_staff_change_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            &ctx,
+            &comment,
+            crate::kind::StaffChange::Delete,
+        )
+        .await?;
     }
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
     let parent = sqlx::query_scalar!(

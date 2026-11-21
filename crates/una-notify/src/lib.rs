@@ -300,7 +300,7 @@ async fn commented(state: &AppState, e: Envelope<CommentCreated>) -> anyhow::Res
 
 /// What a recipient would be allowed to see. A notification goes by the
 /// item's audience, never by what staff may look at: the view
-/// permissions (`content.view_any` and the like) aren't asked, whoever
+/// permissions (`content.view_unpublished` and the like) aren't asked, whoever
 /// holds them.
 async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx>> {
     let Some(account) = sqlx::query_scalar!(
@@ -320,9 +320,7 @@ async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx
         signed_in: true,
         acting: Some(profile),
         owned: una_identity::owned_profile_ids(state.db(), account).await?,
-        view_any: false,
         reveal_anonymous: false,
-        view_picks: false,
         moderates: memberships
             .iter()
             .filter(|m| m.moderates)
@@ -334,6 +332,8 @@ async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx
             .iter()
             .map(str::to_owned)
             .collect(),
+        // No reader: nothing past the audience, no elevation, no report.
+        ..ViewerCtx::default()
     }))
 }
 
@@ -405,7 +405,7 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         let Some(ctx) = recipient_ctx(state, note.recipient).await? else {
             return Ok(());
         };
-        match una_content::visible(state.db(), &ctx, object).await {
+        match una_content::visible(state, &ctx, object).await {
             Ok(item) if item.state != ContentState::Deleted => {}
             _ => return Ok(()),
         }

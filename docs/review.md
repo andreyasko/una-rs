@@ -1502,6 +1502,26 @@ stays a plain permission (an open question), as do the several
 the NEO generated client, which the coordinator regenerates after the
 merge (this slice may not change `neo/packages/una-rs-client`).
 
+Review round 2 of A6 and A5 (22 November 2026). Staff can't walk around
+the group rule: a link made by any profile of their account lets none of
+them in, and staff who opened a group's visibility or join policy as staff
+can't then join it (`staff_self_membership`); any other join of theirs is
+recorded in its transaction (`group.join`). Handing out a role that holds a
+sensitive permission is owners' only, recorded with what it reaches, and
+every owner is mailed the new holder's name. Other accounts' addresses in
+`listAccounts` are masked unless the new sensitive
+`identity.accounts.view_email` is open, each account on the page recorded.
+Decided where the review left room: the "opened it" rule reads the staff
+member's own `group.edit` rows rather than a new column, so it needs no
+migration and holds for as long as the log keeps the edit; an owner may
+give a sensitive role to themselves (recorded, mailed), since they could
+give the permission to a role they hold; an address searched for is shown
+whole and records nothing, since the row only confirms what the searcher
+typed; the masked form keeps `email` a string, so Studio's clients don't
+break. Still not done here: the NEO generated client and the web Studio's
+local `AuditEntry` widening, both waiting for the coordinator's
+regeneration after the merge.
+
 O1 and O2 (21 November) lay the base for social and OIDC sign-in
 ([sign-in-providers.md](sign-in-providers.md)). O1: every call to an
 address someone else supplied goes through one pinned client in the kernel

@@ -243,16 +243,26 @@ pub struct JoinResult {
     params(("id" = Id, Path)), request_body = JoinRequest,
     responses(
         (status = 200, body = JoinResult),
-        (status = 403, description = "`banned` or `invitation_required`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn join(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<JoinRequest>,
 ) -> ApiResult<Json<JoinResult>> {
     let profile = viewer.require_profile()?;
+    // Staff (`groups.manage_any`) join as everyone does, recorded, and
+    // never by what they did as staff: a link made by any profile of
+    // their account, or a group they opened themselves.
+    let staff = looker(&state, &MaybeViewer(Some(viewer.clone()))).staff;
+    let own = if staff {
+        una_identity::owned_profile_ids(state.db(), viewer.account_id).await?
+    } else {
+        Vec::new()
+    };
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let group = load_group(&mut tx, id)
         .await?
@@ -287,23 +297,38 @@ async fn join(
         Some(Status::Banned) => return Err(Error::forbidden("banned").into()),
         Some(Status::Active) => Status::Active,
         Some(Status::Invited) => {
+            staff_joins(
+                &mut tx,
+                &state,
+                &viewer,
+                ip.0,
+                staff,
+                id,
+                profile,
+                "invitation",
+            )
+            .await?;
             activate(&mut tx, &state, id, profile, None).await?;
             Status::Active
         }
-        // A link its own maker uses, who isn't a member: staff acting as
-        // owner made it, and they don't let themselves in by it.
-        _ if link.is_some_and(|by| by == Some(profile))
-            && looker(&state, &MaybeViewer(Some(viewer.clone()))).staff =>
-        {
+        // A link made by a profile of the joiner's own account, who isn't
+        // a member: staff acting as owner made it, and they don't let
+        // themselves in by it, as whichever profile.
+        _ if staff && link.is_some_and(|by| by.is_some_and(|by| own.contains(&by))) => {
             return Err(Error::forbidden("staff_self_membership").into());
         }
         _ if link.is_some() => {
+            staff_joins(&mut tx, &state, &viewer, ip.0, staff, id, profile, "link").await?;
             activate(&mut tx, &state, id, profile, link.flatten()).await?;
             Status::Active
         }
         Some(Status::Pending) => Status::Pending,
         None => match group.join_policy {
             JoinPolicy::Open => {
+                if staff && opened_as_staff(&mut tx, id, viewer.account_id).await? {
+                    return Err(Error::forbidden("staff_self_membership").into());
+                }
+                staff_joins(&mut tx, &state, &viewer, ip.0, staff, id, profile, "open").await?;
                 activate(&mut tx, &state, id, profile, None).await?;
                 Status::Active
             }
@@ -332,6 +357,57 @@ async fn join(
     };
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(JoinResult { status }))
+}
+
+/// Records a member of staff joining a group (`group.join`, about the
+/// profile that joined, `via` how), in the join's transaction: once in,
+/// they read its members-only content as any member does, and the record
+/// says they hold the right to manage every group. Anyone else's join
+/// records nothing.
+#[allow(clippy::too_many_arguments)]
+async fn staff_joins(
+    conn: &mut PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    ip: Option<std::net::IpAddr>,
+    staff: bool,
+    group: Id,
+    profile: Id,
+    via: &str,
+) -> Result<()> {
+    if !staff {
+        return Ok(());
+    }
+    audit_staff_in(
+        conn,
+        state,
+        viewer,
+        ip,
+        "join",
+        group,
+        Some(profile),
+        serde_json::json!({ "via": via }),
+    )
+    .await
+}
+
+/// Whether the account, as staff, changed the group's visibility or join
+/// policy (a `group.edit` of theirs that names either): staff who opened a
+/// group don't then join it through the door they opened.
+async fn opened_as_staff(conn: &mut PgConnection, group: Id, account: Id) -> Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM admin_audit
+               WHERE subject_item_id = $1 AND account_id = $2 AND action = 'group.edit'
+                 AND (jsonb_typeof(details->'visibility') = 'string'
+                      OR jsonb_typeof(details->'join_policy') = 'string')
+           ) AS "opened!""#,
+        group.get(),
+        account.get(),
+    )
+    .fetch_one(conn)
+    .await
+    .map_err(Error::from)
 }
 
 /// Leaves a group, or withdraws a request or invitation. The owner must

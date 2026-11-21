@@ -16,5 +16,7 @@
   "form.elevation.minutes": "Access lasts, minutes",
   "form.elevation.minutes.help": "1 to 240. Each opening asks for a reason again.",
   "form.elevation.reasons": "Reasons to choose from",
-  "form.elevation.reasons.help": "Leave empty to ask for a written reason only. With reasons listed, staff choose one and also say why in their own words."
+  "form.elevation.reasons.help": "Leave empty to ask for a written reason only. With reasons listed, staff choose one and also say why in their own words.",
+  "acl.email.sensitive_holder.subject": "{name} on {site} was given the role {role}, which reaches private data",
+  "acl.email.sensitive_holder.body": "Hello,\n\n{name} on {site} was given the member role {role}, which holds {permissions}: it reaches what members haven't shared with its holders. They open it with a stated reason, and every item they read under it is in Studio's audit log.\n\nIf you didn't expect this, check Studio's audit log.\n"
 }

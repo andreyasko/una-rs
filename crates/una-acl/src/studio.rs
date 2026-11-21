@@ -332,6 +332,56 @@ pub async fn tell_owners_sensitive_in(
     Ok(())
 }
 
+/// Emails every active owner that a member role holding sensitive
+/// permissions was given to someone (`account`, named by its person
+/// profile's display name, never its address), in the change's
+/// transaction as keyed mail jobs: a new holder of such a role reaches
+/// members' private data as a new grant would.
+pub async fn tell_owners_sensitive_holder_in(
+    conn: &mut PgConnection,
+    ids: &IdGenerator,
+    account: Id,
+    role: &str,
+    permissions: &[&str],
+) -> Result<()> {
+    let name = sqlx::query_scalar!(
+        r#"SELECT display_name FROM profiles
+           WHERE account_id = $1 AND kind = 'person' ORDER BY id LIMIT 1"#,
+        account.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or_else(|| account.to_string());
+    let owners = sqlx::query!(
+        r#"SELECT a.email::text AS "email!", a.locale FROM accounts a
+           WHERE a.status = 'active'
+             AND a.id IN (SELECT account_id FROM account_studio_roles
+                          WHERE role = $1 AND (expires_at IS NULL OR expires_at > now()))
+           ORDER BY a.id"#,
+        OWNER,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let args = BTreeMap::from([
+        ("role".to_owned(), role.to_owned()),
+        ("permissions".to_owned(), permissions.join(", ")),
+        ("name".to_owned(), name),
+    ]);
+    for to in owners {
+        una_mail::SendEmail {
+            to: to.email,
+            locale: to.locale,
+            template: "acl.email.sensitive_holder".into(),
+            args: args.clone(),
+            ..Default::default()
+        }
+        .queue(conn, ids)
+        .await
+        .map_err(Error::Internal)?;
+    }
+    Ok(())
+}
+
 /// Records a change of the owners made outside the admin API, which
 /// audits its own, in Studio's audit log (`admin_audit`) in the change's
 /// transaction: an owner deleting their account (`by` is the account), or

@@ -419,3 +419,144 @@ async fn sensitive_grants_are_owners_and_a_copy_is_one(pool: PgPool) {
         json!([sensitive])
     );
 }
+
+/// A role holding a sensitive permission is handed out by owners only,
+/// as the permission is: someone who may assign roles gives it neither to
+/// another account nor to their own, and an owner's grant is recorded
+/// with what it reaches and mailed to every owner, naming the new holder.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_role_reaching_private_data_is_given_by_owners(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let sensitive = "identity.profiles.view_restricted";
+    let made = app
+        .post(
+            "/api/v1/admin/roles",
+            &boss.auth,
+            json!({ "key": "investigator", "title": "Investigator" }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    for permission in [sensitive, "admin.assign_roles"] {
+        let role = if permission == sensitive {
+            "investigator"
+        } else {
+            "moderator"
+        };
+        let reply = app
+            .put(
+                &format!("/api/v1/admin/roles/{role}/permissions/{permission}"),
+                &boss.auth,
+                json!({ "allowed": true }),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    }
+    let (mia, bob) = (app.member("mia").await, app.member("bob").await);
+    app.grant(&mia, "moderator").await;
+    app.confirm(&mia).await;
+    let give =
+        |to: &Member, role: &str| format!("/api/v1/admin/accounts/{}/roles/{role}", to.account_id);
+    for to in [&mia, &bob] {
+        let refused = app
+            .put(&give(to, "investigator"), &mia.auth, json!({}))
+            .await;
+        assert_eq!(refused.code(), Some("owners_only"), "{}", refused.body);
+    }
+    // Any other role she gives as before.
+    let premium = app.put(&give(&bob, "premium"), &mia.auth, json!({})).await;
+    assert_eq!(premium.status, StatusCode::NO_CONTENT, "{}", premium.body);
+
+    let before = app.emails().await.len();
+    let given = app
+        .put(&give(&bob, "investigator"), &boss.auth, json!({}))
+        .await;
+    assert_eq!(given.status, StatusCode::NO_CONTENT, "{}", given.body);
+    app.kernel.run_pending().await.unwrap();
+    let emails = app.emails().await;
+    let told: Vec<_> = emails[before..]
+        .iter()
+        .filter(|e| e.to == "boss@example.com")
+        .collect();
+    assert_eq!(told.len(), 1, "{emails:?}");
+    assert!(
+        told[0].body.contains("bob") && told[0].body.contains(sensitive),
+        "{}",
+        told[0].body
+    );
+    let grants = audit(&app, &boss.auth, "action=role.grant").await;
+    let details: Vec<&Value> = grants["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["details"])
+        .collect();
+    assert_eq!(details.len(), 2, "{grants}");
+    assert_eq!(details[0]["role"], "investigator");
+    assert_eq!(details[0]["sensitive"], json!([sensitive]));
+    assert_eq!(details[1]["sensitive"], json!([]));
+}
+
+/// Studio's accounts show others' addresses masked: the whole address is
+/// read under an elevation of `identity.accounts.view_email`, and each
+/// account on the page is recorded as read, about it. The viewer's own
+/// address, and the one searched for, are shown and record nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn others_addresses_are_read_under_an_elevation(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let emails = |page: &Value| -> Vec<(String, bool)> {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                (
+                    a["email"].as_str().unwrap().to_owned(),
+                    a["email_shown"].as_bool().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let reads = || async {
+        sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT subject_account_id FROM admin_audit WHERE action = 'elevation.read' ORDER BY subject_account_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let listed = app.get("/api/v1/admin/accounts", &boss.auth).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    assert_eq!(
+        emails(&listed.body),
+        [
+            ("b***@e***.com".to_owned(), false),
+            ("a***@e***.com".to_owned(), false),
+            ("boss@example.com".to_owned(), true),
+        ]
+    );
+    let found = app
+        .get("/api/v1/admin/accounts?q=ana@example.com", &boss.auth)
+        .await;
+    assert_eq!(emails(&found.body), [("ana@example.com".to_owned(), true)]);
+    assert!(reads().await.is_empty());
+
+    app.elevate(&boss, "admin", "identity.accounts.view_email")
+        .await;
+    let listed = app.get("/api/v1/admin/accounts", &boss.auth).await;
+    assert_eq!(
+        emails(&listed.body),
+        [
+            ("bob@example.com".to_owned(), true),
+            ("ana@example.com".to_owned(), true),
+            ("boss@example.com".to_owned(), true),
+        ]
+    );
+    let mut expected = vec![Some(ana.account_id.get()), Some(bob.account_id.get())];
+    expected.sort();
+    assert_eq!(
+        reads().await,
+        expected,
+        "one read of each, not of the viewer"
+    );
+}

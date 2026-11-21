@@ -246,10 +246,11 @@ modules, wording, pages, fields, agents), on the command line (`"by":
 edits and deletes of others' items (`moderation.edit`,
 `moderation.delete`); and access to private data: an elevation opened or
 closed (`elevation.open`, `elevation.close`), each item read under one
-(`elevation.read`, with the reason), each reported item a moderator
+(`elevation.read`, with the reason; in Studio's accounts, each account
+whose whole address was shown, `read: email`), each reported item a moderator
 opened (`report.read`), each waiting item a moderator's queue showed past
 its audience (`moderation.read`), staff acting on a group they don't run
-(`group.*`) and each subject query of the log itself (`audit.read`). A
+(`group.*`, a join of theirs `group.join`) and each subject query of the log itself (`audit.read`). A
 change whose row can't be written doesn't
 commit, and a private read whose row can't be written isn't served. A row
 names who acted (`account_id`, `profile_id`), from where (`ip`, for

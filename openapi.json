@@ -727,6 +727,7 @@
           "admin"
         ],
         "summary": "Accounts, newest first: one by email or handle, the holders of a role\n(given to the account or to one of its profiles) or of a Studio role,\nor all of them. Each comes with its profiles and every role given to it\nand to them.",
+        "description": "Others' addresses are masked: an address is personal data, read under\nan elevation of the sensitive `identity.accounts.view_email`, each\naccount's on the page recorded (`elevation.read`, about it) before the\npage is served. The viewer's own, and the one searched for by address,\nare shown as they are.",
         "operationId": "listAccounts",
         "parameters": [
           {
@@ -832,7 +833,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Gives a member role to one of an account's profiles, or to the account\nitself, or changes when it ends. The staff roles (`moderator`, `admin`)\nneed `studio.users`; other roles `admin.assign_roles` will do.",
+        "summary": "Gives a member role to one of an account's profiles, or to the account\nitself, or changes when it ends. The staff roles (`moderator`, `admin`)\nneed `studio.users`; other roles `admin.assign_roles` will do. A role\nholding a sensitive permission only an owner gives (`403 owners_only`),\nand every owner is mailed of the new holder.",
         "description": "The site's last permanent admin (an active account holding `admin`\nwith no end date, itself or through a profile) can't be given an end\ndate while no other one is left.",
         "operationId": "grantRole",
         "parameters": [
@@ -877,6 +878,21 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`staff_role`: a staff role needs `studio.users`; `owners_only`: the role holds a sensitive permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           },
           "404": {
             "description": "No such account, profile of it or role.",
@@ -17189,7 +17205,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`banned` or `invitation_required`.",
+            "description": "`banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -26672,6 +26688,7 @@
         "required": [
           "id",
           "email",
+          "email_shown",
           "email_verified",
           "status",
           "roles",
@@ -26686,7 +26703,12 @@
             "$ref": "#/components/schemas/Id"
           },
           "email": {
-            "type": "string"
+            "type": "string",
+            "description": "The address, masked (`b***@e***.com`) unless `email_shown`."
+          },
+          "email_shown": {
+            "type": "boolean",
+            "description": "Whether `email` is the whole address: the viewer's own, the one\nsearched for, or read under an elevation of the sensitive\n`identity.accounts.view_email` (recorded)."
           },
           "email_verified": {
             "type": "boolean"

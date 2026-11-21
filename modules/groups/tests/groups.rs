@@ -1121,3 +1121,115 @@ async fn staff_manage_any_group_audited_but_dont_let_themselves_in(pool: PgPool)
 
 /// `(action, actor, subject, subject item)` of an audit row.
 type AuditRow = (String, Option<i64>, Option<i64>, Option<i64>);
+
+/// Staff don't walk around the rule by what they did as staff: a group
+/// they opened (made public, or open to join) they can't then join, and a
+/// link one of their account's profiles made lets none of them in. A
+/// join of their own standing is recorded (`group.join`, how), anyone
+/// else's isn't.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn staff_dont_join_through_what_they_opened(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, moe) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("moe").await,
+    );
+    app.grant(&moe, "moderator").await;
+    let secret = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Cabal", "visibility": "secret", "join_policy": "approval" }),
+    )
+    .await;
+    let opened = app
+        .patch(
+            &format!("/api/v1/groups/{secret}"),
+            &moe.auth,
+            json!({ "visibility": "public", "join_policy": "open" }),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+    assert_eq!(
+        join(&app, &moe, &secret, json!({})).await,
+        (StatusCode::FORBIDDEN, Some("staff_self_membership".into()))
+    );
+    // Everyone else walks in.
+    assert_eq!(
+        join(&app, &bob, &secret, json!({})).await,
+        (StatusCode::OK, Some("active".into()))
+    );
+
+    // A group someone else opened, Moe joins as anyone does, recorded.
+    let open = group(&app, &ana, json!({ "display_name": "Square" })).await;
+    assert_eq!(
+        join(&app, &moe, &open, json!({})).await,
+        (StatusCode::OK, Some("active".into()))
+    );
+
+    // A link Moe made as staff lets in no profile of his account.
+    let hidden = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Den", "visibility": "secret", "join_policy": "invite" }),
+    )
+    .await;
+    let link = app
+        .post(
+            &format!("/api/v1/groups/{hidden}/invite-links"),
+            &moe.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(link.status, StatusCode::CREATED, "{}", link.body);
+    let token = link.body["token"].as_str().unwrap().to_owned();
+    let made = app
+        .post(
+            "/api/v1/profiles",
+            &moe.auth,
+            json!({ "kind": "organization", "display_name": "Moe's", "handle": "moes" }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let org: una_core::Id = serde_json::from_value(made.body["id"].clone()).unwrap();
+    let switched = app
+        .put(
+            "/api/v1/me/active-profile",
+            &moe.auth,
+            json!({ "profile_id": org }),
+        )
+        .await;
+    assert_eq!(switched.status, StatusCode::NO_CONTENT, "{}", switched.body);
+    assert_eq!(
+        join(&app, &moe, &hidden, json!({ "token": token })).await,
+        (StatusCode::FORBIDDEN, Some("staff_self_membership".into()))
+    );
+    assert_eq!(
+        join(&app, &bob, &hidden, json!({ "token": token })).await,
+        (StatusCode::OK, Some("active".into()))
+    );
+
+    let rows: Vec<JoinRow> = sqlx::query_as(
+        "SELECT action, subject_profile_id, subject_item_id, details->>'via' FROM admin_audit
+         WHERE starts_with(action, 'group.') AND action <> 'group.invite_link' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let (secret_id, open_id) = (secret.parse::<i64>().unwrap(), open.parse::<i64>().unwrap());
+    assert_eq!(
+        rows,
+        [
+            ("group.edit".into(), Some(secret_id), Some(secret_id), None),
+            (
+                "group.join".into(),
+                Some(moe.profile_id.get()),
+                Some(open_id),
+                Some("open".into())
+            ),
+        ]
+    );
+}
+
+/// `(action, subject profile, subject item, how they joined)` of an audit row.
+type JoinRow = (String, Option<i64>, Option<i64>, Option<String>);

@@ -78,6 +78,10 @@ pub mod permissions {
     /// viewer, under an elevation, each read audited. Editing any profile
     /// (`identity.profiles.edit_any`) no longer passes its audience.
     pub const PROFILES_VIEW_RESTRICTED: &str = "identity.profiles.view_restricted";
+    /// Sensitive: read other accounts' email addresses in Studio's
+    /// accounts, under an elevation, each read audited; without one they
+    /// are shown masked.
+    pub const ACCOUNTS_VIEW_EMAIL: &str = "identity.accounts.view_email";
 }
 
 pub struct IdentityModule;
@@ -169,6 +173,13 @@ impl Module for IdentityModule {
         r.permission(PermissionSpec {
             key: permissions::PROFILES_VIEW_RESTRICTED,
             description: "See profiles their owners show only to some people, or that a block keeps from you.",
+            granted_to: &[],
+            quota: None,
+            sensitive: true,
+        });
+        r.permission(PermissionSpec {
+            key: permissions::ACCOUNTS_VIEW_EMAIL,
+            description: "See other accounts' email addresses in Studio, not masked.",
             granted_to: &[],
             quota: None,
             sensitive: true,

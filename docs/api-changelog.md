@@ -76,6 +76,17 @@ before, and by reading the commits between them.
   `listPendingContent` showed past their audience (`moderation.read`) and
   each `listAudit` page asked with a subject (`audit.read`, which that
   page also answers).
+- New: `AdminAccount.email_shown`. `listAccounts` masks other accounts'
+  addresses (`b***@e***.com`) unless the viewer has the new sensitive
+  `identity.accounts.view_email` open, each account on the page recorded
+  (`elevation.read`); the viewer's own address and one searched for by
+  address are shown whole. `email` stays a string.
+- Changed: `grantRole` of a role that holds a sensitive permission is
+  owners' only (`403 owners_only`), and `role.grant` entries name the
+  sensitive permissions it reaches (`sensitive`). `joinGroup` answers
+  `403 staff_self_membership` to staff using a link any profile of their
+  account made, or joining an open group they opened as staff; other
+  joins by holders of `groups.manage_any` are recorded (`group.join`).
 
 - New: member roles held by profiles (docs/access-model.md, A4).
   `grantRole` takes an optional `profile` in its body and `revokeRole` a

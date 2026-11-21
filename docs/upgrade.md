@@ -324,7 +324,17 @@ stated reason each time (A5).
   never given to `guest`, `account`, `unconfirmed`, `pending`,
   `suspended` or `member` (`422`, `sensitive_role`). A copy is recorded
   with `sensitive_copied` in `role.create` and mailed to the owners, as a
-  grant is.
+  grant is. Giving someone a role that holds a sensitive permission
+  (`grantRole`) is owners' alone too, recorded with `sensitive` in
+  `role.grant` and mailed to every owner with the new holder's name: a
+  community manager who assigns roles keeps assigning the others.
+- **Addresses are masked in Studio's accounts.** `listAccounts` shows
+  other accounts' email addresses as `b***@e***.com` (`email_shown:
+  false`). Staff who need whole addresses (support answering a member who
+  wrote from another address, say) need an owner to give their role the
+  new sensitive `identity.accounts.view_email`, and open it with a reason;
+  each account on a page they read then is recorded. Searching for an
+  address still finds its account and shows it whole.
 - **Profiles' audiences bind staff.** Editing any profile
   (`identity.profiles.edit_any`) no longer lets moderators and admins see
   a profile its `visible_to` or a block keeps from them. The new sensitive
@@ -343,7 +353,10 @@ stated reason each time (A5).
   they aren't in, or the requests, invitations and bans of one they don't
   moderate, is `group.members_read`. They can't invite or approve
   themselves (or another profile of their account), or join by a link
-  they made, as staff (`403 staff_self_membership`).
+  any profile of their account made, or join an open group whose
+  visibility or join policy they changed as staff (`403
+  staff_self_membership`); any other join of theirs is recorded
+  (`group.join`).
 - **Taking part is the audience's.** What report access or an elevation
   opens is read, never joined: commenting, reacting, voting, favoriting,
   answering a poll or an event, subscribing to a discussion, reposting,

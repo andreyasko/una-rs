@@ -608,14 +608,38 @@ How A5 built it (22 November):
   themselves members that way (`403 staff_self_membership`: inviting or
   approving a profile of their own account, or joining by a link they
   made as staff), so a group's members-only content stays behind
-  membership.
+  membership. Since review round 2 neither does a way around it: a link
+  made by any profile of the joiner's account lets none of them in, and
+  staff who changed a group's visibility or join policy as staff (a
+  `group.edit` of theirs naming either) can't then join it while it is
+  open (`staff_self_membership`). Any other join of a holder of
+  `groups.manage_any`, by an open door, a link or an invitation, is
+  recorded in the join's transaction (`group.join`, `via`), so a
+  moderator reading a group's content as a member is in the log.
 - **Sensitive grants are owners'.** `setGrant` of a sensitive permission
   and `createRole` copying one are owners' alone (`403 owners_only`), and
   never to `guest`, `account`, `unconfirmed`, `pending`, `suspended` or
   `member` (`422 sensitive_role`); a copy is recorded
-  (`sensitive_copied`) and mailed to the owners as a grant is.
-- **Not done.** Staff seeing accounts' email addresses in Studio's
-  accounts screen (`studio.users`) isn't treated as a sensitive read;
+  (`sensitive_copied`) and mailed to the owners as a grant is. Since
+  review round 2 handing out a role that holds one is too: `grantRole` of
+  such a role is owners' (`403 owners_only`), whoever it is for, so a
+  holder of `admin.assign_roles` or `studio.users` gives it neither to
+  another account nor to their own; the grant records what it reaches
+  (`role.grant`, `sensitive`) and every owner is mailed the new holder by
+  name, never by address (`acl.email.sensitive_holder`). An owner may give
+  it to themselves, recorded and mailed to every owner: they could give
+  the permission to a role they hold anyway.
+- **Email addresses (review, round 2).** `listAccounts` masks other
+  accounts' addresses (`b***@e***.com`, `email_shown: false`): the whole
+  address is read under an elevation of the sensitive
+  `identity.accounts.view_email`, and each account on the page is recorded
+  as read (`elevation.read`, `read: email`, about it) in one statement
+  before the page is served. The viewer's own address and the one searched
+  for by address (`q=<address>`, which the row only confirms) are shown
+  and record nothing. Nobody holds the permission until an owner gives it.
+  The field stays a string, so clients built before it keep working and
+  show the masked form.
+- **Not done.**
   `content.reveal_anonymous` (staff told who wrote an anonymous item) is
   a plain permission with no record, since three renderers (posts, feeds,
   search) tell it and a site may give it to guests, who have no session to

@@ -1824,6 +1824,28 @@ items work; `HEAD` renders, since its `ETag` and length are the HTML's; purging
 `site` rather than the zone keeps the build's assets cached; the page routes'
 query budgets live in una-web's tests, the guardrails' being for the API's.
 
+Stage 3's review, round 2 (22 November 2026). The takeover is back under the
+brief's 50 KB, and its budget with it: **46.0 KB** (the first load 40.4),
+where round 1 had measured 54.7 and raised the budget to 55 on its own. The
+app's own router (`web/src/app/router.tsx`, 1.5 KB) replaces Solid Router,
+which with what it used of Solid was 10.3 KB of the `solid` chunk: the app
+read the path, navigated and read `?next=`, and nothing else of it. This
+departs from the plan's "Solid 2 with Solid Router", so it is for the user to
+pick: keep the app's router (what this does), go back to Solid Router with
+the takeover at 55, or Solid Router with the takeover deferred until the page
+is idle (web-public.md, "Open questions"); the browser check passes 120 of
+120 with it. Sitemaps are answered only at the starts the held index names,
+any other number a `404` with no query (one request for `/sitemaps/content/1.xml`
+read 50,000 rows and sent 5 MB), and each is kept by the node for the
+index's hour, up to 64 MB of them. A deploy purges by itself: each
+`una serve` records its build's tag in `web_cdn.build` as it starts and
+queues `site` when the tag is new, and one stopping while another build is
+recorded (a rolling deploy's old build) queues it again, so pages a CDN kept
+stop naming chunks the new build doesn't have; operations.md drops the manual
+step. Decided where the review left room: the processes that serve pages
+announce the build, not the drain, since a worker never reads it; tests
+announce it themselves.
+
 **Stage 4: the member app.** Route by route behind `[web] member_routes`, the
 list of route patterns the Solid app answers for members. The catch-all on
 `layout/resolve` sends a member on any other route to NEO web

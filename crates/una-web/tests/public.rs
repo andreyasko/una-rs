@@ -828,6 +828,54 @@ async fn many_tags_are_purged_in_few_calls(pool: PgPool) {
     assert!(queued(&pool).await.is_empty());
 }
 
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deploy_of_another_build_purges_the_site(pool: PgPool) {
+    let app = app(&pool).await;
+    let recorded = async || -> Option<String> {
+        sqlx::query_scalar("SELECT build FROM web_cdn")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let tag = app
+        .state()
+        .ext::<una_web::Web>()
+        .build()
+        .unwrap()
+        .tag()
+        .to_owned();
+    // Without a CDN the build is recorded and nothing is queued.
+    una_web::announce_build(app.state()).await.unwrap();
+    assert_eq!(recorded().await.as_deref(), Some(tag.as_str()));
+    assert!(queued(&pool).await.is_empty());
+
+    let cdn = with_cdn(&app).await;
+    // The same build starting again (a restart) purges nothing, nor does
+    // it stopping while it is the recorded one.
+    una_web::announce_build(app.state()).await.unwrap();
+    una_web::retire_build(app.state()).await.unwrap();
+    assert!(drained(&app, &cdn).await.is_empty());
+
+    // A deploy: the pages the CDN keeps name the old build's chunks.
+    sqlx::query("UPDATE web_cdn SET build = 'the-old-build'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    una_web::announce_build(app.state()).await.unwrap();
+    assert_eq!(recorded().await.as_deref(), Some(tag.as_str()));
+    assert_eq!(drained(&app, &cdn).await, [vec!["site".to_owned()]]);
+
+    // A process of the old build stopping once the next one is recorded
+    // (a rolling deploy) purges again what the CDN took from it meanwhile.
+    sqlx::query("UPDATE web_cdn SET build = 'the-next-build'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    una_web::retire_build(app.state()).await.unwrap();
+    assert_eq!(drained(&app, &cdn).await, [vec!["site".to_owned()]]);
+    assert_eq!(recorded().await.as_deref(), Some("the-next-build"));
+}
+
 async fn set_web(app: &TestApp, settings: WebSettings) {
     app.state()
         .settings()
@@ -954,15 +1002,47 @@ async fn sitemaps_page_through_what_guests_may_see(pool: PgPool) {
         assert!(!pages.iter().any(|p| p == page), "{page}: {pages:?}");
     }
     assert!(!pages.iter().any(|p| p.contains('{')), "{pages:?}");
-    // One whose first row has gone lists from the next; past the last
-    // there is none.
-    let after = format!("/sitemaps/content/{}.xml", shown[1].get() + 1);
+    // A sitemap is kept by the node too: asked again, it reads nothing.
+    let (again, queries) = app
+        .count_queries(|| async { guest(&app, content[0]).await })
+        .await;
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(queries, 0, "{} was made again", content[0]);
+    // Numbers the index doesn't name aren't sitemaps, and cost no query:
+    // between two starts, before the first, past the last.
+    for start in [shown[0].get() + 1, 1, deleted.get() + 1] {
+        let path = format!("/sitemaps/content/{start}.xml");
+        let (page, queries) = app
+            .count_queries(|| async { guest(&app, &path).await })
+            .await;
+        assert_eq!(page.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(page.header("cache-control"), Some("no-store"), "{path}");
+        assert_eq!(queries, 0, "{queries} queries for {path}");
+    }
+    let path = format!("/sitemaps/profiles/{}.xml", shown[0]);
+    assert_eq!(guest(&app, &path).await.status, StatusCode::NOT_FOUND);
+
+    // One whose first row has gone since the index named it lists from
+    // the next.
+    set_web(
+        &app,
+        WebSettings {
+            sitemap_urls: 1,
+            ..WebSettings::default()
+        },
+    )
+    .await;
+    let index = locs(&app, &guest(&app, "/sitemap.xml").await.body);
+    let second = format!("/sitemaps/content/{}.xml", shown[1]);
+    assert!(index.contains(&second), "{index:?}");
+    let reply = app
+        .delete(&format!("/api/v1/posts/{}", shown[1]), &ana.auth)
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
     assert_eq!(
-        locs(&app, &guest(&app, &after).await.body),
+        locs(&app, &guest(&app, &second).await.body),
         [format!("/posts/{}", shown[2])]
     );
-    let past = format!("/sitemaps/content/{}.xml", deleted.get() + 1);
-    assert_eq!(guest(&app, &past).await.status, StatusCode::NOT_FOUND);
 
     // robots.txt names the sitemap; off, there is none.
     let robots = guest(&app, "/robots.txt").await;

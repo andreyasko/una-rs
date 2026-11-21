@@ -13,7 +13,7 @@
  * theirs to change, as una-rs allows them.
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
-import { useNavigate } from '@solidjs/router';
+import { useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, send, type SettingsGroupInfo } from '../app/api';
 import { has, t } from '../app/i18n';

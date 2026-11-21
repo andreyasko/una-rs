@@ -302,6 +302,65 @@ async fn changed(
     Ok(())
 }
 
+/// The tag of the build this process serves, if it serves one.
+fn served_build(state: &AppState) -> Option<String> {
+    let web = state.try_ext::<crate::Web>()?;
+    web.build().map(|build| build.tag().to_owned())
+}
+
+/// This process starts serving pages: records its build's tag in
+/// `web_cdn` and, when that is another build than the one recorded (a
+/// deploy) and a CDN is configured, queues [`SITE`], so the next drain
+/// purges every page the CDN kept from the old build, whose chunks this
+/// build doesn't have. A restart of the same build queues nothing.
+/// `una serve` calls it after [`crate::serve`]; nothing happens in a
+/// process without a build.
+pub async fn announce_build(state: &AppState) -> anyhow::Result<()> {
+    let Some(tag) = served_build(state) else {
+        return Ok(());
+    };
+    let enabled = state.ext::<Cdn>().enabled();
+    // One statement: two processes of the new build starting together
+    // queue it once, since the second's UPDATE finds the tag already set.
+    sqlx::query!(
+        "WITH changed AS (
+             UPDATE web_cdn SET build = $1 WHERE build IS DISTINCT FROM $1 RETURNING 1)
+         INSERT INTO web_purge_queue (tag)
+         SELECT $2 FROM changed WHERE $3
+         ON CONFLICT (tag) DO NOTHING",
+        tag,
+        SITE,
+        enabled,
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(())
+}
+
+/// This process stops serving pages: when its build is no longer the
+/// recorded one (a rolling deploy has started the next), queues [`SITE`]
+/// again, since the CDN may have taken pages of the old build from this
+/// process after the new build's first purge. `una serve` calls it on
+/// shutdown.
+pub async fn retire_build(state: &AppState) -> anyhow::Result<()> {
+    let Some(tag) = served_build(state) else {
+        return Ok(());
+    };
+    if !state.ext::<Cdn>().enabled() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "INSERT INTO web_purge_queue (tag)
+         SELECT $2 FROM web_cdn WHERE build IS DISTINCT FROM $1
+         ON CONFLICT (tag) DO NOTHING",
+        tag,
+        SITE,
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(())
+}
+
 /// Forgets sent events after a day.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct PruneSent;

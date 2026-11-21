@@ -2,7 +2,7 @@
   "name": "una-rs-web",
   "private": true,
   "type": "module",
-  "description": "The una-rs web app: Solid 2 with Solid Router, built to static files that una-rs serves (docs/operations.md, \"The web app\").",
+  "description": "The una-rs web app: Solid 2 with a router of its own (src/app/router.tsx), built to static files that una-rs serves (docs/operations.md, \"The web app\").",
   "engines": {
     "node": ">=24"
   },
@@ -17,7 +17,6 @@
     "permissions": "node scripts/studio-permissions.mjs --write"
   },
   "dependencies": {
-    "@solidjs/router": "2.0.0",
     "@solidjs/web": "2.0.3",
     "@ui-sdk/core": "0.1.0-beta.13",
     "@ui-sdk/solid": "0.1.0-beta.13",

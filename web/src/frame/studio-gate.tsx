@@ -9,7 +9,7 @@
  * static import of that entry.
  */
 import { lazy, Loading, Match, Switch } from 'solid-js';
-import { useLocation } from '@solidjs/router';
+import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { me } from '../app/session';

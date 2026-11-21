@@ -7,13 +7,18 @@
 //! first id it holds (`/sitemaps/content/<id>.xml`) and is one keyset
 //! query. The index numbers every row it names, so each node keeps it in
 //! memory for [`HELD`] and one request an hour pays for that; concurrent
-//! requests wait for the one computing it. What guests may see is the rule
+//! requests wait for the one computing it. Only the sitemaps the held index
+//! names are answered, each made once and kept for as long (at most
+//! [`HELD_BYTES`] of them): any other number is not found without a query,
+//! so asking for many costs the origin nothing. What guests may see is the rule
 //! every list uses (`una_content::push_visible`, for a guest), and for
 //! profiles their `visible_to`, their status and a group's privacy.
 
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
@@ -30,46 +35,141 @@ use crate::public::render::{RENDERERS, SPLASH, item_href};
 const KINDS: &[&str] = &["post", "discussion", "feed_post", "photo", "video", "file"];
 /// Crawlers come back often; a CDN keeps these an hour.
 const CACHE: HeaderValue = HeaderValue::from_static("public, max-age=3600, s-maxage=3600");
-/// How long a node keeps the index and the pages' sitemap.
+/// How long a node keeps the index and the sitemaps.
 const HELD: Duration = Duration::from_secs(3600);
+/// The most bytes of sitemaps a node keeps; past it the oldest go. A
+/// sitemap of 50,000 addresses is about 5 MB.
+const HELD_BYTES: usize = 64 << 20;
 
-/// The index and the pages' sitemap as last made, by node.
+/// What the sitemaps' answers are made for: the sitemap's size and the
+/// origin.
+type Made = (i64, String);
+
+/// The index, the pages' sitemap and the sitemaps the index names, as
+/// last made, by node. A sitemap the index doesn't name isn't made: each
+/// is a query of `sitemap_urls` rows, and its number is the asker's.
 #[derive(Default)]
 pub(crate) struct Held {
-    made: tokio::sync::Mutex<Vec<Made>>,
+    index: Slot<Index>,
+    pages: Slot<Bytes>,
+    sitemaps: std::sync::Mutex<Sitemaps>,
 }
 
-struct Made {
-    /// What it was made for: which, the sitemap's size and the origin.
-    key: (&'static str, i64, String),
-    at: Instant,
-    body: String,
+/// The index's body, and the sitemaps it names.
+struct Index {
+    body: Bytes,
+    starts: HashSet<(Section, i64)>,
+}
+
+/// One answer, made at most [`HELD`] ago for its [`Made`]; others asking
+/// while it is made wait for it.
+struct Slot<T> {
+    made: tokio::sync::Mutex<Option<(Made, Instant, Arc<T>)>>,
+}
+
+impl<T> Default for Slot<T> {
+    fn default() -> Self {
+        Self {
+            made: tokio::sync::Mutex::new(None),
+        }
+    }
+}
+
+impl<T> Slot<T> {
+    async fn get<F>(&self, key: Made, make: F) -> anyhow::Result<Arc<T>>
+    where
+        F: AsyncFnOnce() -> anyhow::Result<T>,
+    {
+        let mut made = self.made.lock().await;
+        if let Some((k, at, value)) = made.as_ref()
+            && *k == key
+            && at.elapsed() < HELD
+        {
+            return Ok(value.clone());
+        }
+        let value = Arc::new(make().await?);
+        *made = Some((key, Instant::now(), value.clone()));
+        Ok(value)
+    }
+}
+
+type SitemapKey = (Section, i64, Made);
+
+/// The sitemaps made, at most [`HELD_BYTES`] of them, and the ones being
+/// made, which others asking for the same wait for.
+#[derive(Default)]
+struct Sitemaps {
+    done: HashMap<SitemapKey, (Instant, Bytes)>,
+    bytes: usize,
+    making: HashMap<SitemapKey, Arc<tokio::sync::Mutex<()>>>,
+}
+
+impl Sitemaps {
+    fn fresh(&self, key: &SitemapKey) -> Option<Bytes> {
+        self.done
+            .get(key)
+            .filter(|(at, _)| at.elapsed() < HELD)
+            .map(|(_, body)| body.clone())
+    }
+
+    /// Keeps `body`, dropping the oldest others past `cap` bytes.
+    fn keep(&mut self, key: SitemapKey, body: Bytes, cap: usize) {
+        if let Some((_, old)) = self.done.remove(&key) {
+            self.bytes -= old.len();
+        }
+        self.bytes += body.len();
+        self.done.insert(key, (Instant::now(), body));
+        while self.bytes > cap && self.done.len() > 1 {
+            let Some(oldest) = self
+                .done
+                .iter()
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some((_, body)) = self.done.remove(&oldest) {
+                self.bytes -= body.len();
+            }
+        }
+    }
 }
 
 impl Held {
-    /// What `key` names, made at most [`HELD`] ago, else made now by
-    /// `make`; others asking meanwhile wait for it.
-    async fn get<F>(&self, key: (&'static str, i64, String), make: F) -> anyhow::Result<String>
+    fn sitemaps(&self) -> std::sync::MutexGuard<'_, Sitemaps> {
+        self.sitemaps.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The sitemap `key` names, made at most [`HELD`] ago, else made now
+    /// by `make` (`None`: there is none).
+    async fn sitemap<F>(&self, key: SitemapKey, make: F) -> anyhow::Result<Option<Bytes>>
     where
-        F: AsyncFnOnce() -> anyhow::Result<String>,
+        F: AsyncFnOnce() -> anyhow::Result<Option<Bytes>>,
     {
-        let mut made = self.made.lock().await;
-        if let Some(m) = made.iter().find(|m| m.key == key && m.at.elapsed() < HELD) {
-            return Ok(m.body.clone());
+        let making = {
+            let mut sitemaps = self.sitemaps();
+            if let Some(body) = sitemaps.fresh(&key) {
+                return Ok(Some(body));
+            }
+            sitemaps.making.entry(key.clone()).or_default().clone()
+        };
+        let _making = making.lock().await;
+        if let Some(body) = self.sitemaps().fresh(&key) {
+            return Ok(Some(body));
         }
-        let body = make().await?;
-        made.retain(|m| m.key != key);
-        made.push(Made {
-            key,
-            at: Instant::now(),
-            body: body.clone(),
-        });
-        Ok(body)
+        let made = make().await;
+        let mut sitemaps = self.sitemaps();
+        sitemaps.making.remove(&key);
+        let Some(body) = made? else {
+            return Ok(None);
+        };
+        sitemaps.keep(key, body.clone(), HELD_BYTES);
+        Ok(Some(body))
     }
 }
 
 /// Which sitemap of the index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Section {
     Content,
     Profiles,
@@ -157,7 +257,7 @@ fn not_found() -> Response {
     response
 }
 
-type Answer = Option<(&'static str, String)>;
+type Answer = Option<(&'static str, Bytes)>;
 
 fn robots(settings: &WebSettings, origin: &str) -> Answer {
     let mut body = settings.robots_txt.trim_end().to_owned();
@@ -165,7 +265,7 @@ fn robots(settings: &WebSettings, origin: &str) -> Answer {
     if settings.sitemap {
         body.push_str(&format!("\nSitemap: {origin}/sitemap.xml\n"));
     }
-    Some(("text/plain; charset=utf-8", body))
+    Some(("text/plain; charset=utf-8", body.into()))
 }
 
 /// Items a guest may see, of the kinds with pages: `c` is `content`.
@@ -176,24 +276,37 @@ fn push_items(query: &mut QueryBuilder<Postgres>) {
     push_visible(query, "c", &ViewerCtx::guest());
 }
 
+fn made(settings: &WebSettings, origin: &str) -> Made {
+    (i64::from(settings.sitemap_urls.max(1)), origin.to_owned())
+}
+
+/// The index as this node holds it, made now if it holds none.
+async fn held_index(
+    state: &AppState,
+    held: &Held,
+    settings: &WebSettings,
+    origin: &str,
+) -> anyhow::Result<Arc<Index>> {
+    let key = made(settings, origin);
+    let size = key.0;
+    held.index
+        .get(key, async || make_index(state, size, origin).await)
+        .await
+}
+
 async fn index(state: &AppState, settings: &WebSettings, origin: &str) -> anyhow::Result<Answer> {
-    let size = i64::from(settings.sitemap_urls.max(1));
     let Some(held) = state.try_ext::<Held>() else {
         return Ok(None);
     };
-    let body = held
-        .get(("index", size, origin.to_owned()), async || {
-            make_index(state, size, origin).await
-        })
-        .await?;
-    Ok(Some((XML, body)))
+    let index = held_index(state, &held, settings, origin).await?;
+    Ok(Some((XML, index.body.clone())))
 }
 
 const XML: &str = "application/xml; charset=utf-8";
 
 /// The index: where each sitemap of `size` addresses starts, found by
 /// numbering the rows guests may see.
-async fn make_index(state: &AppState, size: i64, origin: &str) -> anyhow::Result<String> {
+async fn make_index(state: &AppState, size: i64, origin: &str) -> anyhow::Result<Index> {
     let mut query = QueryBuilder::new(
         "SELECT id FROM (SELECT c.id, row_number() OVER (ORDER BY c.id) AS n FROM content c WHERE ",
     );
@@ -233,13 +346,18 @@ async fn make_index(state: &AppState, size: i64, origin: &str) -> anyhow::Result
         ));
     };
     entry("/sitemaps/pages.xml".into());
-    for (section, starts) in [(Section::Content, content), (Section::Profiles, profiles)] {
-        for start in starts {
+    let mut starts = HashSet::new();
+    for (section, ids) in [(Section::Content, content), (Section::Profiles, profiles)] {
+        for start in ids {
             entry(format!("/sitemaps/{}/{start}.xml", section.name()));
+            starts.insert((section, start));
         }
     }
     body.push_str("</sitemapindex>\n");
-    Ok(body)
+    Ok(Index {
+        body: body.into(),
+        starts,
+    })
 }
 
 /// The layout's pages guests get as HTML that name nothing (`/about`,
@@ -251,7 +369,8 @@ async fn pages(state: &AppState, origin: &str) -> anyhow::Result<Answer> {
         return Ok(None);
     };
     let body = held
-        .get(("pages", 0, origin.to_owned()), async || {
+        .pages
+        .get((0, origin.to_owned()), async || {
             let kinds: Vec<String> = RENDERERS
                 .iter()
                 .map(|(kind, _)| *kind)
@@ -278,14 +397,17 @@ async fn pages(state: &AppState, origin: &str) -> anyhow::Result<Answer> {
                         .filter(|uri| !crate::public::is_app_path(uri)),
                 )
                 .map(|uri| (uri, None));
-            Ok(urlset(origin, urls)
-                .map(|(_, body)| body)
-                .unwrap_or_default())
+            Ok(urlset(origin, urls))
         })
         .await?;
-    Ok(Some((XML, body)))
+    Ok(Some((XML, Bytes::clone(&body))))
 }
 
+/// A sitemap the held index names: anything else is not found, without a
+/// query. Kept by the node for [`HELD`], as the index is; one whose first
+/// row has gone since the index named it lists from the next, overlapping
+/// the one after it until the index is made again, which crawlers don't
+/// mind.
 async fn sitemap(
     state: &AppState,
     settings: &WebSettings,
@@ -293,7 +415,30 @@ async fn sitemap(
     section: Section,
     start: Id,
 ) -> anyhow::Result<Answer> {
-    let size = i64::from(settings.sitemap_urls.max(1));
+    let Some(held) = state.try_ext::<Held>() else {
+        return Ok(None);
+    };
+    let index = held_index(state, &held, settings, origin).await?;
+    if !index.starts.contains(&(section, start.get())) {
+        return Ok(None);
+    }
+    let key = (section, start.get(), made(settings, origin));
+    let size = key.2.0;
+    let body = held
+        .sitemap(key, async || {
+            make_sitemap(state, origin, section, start, size).await
+        })
+        .await?;
+    Ok(body.map(|body| (XML, body)))
+}
+
+async fn make_sitemap(
+    state: &AppState,
+    origin: &str,
+    section: Section,
+    start: Id,
+    size: i64,
+) -> anyhow::Result<Option<Bytes>> {
     let rows: Vec<(i64, String, DateTime<Utc>)> = match section {
         Section::Content => {
             let mut query =
@@ -327,9 +472,7 @@ async fn sitemap(
         .map(|row| (row.id, row.kind, row.updated_at))
         .collect(),
     };
-    // Nothing from there on: no sitemap. One whose first row has gone
-    // since the index named it lists from the next, overlapping the one
-    // after it until the index is made again, which crawlers don't mind.
+    // Nothing from there on: no sitemap.
     if rows.is_empty() {
         return Ok(None);
     }
@@ -341,10 +484,10 @@ async fn sitemap(
         };
         (path, Some(updated))
     });
-    Ok(urlset(origin, urls))
+    Ok(Some(urlset(origin, urls)))
 }
 
-fn urlset(origin: &str, urls: impl IntoIterator<Item = (String, Option<DateTime<Utc>>)>) -> Answer {
+fn urlset(origin: &str, urls: impl IntoIterator<Item = (String, Option<DateTime<Utc>>)>) -> Bytes {
     let mut body = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
@@ -360,7 +503,7 @@ fn urlset(origin: &str, urls: impl IntoIterator<Item = (String, Option<DateTime<
         body.push_str("</url>\n");
     }
     body.push_str("</urlset>\n");
-    Some((XML, body))
+    body.into()
 }
 
 fn xml(text: &str) -> String {
@@ -372,6 +515,26 @@ fn xml(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sitemaps_kept_stay_under_their_cap_dropping_the_oldest() {
+        let mut sitemaps = Sitemaps::default();
+        let key = |start| (Section::Content, start, (2, String::new()));
+        for start in 1..=5 {
+            sitemaps.keep(key(start), Bytes::from(vec![b'x'; 40]), 100);
+            assert!(sitemaps.bytes <= 100, "{}", sitemaps.bytes);
+        }
+        assert_eq!(sitemaps.done.len(), 2);
+        assert!(sitemaps.fresh(&key(5)).is_some() && sitemaps.fresh(&key(4)).is_some());
+        assert!(sitemaps.fresh(&key(1)).is_none());
+        // Kept again in its place, not twice.
+        sitemaps.keep(key(5), Bytes::from(vec![b'x'; 10]), 100);
+        assert_eq!(sitemaps.bytes, 50);
+        // One larger than the cap is kept alone.
+        sitemaps.keep(key(6), Bytes::from(vec![b'x'; 300]), 100);
+        assert_eq!(sitemaps.done.len(), 1);
+        assert_eq!(sitemaps.bytes, 300);
+    }
 
     #[test]
     fn sitemap_paths_are_exact() {

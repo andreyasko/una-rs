@@ -1,0 +1,126 @@
+/**
+ * The app's router: the address as a signal, links on this site followed in
+ * the page, and the routes main.tsx names, each a component.
+ *
+ * It stands in for @solidjs/router, which with what it used of Solid was
+ * 10.3 KB compressed of the first load and of a rendered page's takeover
+ * (docs/web-public.md, "Budgets and measurements"): the app reads the path,
+ * navigates, and reads `?next=`, and nothing else of it. What it does as that router did: a click on an
+ * `<a>` of this origin without a modifier, `target`, `download` or
+ * `rel="external"` is followed in the page (`replace` replaces the entry,
+ * `noscroll` keeps the scroll); a new entry scrolls to the top, or to its
+ * `#hash`; back and forward read the address again, and the browser restores
+ * the scroll; a link hovered, focused or touched loads its route's lazy
+ * component. The server's own paths (`/api`, `/docs`, the health checks)
+ * are left to the browser.
+ */
+import { createMemo, createSignal, onCleanup, untrack, type Component } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+
+export type Where = { pathname: string; search: string; hash: string };
+/** A route: `/sign-in` (exactly, or with a trailing `/`), `/studio/*area` (anything under it), or `*path` (anything). */
+export type Route = { path: string; component: Component };
+
+const read = (): Where =>
+    typeof location === 'undefined' ? { pathname: '/', search: '', hash: '' } : { pathname: location.pathname, search: location.search, hash: location.hash };
+const [where, setWhere] = createSignal<Where>(read(), {
+    equals: (a, b) => a.pathname === b.pathname && a.search === b.search && a.hash === b.hash,
+});
+
+/** Where the page is, read reactively. */
+export function useLocation(): Where {
+    return {
+        get pathname() {
+            return where().pathname;
+        },
+        get search() {
+            return where().search;
+        },
+        get hash() {
+            return where().hash;
+        },
+    };
+}
+
+export type NavigateOptions = { replace?: boolean; scroll?: boolean };
+
+/** Goes to `to` in the page: a path on this site, or, for another origin, a page load. */
+export function navigate(to: string, options: NavigateOptions = {}): void {
+    const url = new URL(to, location.href);
+    if (url.origin !== location.origin) {
+        location.assign(url.href);
+        return;
+    }
+    history[options.replace ? 'replaceState' : 'pushState'](null, '', url.pathname + url.search + url.hash);
+    setWhere(read());
+    if (options.scroll ?? true) {
+        const target = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
+        if (target) target.scrollIntoView();
+        else window.scrollTo(0, 0);
+    }
+}
+
+export const useNavigate = (): typeof navigate => navigate;
+
+/** The query's values by name, read reactively: `params.next`. */
+export function useSearchParams(): [Record<string, string | undefined>] {
+    const params = new Proxy({} as Record<string, string | undefined>, {
+        get: (_, key) => (typeof key === 'string' ? (new URLSearchParams(where().search).get(key) ?? undefined) : undefined),
+    });
+    return [params];
+}
+
+function matches(pattern: string, path: string): boolean {
+    if (pattern.startsWith('*')) return true;
+    const star = pattern.indexOf('/*');
+    if (star >= 0) return path.startsWith(pattern.slice(0, star + 1));
+    return path === pattern || path === `${pattern}/`;
+}
+
+const SERVER = /^\/(?:(?:api|docs)(?:\/|$)|(?:healthz|readyz)$)/;
+
+/** The link an event happened on, with where it goes, when the router follows it. */
+function link(e: Event): [HTMLAnchorElement, URL] | undefined {
+    const a = e.composedPath().find((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement);
+    if (!a || !a.href || a.target || a.hasAttribute('download') || (a.getAttribute('rel') ?? '').split(/\s+/).includes('external')) return;
+    const url = new URL(a.href, document.baseURI);
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== location.origin || SERVER.test(url.pathname)) return;
+    return [a, url];
+}
+
+/** Shows the first of `routes` that matches the path, inside `root`. Mount it once. */
+export function Router(props: { routes: Route[]; root: (props: { children: JSX.Element }) => JSX.Element }): JSX.Element {
+    const find = (path: string) => props.routes.find((r) => matches(r.path, path));
+    const click = (e: MouseEvent) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
+        const hit = link(e);
+        if (!hit) return;
+        const [a, url] = hit;
+        e.preventDefault();
+        navigate(url.pathname + url.search + url.hash, { replace: a.hasAttribute('replace'), scroll: !a.hasAttribute('noscroll') });
+    };
+    const intent = (e: Event) => {
+        const hit = link(e);
+        const route = hit && find(hit[1].pathname);
+        (route?.component as { preload?: () => unknown } | undefined)?.preload?.();
+    };
+    const back = () => setWhere(read());
+    document.addEventListener('click', click);
+    window.addEventListener('popstate', back);
+    for (const kind of ['mouseover', 'focusin', 'touchstart'] as const) document.addEventListener(kind, intent, { passive: true });
+    onCleanup(() => {
+        document.removeEventListener('click', click);
+        window.removeEventListener('popstate', back);
+        for (const kind of ['mouseover', 'focusin', 'touchstart'] as const) document.removeEventListener(kind, intent);
+    });
+    const route = createMemo(() => find(where().pathname));
+    const view = createMemo(() => {
+        const Shown = route()?.component;
+        return Shown ? untrack(() => <Shown />) : null;
+    });
+    return props.root({
+        get children() {
+            return view();
+        },
+    });
+}

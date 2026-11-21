@@ -10,7 +10,7 @@
  * hydrated, by the same tree made here.
  */
 import { createMemo, Errored, For, lazy, Loading, Show } from 'solid-js';
-import { useLocation } from '@solidjs/router';
+import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type ResolvedPage, type Schemas } from '../app/api';
 import { takePage } from '../app/embedded';

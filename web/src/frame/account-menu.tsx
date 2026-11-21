@@ -3,7 +3,7 @@
  * radio group, when the account has more than one), Studio for those who may
  * open it, and sign-out. Loaded on intent (`OnIntent`), with UI SDK's menu.
  */
-import { useNavigate } from '@solidjs/router';
+import { useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { Menu, type MenuEntry } from '../ui/menu';
 import type { Me } from '../app/api';

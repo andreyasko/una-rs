@@ -48,7 +48,10 @@ use una_kernel::{AppState, Config, Manifest, Module, Registrar, SettingsGroup};
 use utoipa::ToSchema;
 
 pub use build::Build;
-pub use cdn::{Cdn, CdnConfig, DrainPurges, EVERYTHING_AT, PagesChanged, PruneSent, Purger};
+pub use cdn::{
+    Cdn, CdnConfig, DrainPurges, EVERYTHING_AT, PagesChanged, PruneSent, Purger, announce_build,
+    retire_build,
+};
 pub use embed::{json_script, script_json};
 pub use redirect::profile_url_entity;
 

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH changed AS (\n             UPDATE web_cdn SET build = $1 WHERE build IS DISTINCT FROM $1 RETURNING 1)\n         INSERT INTO web_purge_queue (tag)\n         SELECT $2 FROM changed WHERE $3\n         ON CONFLICT (tag) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1149251df49bba04c1a1345fd6dec465aa1015e70d99f91189151d513f8fae0e"
+}

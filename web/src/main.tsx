@@ -2,7 +2,8 @@
  * The app's entry. It asks, at once and together, for the site's languages,
  * its branding, who is signed in (only when a session cookie is there) and
  * the catalog the browser saw last; then shows the app in the member's
- * language, or the one picked for a guest, and starts the router.
+ * language, or the one picked for a guest, and starts the router
+ * (app/router.tsx).
  *
  * Routes load lazily except the home, which a first visit usually needs.
  * Studio is behind its gate (frame/studio-gate.tsx), which loads Studio's
@@ -12,10 +13,10 @@
  */
 import { lazy } from 'solid-js';
 import { render } from '@solidjs/web';
-import { createRouter, intentPreload } from '@solidjs/router';
 import { get, type ResolvedPage } from './app/api';
 import { holdPage, renderedAt, takeBranding } from './app/embedded';
 import { applyLocale, guestLocale, loadLanguages, prefetchRemembered } from './app/i18n';
+import { Router, type Route } from './app/router';
 import { loadMe } from './app/session';
 import { loadBranding } from './app/site';
 import { Frame } from './frame/frame';
@@ -28,16 +29,13 @@ const SignIn = lazy(() => import('./pages/sign-in').then((m) => ({ default: m.Si
 const StudioGate = lazy(() => import('./frame/studio-gate').then((m) => ({ default: m.StudioGate })));
 const Resolved = lazy(() => import('./pages/resolved').then((m) => ({ default: m.Resolved })));
 
-const Router = createRouter({
-    routes: [
-        { path: '/', component: Home },
-        { path: '/sign-in', component: SignIn },
-        { path: '/studio', component: StudioGate },
-        { path: '/studio/*area', component: StudioGate },
-        { path: '*path', component: Resolved },
-    ],
-    preloadLinks: intentPreload(),
-});
+const routes: Route[] = [
+    { path: '/', component: Home },
+    { path: '/sign-in', component: SignIn },
+    { path: '/studio', component: StudioGate },
+    { path: '/studio/*area', component: StudioGate },
+    { path: '*path', component: Resolved },
+];
 
 async function boot(app: HTMLElement) {
     prefetchRemembered();
@@ -60,7 +58,7 @@ async function boot(app: HTMLElement) {
     await page;
     await own;
     app.textContent = '';
-    render(() => <Router>{(props) => <Frame>{props.children}</Frame>}</Router>, app);
+    render(() => <Router routes={routes} root={(props) => <Frame>{props.children}</Frame>} />, app);
     document.documentElement.dataset.ready = '';
 }
 

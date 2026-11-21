@@ -202,6 +202,19 @@ transaction of the change, on every path that makes one:
   page carries `site`, so one purge of it is all of them; these are an admin's
   changes, and rare.
 
+A deploy of another web build queues `site` too: a page a CDN keeps names
+its build's hashed chunks, which the next build doesn't have, so for up to
+`s-maxage` and `stale-while-revalidate` (11 minutes) it would load scripts
+that answer `404`, and the app would never take over. Each `una serve`
+records its build's tag in `web_cdn.build` when it starts
+(`una_web::announce_build`, migration `20261121000393_web_cdn_build.sql`) and
+queues `site` when the tag is new; a restart of the same build queues
+nothing, and two processes of the new build starting together queue it once.
+A process stopping while another build is the recorded one (the old build in
+a rolling deploy) queues `site` again (`retire_build`), since the CDN may have
+taken old pages from it after the new build's first purge. The first drain
+after each purges every page.
+
 `web.drain_purges` (every 10 seconds) first records whether a CDN is
 configured (`web_cdn`): while none is, the triggers return at once and queue
 nothing. It then takes up to 500 tags at a time off the queue and publishes,
@@ -262,18 +275,27 @@ it holds and is one keyset query (`id >= first ORDER BY id LIMIT n`). The index
 finds where each starts by numbering every row guests may see, which costs a
 pass over the site, so each node keeps the index (and `pages.xml`) in memory
 for an hour (`seo::Held`), and requests that come while it is being made wait
-for that one: one request a node an hour pays for it, CDN or not. Addresses
+for that one: one request a node an hour pays for it, CDN or not. Only the
+sitemaps the held index names are answered: any other number is a `404`
+(`no-store`) without a query, since each sitemap reads up to `sitemap_urls`
+rows and a number is the asker's to choose. Each one named is made once and
+kept by the node as long as the index (at most 64 MB of them, the oldest
+dropped first), made by one request while others for it wait. Nodes make
+their indexes at different times, so for up to an hour a crawler that read
+one node's index may get a `404` from another for a start that moved; it
+asks again later, and the CDN, which keeps both an hour, mostly hides it. Addresses
 added as the site grows don't move earlier sitemaps', but deleting an item
-moves every later start once the index is made again. A sitemap asked for at
-a start that is no longer a row lists from the next one (overlapping the
-sitemap after it until crawlers read the new index); past the last row it is
-a `404`. Items are the
+moves every later start once the index is made again. A sitemap the index
+names whose first row has gone since lists from the next one (overlapping the
+sitemap after it until the index is made again); with nothing from there on
+it is a `404`. Items are the
 kinds with pages here (posts, discussions, feed posts, photos, videos, files)
 that a guest may see by `una_content::push_visible`, the rule every list uses;
 profiles are active, open to the public and, for a group, not secret. All are
 cached an hour by the CDN; with `sitemap` off they are `404`. Queries:
 `sitemaps_page_through_what_guests_may_see` holds the index to 4 when it is
-made and 0 while it is held, and a sitemap to 2.
+made and 0 while it is held, a sitemap to 2 when it is made and 0 while it is
+held, and a number the index doesn't name to 0.
 
 `/robots.txt` is the `web` settings' `robots_txt` (disallowing `/api/`,
 `/studio` and `/sign-in` by default), with `Sitemap: <public url>/sitemap.xml`
@@ -313,13 +335,17 @@ other than these.
 
 ## Budgets and measurements
 
-- First load 49.1 KB of 50 ([web-frame.md](web-frame.md), "Sizes"). The
-  takeover waits for more: the resolved page's chunk (the blocks) and the
-  message format, 54.7 KB in all, which `npm run budget` now counts and holds
-  to its own 55 KB ([review.md](review.md), "Web client track", stage 3). The
-  first figure given here, 49.0, left out what the takeover awaits. The
-  not-found page and the failure words left the takeover's chunks; Solid and
-  its router are 43.0 of it.
+- First load 40.4 KB of 50 ([web-frame.md](web-frame.md), "Sizes"). The
+  takeover waits for more: the resolved page's chunk (the blocks, 4.3) and the
+  message format (1.3), 46.0 KB in all, which `npm run budget` counts and holds
+  to 50 KB as the brief set. Round 1 measured 54.7 and raised the takeover's
+  budget to 55; round 2 brought it under 50 by replacing Solid Router with the
+  app's own router (`web/src/app/router.tsx`): Solid Router with what it used
+  of Solid was 10.3 KB of the `solid` chunk (43.0, now 32.7), and the app's
+  router adds 1.5 to the entry. The app read the path, navigated and read
+  `?next=`, and nothing else of Solid Router. The first figure given here,
+  49.0, left out what the takeover awaits. The not-found page and the failure
+  words load only on failure.
 - Queries: a page asks the API's routes for its data, which costs what those
   routes cost (their budgets are in the guardrails), plus one for the
   branding; rendering asks nothing. `a_feed_page_costs_the_same_queries_for_one_post_or_three`
@@ -411,16 +437,31 @@ Where the brief left room:
   back (A4 made `member` a role nobody is granted, and the check had stopped at
   its first account); the "/me failed at boot" check strips `una-first` from
   the page, which would otherwise spare the app the request it fails.
+- **The build is announced by the processes that serve pages** (round 2),
+  when they start and stop, not by the drain: a worker never reads the build
+  (`una worker` serves no pages), so the drain can't know it. Tests call
+  `announce_build` and `retire_build` themselves, since the test app's
+  background tasks mustn't write while a test counts queries.
+- **Sitemaps are answered only at the index's starts and kept by the node**
+  (round 2), up to 64 MB of them; past that the oldest are made again when
+  asked, which the CDN's hour mostly saves.
+- **The app's own router** in place of Solid Router (round 2), to hold the
+  takeover to 50 KB; the alternatives are under "Open questions".
 
 ## Open questions
 
-- A deploy that changes the web build leaves pages a CDN keeps naming the old
-  build's chunks, which the new one doesn't have, for up to 11 minutes:
-  [operations.md](operations.md) says to purge `site` after a deploy. Doing it
-  from una-rs (a job queued once per build tag, purging `site`, which every
-  page now carries) is a small addition the user may want.
+- ~~A deploy that changes the web build leaves pages a CDN keeps naming the
+  old build's chunks~~: una-rs purges `site` for a new build since round 2
+  ([above](#purging)).
 - Counts and reactions aren't purged ([above](#purging)).
-- The takeover's 55 KB budget (above): under 50 would need a router lighter
-  than Solid Router or a takeover deferred until the page is idle; the user
-  may pick either, or keep 55.
+- **The router, for the user to pick** (round 2). The takeover is held to
+  the brief's 50 KB again by the app's own router in place of Solid Router,
+  which the plan named ([rewrite-plan.md](rewrite-plan.md)): 46.0 KB now.
+  Alternatives: (a) keep the app's router (what this does; it does what the
+  app used of Solid Router, and stage 4 adds to it only what a route needs,
+  such as route parameters); (b) go back to Solid Router and take the
+  takeover's budget to 55 (54.7 measured, 0.3 to spare); (c) Solid Router
+  with the takeover deferred until the page is idle, the server's HTML on
+  screen until then, which keeps the takeover off the budget but leaves the
+  page without the app's frame and sign-in for longer on slow phones.
 - An item's friendly links need the importer to keep `sys_seo_links`.

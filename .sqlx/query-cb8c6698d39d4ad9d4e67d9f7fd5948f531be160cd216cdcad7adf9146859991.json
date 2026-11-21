@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO web_purge_queue (tag)\n         SELECT $2 FROM web_cdn WHERE build IS DISTINCT FROM $1\n         ON CONFLICT (tag) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb8c6698d39d4ad9d4e67d9f7fd5948f531be160cd216cdcad7adf9146859991"
+}

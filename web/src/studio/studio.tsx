@@ -7,7 +7,7 @@
  * (scripts/check-build.mjs). docs/web-studio.md describes each screen.
  */
 import { createMemo, For, lazy, Loading, Match, Show, Switch } from 'solid-js';
-import { useLocation } from '@solidjs/router';
+import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { me } from '../app/session';

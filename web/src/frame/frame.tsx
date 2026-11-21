@@ -9,7 +9,7 @@
  * for it, the toast region with the first toast.
  */
 import { createEffect, createSignal, lazy, Loading, Show } from 'solid-js';
-import { useLocation } from '@solidjs/router';
+import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { onConfirmationRequired } from '../app/api';
 import { t } from '../app/i18n';

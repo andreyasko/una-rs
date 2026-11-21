@@ -86,9 +86,10 @@ export default defineConfig({
         modulePreload: { polyfill: false },
         rolldownOptions: {
             output: {
-                // Solid and its router in one chunk. Left to itself the bundler cuts them into
-                // three or four first-load chunks (what the lazy UI SDK chunks share with the
-                // entry), each compressed on its own: 2.9 KB more on the wire for the same code.
+                // Solid in one chunk. Left to itself the bundler cuts it into three or four
+                // first-load chunks (what the lazy UI SDK chunks share with the entry), each
+                // compressed on its own: more on the wire for the same code. The router is the
+                // app's own (src/app/router.tsx).
                 codeSplitting: { groups: [{ debugName: 'solid', name: (id: string) => (/[\\/]node_modules[\\/](solid-js|@solidjs)[\\/]/.test(id) ? 'solid' : null) }] },
             },
         },

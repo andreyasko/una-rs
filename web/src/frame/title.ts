@@ -6,7 +6,7 @@
  * starts from it; a field the page focused itself keeps focus.
  */
 import { createEffect } from 'solid-js';
-import { useLocation } from '@solidjs/router';
+import { useLocation } from '../app/router';
 import { branding } from '../app/site';
 
 /** The path the last title was set for: null until the first page names itself. */

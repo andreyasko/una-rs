@@ -62,6 +62,8 @@ const MAX_SLOGAN: usize = 300;
 
 impl SettingsGroup for SplashSettings {
     const KEY: &'static str = "splash";
+    /// Designer's, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.appearance");
 
     fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();

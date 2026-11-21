@@ -13,6 +13,7 @@ import { Card, Loading, Notice, PageHeader, Switch, TextLink } from '@/component
 import { moduleLook, type ModuleExtra } from '@/lib/apps';
 import { api, describe } from '@/lib/api';
 import { useConfirmed } from '@/lib/confirm';
+import { STUDIO, can, useSession } from '@/lib/session';
 import { useLoad } from '@/lib/use-load';
 
 type Section = 'settings' | 'permissions' | 'blocks' | ModuleExtra;
@@ -39,11 +40,19 @@ export default function ModuleApp() {
     const name = decodeURIComponent(params.name);
     const confirmed = useConfirmed();
     const look = moduleLook(name);
+    const { me } = useSession();
+    // Member permissions are configuration's, block types structure's, and
+    // switching a module on or off is `studio.apps`: an app opened by
+    // another part of Studio (content, extensions) shows what that part
+    // opens.
+    const configures = can(me, STUDIO.configuration);
+    const structures = can(me, STUDIO.structure);
+    const switches = can(me, STUDIO.apps);
 
     const modules = useLoad(() => api.GET('/api/v1/admin/modules'));
     const groups = useLoad(() => api.GET('/api/v1/admin/settings'));
-    const permissions = useLoad(() => api.GET('/api/v1/admin/permissions'));
-    const blocks = useLoad(() => api.GET('/api/v1/admin/layout/blocks'));
+    const permissions = useLoad(() => (configures ? api.GET('/api/v1/admin/permissions') : Promise.resolve({ data: [] })), [configures]);
+    const blocks = useLoad(() => (structures ? api.GET('/api/v1/admin/layout/blocks') : Promise.resolve({ data: [] })), [structures]);
     const [toggleError, setToggleError] = useState<unknown>(null);
     const [toggling, setToggling] = useState(false);
 
@@ -94,7 +103,7 @@ export default function ModuleApp() {
                     ) : (
                         <label className="flex items-center gap-3 text-sm">
                             <span>{module.enabled ? 'On' : 'Off'}</span>
-                            <Switch label={`${look.title} enabled`} checked={module.enabled} disabled={toggling} onChange={(on) => void toggle(on)} />
+                            <Switch label={`${look.title} enabled`} checked={module.enabled} disabled={toggling || !switches} onChange={(on) => void toggle(on)} />
                         </label>
                     )
                 }

@@ -165,6 +165,8 @@ impl Default for InvitesSettings {
 
 impl SettingsGroup for InvitesSettings {
     const KEY: &'static str = "invites";
+    /// An extensions app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.extensions");
 
     fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();

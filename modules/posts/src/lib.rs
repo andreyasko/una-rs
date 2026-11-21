@@ -255,6 +255,8 @@ impl Default for PostsSettings {
 
 impl SettingsGroup for PostsSettings {
     const KEY: &'static str = "posts";
+    /// A content module's app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.content");
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         if (1..=100).contains(&self.max_attachments) {

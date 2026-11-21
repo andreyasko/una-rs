@@ -5,6 +5,7 @@
 //! can't edit this list, declares its codes with `Registrar::problem_code`.
 
 pub const PROBLEM_CODES: &[&str] = &[
+    "account_not_active",
     "account_suspended",
     // No longer sent (A3): overrides and storage limits for `admin` are
     // taken, and `owner_holds_everything` guards the owners. Kept so a

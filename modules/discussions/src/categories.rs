@@ -277,7 +277,15 @@ async fn admin_tx(
     state: &AppState,
     viewer: &Viewer,
 ) -> Result<(sqlx::Transaction<'static, sqlx::Postgres>, Id)> {
-    let account = una_admin::require_change(state, viewer, permissions::MANAGE_CATEGORIES).await?;
+    // Studio's content part, or the member permission a site may give any
+    // role.
+    let parts = [
+        una_admin::permissions::CONTENT,
+        permissions::MANAGE_CATEGORIES,
+    ];
+    let account = una_admin::require_admin_change_any(state, viewer, &parts)
+        .await?
+        .account;
     let mut tx = state.db().rw().begin().await?;
     sqlx::query!("LOCK TABLE discussion_categories IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
@@ -305,7 +313,7 @@ async fn audit_category(
 }
 
 #[utoipa::path(
-    post, path = "/admin/discussions/categories", tag = "discussions", operation_id = "createDiscussionCategory", extensions(("x-una-permission" = json!(["discussions.manage_categories"]))),
+    post, path = "/admin/discussions/categories", tag = "discussions", operation_id = "createDiscussionCategory", extensions(("x-una-permission" = json!(["studio.content", "discussions.manage_categories"]))),
     request_body = CategoryInput,
     responses((status = 201, body = Category), (status = 409, description = "`slug_taken`.", body = Problem, content_type = "application/problem+json")),
 )]
@@ -343,7 +351,7 @@ async fn create_category(
 /// Changes a category. A new limit or parent applies to its discussions
 /// and its subcategories' discussions at once.
 #[utoipa::path(
-    put, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "updateDiscussionCategory", extensions(("x-una-permission" = json!(["discussions.manage_categories"]))),
+    put, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "updateDiscussionCategory", extensions(("x-una-permission" = json!(["studio.content", "discussions.manage_categories"]))),
     params(("id" = Id, Path)), request_body = CategoryInput,
     responses((status = 200, body = Category), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
@@ -395,7 +403,7 @@ pub struct DeleteQuery {
 }
 
 #[utoipa::path(
-    delete, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "deleteDiscussionCategory", extensions(("x-una-permission" = json!(["discussions.manage_categories"]))),
+    delete, path = "/admin/discussions/categories/{id}", tag = "discussions", operation_id = "deleteDiscussionCategory", extensions(("x-una-permission" = json!(["studio.content", "discussions.manage_categories"]))),
     params(("id" = Id, Path), DeleteQuery),
     responses(
         (status = 204),

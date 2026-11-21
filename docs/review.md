@@ -1114,6 +1114,40 @@ in the Next Studio (the API is there), NEO web's Studio link (it lives in
 `neo/packages/app`), passkeys themselves, owners whose grant runs out
 aren't announced, and UNA's `use mcp` has no part of Studio here.
 
+A3's review (21 November) closes the ways to lose the last owner and the
+apps a part of Studio couldn't use. A site keeps an owner with no end
+date: an owner may go, be given an end or lose their account only while
+another active owner holds the role with none, a first owner can't come
+with an end, and the migration makes the active owner whose admin role
+lasts longest permanent where every owner would end, so the last owner
+can't expire. Giving an owner an end date, or an earlier one, emails every
+owner and the account (`acl.email.owner_ending`, keyed jobs) rather than
+letting the role lapse unheard; an owner can't change their own role at
+all; owner grants take the owners' locks first, so two at once are one
+change; only owners reword `owner`; Studio roles go to active accounts
+only (`409 account_not_active`). The importer counts only active accounts
+as owners it may rely on (UNA moving Master to an account it locked
+doesn't take `owner` from the last active one), gives a role of UNA's name
+that it never wrote only while it holds no more than UNA's
+(`studio_role_not_ours_not_granted`), and audits the owners it gives and
+takes, as account deletion audits an owner leaving. Holders of a member
+role a site had given `admin.manage` keep all of Studio through a Studio
+role of that key. Settings groups name their part of Studio
+(`SettingsGroup::STUDIO`, UNA's category of their app): Designer's and
+the site's default language are appearance, content modules' content,
+timeline's and invitations' extensions, configuration every group, and
+`listSettings` lists what the viewer's parts open, `studio` to owners
+only. The category routes name `studio.content` with their member
+permission, and the guardrail now fails for an admin route that names no
+part of Studio. Studio's frame opens to `admin.assign_roles` too, for the
+accounts app; the Next Studio shows module apps to their part, the
+notification defaults to extensions, and a module app's permissions, blocks
+and switch only to the parts that open them. Decided: the two-factor
+default stays on, for the coordinator to confirm; an import still emails
+nobody, its owner changes are in the report and the audit log. Still not
+done: a Studio roles screen in the Next Studio (API and CLI only), and
+NEO web has no Studio link anywhere to gate.
+
 Finish NEO's move in the same phase: delete the translation back into PHP
 shapes and the silent `{}` fallback, and use the generated client everywhere.
 

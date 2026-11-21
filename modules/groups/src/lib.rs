@@ -303,6 +303,8 @@ impl Default for GroupsSettings {
 
 impl SettingsGroup for GroupsSettings {
     const KEY: &'static str = "groups";
+    /// A content module's app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.content");
 
     fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();

@@ -85,7 +85,10 @@ const OPERATOR_DEFAULT: [&str; 7] = [
 /// apps`); an action with none here (`use mcp`) is counted
 /// (`studio_action_unmapped`). A role's permissions follow UNA while they
 /// are what the importer last wrote (or, for `operator`, the built-in
-/// default): one changed here stays (`studio_role_changed_in_una_rs`).
+/// default): one changed here stays (`studio_role_changed_in_una_rs`). A
+/// role of the name that the importer never wrote is the site's: UNA's
+/// holders are given it only while it holds no more than UNA's role, and
+/// otherwise not (`studio_role_not_ours_not_granted`).
 ///
 /// Operators (`sys_accounts.role & 2`) get the roles of their bits in
 /// `sys_std_roles_members`; one with none gets no Studio role
@@ -97,8 +100,9 @@ const OPERATOR_DEFAULT: [&str; 7] = [
 /// someone took away here isn't given again (`role_removed_in_una_rs`),
 /// and the site's last owner keeps the role (`last_owner_kept`). Like every
 /// import it emails nobody; the report counts the owners it gave and took
-/// (`owner_given`, `owner_taken`). Without the actions tables nothing a
-/// role holds is written (`studio_actions_unknown`).
+/// (`owner_given`, `owner_taken`), and Studio's audit log records each.
+/// Without the actions tables nothing a role holds is written
+/// (`studio_actions_unknown`).
 pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> {
     let name = "studio_role";
     let has_roles = crate::media::table_exists(import, "sys_std_roles_members").await?
@@ -223,10 +227,6 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
                 import.report.counts(name).imported += 1;
                 true
             }
-            Some(_) if !has_actions => {
-                import.report.note(name, "studio_actions_unknown");
-                continue;
-            }
             Some(current) => {
                 let ours = match before {
                     Some(w) => current == w.permissions,
@@ -235,6 +235,18 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
                             && current == OPERATOR_DEFAULT.iter().map(|p| (*p).to_owned()).collect()
                     }
                 };
+                // A role of this name the importer never wrote is the
+                // site's: UNA's holders get it only while it holds no more
+                // than UNA's role, as far as the importer can tell.
+                if before.is_none() && !ours && !(has_actions && current.is_subset(&held)) {
+                    import.report.note(name, "studio_role_not_ours_not_granted");
+                    keys.remove(id);
+                    continue;
+                }
+                if !has_actions {
+                    import.report.note(name, "studio_actions_unknown");
+                    continue;
+                }
                 if !ours {
                     import.report.note(name, "studio_role_changed_in_una_rs");
                     continue;
@@ -377,10 +389,22 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
                         mine.roles.insert(role.clone(), at);
                         if role == OWNER {
                             added_owners.push(*account);
-                            owners.push(una_acl::Holder {
-                                account: *account,
-                                permanent: true,
-                            });
+                            // Only an active account is an owner the site
+                            // can rely on, as `lock_guarded` counts them: a
+                            // locked one UNA made Master doesn't let the
+                            // last active owner go.
+                            let active = sqlx::query_scalar!(
+                                r#"SELECT status = 'active' AS "active!" FROM accounts WHERE id = $1"#,
+                                account.get(),
+                            )
+                            .fetch_one(&mut *tx)
+                            .await?;
+                            if active {
+                                owners.push(una_acl::Holder {
+                                    account: *account,
+                                    permanent: true,
+                                });
+                            }
                         }
                     }
                 }
@@ -414,12 +438,24 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
             }
         }
     }
-    // An import emails nobody: the report counts the owners it changed.
-    for _ in added_owners {
-        import.report.note(grants, "owner_given");
-    }
-    for _ in removed_owners {
-        import.report.note(grants, "owner_taken");
+    // An import emails nobody: the report counts the owners it changed, and
+    // Studio's audit log has each.
+    for (accounts, action, note) in [
+        (&added_owners, "studio_role.grant", "owner_given"),
+        (&removed_owners, "studio_role.revoke", "owner_taken"),
+    ] {
+        for account in accounts {
+            import.report.note(grants, note);
+            una_acl::audit_owner_change_in(
+                &mut tx,
+                import.state.ids(),
+                None,
+                *account,
+                action,
+                serde_json::json!({ "role": OWNER, "by": "import" }),
+            )
+            .await?;
+        }
     }
     for (legacy, (id, roles)) in &now {
         if roles.roles.is_empty() && roles.removed.is_empty() {

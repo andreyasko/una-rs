@@ -30,7 +30,7 @@ export type App = {
 export const SYSTEM_APPS: App[] = [
     { id: 'dashboard', title: 'Dashboard', description: 'The site at a glance: people, content, storage and queues.', href: '/dashboard', icon: 'dashboard', group: 'oversight', needs: ANY_STUDIO },
     { id: 'designer', title: 'Designer', description: 'Logos, icon, default cover, the guests’ splash and the installed app.', href: '/designer', icon: 'designer', group: 'configuration', needs: STUDIO.appearance },
-    { id: 'settings', title: 'Settings', description: 'Site-wide settings of the core modules.', href: '/settings', icon: 'settings', group: 'configuration', needs: STUDIO.configuration },
+    { id: 'settings', title: 'Settings', description: 'Site-wide settings of the core modules.', href: '/settings', icon: 'settings', group: 'configuration', needs: [STUDIO.configuration, STUDIO.extensions] },
     { id: 'languages', title: 'Languages', description: 'The languages the site is offered in, and its wording in each.', href: '/languages', icon: 'module', group: 'configuration', needs: STUDIO.appearance },
     { id: 'modules', title: 'Modules', description: 'Turn optional modules on and off.', href: '/modules', icon: 'modules', group: 'configuration', needs: STUDIO.apps },
     { id: 'permissions', title: 'Permissions', description: 'What each role may do, and quotas.', href: '/permissions', icon: 'permissions', group: 'configuration', needs: STUDIO.configuration },
@@ -47,6 +47,25 @@ export const SYSTEM_APPS: App[] = [
 export type ModuleExtra = 'categories' | 'requests';
 
 type ModuleLook = { title: string; description: string; icon: IconName; extras?: ModuleExtra[] };
+
+/**
+ * The part of Studio each module's app belongs to, as UNA files it and as the
+ * server names it for the module's settings group (`SettingsGroup::STUDIO`)
+ * and categories. Configuration opens every module's app besides.
+ */
+const MODULE_PARTS: Record<string, string> = {
+    posts: STUDIO.content,
+    discussions: STUDIO.content,
+    groups: STUDIO.content,
+    events: STUDIO.content,
+    messages: STUDIO.content,
+    photos: STUDIO.content,
+    videos: STUDIO.content,
+    files: STUDIO.content,
+    albums: STUDIO.content,
+    timeline: STUDIO.extensions,
+    invites: STUDIO.extensions,
+};
 
 /**
  * How Studio shows modules it knows. Any other optional module still gets an
@@ -96,7 +115,9 @@ export function moduleLook(name: string): ModuleLook {
 
 export function moduleApp(name: string): App {
     const look = moduleLook(name);
-    return { id: `module:${name}`, title: look.title, description: look.description, href: `/apps/${name}`, icon: look.icon, group: 'apps', needs: STUDIO.configuration };
+    const part = MODULE_PARTS[name];
+    const needs = part ? [part, STUDIO.configuration] : STUDIO.configuration;
+    return { id: `module:${name}`, title: look.title, description: look.description, href: `/apps/${name}`, icon: look.icon, group: 'apps', needs };
 }
 
 /** Optional modules get their own app; core modules' settings live in Settings. */

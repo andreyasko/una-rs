@@ -73,9 +73,9 @@ One image runs `serve`, `worker` and `migrate`, with ffmpeg for video and a user
 | `una migrate --status` | Lists every migration as applied, pending, failed, changed since it was applied or unknown to this binary, and any invalid index. Changes nothing; exits non-zero unless the database is at this binary's schema. |
 | `una migrate --dry-run` | Prints the migrations a run would apply, in order, and whether each runs in a transaction. Changes nothing. |
 | `una openapi [--out openapi.json]` | Writes the OpenAPI document. No database needed. |
-| `una admin grant-role <email> <role> [--verify-email]` | Gives an account a role, for example the first `admin` |
+| `una admin grant-role <email> <role> [--verify-email]` | Gives an account a member role, for example `moderator` |
 | `una admin revoke-role <email> <role>` | Takes a role away |
-| `una admin grant-studio-role <email> <role>` | Gives an account a Studio role, for example the first `owner`, or a new one when no owner can be reached |
+| `una admin grant-studio-role <email> <role> [--verify-email]` | Gives an account a Studio role, for example the first `owner`, or a new one when no owner can be reached |
 | `una admin revoke-studio-role <email> <role>` | Takes a Studio role away; the site's last owner keeps theirs |
 | `una import --source mysql://… [--files <storage>] [--full] [--json]` | Imports a UNA site's database; safe to run again, and later runs bring over only what changed. `--files` is UNA's `storage/` directory, for the files of photos, videos, files and albums, and the pictures, covers and attachments of profiles, posts, discussions and timeline posts; a run without it leaves those out, and a later run with it brings them. See [parity/](parity/README.md) and [what isn't imported](parity/EXPECTED_DIFFS.md#not-imported). |
 | `una seed [--people N --follows N --posts N --groups N]` | Fills an empty database with synthetic data for load tests ([load/](load/README.md)) |

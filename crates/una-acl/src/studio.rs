@@ -4,21 +4,22 @@
 //! Studio, and no Studio role gives a member permission.
 //!
 //! `owner` holds every Studio permission by declaration, can't be narrowed
-//! and is never scoped. A site that has an owner keeps one: the last owner
-//! (of any kind, or the last without an end date) can't lose the role, be
-//! given an end date or delete its account ([`keep_an_owner`]), and every
-//! owner is emailed when the set of owners changes ([`tell_owners_in`]).
+//! and is never scoped. A site that has an owner keeps one with no end
+//! date: an owner who isn't joined by another permanent one can't lose the
+//! role, be given an end date or delete its account ([`keep_an_owner`]),
+//! and every owner is emailed when the set of owners changes or an owner is
+//! given an end date ([`tell_owners_in`]).
 //! `operator` holds what the site gives it, UNA's seven categories to begin
 //! with; sites add their own roles.
 
+use chrono::{DateTime, Utc};
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use una_core::{Error, Id, IdGenerator, Result};
 use una_kernel::{PermissionSpec, is_studio, notify};
 
-use crate::{Acl, CHANGE_TOPIC, Holder, last_admin, lock_guarded};
+use crate::{Acl, CHANGE_TOPIC, Holder, lock_guarded};
 
 /// Every Studio permission, by declaration, and the other owners.
 pub const OWNER: &str = "owner";
@@ -90,18 +91,21 @@ pub async fn lock_owners(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<Holde
     Ok(lock_guarded(tx).await?.owners)
 }
 
-/// Whether `losing` is the site's last owner: the only one, or the only
-/// one with no end date.
+/// Whether `losing` is the site's last owner: one of `owners` that no
+/// other permanent owner would be left beside. A site keeps an owner with
+/// no end date, as one whose role ends would leave it without any: an
+/// owner may go, or be given an end date, only while another active owner
+/// holds the role with none.
 pub fn last_owner(owners: &[Holder], losing: Id) -> bool {
-    last_admin(owners, losing)
+    owners.iter().any(|o| o.account == losing)
+        && !owners.iter().any(|o| o.account != losing && o.permanent)
 }
 
 /// Refuses (`409 last_owner`) a change that would leave a site without an
-/// owner, when it has one now: `losing` is the account that stops being
-/// one, or gets an end date, or goes (deleted, suspended). The last owner
-/// is the only one, or the only one with no end date while the others'
-/// end. An account that holds no `owner` takes no locks, so ordinary
-/// changes don't wait behind changes of the owners.
+/// owner with no end date: `losing` is the account that stops being one,
+/// or gets an end date, or goes (deleted, suspended), and it is the last
+/// owner ([`last_owner`]). An account that holds no `owner` takes no
+/// locks, so ordinary changes don't wait behind changes of the owners.
 ///
 /// Call it in the change's transaction, before the change: it locks the
 /// admins, the owners and their grants ([`lock_guarded`]), so of two such
@@ -116,17 +120,33 @@ pub async fn keep_an_owner(tx: &mut Transaction<'_, Postgres>, losing: Id) -> Re
     Ok(())
 }
 
-/// Gives an account a Studio role, or changes when it ends; answers whether
-/// the account didn't hold it before. Giving the site's last owner an end
-/// date is refused (`409 last_owner`). Who may give which role is the
-/// caller's to check: `owner` only by an owner.
+/// What giving a Studio role changed ([`grant_studio_role_in`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Granted {
+    /// The account didn't hold it.
+    Added,
+    /// It held it, and the role now ends then: an end where there was none,
+    /// or an earlier one.
+    Ends(DateTime<Utc>),
+    /// It held it, and the role lasts at least as long as before.
+    Kept,
+}
+
+/// Gives an account a Studio role, or changes when it ends (`expires_at`,
+/// which the caller checks is ahead). An end date for
+/// `owner` is refused (`409 last_owner`) unless another active owner holds
+/// the role with none: a site's last permanent owner can't be given one,
+/// nor can a first owner come with one. Changes of `owner` take the owners'
+/// locks first ([`lock_guarded`]), so two at once for one account are one
+/// change of the owners and the second finds it [`Granted::Kept`]. Who may
+/// give which role is the caller's to check: `owner` only by an owner.
 pub async fn grant_studio_role_in(
     tx: &mut Transaction<'_, Postgres>,
     account: Id,
     role: &str,
-    expires_in: Option<Duration>,
+    expires_at: Option<DateTime<Utc>>,
     by: Option<Id>,
-) -> Result<bool> {
+) -> Result<Granted> {
     let found = sqlx::query_scalar!(
         r#"SELECT 1 AS "one!" FROM studio_roles WHERE key = $1"#,
         role
@@ -136,32 +156,39 @@ pub async fn grant_studio_role_in(
     if found.is_none() {
         return Err(Error::not_found("studio role"));
     }
-    if role == OWNER && expires_in.is_some() {
-        keep_an_owner(tx, account).await?;
+    if role == OWNER {
+        let owners = lock_owners(tx).await?;
+        if expires_at.is_some() && !owners.iter().any(|o| o.account != account && o.permanent) {
+            return Err(Error::conflict("last_owner"));
+        }
     }
-    let held = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM account_studio_roles
-                          WHERE account_id = $1 AND role = $2
-                            AND (expires_at IS NULL OR expires_at > now())) AS "held!""#,
+    let before = sqlx::query_scalar!(
+        "SELECT expires_at FROM account_studio_roles
+         WHERE account_id = $1 AND role = $2 AND (expires_at IS NULL OR expires_at > now())",
         account.get(),
         role,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    let after = sqlx::query_scalar!(
+        "INSERT INTO account_studio_roles (account_id, role, expires_at, granted_by)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (account_id, role) DO UPDATE
+             SET expires_at = EXCLUDED.expires_at, granted_by = EXCLUDED.granted_by,
+                 granted_at = now()
+         RETURNING expires_at",
+        account.get(),
+        role,
+        expires_at,
+        by.map(Id::get),
     )
     .fetch_one(&mut **tx)
     .await?;
-    sqlx::query!(
-        "INSERT INTO account_studio_roles (account_id, role, expires_at, granted_by)
-         VALUES ($1, $2, now() + make_interval(secs => $3), $4)
-         ON CONFLICT (account_id, role) DO UPDATE
-             SET expires_at = EXCLUDED.expires_at, granted_by = EXCLUDED.granted_by,
-                 granted_at = now()",
-        account.get(),
-        role,
-        expires_in.map(|d| d.as_secs_f64()),
-        by.map(Id::get),
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(!held)
+    Ok(match (before, after) {
+        (None, _) => Granted::Added,
+        (Some(old), Some(new)) if old.is_none_or(|old| new < old) => Granted::Ends(new),
+        (Some(_), _) => Granted::Kept,
+    })
 }
 
 /// Takes a Studio role away from an account; answers whether it held one
@@ -191,13 +218,16 @@ pub async fn revoke_studio_role_in(
 pub enum OwnerChange {
     Added,
     Removed,
+    /// The account stays an owner until then, and then is one no longer.
+    Ends(DateTime<Utc>),
 }
 
 /// Emails every owner, and the account that changed, that `account` became
-/// an owner or stopped being one, in the change's transaction: each email
-/// is a job keyed once, so a job delivered twice sends it once. Call it
-/// only when the set of owners changed, while `account`'s address is still
-/// its own.
+/// an owner, stopped being one or will stop then, in the change's
+/// transaction: each email is a job keyed once, so a job delivered twice
+/// sends it once. Call it only when the set of owners changed, or an
+/// owner's role was given an end ([`Granted::Ends`]), while `account`'s
+/// address is still its own.
 pub async fn tell_owners_in(
     conn: &mut PgConnection,
     ids: &IdGenerator,
@@ -221,22 +251,57 @@ pub async fn tell_owners_in(
     )
     .fetch_all(&mut *conn)
     .await?;
+    let mut args = BTreeMap::from([("account".to_owned(), changed)]);
     let template = match change {
         OwnerChange::Added => "acl.email.owner_added",
         OwnerChange::Removed => "acl.email.owner_removed",
+        OwnerChange::Ends(at) => {
+            args.insert(
+                "date".to_owned(),
+                at.format("%Y-%m-%d %H:%M UTC").to_string(),
+            );
+            "acl.email.owner_ending"
+        }
     };
     for to in recipients {
         una_mail::SendEmail {
             to: to.email,
             locale: to.locale,
             template: template.into(),
-            args: BTreeMap::from([("account".to_owned(), changed.clone())]),
+            args: args.clone(),
             ..Default::default()
         }
         .queue(conn, ids)
         .await
         .map_err(Error::Internal)?;
     }
+    Ok(())
+}
+
+/// Records a change of the owners made outside the admin API, which
+/// audits its own, in Studio's audit log (`admin_audit`) in the change's
+/// transaction: an owner deleting their account (`by` is the account), or
+/// an import (`by` empty, `details` saying `"by": "import"`). `action` is
+/// the admin API's (`studio_role.grant`, `studio_role.revoke`), `details`
+/// say why.
+pub async fn audit_owner_change_in(
+    conn: &mut PgConnection,
+    ids: &IdGenerator,
+    by: Option<Id>,
+    account: Id,
+    action: &str,
+    details: serde_json::Value,
+) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO admin_audit (id, account_id, action, target, details) VALUES ($1, $2, $3, $4, $5)",
+        ids.next_id()?.get(),
+        by.map(Id::get),
+        action,
+        account.to_string(),
+        details,
+    )
+    .execute(conn)
+    .await?;
     Ok(())
 }
 

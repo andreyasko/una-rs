@@ -2,5 +2,7 @@
   "acl.email.owner_added.subject": "{account} is now an owner of {site}",
   "acl.email.owner_added.body": "Hello,\n\n{account} is now an owner of {site}: they can use every part of Studio, change the Studio roles and give or take the owner role.\n\nIf you didn't expect this, check Studio's audit log.\n",
   "acl.email.owner_removed.subject": "{account} is no longer an owner of {site}",
-  "acl.email.owner_removed.body": "Hello,\n\n{account} is no longer an owner of {site}.\n\nIf you didn't expect this, check Studio's audit log.\n"
+  "acl.email.owner_removed.body": "Hello,\n\n{account} is no longer an owner of {site}.\n\nIf you didn't expect this, check Studio's audit log.\n",
+  "acl.email.owner_ending.subject": "{account}'s owner role on {site} ends on {date}",
+  "acl.email.owner_ending.body": "Hello,\n\n{account} is an owner of {site} until {date}. After that they are no longer an owner.\n\nIf you didn't expect this, check Studio's audit log.\n"
 }

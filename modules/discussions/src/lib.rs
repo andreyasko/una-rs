@@ -281,6 +281,8 @@ impl Default for DiscussionsSettings {
 
 impl SettingsGroup for DiscussionsSettings {
     const KEY: &'static str = "discussions";
+    /// A content module's app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.content");
 
     fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
         if (0..=50).contains(&self.max_pinned) {

@@ -248,6 +248,8 @@ impl Default for EventsSettings {
 
 impl SettingsGroup for EventsSettings {
     const KEY: &'static str = "events";
+    /// A content module's app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.content");
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         if (1..=100).contains(&self.max_attachments) {

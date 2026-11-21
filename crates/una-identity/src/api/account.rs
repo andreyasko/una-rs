@@ -439,6 +439,16 @@ pub(crate) async fn delete_account(
             una_acl::OwnerChange::Removed,
         )
         .await?;
+        // In the log the email points the owners to, as the owner's own.
+        una_acl::audit_owner_change_in(
+            &mut tx,
+            state.ids(),
+            Some(account.id),
+            account.id,
+            "studio_role.revoke",
+            serde_json::json!({ "role": una_acl::OWNER, "reason": "account_deleted" }),
+        )
+        .await?;
     }
     sqlx::query!(
         "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,

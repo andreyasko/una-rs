@@ -60,6 +60,25 @@ async fn site(pool: &PgPool) -> (TestApp, Member) {
     (app, boss)
 }
 
+fn group_keys(groups: &Value) -> Vec<&str> {
+    groups
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["key"].as_str().unwrap())
+        .collect()
+}
+
+/// The emails sent so far about an owner's role ending, after running every
+/// job twice.
+async fn ending_emails(app: &TestApp) -> Vec<una_mail::SentEmail> {
+    app.emails()
+        .await
+        .into_iter()
+        .filter(|e| e.subject.contains("owner role on"))
+        .collect()
+}
+
 /// The emails sent so far about the owners, after running every job twice.
 async fn owner_emails(app: &TestApp) -> Vec<una_mail::SentEmail> {
     app.emails()
@@ -304,10 +323,11 @@ async fn studio_roles_are_managed(pool: PgPool) {
             .status,
         StatusCode::OK
     );
-    assert_eq!(
-        app.get("/api/v1/admin/settings", &ed.auth).await.code(),
-        Some("permission_denied")
-    );
+    // Of the settings, appearance opens `site` (for its default language)
+    // and no group of configuration's alone.
+    let settings = app.get("/api/v1/admin/settings", &ed.auth).await;
+    assert_eq!(settings.status, StatusCode::OK, "{}", settings.body);
+    assert_eq!(group_keys(&settings.body), ["site"]);
 
     let listed = app.get("/api/v1/admin/studio/roles", &boss.auth).await;
     let keys: Vec<&str> = listed
@@ -382,10 +402,12 @@ async fn studio_roles_are_managed(pool: PgPool) {
 }
 
 /// `owner` is given and taken by owners only: a holder of `studio.roles`
-/// who isn't one may give other Studio roles, not it. The site's last
-/// owner can't lose it or be given an end date, and an owner can't take
-/// their own. Every owner, and the account, is emailed once each time the
-/// owners change, also when the email's job runs twice.
+/// who isn't one may give other Studio roles, not it, nor reword it. The
+/// site's last permanent owner can't lose it or be given an end date, an
+/// owner can't change their own, and a deleted account gets no Studio
+/// role. Every owner, and the account, is emailed once each time the
+/// owners change or an owner is given an end, also when the email's job
+/// runs twice.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn owners_are_changed_by_owners(pool: PgPool) {
     let (app, boss) = site(&pool).await;
@@ -411,19 +433,39 @@ async fn owners_are_changed_by_owners(pool: PgPool) {
     assert_eq!(operator.status, StatusCode::NO_CONTENT, "{}", operator.body);
     let not_owner = app.delete(&studio_role(&boss, "owner"), &ada.auth).await;
     assert_eq!(not_owner.code(), Some("owners_only"));
+    // Nor may she reword `owner`, or move it.
+    for change in [json!({ "title": "Helper" }), json!({ "position": 9 })] {
+        let renamed = app
+            .patch("/api/v1/admin/studio/roles/owner", &ada.auth, change)
+            .await;
+        assert_eq!(renamed.code(), Some("owners_only"), "{}", renamed.body);
+    }
 
-    // The last owner keeps it, with no end date; nor can it take its own.
+    // An owner can't change their own role, to take it or to end it.
     let own = app.delete(&studio_role(&boss, "owner"), &boss.auth).await;
     assert_eq!(own.code(), Some("owners_only"));
-    let ending = app
-        .put(
-            &studio_role(&boss, "owner"),
-            &boss.auth,
-            json!({ "expires_at": "2099-01-01T00:00:00Z" }),
-        )
-        .await;
-    assert_eq!(ending.code(), Some("last_owner"));
+    for grant in [json!({ "expires_at": "2099-01-01T00:00:00Z" }), json!({})] {
+        let ending = app
+            .put(&studio_role(&boss, "owner"), &boss.auth, grant)
+            .await;
+        assert_eq!(ending.code(), Some("owners_only"), "{}", ending.body);
+    }
     assert!(owner_emails(&app).await.is_empty());
+
+    // Studio roles go to active accounts only.
+    let gone = app.member("gone").await;
+    sqlx::query("UPDATE accounts SET status = 'deleted' WHERE id = $1")
+        .bind(gone.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    for role in ["owner", "operator"] {
+        let refused = app
+            .put(&studio_role(&gone, role), &boss.auth, json!({}))
+            .await;
+        assert_eq!(refused.code(), Some("account_not_active"), "{role}");
+    }
 
     // Bob becomes one: he and Boss hear of it, once each.
     let given = app
@@ -448,6 +490,33 @@ async fn owners_are_changed_by_owners(pool: PgPool) {
     assert_eq!(again.status, StatusCode::NO_CONTENT);
     assert_eq!(owner_emails(&app).await.len(), 2);
 
+    // Giving Bob an end is a change of the owners: both hear when it ends,
+    // once each.
+    let until = json!({ "expires_at": "2099-01-01T00:00:00Z" });
+    let ending = app
+        .put(&studio_role(&bob, "owner"), &boss.auth, until.clone())
+        .await;
+    assert_eq!(ending.status, StatusCode::NO_CONTENT, "{}", ending.body);
+    let ends = ending_emails(&app).await;
+    let mut told: Vec<&str> = ends.iter().map(|e| e.to.as_str()).collect();
+    told.sort_unstable();
+    assert_eq!(told, ["bob@example.com", "boss@example.com"]);
+    assert!(
+        ends[0].subject.contains("bob@example.com's owner role")
+            && ends[0].subject.contains("2099-01-01"),
+        "{}",
+        ends[0].subject
+    );
+    // The same end again, or none, tells nobody.
+    for grant in [until, json!({})] {
+        let kept = app
+            .put(&studio_role(&bob, "owner"), &boss.auth, grant)
+            .await;
+        assert_eq!(kept.status, StatusCode::NO_CONTENT, "{}", kept.body);
+    }
+    assert_eq!(ending_emails(&app).await.len(), 2);
+    assert_eq!(owner_emails(&app).await.len(), 2);
+
     // Bob takes it from Boss: both hear.
     app.confirm(&bob).await;
     let taken = app.delete(&studio_role(&boss, "owner"), &bob.auth).await;
@@ -463,6 +532,24 @@ async fn owners_are_changed_by_owners(pool: PgPool) {
     // Now Bob is the last one; Boss, no longer an owner, can't take it.
     let refused = app.delete(&studio_role(&bob, "owner"), &boss.auth).await;
     assert_eq!(refused.code(), Some("permission_denied"));
+    // Nor can another owner end it while the role ends for every other.
+    let cy = app.member("cyd").await;
+    app.grant_studio(&cy, "owner").await;
+    sqlx::query("UPDATE account_studio_roles SET expires_at = now() + interval '1 day' WHERE account_id = $1")
+        .bind(cy.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    app.confirm(&cy).await;
+    let last = app
+        .put(
+            &studio_role(&bob, "owner"),
+            &cy.auth,
+            json!({ "expires_at": "2099-01-01T00:00:00Z" }),
+        )
+        .await;
+    assert_eq!(last.code(), Some("last_owner"), "{}", last.body);
 
     // Where the site asks for a passkey, owners change from the command
     // line only: una-rs has no passkeys yet.
@@ -493,11 +580,11 @@ async fn owners_are_changed_by_owners(pool: PgPool) {
     .await
     .unwrap();
     let owner_changes = grants.iter().filter(|(_, d)| d["role"] == "owner").count();
-    assert_eq!(owner_changes, 3, "{grants:?}");
+    assert_eq!(owner_changes, 6, "{grants:?}");
 }
 
 /// The last owner can't delete their account; another owner can, and the
-/// owners left hear of it.
+/// owners left hear of it and find it in the audit log.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_last_owner_keeps_their_account(pool: PgPool) {
     let (app, boss) = site(&pool).await;
@@ -519,16 +606,44 @@ async fn the_last_owner_keeps_their_account(pool: PgPool) {
             .iter()
             .all(|e| e.subject.contains("no longer an owner"))
     );
+    // And it is in the audit log the emails point to, as Bob's own.
+    let audited: Vec<(Option<i64>, String, Value)> = sqlx::query_as(
+        "SELECT account_id, target, details FROM admin_audit WHERE action = 'studio_role.revoke'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited,
+        [(
+            Some(bob.account_id.get()),
+            bob.account_id.to_string(),
+            json!({ "role": "owner", "reason": "account_deleted" })
+        )]
+    );
 }
 
 /// How Studio is guarded is the owners' to change: an operator with the
-/// settings app can't switch two-factor or the owners' passkey.
+/// settings app doesn't see the group, and can't switch two-factor or the
+/// owners' passkey.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn studio_settings_are_the_owners(pool: PgPool) {
     let (app, boss) = site(&pool).await;
     let ada = app.member("ada").await;
     app.grant_studio(&ada, "operator").await;
     app.confirm(&ada).await;
+    let listed = app.get("/api/v1/admin/settings", &ada.auth).await;
+    assert!(
+        !group_keys(&listed.body).contains(&"studio"),
+        "{}",
+        listed.body
+    );
+    let listed = app.get("/api/v1/admin/settings", &boss.auth).await;
+    assert!(
+        group_keys(&listed.body).contains(&"studio"),
+        "{}",
+        listed.body
+    );
     let value = json!({ "require_two_factor": false, "owner_changes_need_passkey": false });
     let refused = app
         .put("/api/v1/admin/settings/studio", &ada.auth, value.clone())
@@ -571,4 +686,159 @@ async fn moderators_keep_studios_frame(pool: PgPool) {
     let member = app.member("bob").await;
     let frame = app.get("/api/v1/admin/studio/launcher", &member.auth).await;
     assert_eq!(frame.code(), Some("permission_denied"));
+}
+
+/// A settings group of the designer's, as una-layout's splash is.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+#[serde(default)]
+struct Look {
+    tagline: String,
+}
+
+impl una_kernel::SettingsGroup for Look {
+    const KEY: &'static str = "look";
+    const STUDIO: Option<&'static str> = Some("studio.appearance");
+}
+
+struct Designer;
+
+impl una_kernel::Module for Designer {
+    fn manifest(&self) -> una_kernel::Manifest {
+        una_kernel::Manifest {
+            name: "look",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut una_kernel::Registrar<'_>) {
+        r.settings::<Look>();
+    }
+}
+
+/// Each part of Studio changes the settings groups of its apps: the
+/// designer's to appearance, which also sets the site's default language
+/// and nothing else of `site`; configuration every group. Another part
+/// neither sees nor changes them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn settings_groups_open_to_their_parts(pool: PgPool) {
+    let app = TestApp::new(
+        &pool,
+        vec![
+            Arc::new(una_admin::AdminModule),
+            Arc::new(Moderation),
+            Arc::new(Designer),
+        ],
+    )
+    .await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            StudioSettings {
+                require_two_factor: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let boss = app.member("boss").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    for (key, parts) in [
+        ("designer", json!(["studio.appearance"])),
+        ("content", json!(["studio.content"])),
+        ("settings", json!(["studio.configuration"])),
+    ] {
+        let made = app
+            .post(
+                "/api/v1/admin/studio/roles",
+                &boss.auth,
+                json!({ "key": key, "title": key, "permissions": parts }),
+            )
+            .await;
+        assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    }
+    let (dee, cat, sam) = (
+        app.member("dee").await,
+        app.member("cat").await,
+        app.member("sam").await,
+    );
+    for (who, role) in [(&dee, "designer"), (&cat, "content"), (&sam, "settings")] {
+        app.grant_studio(who, role).await;
+        app.confirm(who).await;
+    }
+
+    let look = json!({ "tagline": "Hello" });
+    let listed = app.get("/api/v1/admin/settings", &dee.auth).await;
+    assert_eq!(group_keys(&listed.body), ["look", "site"]);
+    let saved = app
+        .put("/api/v1/admin/settings/look", &dee.auth, look.clone())
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let roles = app
+        .put(
+            "/api/v1/admin/settings/roles",
+            &dee.auth,
+            json!({ "expiry_notice_days": 5 }),
+        )
+        .await;
+    assert_eq!(roles.code(), Some("permission_denied"), "{}", roles.body);
+    // The site's default language, as the languages app sets it, and
+    // nothing else of `site`.
+    let locale = app
+        .put(
+            "/api/v1/admin/settings/site",
+            &dee.auth,
+            json!({ "name": "UNA", "default_locale": "ru" }),
+        )
+        .await;
+    assert_eq!(locale.status, StatusCode::OK, "{}", locale.body);
+    let renamed = app
+        .put(
+            "/api/v1/admin/settings/site",
+            &dee.auth,
+            json!({ "name": "Elsewhere", "default_locale": "ru" }),
+        )
+        .await;
+    assert_eq!(
+        renamed.code(),
+        Some("permission_denied"),
+        "{}",
+        renamed.body
+    );
+    let unknown = app
+        .put("/api/v1/admin/settings/nothing", &dee.auth, json!({}))
+        .await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{}", unknown.body);
+
+    // Content's part opens none of these.
+    let listed = app.get("/api/v1/admin/settings", &cat.auth).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    assert!(group_keys(&listed.body).is_empty(), "{}", listed.body);
+    for key in ["look", "site"] {
+        let refused = app
+            .put(
+                &format!("/api/v1/admin/settings/{key}"),
+                &cat.auth,
+                json!({}),
+            )
+            .await;
+        assert_eq!(refused.code(), Some("permission_denied"), "{key}");
+    }
+
+    // Configuration changes every group, the designer's too.
+    let saved = app
+        .put("/api/v1/admin/settings/look", &sam.auth, look)
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let renamed = app
+        .put(
+            "/api/v1/admin/settings/site",
+            &sam.auth,
+            json!({ "name": "Elsewhere" }),
+        )
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
 }

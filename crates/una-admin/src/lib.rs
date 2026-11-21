@@ -57,17 +57,19 @@ pub const PERMISSION_EXTENSION: &str = "x-una-permission";
 /// `use <category>` actions), and its `manage roles` and `manage apps`.
 /// Studio roles hold them; `owner` holds all of them by declaration.
 pub mod permissions {
-    /// Designer, languages and the site's wording.
+    /// Designer (its settings groups among them), languages, the site's
+    /// default language and wording.
     pub const APPEARANCE: &str = "studio.appearance";
     /// Pages, menus and forms (profile fields).
     pub const STRUCTURE: &str = "studio.structure";
-    /// Content modules' apps.
+    /// Content modules' apps: their settings and categories.
     pub const CONTENT: &str = "studio.content";
     /// Accounts and the member roles they hold.
     pub const USERS: &str = "studio.users";
     /// Settings, member roles and their permissions, agents.
     pub const CONFIGURATION: &str = "studio.configuration";
-    /// Notifications' defaults and the audit log.
+    /// Notifications' defaults, the audit log, and the extensions' apps
+    /// (timeline, invitations).
     pub const EXTENSIONS: &str = "studio.extensions";
     /// Integrations with other services.
     pub const INTEGRATIONS: &str = "studio.integrations";
@@ -87,7 +89,10 @@ pub mod permissions {
             STRUCTURE,
             "Use Studio's structure apps: pages, menus and forms.",
         ),
-        (CONTENT, "Use Studio's content apps."),
+        (
+            CONTENT,
+            "Use Studio's content apps: content modules' settings and categories.",
+        ),
         (
             USERS,
             "Use Studio's users apps: accounts and the member roles they hold.",
@@ -98,7 +103,7 @@ pub mod permissions {
         ),
         (
             EXTENSIONS,
-            "Use Studio's extensions apps: notifications and the audit log.",
+            "Use Studio's extensions apps: notifications, the audit log, timeline and invitations.",
         ),
         (INTEGRATIONS, "Use Studio's integrations apps."),
         (ROLES, "Manage Studio roles and give them to accounts."),
@@ -455,18 +460,54 @@ pub async fn audit_cli_in(
 
 pub const NEEDS_ADMIN: &str = "`permission_denied` or `two_factor_required`.";
 
-/// Every settings group, with the JSON Schema of its value.
+/// The parts of Studio that open settings groups: `studio.configuration`
+/// (the settings app) every group, and each other part the groups that
+/// name it ([`una_kernel::SettingsGroup::STUDIO`]): the designer's to
+/// `studio.appearance`, which also sets `site`'s `default_locale` (the
+/// languages app), content modules' to `studio.content`, and the
+/// extensions' to `studio.extensions`.
+const SETTINGS_PARTS: [&str; 4] = [
+    permissions::CONFIGURATION,
+    permissions::APPEARANCE,
+    permissions::CONTENT,
+    permissions::EXTENSIONS,
+];
+
+fn is_owner(viewer: &Viewer) -> bool {
+    viewer.studio_roles.iter().any(|r| r == OWNER)
+}
+
+/// Whether `allowed` (of [`SETTINGS_PARTS`]) reads the group `key`, whose
+/// part is `part`.
+fn reads_group(allowed: &Allowed, key: &str, part: Option<&str>) -> bool {
+    allowed.holds(permissions::CONFIGURATION)
+        || part.is_some_and(|p| allowed.holds(p))
+        || (key == una_kernel::SiteSettings::KEY && allowed.holds(permissions::APPEARANCE))
+}
+
+/// Every settings group the viewer's parts of Studio open
+/// ([`SETTINGS_PARTS`]), with the JSON Schema of its value. `studio`, how
+/// Studio itself is guarded, is listed to owners only.
 #[utoipa::path(
     get, path = "/admin/settings", tag = "admin", operation_id = "listSettings",
-    extensions(("x-una-permission" = json!(["studio.configuration"]))),
+    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions"]))),
     responses((status = 200, body = Vec<SettingsGroupInfo>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
 )]
 async fn list_settings(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<SettingsGroupInfo>>> {
-    require_admin(&state, &viewer, permissions::CONFIGURATION).await?;
-    Ok(Json(state.settings().groups()))
+    let allowed = require_admin_any(&state, &viewer, &SETTINGS_PARTS).await?;
+    let settings = state.settings();
+    let owner = is_owner(&viewer);
+    Ok(Json(
+        settings
+            .groups()
+            .into_iter()
+            .filter(|g| g.key != StudioSettings::KEY || owner)
+            .filter(|g| reads_group(&allowed, g.key, settings.studio_part(g.key).flatten()))
+            .collect(),
+    ))
 }
 
 /// Replaces a settings group. Omitted fields take their defaults; the
@@ -478,15 +519,20 @@ async fn list_settings(
 /// switched on with the setting, and stays on when the default moves
 /// elsewhere. A language that is switched off is refused, English too
 /// (`locale_not_served` under `errors`). It is stored in lower case.
-/// `studio`, how Studio itself is guarded, is changed by owners only
-/// (`403 owners_only`).
+///
+/// `studio.configuration` changes every group; another part of Studio the
+/// groups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also
+/// `site` when nothing but its `default_locale` changes (`403
+/// permission_denied` otherwise). `studio`, how Studio itself is guarded,
+/// is changed by owners only (`403 owners_only`).
 #[utoipa::path(
     put, path = "/admin/settings/{key}", tag = "admin", operation_id = "updateSettings",
-    extensions(("x-una-permission" = json!(["studio.configuration"]))),
+    extensions(("x-una-permission" = json!(["studio.configuration", "studio.appearance", "studio.content", "studio.extensions"]))),
     params(("key" = String, Path)), request_body = Object,
     responses(
         (status = 200, body = SettingsGroupInfo),
         (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "No such settings group.", body = Problem, content_type = "application/problem+json"),
         (status = 422, body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -497,13 +543,26 @@ async fn update_settings(
     Path(key): Path<String>,
     Json(value): Json<Value>,
 ) -> ApiResult<Json<SettingsGroupInfo>> {
-    let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
+    let allowed = require_admin_change_any(&state, &viewer, &SETTINGS_PARTS).await?;
+    let account = allowed.account;
+    let part = state
+        .settings()
+        .studio_part(&key)
+        .ok_or(Error::not_found("settings group"))?;
     // How Studio itself is guarded (two-factor, the owners' passkey) is the
     // owners' to change.
-    if key == StudioSettings::KEY && !viewer.studio_roles.iter().any(|r| r == OWNER) {
+    if key == StudioSettings::KEY && !is_owner(&viewer) {
         return Err(Error::forbidden("owners_only").into());
     }
     let (value, taken) = i18n::check_site_settings(&state, &key, value)?;
+    let own = allowed.holds(permissions::CONFIGURATION) || part.is_some_and(|p| allowed.holds(p));
+    if !own
+        && !(key == una_kernel::SiteSettings::KEY
+            && allowed.holds(permissions::APPEARANCE)
+            && only_the_default_locale(&state, &value)?)
+    {
+        return Err(Error::forbidden("permission_denied").into());
+    }
     // One transaction: a default language is never stored without the
     // row that makes the site serve it.
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
@@ -532,6 +591,26 @@ async fn update_settings(
         .find(|g| g.key == key)
         .ok_or(Error::not_found("settings group"))?;
     Ok(Json(info))
+}
+
+/// Whether `value`, for `site`, changes nothing of what is stored but its
+/// `default_locale`: the languages app's change.
+fn only_the_default_locale(state: &AppState, value: &Value) -> Result<bool> {
+    let key = una_kernel::SiteSettings::KEY;
+    let mut given = state.settings().normalize(key, value.clone())?;
+    let mut stored = state
+        .settings()
+        .groups()
+        .into_iter()
+        .find(|g| g.key == key)
+        .map(|g| g.value)
+        .ok_or(Error::not_found("settings group"))?;
+    for v in [&mut given, &mut stored] {
+        if let Value::Object(fields) = v {
+            fields.remove("default_locale");
+        }
+    }
+    Ok(given == stored)
 }
 
 #[derive(Debug, Serialize, ToSchema)]

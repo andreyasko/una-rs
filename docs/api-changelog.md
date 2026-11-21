@@ -41,7 +41,25 @@ before, and by reading the commits between them.
   owner_holds_everything`). `admin_holds_everything` is no longer sent.
 - Changed: the settings group `admin` (`require_two_factor`) is `studio`,
   with `owner_changes_need_passkey` beside it, and `updateSettings`
-  changes it for owners only (`403 owners_only`).
+  changes it for owners only (`403 owners_only`); `listSettings` lists it
+  to owners only.
+- Changed: `listSettings` and `updateSettings` open to
+  `studio.appearance`, `studio.content` and `studio.extensions` as well as
+  `studio.configuration`: each part lists and changes the groups of its
+  apps (the designer's, content modules', timeline's and invitations'),
+  and `studio.appearance` changes `site` when nothing but its
+  `default_locale` changes (`403 permission_denied` otherwise).
+  `updateSettings` answers `404` for a group that doesn't exist. The
+  posts' and discussions' category routes open to `studio.content` as well
+  as to their member permission. `getLauncher`, `getStudioNotices`,
+  `bookmarkApp` and `unbookmarkApp` open to `admin.assign_roles` too.
+- Changed: `grantStudioRole` refuses an owner changing their own `owner`
+  role (`403 owners_only`), an end date for an owner unless another owner
+  holds the role with none (`409 last_owner`), and a suspended or deleted
+  account (`409 account_not_active`, a new `ProblemCode`). An owner given
+  an end date, or an earlier one, is announced to every owner. Only owners
+  change `owner`'s wording or place through `updateStudioRole` (`403
+  owners_only`).
 
 - Changed: no role skips a permission check. `admin` holds every declared
   permission by default, and each power staff had by role name is a

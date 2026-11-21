@@ -1054,7 +1054,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Gives an account a Studio role, or changes when it ends. `owner` is\ngiven only by an owner; each owner, and the account, is emailed when it\nbecomes one. The site's last owner can't be given an end date.",
+        "summary": "Gives an account a Studio role, or changes when it ends. `owner` is\ngiven only by another owner, to an active account; each owner, and the\naccount, is emailed when it becomes one, and when an owner's role is\ngiven an end date or an earlier one. An owner can be given an end date\nonly while another owner holds the role with none.",
         "operationId": "grantStudioRole",
         "parameters": [
           {
@@ -1100,7 +1100,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`owners_only`: only an owner gives `owner`; `passkey_required`.",
+            "description": "`owners_only`: only another owner gives `owner`, or changes an owner's end; `passkey_required`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1130,7 +1130,7 @@
             }
           },
           "409": {
-            "description": "`last_owner`: no other owner, or no other permanent one, would be left.",
+            "description": "`last_owner`: an end date for an owner when no other owner holds the role with none; `account_not_active`: the account is suspended or deleted.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2492,6 +2492,7 @@
           }
         ],
         "x-una-permission": [
+          "studio.content",
           "discussions.manage_categories"
         ],
         "parameters": [
@@ -2581,6 +2582,7 @@
           }
         ],
         "x-una-permission": [
+          "studio.content",
           "discussions.manage_categories"
         ]
       },
@@ -2654,6 +2656,7 @@
           }
         ],
         "x-una-permission": [
+          "studio.content",
           "discussions.manage_categories"
         ]
       }
@@ -6674,6 +6677,7 @@
           }
         ],
         "x-una-permission": [
+          "studio.content",
           "posts.manage_categories"
         ],
         "parameters": [
@@ -6762,6 +6766,7 @@
           }
         ],
         "x-una-permission": [
+          "studio.content",
           "posts.manage_categories"
         ]
       },
@@ -6827,6 +6832,7 @@
           }
         ],
         "x-una-permission": [
+          "studio.content",
           "posts.manage_categories"
         ]
       }
@@ -7311,7 +7317,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Every settings group, with the JSON Schema of its value.",
+        "summary": "Every settings group the viewer's parts of Studio open\n([`SETTINGS_PARTS`]), with the JSON Schema of its value. `studio`, how\nStudio itself is guarded, is listed to owners only.",
         "operationId": "listSettings",
         "responses": {
           "200": {
@@ -7369,7 +7375,10 @@
           }
         ],
         "x-una-permission": [
-          "studio.configuration"
+          "studio.configuration",
+          "studio.appearance",
+          "studio.content",
+          "studio.extensions"
         ],
         "parameters": [
           {
@@ -7383,7 +7392,8 @@
         "tags": [
           "admin"
         ],
-        "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned. `site`'s `default_locale` is the exception:\nleft out, it stays as it is stored. Given, it is a language the site\nserves by its own row, English, or a built-in language the site\nhasn't taken yet (`GET /admin/i18n/languages` lists it with `enabled:\nfalse` and no row behind it), which this takes: the language is\nswitched on with the setting, and stays on when the default moves\nelsewhere. A language that is switched off is refused, English too\n(`locale_not_served` under `errors`). It is stored in lower case.\n`studio`, how Studio itself is guarded, is changed by owners only\n(`403 owners_only`).",
+        "summary": "Replaces a settings group. Omitted fields take their defaults; the\nstored value is returned. `site`'s `default_locale` is the exception:\nleft out, it stays as it is stored. Given, it is a language the site\nserves by its own row, English, or a built-in language the site\nhasn't taken yet (`GET /admin/i18n/languages` lists it with `enabled:\nfalse` and no row behind it), which this takes: the language is\nswitched on with the setting, and stays on when the default moves\nelsewhere. A language that is switched off is refused, English too\n(`locale_not_served` under `errors`). It is stored in lower case.",
+        "description": "`studio.configuration` changes every group; another part of Studio the\ngroups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also\n`site` when nothing but its `default_locale` changes (`403\npermission_denied` otherwise). `studio`, how Studio itself is guarded,\nis changed by owners only (`403 owners_only`).",
         "operationId": "updateSettings",
         "parameters": [
           {
@@ -7442,6 +7452,21 @@
               }
             }
           },
+          "404": {
+            "description": "No such settings group.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -7473,7 +7498,10 @@
           }
         ],
         "x-una-permission": [
-          "studio.configuration"
+          "studio.configuration",
+          "studio.appearance",
+          "studio.content",
+          "studio.extensions"
         ]
       }
     },
@@ -7526,7 +7554,8 @@
         ],
         "x-una-permission": [
           "studio",
-          "social.moderate"
+          "social.moderate",
+          "admin.assign_roles"
         ]
       },
       "delete": {
@@ -7576,7 +7605,8 @@
         ],
         "x-una-permission": [
           "studio",
-          "social.moderate"
+          "social.moderate",
+          "admin.assign_roles"
         ]
       }
     },
@@ -7732,7 +7762,8 @@
         ],
         "x-una-permission": [
           "studio",
-          "social.moderate"
+          "social.moderate",
+          "admin.assign_roles"
         ],
         "parameters": [
           {
@@ -7859,7 +7890,8 @@
         ],
         "x-una-permission": [
           "studio",
-          "social.moderate"
+          "social.moderate",
+          "admin.assign_roles"
         ],
         "parameters": [
           {
@@ -8196,7 +8228,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Changes a Studio role: its wording, place and what it holds.",
+        "summary": "Changes a Studio role: its wording, place and what it holds. `owner`\nholds every Studio permission, and only owners change its wording or\nplace.",
         "operationId": "updateStudioRole",
         "parameters": [
           {
@@ -8241,7 +8273,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`owner_holds_everything`: `owner`'s permissions can't be changed.",
+            "description": "`owner_holds_everything`: `owner`'s permissions can't be changed; `owners_only`: only an owner changes `owner`'s wording or place; `passkey_required`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -34919,6 +34951,7 @@
         "type": "string",
         "description": "What went wrong, for clients to localize. Field errors carry their own codes.",
         "enum": [
+          "account_not_active",
           "account_suspended",
           "admin_holds_everything",
           "admins_only",

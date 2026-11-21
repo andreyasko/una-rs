@@ -352,12 +352,23 @@ impl Guardrails {
                 )),
                 Some(list) if list.is_empty() => faults.push(format!("{name} names an empty list")),
                 Some(list) => {
-                    for permission in list {
-                        if permission != ANY_STUDIO && !declared.contains(permission) {
+                    for permission in &list {
+                        if *permission != ANY_STUDIO && !declared.contains(permission) {
                             faults.push(format!(
                                 "{name} names `{permission}`, which no module declares"
                             ));
                         }
+                    }
+                    // Every admin route is some part of Studio's, so that
+                    // Studio roles can open it; a member permission may
+                    // open it besides.
+                    if !list
+                        .iter()
+                        .any(|p| *p == ANY_STUDIO || una_kernel::is_studio(p))
+                    {
+                        faults.push(format!(
+                            "{name} names no part of Studio: add the `studio.<part>` its app belongs to"
+                        ));
                     }
                 }
             }
@@ -1984,12 +1995,24 @@ mod tests {
             "/admin/empty": { "delete": named(json!([])) },
             "/admin/undeclared": { "patch": named(json!(["studio.nothing"])) },
             "/admin/text": { "get": named(json!("studio.content")) },
+            "/admin/members": { "get": named(json!(["posts.manage_categories"])) },
             "/public": { "get": named(json!(["studio.content"])), "post": {} },
         }});
         let declared = BTreeSet::from(["studio.content", "posts.manage_categories"]);
         let faults = Guardrails::from_document(doc).permission_faults(&declared);
         let found = |start: &str| faults.iter().filter(|f| f.starts_with(start)).count();
-        assert_eq!(faults.len(), 5, "{faults:#?}");
+        assert_eq!(faults.len(), 6, "{faults:#?}");
+        assert_eq!(
+            found("GET /admin/members (?) names no part of Studio"),
+            1,
+            "{faults:#?}"
+        );
+        // An undeclared Studio permission is still a part of Studio named.
+        assert_eq!(
+            found("PATCH /admin/undeclared (?) names no part"),
+            0,
+            "{faults:#?}"
+        );
         assert_eq!(
             found("POST /admin/unnamed (?) names no permission"),
             1,

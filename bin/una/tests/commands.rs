@@ -306,13 +306,28 @@ async fn studio_role_commands_are_audited_and_keep_the_last_owner(pool: PgPool) 
     assert_eq!(mailed().await.len(), 1);
 
     // A second owner hears of itself and the first one hears of it; then
-    // the first may go, and both hear of that.
+    // the first may go, and both hear of that. `--verify-email` verifies
+    // the account, which holds no Studio role unverified where the site
+    // asks for verified emails.
     let (ok, err) = run(
         &pool,
-        &["admin", "grant-studio-role", "bea@example.test", "owner"],
+        &[
+            "admin",
+            "grant-studio-role",
+            "bea@example.test",
+            "owner",
+            "--verify-email",
+        ],
     )
     .await;
     assert!(ok, "{err}");
+    let verified: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM accounts WHERE email_verified_at IS NOT NULL ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(verified, [2]);
     let (ok, err) = run(
         &pool,
         &["admin", "revoke-studio-role", "ada@example.test", "owner"],

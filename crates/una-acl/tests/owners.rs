@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
+use una_acl::Granted;
 use una_core::{Error, Id};
 
 const STUDIO_ROLES: i64 = 20261121000271;
@@ -64,11 +65,12 @@ async fn grant(
     account: Id,
     role: &str,
     expires: Option<Duration>,
-) -> una_core::Result<bool> {
+) -> una_core::Result<Granted> {
+    let expires = expires.map(|d| chrono::Utc::now() + d);
     let mut tx = pool.begin().await.unwrap();
-    let new = una_acl::grant_studio_role_in(&mut tx, account, role, expires, None).await?;
+    let granted = una_acl::grant_studio_role_in(&mut tx, account, role, expires, None).await?;
     tx.commit().await.unwrap();
-    Ok(new)
+    Ok(granted)
 }
 
 const DAY: Option<Duration> = Some(Duration::from_secs(86_400));
@@ -85,7 +87,10 @@ async fn the_last_owner_keeps_the_role(pool: PgPool) {
     assert!(last_owner(revoke(&pool, ada).await));
     assert!(last_owner(grant(&pool, ada, "owner", DAY).await));
     // Giving it again with no end is no change of the owners.
-    assert!(!grant(&pool, ada, "owner", None).await.unwrap());
+    assert_eq!(
+        grant(&pool, ada, "owner", None).await.unwrap(),
+        Granted::Kept
+    );
 
     // A temporary second owner doesn't count: the permanent one stays.
     owner(&pool, bea, Some("1 day")).await;
@@ -93,13 +98,19 @@ async fn the_last_owner_keeps_the_role(pool: PgPool) {
     assert!(revoke(&pool, bea).await.unwrap());
 
     // With a second permanent owner, either may go, once.
-    assert!(grant(&pool, cy, "owner", None).await.unwrap());
+    assert_eq!(
+        grant(&pool, cy, "owner", None).await.unwrap(),
+        Granted::Added
+    );
     assert!(revoke(&pool, ada).await.unwrap());
     assert!(last_owner(revoke(&pool, cy).await));
     assert_eq!(owners(&pool).await, [3]);
 
     // A suspended owner isn't one the site can rely on.
-    assert!(grant(&pool, ada, "owner", None).await.unwrap());
+    assert_eq!(
+        grant(&pool, ada, "owner", None).await.unwrap(),
+        Granted::Added
+    );
     sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
         .bind(ada.get())
         .execute(&pool)
@@ -108,7 +119,10 @@ async fn the_last_owner_keeps_the_role(pool: PgPool) {
     assert!(last_owner(revoke(&pool, cy).await));
 
     // Other Studio roles aren't held to it, and an unknown one is refused.
-    assert!(grant(&pool, cy, "operator", DAY).await.unwrap());
+    assert_eq!(
+        grant(&pool, cy, "operator", DAY).await.unwrap(),
+        Granted::Added
+    );
     let mut tx = pool.begin().await.unwrap();
     assert!(
         una_acl::revoke_studio_role_in(&mut tx, cy, "operator")
@@ -122,6 +136,63 @@ async fn the_last_owner_keeps_the_role(pool: PgPool) {
             entity: "studio role"
         })
     ));
+}
+
+/// A site keeps an owner with no end date: owners that all have one can't
+/// be taken away or run out one by one, nor can a first owner come with
+/// one; with a permanent owner beside them they can.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn owners_with_end_dates_need_a_permanent_one(pool: PgPool) {
+    let (ada, bea, cy) = (
+        account(&pool, 1).await,
+        account(&pool, 2).await,
+        account(&pool, 3).await,
+    );
+    // No owner yet: the first can't come with an end.
+    assert!(last_owner(grant(&pool, ada, "owner", DAY).await));
+    // Owners that all end (as a migration could leave them): neither goes.
+    owner(&pool, ada, Some("1 day")).await;
+    owner(&pool, bea, Some("2 days")).await;
+    assert!(last_owner(revoke(&pool, ada).await));
+    assert!(last_owner(revoke(&pool, bea).await));
+    assert!(last_owner(grant(&pool, cy, "owner", DAY).await));
+    // With a permanent owner beside them, they may.
+    assert_eq!(
+        grant(&pool, cy, "owner", None).await.unwrap(),
+        Granted::Added
+    );
+    assert!(revoke(&pool, ada).await.unwrap());
+    assert!(revoke(&pool, bea).await.unwrap());
+    assert_eq!(owners(&pool).await, [3]);
+}
+
+/// Giving an owner an end date, or an earlier one, is a change of the
+/// owners ([`Granted::Ends`]); a later end, or the same, isn't.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_end_for_an_owner_is_a_change(pool: PgPool) {
+    let (ada, bea) = (account(&pool, 1).await, account(&pool, 2).await);
+    owner(&pool, ada, None).await;
+    assert_eq!(
+        grant(&pool, bea, "owner", None).await.unwrap(),
+        Granted::Added
+    );
+    let week = Some(Duration::from_secs(7 * 86_400));
+    assert!(matches!(
+        grant(&pool, bea, "owner", week).await.unwrap(),
+        Granted::Ends(_)
+    ));
+    assert!(matches!(
+        grant(&pool, bea, "owner", DAY).await.unwrap(),
+        Granted::Ends(_)
+    ));
+    assert_eq!(
+        grant(&pool, bea, "owner", week).await.unwrap(),
+        Granted::Kept
+    );
+    assert_eq!(
+        grant(&pool, bea, "owner", None).await.unwrap(),
+        Granted::Kept
+    );
 }
 
 /// Two owners taken away at once: the second change waits for the first,
@@ -202,8 +273,9 @@ async fn waits_for_a_lock(pool: &PgPool) {
 
 /// Whoever had Studio before Studio roles keeps it: every account holding
 /// `admin` (for as long as it does) becomes an owner, deleted accounts and
-/// ended roles aside, and the admin API's two-factor switch becomes
-/// Studio's.
+/// ended roles aside, the holders of a member role a site gave
+/// `admin.manage` get a Studio role holding every part, and the admin
+/// API's two-factor switch becomes Studio's.
 #[sqlx::test(migrations = false)]
 async fn admins_become_owners(pool: PgPool) {
     let before = Migrator::with_migrations(
@@ -271,4 +343,57 @@ async fn admins_become_owners(pool: PgPool) {
     .unwrap();
     assert_eq!(operator.len(), 7);
     assert!(!operator.contains(&"studio.roles".to_owned()));
+    // Moderators had all of Studio through `admin.manage`: they keep it, as
+    // a Studio role of theirs holding every part.
+    let moderators: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT account_id, role FROM account_studio_roles WHERE role <> 'owner' ORDER BY account_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(moderators, [(5, "moderator".to_owned())]);
+    let parts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM studio_role_permissions WHERE role = 'moderator'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(parts, 9);
+}
+
+/// Where every admin's role ends, the owners can't all run out: the one
+/// whose role lasts longest is an owner with no end, the others keep
+/// theirs.
+#[sqlx::test(migrations = false)]
+async fn temporary_admins_leave_a_permanent_owner(pool: PgPool) {
+    let before = Migrator::with_migrations(
+        una_db::MIGRATOR
+            .iter()
+            .filter(|m| m.version < STUDIO_ROLES)
+            .cloned()
+            .collect(),
+    );
+    before.run(&pool).await.unwrap();
+    for id in 1..=3 {
+        account(&pool, id).await;
+    }
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = 3")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO account_roles (account_id, role, expires_at) VALUES
+             (1, 'admin', now() + interval '2 days'), (2, 'admin', now() + interval '5 days'),
+             (3, 'admin', now() + interval '9 days')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    una_db::MIGRATOR.run(&pool).await.unwrap();
+    let held: Vec<(i64, bool)> = sqlx::query_as(
+        "SELECT account_id, expires_at IS NULL FROM account_studio_roles WHERE role = 'owner' ORDER BY account_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(held, [(1, false), (2, true), (3, false)]);
 }

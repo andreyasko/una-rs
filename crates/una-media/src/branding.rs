@@ -102,6 +102,8 @@ fn is_hex_color(s: &str) -> bool {
 
 impl SettingsGroup for BrandingSettings {
     const KEY: &'static str = "branding";
+    /// Designer's, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.appearance");
 
     fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();

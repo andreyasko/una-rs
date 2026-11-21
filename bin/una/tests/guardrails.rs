@@ -1435,6 +1435,33 @@ fn admin_routes_name_their_permission() {
     Guardrails::new(&modules::all()).admin_routes_name_permissions(&declared);
 }
 
+/// A settings group names a declared part of Studio, if any
+/// (`SettingsGroup::STUDIO`): `updateSettings` lets that part change it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn settings_groups_name_declared_parts_of_studio(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let declared: BTreeSet<&str> = app
+        .state()
+        .permissions()
+        .iter()
+        .map(|p| p.key)
+        .filter(|p| una_kernel::is_studio(p))
+        .collect();
+    let settings = app.state().settings();
+    let mut named = Vec::new();
+    for group in settings.groups() {
+        if let Some(part) = settings.studio_part(group.key).flatten() {
+            assert!(declared.contains(part), "{} names {part}", group.key);
+            named.push((group.key, part));
+        }
+    }
+    assert!(
+        named.contains(&("splash", "studio.appearance")),
+        "{named:?}"
+    );
+    assert!(named.contains(&("posts", "studio.content")), "{named:?}");
+}
+
 /// Paths for admin routes whose segments the document can't fill: a
 /// branding slot is documented as a string and parsed as one of six.
 const ADMIN_ROUTE_PATHS: &[(&str, &str)] = &[

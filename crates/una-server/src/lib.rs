@@ -183,7 +183,7 @@ enum Command<C: Commands> {
 #[allow(clippy::enum_variant_names)]
 #[derive(Subcommand)]
 enum AdminCommand {
-    /// Give an account a role, for example the first `admin`.
+    /// Give an account a member role, for example `moderator`.
     GrantRole {
         email: String,
         role: String,
@@ -195,7 +195,14 @@ enum AdminCommand {
     RevokeRole { email: String, role: String },
     /// Give an account a Studio role, for example the first `owner`: how a
     /// site that has no owner it can reach gets one back.
-    GrantStudioRole { email: String, role: String },
+    GrantStudioRole {
+        email: String,
+        role: String,
+        /// Also mark the account's email as verified: where the site asks
+        /// for it, an unverified account holds no Studio role.
+        #[arg(long)]
+        verify_email: bool,
+    },
     /// Take a Studio role away from an account. The site's last owner keeps
     /// theirs.
     RevokeStudioRole { email: String, role: String },
@@ -628,10 +635,15 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
             tx.commit().await?;
             println!("revoked {role} from {}", account.email);
         }
-        AdminCommand::GrantStudioRole { email, role } => {
+        AdminCommand::GrantStudioRole {
+            email,
+            role,
+            verify_email,
+        } => {
             let account = account(email).await?;
             let mut tx = db.rw().begin().await?;
-            let new = una_acl::grant_studio_role_in(&mut tx, account.id, &role, None, None).await?;
+            let granted =
+                una_acl::grant_studio_role_in(&mut tx, account.id, &role, None, None).await?;
             let details = serde_json::json!({ "role": role, "expires_at": null });
             una_admin::audit_cli_in(
                 &mut tx,
@@ -641,7 +653,7 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
                 details,
             )
             .await?;
-            if new && role == una_acl::OWNER {
+            if granted == una_acl::Granted::Added && role == una_acl::OWNER {
                 una_acl::tell_owners_in(
                     &mut tx,
                     state.ids(),
@@ -651,6 +663,9 @@ async fn admin(state: &una_kernel::AppState, command: AdminCommand) -> anyhow::R
                 .await?;
             }
             tx.commit().await?;
+            if verify_email {
+                una_identity::mark_email_verified(db, account.id).await?;
+            }
             println!("granted the Studio role {role} to {}", account.email);
         }
         AdminCommand::RevokeStudioRole { email, role } => {

@@ -23,8 +23,9 @@ const MODERATE: &str = "social.moderate";
 const INVITES: &str = "invites.manage";
 
 /// Who opens Studio's frame (the launcher, its bookmarks and notices): any
-/// Studio permission, or `social.moderate` for the moderation app.
-const STUDIO_USERS: [&str; 2] = [ANY_STUDIO, MODERATE];
+/// Studio permission, `social.moderate` for the moderation app, or
+/// `admin.assign_roles` for the accounts app.
+const STUDIO_USERS: [&str; 3] = [ANY_STUDIO, MODERATE, crate::ASSIGN_ROLES];
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -35,7 +36,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(dashboard))
 }
 
-/// Studio's frame is for accounts with a Studio role and for moderators.
+/// Studio's frame is for accounts with a Studio role, for moderators and
+/// for those who give member roles.
 fn studio_user(state: &AppState, viewer: &Viewer) -> una_core::Result<crate::Allowed> {
     crate::holds_any(state, viewer, &STUDIO_USERS)
 }
@@ -63,7 +65,7 @@ pub struct Launcher {
 }
 
 /// The launcher's order, the site's featured apps and the viewer's bookmarks.
-#[utoipa::path(get, path = "/admin/studio/launcher", tag = "admin", operation_id = "getLauncher", extensions(("x-una-permission" = json!(["studio", "social.moderate"]))), responses((status = 200, body = Launcher)))]
+#[utoipa::path(get, path = "/admin/studio/launcher", tag = "admin", operation_id = "getLauncher", extensions(("x-una-permission" = json!(["studio", "social.moderate", "admin.assign_roles"]))), responses((status = 200, body = Launcher)))]
 async fn launcher(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Launcher>> {
     studio_user(&state, &viewer)?;
     let db = state.db().ro();
@@ -170,7 +172,7 @@ async fn unfeature(
 }
 
 /// Pins an app to the viewer's own dock.
-#[utoipa::path(put, path = "/admin/studio/bookmarks/{app}", tag = "admin", operation_id = "bookmarkApp", extensions(("x-una-permission" = json!(["studio", "social.moderate"]))), params(("app" = String, Path)), responses((status = 204)))]
+#[utoipa::path(put, path = "/admin/studio/bookmarks/{app}", tag = "admin", operation_id = "bookmarkApp", extensions(("x-una-permission" = json!(["studio", "social.moderate", "admin.assign_roles"]))), params(("app" = String, Path)), responses((status = 204)))]
 async fn bookmark(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -192,7 +194,7 @@ async fn bookmark(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(delete, path = "/admin/studio/bookmarks/{app}", tag = "admin", operation_id = "unbookmarkApp", extensions(("x-una-permission" = json!(["studio", "social.moderate"]))), params(("app" = String, Path)), responses((status = 204)))]
+#[utoipa::path(delete, path = "/admin/studio/bookmarks/{app}", tag = "admin", operation_id = "unbookmarkApp", extensions(("x-una-permission" = json!(["studio", "social.moderate", "admin.assign_roles"]))), params(("app" = String, Path)), responses((status = 204)))]
 async fn unbookmark(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -221,7 +223,7 @@ pub struct Notices {
 }
 
 /// Counts for the launcher's tiles, each capped so a long queue costs nothing.
-#[utoipa::path(get, path = "/admin/studio/notices", tag = "admin", operation_id = "getStudioNotices", extensions(("x-una-permission" = json!(["studio", "social.moderate"]))), responses((status = 200, body = Notices)))]
+#[utoipa::path(get, path = "/admin/studio/notices", tag = "admin", operation_id = "getStudioNotices", extensions(("x-una-permission" = json!(["studio", "social.moderate", "admin.assign_roles"]))), responses((status = 200, body = Notices)))]
 async fn notices(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Notices>> {
     let allowed = studio_user(&state, &viewer)?;
     let acl = state.ext::<Acl>();

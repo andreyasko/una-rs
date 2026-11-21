@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use una_acl::{Acl, OWNER, OwnerChange, StudioRoleProps};
+use una_acl::{Acl, Granted, OWNER, OwnerChange, StudioRoleProps};
 use una_core::{Error, FieldError, Id};
 use una_identity::Viewer;
 use una_kernel::AppState;
@@ -267,14 +267,16 @@ pub struct StudioRoleChanges {
     pub permissions: Option<BTreeSet<String>>,
 }
 
-/// Changes a Studio role: its wording, place and what it holds.
+/// Changes a Studio role: its wording, place and what it holds. `owner`
+/// holds every Studio permission, and only owners change its wording or
+/// place.
 #[utoipa::path(
     patch, path = "/admin/studio/roles/{key}", tag = "admin", operation_id = "updateStudioRole",
     extensions(("x-una-permission" = json!(["studio.roles"]))),
     params(("key" = String, Path)), request_body = StudioRoleChanges,
     responses(
         (status = 200, body = StudioRoleInfo),
-        (status = 403, description = "`owner_holds_everything`: `owner`'s permissions can't be changed.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`owner_holds_everything`: `owner`'s permissions can't be changed; `owners_only`: only an owner changes `owner`'s wording or place; `passkey_required`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 422, body = Problem, content_type = "application/problem+json"),
     ),
@@ -287,6 +289,11 @@ async fn update_studio_role(
     Json(changes): Json<StudioRoleChanges>,
 ) -> ApiResult<Json<StudioRoleInfo>> {
     let by = require_admin_change(&state, &viewer, permissions::ROLES).await?;
+    // How `owner` is named and placed is the owners' too: someone who may
+    // not give it can't make it read as something else.
+    if key == OWNER {
+        owner_change(&state, &viewer).await?;
+    }
     let current = studio_role(&state, &key).await?;
     let mut errors = Vec::new();
     let title = changes.title.clone().unwrap_or(current.title);
@@ -372,17 +379,19 @@ async fn owner_change(state: &AppState, viewer: &Viewer) -> una_core::Result<()>
 }
 
 /// Gives an account a Studio role, or changes when it ends. `owner` is
-/// given only by an owner; each owner, and the account, is emailed when it
-/// becomes one. The site's last owner can't be given an end date.
+/// given only by another owner, to an active account; each owner, and the
+/// account, is emailed when it becomes one, and when an owner's role is
+/// given an end date or an earlier one. An owner can be given an end date
+/// only while another owner holds the role with none.
 #[utoipa::path(
     put, path = "/admin/accounts/{id}/studio-roles/{role}", tag = "admin", operation_id = "grantStudioRole",
     extensions(("x-una-permission" = json!(["studio.roles"]))),
     params(("id" = Id, Path), ("role" = String, Path)), request_body = RoleGrant,
     responses(
         (status = 204),
-        (status = 403, description = "`owners_only`: only an owner gives `owner`; `passkey_required`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`owners_only`: only another owner gives `owner`, or changes an owner's end; `passkey_required`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such account or Studio role.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`last_owner`: no other owner, or no other permanent one, would be left.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`last_owner`: an end date for an owner when no other owner holds the role with none; `account_not_active`: the account is suspended or deleted.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`invalid_expiry`.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -396,22 +405,31 @@ async fn grant_studio_role(
     let by = require_admin_change(&state, &viewer, permissions::ROLES).await?;
     if role == OWNER {
         owner_change(&state, &viewer).await?;
+        // Another owner's to change: an owner who gave themselves an end
+        // would step down unchecked by any other.
+        if id == by {
+            return Err(Error::forbidden("owners_only").into());
+        }
     }
-    let expires_in = match grant.expires_at {
-        Some(at) => Some(
-            (at - Utc::now())
-                .to_std()
-                .ok()
-                .filter(|d| !d.is_zero())
-                .ok_or_else(|| {
-                    Error::invalid("expires_at", "invalid_expiry", "Pick a time in the future.")
-                })?,
-        ),
-        None => None,
-    };
+    if grant.expires_at.is_some_and(|at| at <= Utc::now()) {
+        return Err(
+            Error::invalid("expires_at", "invalid_expiry", "Pick a time in the future.").into(),
+        );
+    }
     exists(&state, id).await?;
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
-    let new = una_acl::grant_studio_role_in(&mut tx, id, &role, expires_in, Some(by)).await?;
+    let active = sqlx::query_scalar!(
+        r#"SELECT status = 'active' AS "active!" FROM accounts WHERE id = $1"#,
+        id.get()
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if !active {
+        return Err(Error::conflict("account_not_active").into());
+    }
+    let granted =
+        una_acl::grant_studio_role_in(&mut tx, id, &role, grant.expires_at, Some(by)).await?;
     let details = json!({ "role": role, "expires_at": grant.expires_at });
     audit_in(
         &mut tx,
@@ -423,8 +441,15 @@ async fn grant_studio_role(
         details,
     )
     .await?;
-    if new && role == OWNER {
-        una_acl::tell_owners_in(&mut tx, state.ids(), id, OwnerChange::Added).await?;
+    if role == OWNER {
+        let change = match granted {
+            Granted::Added => Some(OwnerChange::Added),
+            Granted::Ends(at) => Some(OwnerChange::Ends(at)),
+            Granted::Kept => None,
+        };
+        if let Some(change) = change {
+            una_acl::tell_owners_in(&mut tx, state.ids(), id, change).await?;
+        }
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)

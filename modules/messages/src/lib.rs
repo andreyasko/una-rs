@@ -196,6 +196,8 @@ impl Default for MessagesSettings {
 
 impl SettingsGroup for MessagesSettings {
     const KEY: &'static str = "messages";
+    /// A content module's app, as UNA's.
+    const STUDIO: Option<&'static str> = Some("studio.content");
 
     fn validate(&self) -> Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();

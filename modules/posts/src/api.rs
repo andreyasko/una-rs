@@ -677,15 +677,14 @@ fn validate_category(input: &CategoryInput) -> Result<()> {
     }
 }
 
-#[utoipa::path(post, path = "/admin/posts/categories", tag = "posts", operation_id = "createPostCategory", extensions(("x-una-permission" = json!(["posts.manage_categories"]))), request_body = CategoryInput, responses((status = 201, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/admin/posts/categories", tag = "posts", operation_id = "createPostCategory", extensions(("x-una-permission" = json!(["studio.content", "posts.manage_categories"]))), request_body = CategoryInput, responses((status = 201, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn create_category(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
     Json(input): Json<CategoryInput>,
 ) -> ApiResult<(StatusCode, Json<Category>)> {
-    let account =
-        una_admin::require_change(&state, &viewer, permissions::MANAGE_CATEGORIES).await?;
+    let account = manages_categories(&state, &viewer).await?;
     validate_category(&input)?;
     let category = sqlx::query_as!(
         Category,
@@ -703,7 +702,7 @@ async fn create_category(
     Ok((StatusCode::CREATED, Json(category)))
 }
 
-#[utoipa::path(put, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "updatePostCategory", extensions(("x-una-permission" = json!(["posts.manage_categories"]))), params(("id" = Id, Path)), request_body = CategoryInput, responses((status = 200, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
+#[utoipa::path(put, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "updatePostCategory", extensions(("x-una-permission" = json!(["studio.content", "posts.manage_categories"]))), params(("id" = Id, Path)), request_body = CategoryInput, responses((status = 200, body = Category), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn update_category(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -711,8 +710,7 @@ async fn update_category(
     Path(id): Path<Id>,
     Json(input): Json<CategoryInput>,
 ) -> ApiResult<Json<Category>> {
-    let account =
-        una_admin::require_change(&state, &viewer, permissions::MANAGE_CATEGORIES).await?;
+    let account = manages_categories(&state, &viewer).await?;
     validate_category(&input)?;
     let category = sqlx::query_as!(
         Category,
@@ -732,15 +730,14 @@ async fn update_category(
 }
 
 /// Deletes a category; its posts become uncategorized.
-#[utoipa::path(delete, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "deletePostCategory", extensions(("x-una-permission" = json!(["posts.manage_categories"]))), params(("id" = Id, Path)), responses((status = 204), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
+#[utoipa::path(delete, path = "/admin/posts/categories/{id}", tag = "posts", operation_id = "deletePostCategory", extensions(("x-una-permission" = json!(["studio.content", "posts.manage_categories"]))), params(("id" = Id, Path)), responses((status = 204), (status = 403, description = "`permission_denied`, `two_factor_required` or `confirmation_required`.", body = Problem, content_type = "application/problem+json")))]
 async fn delete_category(
     State(state): State<AppState>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let account =
-        una_admin::require_change(&state, &viewer, permissions::MANAGE_CATEGORIES).await?;
+    let account = manages_categories(&state, &viewer).await?;
     let deleted = sqlx::query!("DELETE FROM post_categories WHERE id = $1", id.get())
         .execute(state.db().rw())
         .await
@@ -749,6 +746,18 @@ async fn delete_category(
         audit_category(&state, account, ip, "deleted", id).await?;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The viewer's account, if it may change the categories: Studio's content
+/// part, or the member permission a site may give any role.
+async fn manages_categories(state: &AppState, viewer: &Viewer) -> una_core::Result<Id> {
+    let parts = [
+        una_admin::permissions::CONTENT,
+        permissions::MANAGE_CATEGORIES,
+    ];
+    Ok(una_admin::require_admin_change_any(state, viewer, &parts)
+        .await?
+        .account)
 }
 
 /// Records a change to the categories in the audit log.

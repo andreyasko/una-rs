@@ -168,8 +168,15 @@ How A3 built it (21 November):
   `owner`) and `account_studio_roles` (`granted_by`, `granted_at`, an
   optional `expires_at`), in `20261121000271_acl_studio_roles.sql`. Every
   account that held the member role `admin` became an `owner` for as long
-  as its admin role lasted, so nobody lost Studio; `operator` starts with
-  UNA's operator's seven categories. Sessions carry the account's Studio
+  as its admin role lasted, so nobody lost Studio; where every owner would
+  have had an end date, the active one whose admin role lasted longest
+  became an owner with none, so the owners can't all run out. A member
+  role a site had given `admin.manage` (A2 allowed it for every role but
+  narrowing `admin`) became a Studio role of its key holding every part of
+  Studio, held by the accounts granted the member role until their member
+  role ends; an override on a role given by standing (`member`) has nobody
+  to carry it to. `operator` starts with UNA's operator's seven
+  categories. Sessions carry the account's Studio
   roles as they carry its member roles (dropped from the cache by triggers
   on `account_studio_roles`), so a Studio check costs no query.
 - **Whose they are.** Studio roles are the account's: they don't change
@@ -179,21 +186,32 @@ How A3 built it (21 November):
 - **The owner.** `owner` is given and taken through
   `PUT`/`DELETE /admin/accounts/{id}/studio-roles/owner`, which need
   `studio.roles`, a recent `POST /me/confirm` and the viewer being an
-  owner (`403 owners_only`); an owner can't take their own, so it is
-  always another owner's doing. una-rs has no passkeys yet, so the
+  owner (`403 owners_only`); an owner can't take their own, give it an
+  end date or give it again, so a change of an owner is always another
+  owner's doing. Only owners change `owner`'s wording or place
+  (`updateStudioRole`), and Studio roles go to active accounts only (`409
+  account_not_active`). una-rs has no passkeys yet, so the
   passkey is a setting, `studio.owner_changes_need_passkey` (off): while
   it is on, owners change from the command line only
   (`403 passkey_required`), until passkeys exist and the confirmation
   can say it used one. One guard in `una_acl` (`keep_an_owner`, under
   `lock_guarded`, which takes the admins and the owners in one order)
-  keeps the last owner (the only one, or the only one with no end date)
-  through the API, `una admin revoke-studio-role`, account deletion and
-  the importer (`409 last_owner`). Every owner, and the account itself, is
-  emailed when an owner is added or goes (`acl.email.owner_added`,
-  `owner_removed`), from the change's transaction as keyed mail jobs, so a
-  job delivered twice sends once; an owner whose grant runs out is not
-  announced, and an import emails nobody. Every change is audited in its
-  transaction (`studio_role.*`).
+  keeps an owner with no end date through the API, `una admin
+  revoke-studio-role`, account deletion and the importer (`409
+  last_owner`): an owner may lose the role, be given an end date, be
+  suspended or delete their account only while another active owner holds
+  it with none, and a first owner can't come with an end date. So the
+  last owner can't expire: only owners with an end date run out, and one
+  without always stays. Changes of `owner` take the owners' locks first,
+  so two at once for one account are one change. Every owner, and the
+  account itself, is emailed when an owner is added or goes
+  (`acl.email.owner_added`, `owner_removed`) and when an owner is given an
+  end date or an earlier one (`owner_ending`, naming the date; the date
+  passing sends nothing more), from the change's transaction as keyed
+  mail jobs, so a job delivered twice sends once. An import emails nobody.
+  Every change is audited in its transaction (`studio_role.*`): an owner
+  deleting their account as their own (`reason: account_deleted`), an
+  import's with `by: import`.
 - **Two-factor.** una-rs had `admin.require_two_factor` (on by default)
   for the admin API. It is `studio.require_two_factor` now, its stored
   value moved: on, an account without two-factor is refused every Studio
@@ -204,8 +222,10 @@ How A3 built it (21 November):
   not two-factor is on, so Studio can send the account to set it up.
   Studio's frame (launcher, bookmarks, notices) asks for no two-factor,
   as before. The `studio` settings group, how Studio is guarded, is
-  changed by owners only (`403 owners_only`), so an operator with the
-  settings app can't switch two-factor or the passkey off.
+  listed to and changed by owners only (`403 owners_only`), so an operator
+  with the settings app can't switch two-factor or the passkey off. The
+  brief asked for the default off in A3; the review left it on for the
+  reason above, for the coordinator to confirm.
 - **Recovery.** When no owner can be reached, `una admin
   grant-studio-role <EMAIL> owner` makes one, audited as the command
   line's; `revoke-studio-role` takes one away, the last owner excepted.
@@ -255,17 +275,26 @@ One registry, declared by modules as today, in three families:
 
   | Studio permission | UNA | Admin routes |
   |---|---|---|
-  | `studio` (any) | the launcher, the dashboard | `getDashboard`, `listModules`; with `social.moderate`: `getLauncher`, `getStudioNotices`, `bookmarkApp`, `unbookmarkApp` |
-  | `studio.appearance` | `use appearance`: designer, polyglot | `/admin/i18n/*` (13), `setBrandingImage`, `clearBrandingImage` |
+  | `studio` (any) | the launcher, the dashboard | `getDashboard`, `listModules`; with `social.moderate` and `admin.assign_roles`: `getLauncher`, `getStudioNotices`, `bookmarkApp`, `unbookmarkApp` |
+  | `studio.appearance` | `use appearance`: designer, polyglot | `/admin/i18n/*` (13), `setBrandingImage`, `clearBrandingImage`; the designer's settings groups (`splash`, `branding`, `forms`) and `site`'s `default_locale` through `listSettings` and `updateSettings` |
   | `studio.structure` | `use structure`: pages, menus, forms | `/admin/fields/*` (15), `/admin/layout/*` (10, `previewPage` too) |
-  | `studio.content` | `use content`: content modules | none yet (a content module's own Studio routes) |
+  | `studio.content` | `use content`: content modules | the content modules' settings groups (`posts`, `discussions`, `groups`, `events`, `messages`, `photos`, `videos`, `files`, `albums`) through `listSettings` and `updateSettings`; with `posts.manage_categories` or `discussions.manage_categories`: the modules' category routes |
   | `studio.users` | `use users`: accounts | with `admin.assign_roles`: `listAccounts`, `grantRole`, `revokeRole` (the staff roles need `studio.users`); with `studio.configuration` and `admin.assign_roles`: `listRoles` |
-  | `studio.configuration` | `use configuration`: settings, permissions and roles builders, agents | `listSettings`, `updateSettings`, `listPermissions`, `setGrant`, `resetGrant`, `createRole`, `updateRole`, `deleteRole`, `/admin/agents/*` (12) |
-  | `studio.extensions` | `use extensions`: audit, notifications | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults` |
+  | `studio.configuration` | `use configuration`: settings, permissions and roles builders, agents | `listSettings`, `updateSettings` (every group), `listPermissions`, `setGrant`, `resetGrant`, `createRole`, `updateRole`, `deleteRole`, `/admin/agents/*` (12) |
+  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline` and `invites` settings groups through `listSettings` and `updateSettings` |
   | `studio.integrations` | `use integrations` | none yet |
   | `studio.roles` | `manage roles` | `/admin/studio/roles*`, `listStudioPermissions`, `grantStudioRole`, `revokeStudioRole` |
   | `studio.apps` | `manage apps`: launcher, enable and uninstall | `setModule`, `setLauncherOrder`, `featureApp`, `unfeatureApp` |
-  | member: `posts.manage_categories`, `discussions.manage_categories` | | the modules' category routes, as before |
+
+  A settings group names its part of Studio as `SettingsGroup::STUDIO`
+  (UNA's category of its Studio app: Designer and Polyglot are
+  appearance, content modules content, timeline and invitations
+  extensions); `studio.configuration`, the settings app, opens every
+  group, and `listSettings` lists only the groups the viewer's parts open.
+  Every admin route names a part of Studio: a member permission may open
+  it besides (the categories, `admin.assign_roles`), never alone
+  (`the_permission_guardrail_sees_each_fault` shows the checker failing
+  one).
 
   The dashboard's live topic needs any Studio permission, the agents'
   runs queue `studio.configuration`. UNA's `use mcp` has no part here
@@ -393,8 +422,14 @@ removes what UNA no longer gives except the site's last owner
 (`last_owner_kept`), and a role's permissions follow UNA's actions only
 while they are what the importer last wrote (or, for `operator`, its
 built-in default); a role changed here stays (`studio_role_changed_in_una_rs`).
+A role of UNA's role's name that the importer never wrote is the site's:
+UNA's holders get it only while it holds no more than UNA's role
+(`studio_role_not_ours_not_granted` otherwise). Only an active account
+counts as an owner the import may rely on, so UNA moving Master to an
+account it locked doesn't take `owner` from the site's last active one.
 Without UNA's actions tables nothing a role holds is written. An import
-emails nobody; its report counts the owners it gave and took.
+emails nobody; its report counts the owners it gave and took, and the
+audit log records each (`by: import`).
 
 ## Order of work
 

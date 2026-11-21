@@ -16,13 +16,13 @@ UNA_RS_URL=http://127.0.0.1:8080 yarn workspace studio dev
 
 Studio listens on port 3020. una-rs must trust its origin for unsafe requests: add it to `http.cors_origins` (for example `UNA_HTTP__CORS_ORIGINS='["http://localhost:3020"]'`).
 
-The first administrator comes from the CLI. Register an account, then:
+The first owner comes from the CLI. Register an account, then:
 
 ```bash
-una admin grant-role you@example.com admin --verify-email
+una admin grant-studio-role you@example.com owner --verify-email
 ```
 
-Sign in to Studio and turn on two-factor authentication under Security: una-rs refuses admin changes without it (the `admin` settings group's `require_two_factor`).
+Studio opens to accounts with a Studio role (`owner`, `operator` or one the site makes), each app to the parts of Studio its role holds; the member role `admin` opens none of it. Sign in to Studio and turn on two-factor authentication under Security: una-rs refuses Studio without it (the `studio` settings group's `require_two_factor`, which only owners change).
 
 ## How it works
 

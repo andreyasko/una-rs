@@ -72,6 +72,50 @@ FROM account_roles r JOIN accounts a ON a.id = r.account_id
 WHERE r.role = 'admin' AND a.status <> 'deleted'
   AND (r.expires_at IS NULL OR r.expires_at > now());
 
+-- A site keeps an owner with no end date (`last_owner`): where every owner
+-- would have one, the one whose admin role lasts longest keeps the role
+-- with none, so the owners can't all run out.
+UPDATE account_studio_roles SET expires_at = NULL
+WHERE role = 'owner'
+  AND account_id = (SELECT s.account_id FROM account_studio_roles s JOIN accounts a ON a.id = s.account_id
+                    WHERE s.role = 'owner' AND a.status = 'active'
+                    ORDER BY s.expires_at DESC NULLS FIRST, s.account_id LIMIT 1)
+  AND NOT EXISTS (SELECT 1 FROM account_studio_roles s JOIN accounts a ON a.id = s.account_id
+                  WHERE s.role = 'owner' AND s.expires_at IS NULL AND a.status = 'active');
+
+-- A site that gave `admin.manage` to another member role gave its holders
+-- all of Studio. Each such role becomes a Studio role of its key (`_studio`
+-- after the key of one named like a built-in Studio role), holding every
+-- part of Studio, which the owners alone add to, and the accounts granted
+-- the member role hold it until their member role ends. A role given by
+-- standing (`member`, `unconfirmed`), which no account is granted, has
+-- nobody to carry it to.
+CREATE TEMPORARY TABLE studio_from_manage ON COMMIT DROP AS
+SELECT p.role AS member_role,
+       CASE WHEN p.role IN ('owner', 'operator') THEN p.role || '_studio' ELSE p.role END AS studio_role,
+       coalesce(nullif(r.title, ''), p.role) AS title
+FROM role_permissions p JOIN roles r ON r.key = p.role
+WHERE p.permission = 'admin.manage' AND p.allowed AND p.role <> 'admin';
+
+INSERT INTO studio_roles (key, title, description, position)
+SELECT studio_role, title,
+       'Every part of Studio, as the member role ' || member_role || ' had it with admin.manage.', 10
+FROM studio_from_manage;
+
+INSERT INTO studio_role_permissions (role, permission)
+SELECT m.studio_role, p.permission
+FROM studio_from_manage m
+CROSS JOIN (VALUES ('studio.appearance'), ('studio.structure'), ('studio.content'), ('studio.users'),
+                   ('studio.configuration'), ('studio.extensions'), ('studio.integrations'),
+                   ('studio.roles'), ('studio.apps')) AS p (permission);
+
+INSERT INTO account_studio_roles (account_id, role, granted_at, expires_at)
+SELECT r.account_id, m.studio_role, r.granted_at, r.expires_at
+FROM studio_from_manage m
+JOIN account_roles r ON r.role = m.member_role
+JOIN accounts a ON a.id = r.account_id
+WHERE a.status <> 'deleted' AND (r.expires_at IS NULL OR r.expires_at > now());
+
 -- `admin.manage` is retired into the Studio permissions, which member roles
 -- can't hold.
 DELETE FROM role_permissions WHERE permission = 'admin.manage' OR permission LIKE 'studio.%';

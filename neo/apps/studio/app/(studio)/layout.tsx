@@ -6,7 +6,7 @@ import { TopBar } from '@/components/top-bar';
 import { Button, Loading } from '@/components/ui';
 import { LauncherProvider } from '@/lib/launcher';
 import { appForPath } from '@/lib/apps';
-import { ANY_STUDIO, MODERATE, can, useSession } from '@/lib/session';
+import { ANY_STUDIO, ASSIGN_ROLES, MODERATE, can, useSession } from '@/lib/session';
 
 export default function StudioLayout({ children }: { children: React.ReactNode }) {
     const { me, signOut } = useSession();
@@ -25,9 +25,10 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
         );
     }
 
-    // Studio opens to accounts with a Studio role, and to moderators for
-    // their queue.
-    if (!can(me, [ANY_STUDIO, MODERATE])) {
+    // Studio opens to accounts with a Studio role, to moderators for their
+    // queue, and to those who give member roles for the accounts app (the
+    // frame's routes name the same).
+    if (!can(me, [ANY_STUDIO, MODERATE, ASSIGN_ROLES])) {
         return (
             <main className="mx-auto max-w-md space-y-4 p-8">
                 <h1 className="text-lg font-semibold">No access</h1>

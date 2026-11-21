@@ -16,8 +16,9 @@
   "problem.language_is_default": "This is the site's default language. Choose another default first.",
   "problem.language_limit": "The site has as many languages as it can hold. Delete one first.",
   "problem.last_owner": "The site needs an owner. Make someone else an owner first.",
-  "problem.owners_only": "Only another owner can give or take the owner role.",
+  "problem.owners_only": "Only owners can do this, and an owner's own role is changed by another owner.",
   "problem.owner_holds_everything": "The owner holds every part of Studio, and that can't be narrowed.",
   "problem.studio_permission": "Parts of Studio are given by Studio roles, not by member roles.",
-  "problem.passkey_required": "This site changes its owners only with a passkey. Use the command line."
+  "problem.passkey_required": "This site changes its owners only with a passkey. Use the command line.",
+  "problem.account_not_active": "Studio roles are given to active accounts only."
 }

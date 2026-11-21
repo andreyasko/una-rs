@@ -21,6 +21,8 @@ const Router = createRouter({
         { path: '/login', component: Login },
         { path: '/studio', component: lazy(() => studio().then((m) => ({ default: m.StudioIndex }))) },
         { path: '/studio/settings/:key', component: lazy(() => studio().then((m) => ({ default: m.StudioSettings }))) },
+        // UI SDK adds 66 KB gzipped: it loads with the route that uses it (docs/web-ui-sdk.md).
+        { path: '/ui', component: lazy(() => import('./ui-demo').then((m) => ({ default: m.UiCheck }))) },
         { path: '*path', component: Resolved },
     ],
     preloadLinks: intentPreload(),

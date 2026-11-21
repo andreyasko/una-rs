@@ -1,0 +1,122 @@
+[
+  {
+    "variant": "Before UI SDK (no /ui route)",
+    "firstLoadJs": 38922,
+    "firstLoadFiles": [
+      "assets/index-Du9qRkLz.js"
+    ],
+    "uiChunkJs": null,
+    "uiChunkCss": null,
+    "sheetChunk": null,
+    "announceChunk": null,
+    "studioChunk": 1637
+  },
+  {
+    "variant": "Combobox, dialog and radio (the committed page), eager",
+    "firstLoadJs": 105674,
+    "firstLoadFiles": [
+      "assets/index-By1gz76B.js"
+    ],
+    "uiChunkJs": null,
+    "uiChunkCss": null,
+    "sheetChunk": 13367,
+    "announceChunk": null,
+    "studioChunk": 1639
+  },
+  {
+    "variant": "Combobox alone, eager",
+    "firstLoadJs": 93281,
+    "firstLoadFiles": [
+      "assets/index-BXuov7rh.js"
+    ],
+    "uiChunkJs": null,
+    "uiChunkCss": null,
+    "sheetChunk": 13767,
+    "announceChunk": null,
+    "studioChunk": 1640
+  },
+  {
+    "variant": "Dialog alone, eager",
+    "firstLoadJs": 74325,
+    "firstLoadFiles": [
+      "assets/index-YXnMdRx7.js"
+    ],
+    "uiChunkJs": null,
+    "uiChunkCss": null,
+    "sheetChunk": 13394,
+    "announceChunk": 476,
+    "studioChunk": 1642
+  },
+  {
+    "variant": "Radio alone, eager",
+    "firstLoadJs": 60710,
+    "firstLoadFiles": [
+      "assets/index-DS6pK8lL.js"
+    ],
+    "uiChunkJs": null,
+    "uiChunkCss": null,
+    "sheetChunk": null,
+    "announceChunk": null,
+    "studioChunk": 1637
+  },
+  {
+    "variant": "Dialog and radio, eager",
+    "firstLoadJs": 80422,
+    "firstLoadFiles": [
+      "assets/index-Ba6VV08h.js"
+    ],
+    "uiChunkJs": null,
+    "uiChunkCss": null,
+    "sheetChunk": 13394,
+    "announceChunk": 476,
+    "studioChunk": 1641
+  },
+  {
+    "variant": "Combobox, dialog and radio on a lazy route (as committed)",
+    "firstLoadJs": 45117,
+    "firstLoadFiles": [
+      "assets/index-ei8Lx03g.js"
+    ],
+    "uiChunkJs": 61293,
+    "uiChunkCss": 937,
+    "sheetChunk": 13328,
+    "announceChunk": 90,
+    "studioChunk": 1641
+  },
+  {
+    "variant": "Combobox alone, lazy",
+    "firstLoadJs": 45120,
+    "firstLoadFiles": [
+      "assets/index-CHf4rYjp.js"
+    ],
+    "uiChunkJs": 49022,
+    "uiChunkCss": 937,
+    "sheetChunk": 13712,
+    "announceChunk": 90,
+    "studioChunk": 1642
+  },
+  {
+    "variant": "Dialog alone, lazy",
+    "firstLoadJs": 45114,
+    "firstLoadFiles": [
+      "assets/index-BtM55loH.js"
+    ],
+    "uiChunkJs": 30081,
+    "uiChunkCss": 937,
+    "sheetChunk": 13335,
+    "announceChunk": 476,
+    "studioChunk": 1631
+  },
+  {
+    "variant": "Radio alone, lazy",
+    "firstLoadJs": 44731,
+    "firstLoadFiles": [
+      "assets/index-D1pQhs1k.js"
+    ],
+    "uiChunkJs": 16958,
+    "uiChunkCss": 937,
+    "sheetChunk": null,
+    "announceChunk": null,
+    "studioChunk": 1626
+  }
+]

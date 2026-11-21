@@ -23,5 +23,7 @@ function serviceWorker(): Plugin {
 export default defineConfig({
     plugins: [solid(), serviceWorker()],
     build: { target: 'es2022', manifest: true, modulePreload: { polyfill: false } },
+    // UI SDK: one copy of its core for @ui-sdk/solid and the app (its installation notes).
+    optimizeDeps: { exclude: ['@ui-sdk/core'] },
     server: { proxy: { '/api': 'http://127.0.0.1:8130' } },
 });

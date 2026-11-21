@@ -1,0 +1,46 @@
+/* The wrappers' look. UI SDK ships no styles: parts are styled by class and by its data-* state. */
+.ui-field { display: grid; gap: 4px; margin: 0 0 12px; }
+.ui-label { font-weight: 600; font-size: 14px; }
+.ui-row { display: flex; gap: 4px; align-items: center; }
+.ui-input { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+.ui-icon-button { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.ui-button { border-radius: 8px; padding: 6px 14px; }
+.ui-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.ui-popup {
+    width: var(--anchor-width); max-height: min(320px, var(--available-height)); overflow: auto;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 4px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / .12);
+    transition: opacity .15s, translate .2s cubic-bezier(.22, 1, .36, 1);
+}
+.ui-popup:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 -6px; }
+.ui-status { font-size: 12px; color: var(--muted); padding: 4px 8px; }
+.ui-empty { padding: 4px 8px; color: var(--muted); }
+.ui-empty:empty { display: none; }
+.ui-option { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: default; }
+.ui-option small { color: var(--muted); }
+.ui-option[data-highlighted] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.ui-option[data-selected] { font-weight: 600; }
+
+.ui-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / .35); transition: opacity .2s; }
+.ui-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
+.ui-dialog {
+    position: fixed; inset: 0; margin: auto; height: fit-content; width: min(440px, calc(100vw - 32px));
+    background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 14px; padding: 20px;
+    transition: opacity .2s, translate .25s cubic-bezier(.22, 1, .36, 1), scale .25s cubic-bezier(.22, 1, .36, 1);
+}
+.ui-dialog:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 16px; scale: .96; }
+.ui-dialog-title { margin: 0 0 4px; font-size: 18px; }
+.ui-dialog-description { margin: 0 0 16px; color: var(--muted); }
+.ui-dialog-x { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; }
+.ui-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+.ui-choice { display: flex; gap: 16px; }
+.ui-choice-option { display: inline-flex; gap: 6px; align-items: center; }
+.ui-radio { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--muted); padding: 0; display: inline-grid; place-items: center; }
+.ui-radio-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+    .ui-popup, .ui-backdrop, .ui-dialog { transition: none; }
+}

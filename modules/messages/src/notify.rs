@@ -32,8 +32,13 @@
 //!   the one before it again. The text is never kept in the notification
 //!   nor in a job.
 //!
-//! There are no mentions in una-rs's messages, so UNA's `got_mention_ntfs`,
-//! which went past mute and the per-talk cap, has nothing to port.
+//! Mentions (`messages.mention`, UNA's `got_mention_ntfs`) are standing
+//! notifications of their own, one per recipient and conversation while a
+//! message after their read marker mentions them, worded from the newest
+//! such message, never the same one twice, ended by reading past it. They
+//! go past mute, as a mention is what a member of a busy talk mutes the
+//! rest for, and a mentioned member isn't sent `messages.message` for that
+//! message too ([`MessageSent`]'s recipients leave them out).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -48,10 +53,11 @@ use una_notify::outgoing::{Describer, Digest, Said, Timing, Waiting, Wording, ex
 use utoipa::ToSchema;
 
 use crate::MessagesSettings;
-use crate::events::MessageSent;
+use crate::events::{MessageMentioned, MessageSent};
 use crate::view::ConversationKind;
 
 pub(crate) const KIND: &str = "messages.message";
+pub(crate) const MENTION: &str = "messages.mention";
 
 /// Characters of a message an email or push quotes: UNA's
 /// `PARAM_PUSH_NOTIFICATIONS_DEFAULT_SYMBOLS_NUM`.
@@ -76,6 +82,68 @@ pub(crate) fn group_key(conversation: Id) -> String {
     format!("{KIND}:{conversation}")
 }
 
+/// The `data` of a `messages.mention` notification: the message that
+/// mentioned the recipient last. Its text is read when the email or push
+/// is made.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct MentionNote {
+    pub conversation_id: Id,
+    pub message_id: Id,
+}
+
+/// The mention notification a recipient has for `conversation` while a
+/// message they haven't read mentions them.
+pub(crate) fn mention_key(conversation: Id) -> String {
+    format!("{MENTION}:{conversation}")
+}
+
+/// Notifies the members a message mentions anew who still get it now:
+/// still members, the message still there and mentioning them, not read
+/// past, and nobody blocking either way. Mute doesn't stop a mention.
+pub(crate) async fn mentioned(
+    state: &AppState,
+    e: Envelope<MessageMentioned>,
+) -> anyhow::Result<()> {
+    let MessageMentioned {
+        message_id,
+        conversation_id,
+        author_id,
+        mentioned,
+    } = e.event;
+    if mentioned.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<i64> = mentioned.iter().map(|id| id.get()).collect();
+    let still = sqlx::query_scalar!(
+        r#"SELECT m.profile_id AS "id: Id" FROM conversation_members m
+           JOIN messages x ON x.id = $3 AND x.conversation_id = m.conversation_id AND x.deleted_at IS NULL
+           JOIN message_mentions mm ON mm.message_id = x.id AND mm.profile_id = m.profile_id
+           WHERE m.conversation_id = $1 AND m.profile_id = ANY($2) AND m.profile_id <> $4
+             AND m.left_at IS NULL AND coalesce(m.last_read_message_id, 0) < $3
+             AND coalesce(messages_context_member(m.conversation_id, m.profile_id), false)
+             AND NOT EXISTS (SELECT 1 FROM blocks b
+                             WHERE (b.blocker_id = m.profile_id AND b.blocked_id = $4)
+                                OR (b.blocked_id = m.profile_id AND b.blocker_id = $4))"#,
+        conversation_id.get(),
+        &ids,
+        message_id.get(),
+        author_id.get(),
+    )
+    .fetch_all(state.db().rw())
+    .await?;
+    let notes = still
+        .into_iter()
+        .map(|recipient| Note {
+            data: json!(MentionNote {
+                conversation_id,
+                message_id
+            }),
+            ..Note::new(recipient, MENTION, author_id, mention_key(conversation_id))
+        })
+        .collect();
+    una_notify::deliver_all(state, e.id, notes).await
+}
+
 /// Notifies the recipients of a message who still get it now: one query
 /// says who, and each gets their standing notification bumped.
 pub(crate) async fn sent(state: &AppState, e: Envelope<MessageSent>) -> anyhow::Result<()> {
@@ -95,6 +163,7 @@ pub(crate) async fn sent(state: &AppState, e: Envelope<MessageSent>) -> anyhow::
            WHERE m.conversation_id = $1 AND m.profile_id = ANY($2) AND m.profile_id <> $4
              AND m.left_at IS NULL AND NOT m.muted AND m.hidden_at IS NULL
              AND coalesce(m.last_read_message_id, 0) < $3
+             AND coalesce(messages_context_member(m.conversation_id, m.profile_id), false)
              AND NOT EXISTS (SELECT 1 FROM blocks b
                              WHERE (b.blocker_id = m.profile_id AND b.blocked_id = $4)
                                 OR (b.blocked_id = m.profile_id AND b.blocker_id = $4))"#,
@@ -135,7 +204,8 @@ pub(crate) async fn caught_up(
     .fetch_one(&mut *conn)
     .await?;
     if !unseen {
-        una_notify::forget(conn, profile, &group_key(conversation)).await?;
+        una_notify::forget(&mut *conn, profile, &group_key(conversation)).await?;
+        una_notify::forget(conn, profile, &mention_key(conversation)).await?;
     }
     Ok(())
 }
@@ -263,7 +333,7 @@ async fn describe(
     // deleted, and not by anyone it blocks or who blocks it.
     let found = sqlx::query!(
         r#"SELECT c.id AS "id: Id", c.kind AS "kind: ConversationKind", c.title,
-                  m.left_at IS NOT NULL AS "left!",
+                  (m.left_at IS NOT NULL OR NOT coalesce(messages_context_member(c.id, $1), false)) AS "left!",
                   (m.muted OR m.hidden_at IS NOT NULL) AS "silenced!",
                   coalesce(m.last_read_message_id, 0) AS "seen!",
                   l.id AS "newest?: Id", l.author_id AS "author?: Id", l.body_text AS "text?",
@@ -432,6 +502,127 @@ async fn describe(
                 .collect(),
                 mark: Some(newest.get()),
                 seen: Some(unseen.seen),
+            })
+        })
+        .collect())
+}
+
+/// Words `messages.mention` when it goes out, and says whether it still
+/// should: the newest message after the recipient's read marker that
+/// mentions them, as for `messages.message`.
+pub(crate) struct Mentions;
+
+impl Describer for Mentions {
+    fn kind(&self) -> &'static str {
+        MENTION
+    }
+
+    fn timing(&self, state: &AppState) -> Timing {
+        Messages.timing(state)
+    }
+
+    fn describe<'a>(
+        &'a self,
+        state: &'a AppState,
+        recipient: Id,
+        rows: &'a [Waiting],
+        locale: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Vec<Said>>> {
+        Box::pin(describe_mentions(state, recipient, rows, locale))
+    }
+}
+
+async fn describe_mentions(
+    state: &AppState,
+    recipient: Id,
+    rows: &[Waiting],
+    locale: &str,
+) -> anyhow::Result<Vec<Said>> {
+    let conversation_of = |row: &Waiting| -> Option<Id> {
+        serde_json::from_value::<MentionNote>(row.data.clone())
+            .ok()
+            .map(|n| n.conversation_id)
+    };
+    let mut conversations: Vec<i64> = rows
+        .iter()
+        .filter_map(conversation_of)
+        .map(Id::get)
+        .collect();
+    conversations.sort_unstable();
+    conversations.dedup();
+    if conversations.is_empty() {
+        return Ok(vec![Said::Done; rows.len()]);
+    }
+    // The newest mention the recipient hasn't read, by someone neither
+    // blocks, in each conversation they're still in.
+    let found = sqlx::query!(
+        r#"SELECT c.id AS "id: Id", c.title,
+                  (m.left_at IS NULL AND coalesce(messages_context_member(c.id, $1), false)) AS "member!",
+                  coalesce(m.last_read_message_id, 0) AS "seen!",
+                  l.id AS "newest?: Id", l.author_id AS "author?: Id", l.body_text AS "text?"
+           FROM conversations c
+           JOIN conversation_members m ON m.conversation_id = c.id AND m.profile_id = $1
+           LEFT JOIN LATERAL (
+               SELECT x.id, x.author_id, x.body_text FROM message_mentions mm
+               JOIN messages x ON x.id = mm.message_id
+               WHERE mm.profile_id = $1 AND mm.conversation_id = c.id
+                 AND mm.message_id > GREATEST(coalesce(m.last_read_message_id, 0), coalesce(m.cleared_message_id, 0))
+                 AND x.deleted_at IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM blocks b
+                                 WHERE (b.blocker_id = $1 AND b.blocked_id = x.author_id)
+                                    OR (b.blocked_id = $1 AND b.blocker_id = x.author_id))
+               ORDER BY mm.message_id DESC LIMIT 1) l ON true
+           WHERE c.id = ANY($2)"#,
+        recipient.get(),
+        &conversations,
+    )
+    .fetch_all(state.db().rw())
+    .await?;
+    let authors: Vec<Id> = found.iter().filter_map(|r| r.author).collect();
+    let names: HashMap<Id, String> = una_identity::load_profiles_by_ids(state, &authors)
+        .await?
+        .into_iter()
+        .map(|p| (p.id, p.display_name))
+        .collect();
+    let found: HashMap<Id, _> = found.into_iter().map(|r| (r.id, r)).collect();
+    let i18n = state.i18n();
+    let fallback =
+        |key: &str| i18n.translate(locale, &format!("messages.notification.message.{key}"), &[]);
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let Some(found) = conversation_of(row).and_then(|c| found.get(&c)) else {
+                return Said::Done;
+            };
+            let (true, Some(newest)) = (found.member, found.newest) else {
+                return Said::Done;
+            };
+            let title = found
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map_or_else(|| fallback("untitled"), str::to_owned);
+            let actor = found
+                .author
+                .and_then(|a| names.get(&a).cloned())
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| fallback("someone"));
+            let text = excerpt(found.text.as_deref().unwrap_or_default(), EXCERPT_CHARS);
+            Said::Send(Wording {
+                path: format!("/messenger/inbox/{}", found.id),
+                args: [
+                    ("actor", actor),
+                    ("others", "0".to_owned()),
+                    ("count", "1".to_owned()),
+                    ("title", title),
+                    ("excerpt", text),
+                ]
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v))
+                .collect(),
+                mark: Some(newest.get()),
+                seen: Some(found.seen),
             })
         })
         .collect())

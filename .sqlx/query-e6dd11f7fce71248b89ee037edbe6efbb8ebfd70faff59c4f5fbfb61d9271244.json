@@ -1,0 +1,198 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id AS \"id!: Id\", m.conversation_id AS \"conversation_id!: Id\", m.author_id AS \"author_id?: Id\",\n                  m.body_html AS \"body_html!\", m.body_text AS \"body_text!\", m.created_at AS \"created_at!\",\n                  m.edited_at AS \"edited_at?\", m.deleted_at IS NOT NULL AS \"deleted!\",\n                  r.id AS \"reply_id?: Id\", r.author_id AS \"reply_author_id?: Id\", r.body_text AS \"reply_text?\",\n                  r.deleted_at IS NOT NULL AS \"reply_deleted?\",\n                  (EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = r.author_id)\n                   OR coalesce(r.id <= $7, false)) AS \"reply_hidden!\",\n                  ARRAY(SELECT media_id FROM message_media mm WHERE mm.message_id = m.id ORDER BY mm.position)\n                      AS \"media_ids!\",\n                  COALESCE((\n                      SELECT jsonb_agg(jsonb_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine)\n                                       ORDER BY x.first, x.emoji)\n                      FROM (SELECT min(mr.emoji) AS emoji, count(*) AS n, bool_or(mr.profile_id = $5) AS mine,\n                                   min(mr.created_at) AS first\n                            FROM message_reactions mr\n                            WHERE mr.message_id = m.id\n                              AND NOT EXISTS (SELECT 1 FROM blocks b\n                                              WHERE b.blocker_id = $4 AND b.blocked_id = mr.profile_id)\n                            GROUP BY replace(mr.emoji, E'\\uFE0F', '')) x\n                  ), '[]'::jsonb) AS \"reactions!: sqlx::types::Json<Vec<MessageReaction>>\",\n                  COALESCE((\n                      SELECT jsonb_agg(jsonb_build_object('profile_id', mm.profile_id::text, 'text', mm.text)\n                                       ORDER BY mm.text, mm.profile_id)\n                      FROM message_mentions mm WHERE mm.message_id = m.id\n                  ), '[]'::jsonb) AS \"mentions!: sqlx::types::Json<Vec<MessageMention>>\",\n                  COALESCE(messages_moderator(m.conversation_id, $5), false) AS \"owner!\",\n                  EXISTS (SELECT 1 FROM message_saves s WHERE s.profile_id = $5 AND s.message_id = m.id)\n                      AS \"saved!\"\n           FROM (\n               (SELECT x.id FROM messages x\n                WHERE NOT $6 AND x.conversation_id = $1 AND x.id < COALESCE($2::bigint, 9223372036854775807)\n                  AND x.id > $7\n                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = x.author_id)\n                ORDER BY x.id DESC LIMIT $3)\n               UNION ALL\n               (SELECT x.id FROM messages x\n                WHERE $6 AND x.conversation_id = $1 AND x.id > GREATEST(COALESCE($2::bigint, 0), $7)\n                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $4 AND b.blocked_id = x.author_id)\n                ORDER BY x.id LIMIT $3)\n           ) p\n           JOIN messages m ON m.id = p.id\n           LEFT JOIN messages r ON r.id = m.reply_to_id\n           ORDER BY CASE WHEN $6 THEN m.id END, m.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "conversation_id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "conversation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "author_id?: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "body_html!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body_html"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "body_text!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body_text"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "edited_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "edited_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "reply_id?: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "reply_author_id?: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "reply_text?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body_text"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "reply_deleted?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "reply_hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "media_ids!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "reactions!: sqlx::types::Json<Vec<MessageReaction>>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "mentions!: sqlx::types::Json<Vec<MessageMention>>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "owner!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "saved!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      null,
+      false,
+      true,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "e6dd11f7fce71248b89ee037edbe6efbb8ebfd70faff59c4f5fbfb61d9271244"
+}

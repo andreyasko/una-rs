@@ -11,12 +11,15 @@ publish.workspace = true
 una-acl = { workspace = true }
 una-content = { workspace = true }
 una-core = { workspace = true }
+una-events = { workspace = true }
 una-graph = { workspace = true }
+una-groups = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
 una-media = { workspace = true }
 una-notify = { workspace = true }
 una-realtime = { workspace = true }
+una-social = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
@@ -31,7 +34,6 @@ utoipa-axum = { workspace = true }
 [dev-dependencies]
 una-db = { workspace = true }
 una-mail = { workspace = true }
-una-social = { workspace = true }
 una-testkit = { workspace = true }
 futures = { workspace = true }
 image = { workspace = true }

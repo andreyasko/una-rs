@@ -112,10 +112,20 @@ told with `messages.reacted` to the members who see the message, and a
 client that missed the hint has the reactions with the next page it reads.
 Making messages a type, if a client wants to hold them, means a version per
 message that its reactions are part of. A message the viewer saves
-(`saveMessage`, 21 November 2026) is theirs alone and nobody is told: the
-viewer's other devices see `viewer.saved` on the next page they read, or
-from `getMessage`, which answers one message as a page does and is how a
-client refreshes a message after a hint.
+(`saveMessage`, 21 November 2026) is theirs alone: since MS4 (22 November)
+the viewer's own topic gets `messages.saved` (ids and `saved`), which only
+their devices receive and the one that saved ignores, and a device that
+missed it sees `viewer.saved` on the next page it reads, or from
+`getMessage`, which answers one message as a page does and is how a client
+refreshes a message after a hint. Clearing a conversation
+(`clearConversation`) writes the member's own row, so the change stream
+sends that conversation to their devices with `viewer.cleared_message_id`,
+and `messages.cleared` goes to their topic: a client drops the messages it
+holds up to that id. A talk of a group or an event is held like any
+conversation; a member the group or the event no longer has gets its
+tombstone at once, as the conversation's rows are read only for members
+who belong now (`messages_context_member`), before the subscribers write
+their rows.
 
 **Versions are digests for what's per viewer.** An activity's `version`
 is a hash of the activity as this viewer sees it: its document version,

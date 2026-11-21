@@ -37,6 +37,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(add_members))
         .routes(routes!(remove_member))
         .routes(routes!(read_conversation))
+        .routes(routes!(clear_conversation))
         .routes(routes!(typing))
         .routes(routes!(unread_conversations))
 }
@@ -45,16 +46,34 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 pub(crate) struct Membership {
     pub(crate) kind: ConversationKind,
     pub(crate) role: ConversationRole,
+    /// May delete others' messages (`messages_moderator`): a group
+    /// conversation's owner, or the moderators of a talk's group or event.
+    pub(crate) moderates: bool,
+    /// May write, as far as a talk's group says (`messages_context_writer`).
+    pub(crate) writes: bool,
+    /// The member's history starts after this message; 0 when they never
+    /// cleared it.
+    pub(crate) cleared: i64,
+    /// A group's or an event's talk, whose members follow it.
+    pub(crate) context: bool,
 }
 
 impl Membership {
-    pub(crate) fn owns_group(&self) -> bool {
-        self.kind == ConversationKind::Group && self.role == ConversationRole::Owner
+    /// 409 for a talk of a group or an event, whose members, owner and
+    /// title nobody changes here.
+    pub(crate) fn own_members(&self) -> Result<()> {
+        if self.context {
+            return Err(Error::conflict("context_conversation"));
+        }
+        Ok(())
     }
 }
 
-/// The profile's membership, or 404. With `lock`, the conversation is
-/// locked until the transaction ends, so membership changes are serial.
+/// The profile's membership, or 404: a current member, and, in a talk of a
+/// group or an event, one of the group's or event's now
+/// (`messages_context_member`), so leaving or being removed counts before
+/// the talk's own row follows. With `lock`, the conversation is locked
+/// until the transaction ends, so membership changes are serial.
 pub(crate) async fn membership(
     conn: &mut PgConnection,
     conversation: Id,
@@ -63,30 +82,53 @@ pub(crate) async fn membership(
 ) -> Result<Membership> {
     let row = if lock {
         sqlx::query!(
-            r#"SELECT c.kind AS "kind: ConversationKind", m.role AS "role: ConversationRole"
+            r#"SELECT c.kind AS "kind: ConversationKind", m.role AS "role: ConversationRole",
+                      coalesce(m.cleared_message_id, 0) AS "cleared!",
+                      (c.group_id IS NOT NULL OR c.event_id IS NOT NULL) AS "context!",
+                      coalesce(messages_moderator(c.id, m.profile_id), false) AS "moderates!",
+                      coalesce(messages_context_writer(c.id, m.profile_id), false) AS "writes!"
                FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
                WHERE c.id = $1 AND m.profile_id = $2 AND m.left_at IS NULL
+                 AND coalesce(messages_context_member(c.id, m.profile_id), false)
                FOR UPDATE OF c"#,
             conversation.get(),
             profile.get(),
         )
         .fetch_optional(&mut *conn)
         .await?
-        .map(|r| (r.kind, r.role))
+        .map(|r| Membership {
+            kind: r.kind,
+            role: r.role,
+            moderates: r.moderates,
+            writes: r.writes,
+            cleared: r.cleared,
+            context: r.context,
+        })
     } else {
         sqlx::query!(
-            r#"SELECT c.kind AS "kind: ConversationKind", m.role AS "role: ConversationRole"
+            r#"SELECT c.kind AS "kind: ConversationKind", m.role AS "role: ConversationRole",
+                      coalesce(m.cleared_message_id, 0) AS "cleared!",
+                      (c.group_id IS NOT NULL OR c.event_id IS NOT NULL) AS "context!",
+                      coalesce(messages_moderator(c.id, m.profile_id), false) AS "moderates!",
+                      coalesce(messages_context_writer(c.id, m.profile_id), false) AS "writes!"
                FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
-               WHERE c.id = $1 AND m.profile_id = $2 AND m.left_at IS NULL"#,
+               WHERE c.id = $1 AND m.profile_id = $2 AND m.left_at IS NULL
+                 AND coalesce(messages_context_member(c.id, m.profile_id), false)"#,
             conversation.get(),
             profile.get(),
         )
         .fetch_optional(&mut *conn)
         .await?
-        .map(|r| (r.kind, r.role))
+        .map(|r| Membership {
+            kind: r.kind,
+            role: r.role,
+            moderates: r.moderates,
+            writes: r.writes,
+            cleared: r.cleared,
+            context: r.context,
+        })
     };
-    let (kind, role) = row.ok_or(Error::not_found("conversation"))?;
-    Ok(Membership { kind, role })
+    row.ok_or(Error::not_found("conversation"))
 }
 
 /// The current members.
@@ -120,7 +162,11 @@ pub(crate) async fn touch(conn: &mut PgConnection, conversation: Id) -> Result<V
 }
 
 /// Tells `profiles` the conversation changed.
-async fn announce(conn: &mut PgConnection, profiles: &[Id], conversation: Id) -> Result<()> {
+pub(crate) async fn announce(
+    conn: &mut PgConnection,
+    profiles: &[Id],
+    conversation: Id,
+) -> Result<()> {
     una_realtime::publish_many(
         conn,
         profiles,
@@ -370,17 +416,20 @@ async fn list_conversations(
         r#"SELECT m.profile_id AS "profile_id!: Id", c.id AS "id!: Id", c.kind AS "kind!: ConversationKind",
                   c.title, c.created_at AS "created_at!", c.updated_at AS "updated_at!",
                   m.role AS "role!: ConversationRole", m.muted AS "muted!", m.starred AS "starred!",
-                  m.last_read_message_id AS "last_read_message_id: Id", m.hidden_at IS NOT NULL AS "hidden!",
+                  m.last_read_message_id AS "last_read_message_id: Id",
+                  m.cleared_message_id AS "cleared_message_id: Id", m.hidden_at IS NOT NULL AS "hidden!",
+                  c.group_id AS "group_id: Id", c.event_id AS "event_id: Id",
                   m.last_message_at AS "sort_at!",
                   lm.id AS "lm_id?: Id", lm.author_id AS "lm_author_id?: Id", lm.body_text AS "lm_text?",
                   lm.created_at AS "lm_created_at?", lm.deleted_at IS NOT NULL AS "lm_deleted?",
-                  u.n AS "unread!"
+                  u.n AS "unread!", mn.n AS "mentions!"
            FROM conversation_members m
            JOIN conversations c ON c.id = m.conversation_id
            LEFT JOIN LATERAL (
                SELECT r.id, r.author_id, r.body_text, r.created_at, r.deleted_at FROM (
                    SELECT x.id, x.author_id, x.body_text, x.created_at, x.deleted_at FROM messages x
                    WHERE x.conversation_id = c.id AND x.id <= c.last_message_id
+                     AND x.id > coalesce(m.cleared_message_id, 0)
                    ORDER BY x.id DESC LIMIT 200
                ) r
                WHERE c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
@@ -398,8 +447,19 @@ async fn list_conversations(
                    ORDER BY x.id LIMIT 99
                ) y
            ) u
+           CROSS JOIN LATERAL (
+               SELECT count(*) AS n FROM (
+                   SELECT 1 FROM message_mentions mm JOIN messages x ON x.id = mm.message_id
+                   WHERE mm.profile_id = m.profile_id AND mm.conversation_id = m.conversation_id
+                     AND mm.message_id > coalesce(m.last_read_message_id, 0) AND x.deleted_at IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM blocks b
+                                     WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id)
+                   ORDER BY mm.message_id LIMIT 99
+               ) y
+           ) mn
            WHERE m.profile_id = $1 AND m.left_at IS NULL AND m.hidden_at IS NULL
              AND (NOT $2 OR m.starred) AND (NOT $3 OR u.n > 0)
+             AND coalesce(messages_context_member(c.id, m.profile_id), false)
              AND ($7::text IS NULL OR c.title ILIKE $7 OR EXISTS (
                  SELECT 1 FROM conversation_members o JOIN profiles p ON p.id = o.profile_id
                  WHERE o.conversation_id = m.conversation_id AND o.left_at IS NULL AND o.profile_id <> m.profile_id
@@ -446,7 +506,7 @@ async fn list_saved(
              AND EXISTS (
                  SELECT 1 FROM message_saves s JOIN messages x ON x.id = s.message_id
                  WHERE s.profile_id = m.profile_id AND s.conversation_id = m.conversation_id
-                   AND x.deleted_at IS NULL
+                   AND s.message_id > coalesce(m.cleared_message_id, 0) AND x.deleted_at IS NULL
                    AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b
                                                         WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id)))
              AND ($4::text IS NULL OR c.title ILIKE $4 OR EXISTS (
@@ -814,6 +874,7 @@ async fn update_conversation(
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let member = membership(&mut tx, id, me, true).await?;
     if let Some(new_title) = &changes.title {
+        member.own_members()?;
         if member.kind != ConversationKind::Group {
             return Err(Error::conflict("not_a_group").into());
         }
@@ -907,7 +968,7 @@ async fn hide_conversation(
 
 /// Takes `profile` out of the group, whose row the caller has locked. An
 /// owner who leaves hands the group to the longest-standing member.
-async fn leave(conn: &mut PgConnection, conversation: Id, profile: Id) -> Result<()> {
+pub(crate) async fn leave(conn: &mut PgConnection, conversation: Id, profile: Id) -> Result<()> {
     let role = sqlx::query_scalar!(
         r#"SELECT role AS "role: ConversationRole" FROM conversation_members
            WHERE conversation_id = $1 AND profile_id = $2 AND left_at IS NULL"#,
@@ -981,6 +1042,7 @@ async fn add_members(
     }
     let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
     let member = membership(&mut tx, id, me, true).await?;
+    member.own_members()?;
     if member.kind != ConversationKind::Group {
         return Err(Error::conflict("not_a_group").into());
     }
@@ -1051,6 +1113,9 @@ async fn remove_member(
     let member = membership(&mut tx, id, me, true).await?;
     if member.kind != ConversationKind::Group {
         return Err(Error::conflict("not_a_group").into());
+    }
+    if profile != me {
+        member.own_members()?;
     }
     if profile != me && member.role != ConversationRole::Owner {
         return Err(Error::forbidden("not_conversation_owner").into());
@@ -1147,6 +1212,61 @@ async fn read_conversation(
     }
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Clears the conversation's history for the viewer alone: what they see
+/// of it starts after its newest message now, which they've then read. The
+/// other members keep theirs. Their search, saved messages, reactions,
+/// mentions and notifications follow: nothing up to that message is found,
+/// listed, reacted to or announced to them again, and what waited to be
+/// emailed or pushed doesn't go out. Clearing again before anything new
+/// changes nothing. The viewer's other devices learn of it from the change
+/// stream (`viewer.cleared_message_id`) and `messages.cleared`.
+#[utoipa::path(
+    post, path = "/conversations/{id}/clear", tag = "messages", operation_id = "clearConversation",
+    params(("id" = Id, Path)),
+    responses(
+        (status = 200, body = Conversation),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn clear_conversation(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<Conversation>> {
+    let me = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await.map_err(Error::from)?;
+    // Locked, so a message sent meanwhile is either cleared or after it.
+    membership(&mut tx, id, me, true).await?;
+    let cleared = sqlx::query_scalar!(
+        r#"UPDATE conversation_members m
+           SET cleared_message_id = c.last_message_id,
+               last_read_message_id = GREATEST(coalesce(m.last_read_message_id, 0), c.last_message_id)
+           FROM conversations c
+           WHERE c.id = m.conversation_id AND m.conversation_id = $1 AND m.profile_id = $2
+             AND c.last_message_id IS NOT NULL
+             AND m.cleared_message_id IS DISTINCT FROM c.last_message_id
+           RETURNING c.last_message_id AS "id!: Id""#,
+        id.get(),
+        me.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Error::from)?;
+    if let Some(message) = cleared {
+        una_realtime::publish(
+            &mut tx,
+            me,
+            kinds::CLEARED,
+            json!({ "conversation_id": id, "message_id": message }),
+        )
+        .await?;
+        // Everything is read now: what waited to go out about it doesn't.
+        crate::notify::caught_up(&mut tx, id, me).await?;
+    }
+    tx.commit().await.map_err(Error::from)?;
+    Ok(Json(view::one(&state, me, id).await?))
 }
 
 /// Tells the other members the viewer is typing, but those it blocks or is

@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.conversation_id AS \"id!: Id\", m.last_message_at AS \"sort_at!\"\n           FROM conversation_members m\n           JOIN conversations c ON c.id = m.conversation_id\n           WHERE m.profile_id = $1 AND m.left_at IS NULL\n             AND (m.last_message_at, m.conversation_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n             AND EXISTS (\n                 SELECT 1 FROM message_saves s JOIN messages x ON x.id = s.message_id\n                 WHERE s.profile_id = m.profile_id AND s.conversation_id = m.conversation_id\n                   AND s.message_id > coalesce(m.cleared_message_id, 0) AND x.deleted_at IS NULL\n                   AND (c.kind = 'direct' OR NOT EXISTS (SELECT 1 FROM blocks b\n                                                        WHERE b.blocker_id = m.profile_id AND b.blocked_id = x.author_id)))\n             AND ($4::text IS NULL OR c.title ILIKE $4 OR EXISTS (\n                 SELECT 1 FROM conversation_members o JOIN profiles p ON p.id = o.profile_id\n                 WHERE o.conversation_id = m.conversation_id AND o.left_at IS NULL AND o.profile_id <> m.profile_id\n                   AND (p.display_name ILIKE $4 OR p.handle::text ILIKE $4)))\n           ORDER BY m.last_message_at DESC, m.conversation_id DESC LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "conversation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sort_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "conversation_members",
+            "name": "last_message_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "3d9c5fa667b9231ce0a8d0705f509134a2f4d8d25ec2ba701dc1bad8edf59b89"
+}

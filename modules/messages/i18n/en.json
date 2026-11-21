@@ -1,4 +1,9 @@
 {
+  "messages.notification.mention.email.body": "Hi,\n\n{actor} mentioned you in {title} on {site}:\n\n{excerpt}\n\n{link}",
+  "messages.notification.mention.email.subject": "{actor} mentioned you in {title}",
+  "messages.notification.mention.label": "Someone mentions you in a conversation",
+  "messages.notification.mention.push.body": "{actor} mentioned you: {excerpt}",
+  "messages.notification.mention.push.title": "{title}",
   "messages.notification.message.attachment": "Sent a file",
   "messages.notification.message.digest.action": "Open messages",
   "messages.notification.message.digest.body": "Hi,\n\nYou have new messages in {count, plural, one {# conversation} other {# conversations}} on {site}.\n\n{link}",
@@ -11,6 +16,7 @@
   "messages.notification.message.someone": "Someone",
   "messages.notification.message.untitled": "a conversation",
   "problem.contact_restricted": "This profile doesn't take messages from you.",
+  "problem.context_conversation": "This is a group's or an event's conversation: its members follow the group or the event.",
   "problem.not_a_group": "Only group conversations have names and members to change.",
   "problem.not_author": "Only its author can change this message.",
   "problem.not_conversation_owner": "Only the conversation's owner can do that.",

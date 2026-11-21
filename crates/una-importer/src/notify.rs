@@ -184,6 +184,7 @@ pub const MAP: &[Mapping] = &[
     personal("bx_timeline_reactions", "doVote", REACTED),
     personal("bx_timeline", "repost", &["timeline.reposted"]),
     personal("bx_messenger", "got_jot_ntfs", &["messages.message"]),
+    personal("bx_messenger", "got_mention_ntfs", &["messages.mention"]),
     personal("bx_groups", "join_invitation_notif", &["groups.invited"]),
     in_context("bx_groups", "join_request", &["groups.join_requested"]),
     in_context("bx_groups", "fan_added", &["groups.approved"]),

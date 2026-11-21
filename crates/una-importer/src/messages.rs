@@ -97,7 +97,12 @@
 //!
 //! Calls are counted (`Report::not_imported`); the messenger's reactions
 //! and saved jots come after the messages (`message_reactions`,
-//! `saved_messages`). A jot's GIF or repost has no place: a jot
+//! `saved_messages`). A jot's mentions (UNA's editor writes each as `<a
+//! class="bx-mention" data-id="<profile>" data-value="<name>">`) are its
+//! message's (`message_mention`), as una-rs resolves its own: of the
+//! conversation's current members, not its author, nobody either blocks;
+//! one of someone else is counted (`not_a_member`, `no_profile`). They're
+//! written again with each edit UNA made, and go with a deletion. A jot's GIF or repost has no place: a jot
 //! that is nothing else is left out (`no_content`, `call` for a call). A
 //! conversation's files are its first message's; pictures in comments
 //! aren't brought.
@@ -123,6 +128,9 @@ use crate::map::Entity;
 use crate::php;
 use crate::source::{clip, int, missing, text};
 use crate::{BATCH, Import};
+
+/// What mentions in messages are counted as.
+const MENTION: &str = "message_mention";
 
 /// Records gone through at once when looking for what UNA no longer has.
 const SWEEP: i64 = 5_000;
@@ -1080,6 +1088,58 @@ struct Msg {
     deleted: i64,
     reply: Option<Id>,
     files: Vec<i64>,
+    /// Profiles its text mentions, with what it calls them.
+    mentions: Vec<(Id, String)>,
+}
+
+/// The mentions UNA's messenger editor wrote into a jot: each `<a>` of
+/// class `bx-mention`, its `data-id` the profile and its `data-value` what
+/// the jot calls it, without the `@`. In the order written, each profile
+/// once.
+pub(crate) fn mentions_of(html: &str) -> Vec<(i64, String)> {
+    let mut found: Vec<(i64, String)> = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find("<a") {
+        rest = &rest[at + 2..];
+        let Some(end) = rest.find('>') else {
+            break;
+        };
+        let tag = &rest[..end];
+        rest = &rest[end..];
+        if !tag.contains("bx-mention") {
+            continue;
+        }
+        let attribute = |name: &str| -> Option<String> {
+            let start = tag.find(&format!("{name}=\""))? + name.len() + 2;
+            let len = tag[start..].find('"')?;
+            Some(unescape(&tag[start..start + len]))
+        };
+        let Some(id) = attribute("data-id").and_then(|v| v.trim().parse::<i64>().ok()) else {
+            continue;
+        };
+        let text = attribute("data-value").unwrap_or_default();
+        let text: String = text
+            .trim()
+            .trim_start_matches('@')
+            .trim()
+            .chars()
+            .take(100)
+            .collect();
+        if id > 0 && !text.is_empty() && !found.iter().any(|(p, _)| *p == id) {
+            found.push((id, text));
+        }
+    }
+    found
+}
+
+/// What HTML's few entities in an attribute stand for.
+fn unescape(value: &str) -> String {
+    value
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 /// What a message's record says it was written with: its edit and
@@ -1201,7 +1261,16 @@ async fn jots(import: &mut Import<'_>) -> anyhow::Result<()> {
                 import.report.skip(name, "no_author");
                 continue;
             };
-            let (html, words) = una_messages::imported_body(&text(row, "message"));
+            let raw = text(row, "message");
+            let (html, words) = una_messages::imported_body(&raw);
+            let mut mentions = Vec::new();
+            for (legacy, called) in mentions_of(&raw) {
+                import.report.counts(MENTION).read += 1;
+                match import.id(Entity::Profile, legacy) {
+                    Some(profile) => mentions.push((profile, called)),
+                    None => import.report.skip(MENTION, "no_profile"),
+                }
+            }
             let attachment = attachment(row);
             for what in &attachment {
                 import.report.note(name, what);
@@ -1240,6 +1309,7 @@ async fn jots(import: &mut Import<'_>) -> anyhow::Result<()> {
                 },
                 reply,
                 files: if deleted { Vec::new() } else { files },
+                mentions: if deleted { Vec::new() } else { mentions },
             });
         }
         messages(import, Module::Messenger, msgs).await?;
@@ -1486,6 +1556,7 @@ async fn openings(import: &mut Import<'_>) -> anyhow::Result<()> {
                 deleted: 0,
                 reply: None,
                 files,
+                mentions: Vec::new(),
             });
         }
         messages(import, Module::Convos, msgs).await?;
@@ -1603,6 +1674,7 @@ async fn replies(import: &mut Import<'_>) -> anyhow::Result<()> {
                 deleted: 0,
                 reply: None,
                 files: Vec::new(),
+                mentions: Vec::new(),
             });
         }
         messages(import, Module::Convos, msgs).await?;
@@ -1848,6 +1920,19 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
             .collect();
         release(import, &mut tx, &deleted).await?;
     }
+    // The mentions of what was written now, as they are in UNA.
+    let written: Vec<&Msg> = msgs
+        .iter()
+        .filter(|m| inserted.contains(&m.id) || updated.contains(&m.id))
+        .collect();
+    let brought = mention(&mut tx, &written).await?;
+    let offered: u64 = written.iter().map(|m| m.mentions.len() as u64).sum();
+    if offered > 0 {
+        import.report.counts(MENTION).imported += brought;
+        for _ in brought..offered {
+            import.report.skip(MENTION, "not_a_member");
+        }
+    }
     let holding: HashSet<Id> = msgs
         .iter()
         .zip(&steps)
@@ -1920,6 +2005,53 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
     Ok(())
 }
 
+/// Writes the mentions of `written` in place of those they had: each of a
+/// current member of the message's conversation, not its author, whom
+/// nobody blocks either way, as una-rs resolves a mention. Answers how many
+/// it wrote. Two statements however many.
+async fn mention(conn: &mut PgConnection, written: &[&Msg]) -> anyhow::Result<u64> {
+    if written.is_empty() {
+        return Ok(0);
+    }
+    let ids: Vec<i64> = written.iter().map(|m| m.id.get()).collect();
+    sqlx::query!(
+        "DELETE FROM message_mentions WHERE message_id = ANY($1)",
+        &ids
+    )
+    .execute(&mut *conn)
+    .await?;
+    let pairs: Vec<(i64, i64, String)> = written
+        .iter()
+        .flat_map(|m| {
+            m.mentions
+                .iter()
+                .map(|(p, t)| (m.id.get(), p.get(), t.clone()))
+        })
+        .collect();
+    if pairs.is_empty() {
+        return Ok(0);
+    }
+    let done = sqlx::query!(
+        "INSERT INTO message_mentions (message_id, profile_id, conversation_id, text)
+         SELECT x.id, u.p, x.conversation_id, u.t
+         FROM UNNEST($1::bigint[], $2::bigint[], $3::text[]) AS u (m, p, t)
+         JOIN messages x ON x.id = u.m AND x.deleted_at IS NULL
+         JOIN conversation_members cm
+           ON cm.conversation_id = x.conversation_id AND cm.profile_id = u.p AND cm.left_at IS NULL
+         WHERE u.p IS DISTINCT FROM x.author_id
+           AND NOT EXISTS (SELECT 1 FROM blocks b
+                           WHERE (b.blocker_id = x.author_id AND b.blocked_id = u.p)
+                              OR (b.blocker_id = u.p AND b.blocked_id = x.author_id))
+         ON CONFLICT (message_id, profile_id) DO NOTHING",
+        &pairs.iter().map(|p| p.0).collect::<Vec<_>>(),
+        &pairs.iter().map(|p| p.1).collect::<Vec<_>>(),
+        &pairs.iter().map(|p| p.2.clone()).collect::<Vec<_>>(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// Removes the importer's messages among `gone` (each with the edit and
 /// deletion it was written with) that are still as it wrote them, with
 /// their files let go. Returns how many went, and their conversations.
@@ -1975,7 +2107,7 @@ async fn release(
     .fetch_all(&mut *conn)
     .await?;
     una_media::release(&mut *conn, &media).await?;
-    // And its reactions and saves, as a deletion here takes them.
+    // And its reactions, saves and mentions, as a deletion here takes them.
     sqlx::query!(
         "DELETE FROM message_reactions WHERE message_id = ANY($1)",
         &ids
@@ -1985,6 +2117,12 @@ async fn release(
     sqlx::query!("DELETE FROM message_saves WHERE message_id = ANY($1)", &ids)
         .execute(&mut *conn)
         .await?;
+    sqlx::query!(
+        "DELETE FROM message_mentions WHERE message_id = ANY($1)",
+        &ids
+    )
+    .execute(&mut *conn)
+    .await?;
     attachments::release_message_files(import, conn, messages).await
 }
 
@@ -2564,6 +2702,23 @@ mod tests {
         );
         // Not remembered, and not as UNA has it.
         assert_eq!(decide(None, here, (0, 0)), Step::Skip("changed_in_una_rs"));
+    }
+
+    #[test]
+    fn mentions_are_read_from_unas_editor() {
+        let html = concat!(
+            r#"<p>Hi <a class="bx-mention" href="https://site/u/ada" data-denotation-char="@" "#,
+            r#"data-value="Ada &amp; Co" data-id="7" data-url="https://site/u/ada">@Ada &amp; Co</a>, "#,
+            r#"<a href="https://example.com">a link</a> and "#,
+            r#"<a data-id="9" data-value="@Brook" class="ql-x bx-mention">@Brook</a> "#,
+            r#"<a class="bx-mention" data-id="7" data-value="Ada">@Ada</a> "#,
+            r#"<a class="bx-mention" data-value="Nobody">@Nobody</a></p>"#
+        );
+        assert_eq!(
+            mentions_of(html),
+            [(7, "Ada & Co".to_owned()), (9, "Brook".to_owned())]
+        );
+        assert!(mentions_of("@ada plain text").is_empty());
     }
 
     #[test]

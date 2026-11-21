@@ -8671,6 +8671,86 @@ async fn message_reactions_come_where_the_site_offers_them(pool: PgPool) {
     assert_eq!(c.imported_total, 1, "{c:?}");
 }
 
+/// A jot's mentions (UNA's editor's `bx-mention` links) are its message's:
+/// of current members other than its author, quietly; others are counted.
+/// An edit UNA makes writes them again.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn mentions_in_jots_arrive(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "message_mentions", None).await;
+    // Ada's jot in her "Pier crew" (Brook and Cyrus) mentions Brook, Dana,
+    // who isn't in it, herself, and Ghost, who isn't brought.
+    let mention = |id: i64, name: &str| {
+        format!(
+            r#"<a class="bx-mention" href="https://una.test/u/{id}" data-denotation-char="@" data-value="{name}" data-id="{id}">@{name}</a>"#
+        )
+    };
+    let text = format!(
+        "<p>Crew meeting on Friday, {} {} {} {}</p>",
+        mention(BROOK, "Brook"),
+        mention(DANA, "Dana"),
+        mention(ADA, "Ada"),
+        mention(6, "Ghost")
+    );
+    source
+        .run(&format!(
+            "UPDATE bx_messenger_jots SET message = '{text}' WHERE id = 6"
+        ))
+        .await;
+    let app = app(&pool).await;
+    let report = import(&app, &source.url(), false).await;
+    let c = counts(&report, "message_mention");
+    assert_eq!((c.read, c.imported), (4, 1), "{c:?}");
+    assert_eq!(skipped(c), [("no_profile", 1), ("not_a_member", 2)]);
+    let mentioned = || async {
+        sqlx::query_as::<_, (i64, String)>(
+            "SELECT profile_id, text FROM message_mentions WHERE message_id = $1 ORDER BY profile_id",
+        )
+        .bind(jot(6).parse::<i64>().unwrap())
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(mentioned().await, [(member(BROOK), "Brook".to_owned())]);
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let page = app
+        .get(&format!("/api/v1/messages/{}", jot(6)), &brook)
+        .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(
+        page.body["mentions"],
+        serde_json::json!([{ "profile_id": member(BROOK).to_string(), "text": "Brook" }])
+    );
+    // Quietly: nobody is notified.
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(told, 0);
+
+    // UNA's edit mentions Cyrus instead.
+    let text = format!(
+        "<p>Crew meeting on Saturday, {}</p>",
+        mention(CYRUS, "Cyrus")
+    );
+    source
+        .run(&format!(
+            "UPDATE bx_messenger_jots SET message = '{text}', last_edit = 1751600000 WHERE id = 6"
+        ))
+        .await;
+    import(&app, &source.url(), true).await;
+    assert_eq!(mentioned().await, [(member(CYRUS), "Cyrus".to_owned())]);
+
+    // Deleted in UNA: its mentions go.
+    source
+        .run("UPDATE bx_messenger_jots SET trash = 1, last_edit = 1751700000 WHERE id = 6")
+        .await;
+    import(&app, &source.url(), true).await;
+    assert!(mentioned().await.is_empty());
+}
+
 /// UNA gives a reaction taken off and put back a new id: the reaction
 /// brought for the old one is the new one's, with its date, and a full run
 /// keeps it.

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM conversations c\n                              WHERE c.id = $1 AND (c.group_id IS NOT NULL OR c.event_id IS NOT NULL)\n                                AND NOT EXISTS (SELECT 1 FROM conversation_members m\n                                                WHERE m.conversation_id = c.id AND m.left_at IS NULL)) AS \"doomed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "doomed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "24482501ec53fe5e2085484f6045c3628a45dae37741bc077b3d050b15d3d893"
+}

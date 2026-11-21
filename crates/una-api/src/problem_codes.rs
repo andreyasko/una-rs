@@ -25,6 +25,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "confirmation_required",
     "contact_restricted",
     "contended",
+    "context_conversation",
     "core_module",
     "csrf_failed",
     "discussion_locked",

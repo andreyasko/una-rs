@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members m\n           SET cleared_message_id = c.last_message_id,\n               last_read_message_id = GREATEST(coalesce(m.last_read_message_id, 0), c.last_message_id)\n           FROM conversations c\n           WHERE c.id = m.conversation_id AND m.conversation_id = $1 AND m.profile_id = $2\n             AND c.last_message_id IS NOT NULL\n             AND m.cleared_message_id IS DISTINCT FROM c.last_message_id\n           RETURNING c.last_message_id AS \"id!: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "last_message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "42dc97c98a250eac7ad3a02f33e3b5b8a0c3d5055a2dae129a0aa0d8ab56c282"
+}

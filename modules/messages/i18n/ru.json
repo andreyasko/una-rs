@@ -1,4 +1,9 @@
 {
+  "messages.notification.mention.email.body": "Здравствуйте!\n\n{actor} упоминает вас на сайте {site} — {title}:\n\n{excerpt}\n\n{link}",
+  "messages.notification.mention.email.subject": "{actor}: вас упомянули — {title}",
+  "messages.notification.mention.label": "Кто-то упоминает вас в переписке",
+  "messages.notification.mention.push.body": "{actor} упоминает вас: {excerpt}",
+  "messages.notification.mention.push.title": "{title}",
   "messages.notification.message.attachment": "Отправлен файл",
   "messages.notification.message.digest.action": "Открыть сообщения",
   "messages.notification.message.digest.body": "Здравствуйте!\n\nУ вас новые сообщения в {count, plural, one {# переписке} few {# переписках} many {# переписках} other {# переписки}} на сайте {site}.\n\n{link}",
@@ -11,6 +16,7 @@
   "messages.notification.message.someone": "Кто-то",
   "messages.notification.message.untitled": "Переписка",
   "problem.contact_restricted": "Этот профиль не принимает от вас сообщений.",
+  "problem.context_conversation": "Это переписка группы или события: её участники — участники группы или события.",
   "problem.not_a_group": "Менять название и участников можно только в групповой переписке.",
   "problem.not_author": "Изменить это сообщение может только его автор.",
   "problem.not_conversation_owner": "Это может сделать только владелец переписки.",

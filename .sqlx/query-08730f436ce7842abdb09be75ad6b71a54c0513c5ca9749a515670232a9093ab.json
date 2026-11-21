@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.display_name AS \"name!\" FROM profiles p\n               JOIN group_members g ON g.group_id = p.id AND g.profile_id = $2 AND g.status = 'active'\n               WHERE p.id = $1 AND p.kind = 'group' AND p.status = 'active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "display_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "08730f436ce7842abdb09be75ad6b71a54c0513c5ca9749a515670232a9093ab"
+}

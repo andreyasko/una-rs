@@ -49,6 +49,16 @@ impl Job for IndexSearch {
     const KIND: &'static str = "messages.index_search";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
+        // Done long ago, as the hourly run nearly always finds: one row
+        // read, and nothing more.
+        let pending = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM message_search_backfill) AS "pending!""#
+        )
+        .fetch_one(state.db().rw())
+        .await?;
+        if !pending {
+            return Ok(());
+        }
         let indexed = AtomicI64::new(0);
         una_kernel::jobs::in_batches(BATCH as u64, RUN_BUDGET, || {
             let state = &state;

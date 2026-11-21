@@ -159,8 +159,9 @@ What blocks a real site from cutting over, in order:
 8. **Messenger.** Email and push of new messages came in N7 and the
    history import in I3; reactions with the site's emoji in MS1; search
    in a conversation, the inbox by title or member name, history opened at
-   a message and saved messages in MS2 and MS3. No calls, clearing a
-   talk, mentions, or talks of groups and events.
+   a message and saved messages in MS2 and MS3; clearing a talk for
+   oneself, mentions, and talks of groups and events in MS4. No calls,
+   talks of pages, talk settings, or UNA's group and event talks imported.
 9. **Events, spaces, channels, organizations with members.** Events are a
    first cut; the others are missing.
 10. **Studio.** Forms and fields and languages are in; no email templates, storage
@@ -1106,6 +1107,115 @@ searching across conversations at once, search in the Saved section
 hits in a very long conversation, or one whose hits are mostly by
 profiles the viewer blocks; NEO's talk search pages by its own offset over
 una-rs's cursor, and cuts a term by code point, as una-rs counts it.
+
+MS4 (22 November) gives the messenger clearing a talk for oneself,
+mentions, and talks of groups and events, and closes what MS2 and MS3
+left. **Clearing** (`POST /conversations/{id}/clear`, `clearConversation`)
+writes `conversation_members.cleared_message_id`, the conversation's
+newest message then, and moves the member's read marker to it: their
+history starts after it and the others keep theirs. UNA's `clear_convo`
+deleted the whole talk's history for everyone, its author's or an
+admin's to do; the brief chose the member's own view, as a modern
+messenger's "clear for me". Everything the member reads follows the one
+column: `listMessages`, the last message and the unread and mention counts
+in both inbox queries, `searchMessages` (both branches), `getMessage`,
+`listSavedMessages` and `filter=saved`, and `find`, so a cleared message is
+`404` to react to, save, edit or delete; a reply to one shows no words of
+it. Saves of cleared messages are hidden, not deleted (one column decides,
+and nothing is lost should an "unclear" come). Staff with
+`messages.moderate` read the whole history. Clearing again with nothing
+new writes nothing; it stamps the member's row, so the change stream sends
+the conversation to their devices (`viewer.cleared_message_id` is in its
+digest), and `messages.cleared` goes to their own topic; what waited to be
+emailed or pushed is dropped (`caught_up`). **Mentions**: `@handle` as
+content's mentions read it (`una_social::extract_mentions`), resolved when
+a message is sent or edited to the conversation's current members who
+belong to its group or event, not the author, nobody blocking either way,
+into `message_mentions` (message, profile, conversation, the text after
+the `@`). The body isn't rewritten: `Message.mentions` gives clients what
+to link (NEO's `messenger.ts` turns each `@text` into UNA's `bx-mention`
+link, in text and outside links), so a handle changed later still links
+the right profile, and the words and search are as written. An edit
+writes them again and announces only whom it adds; a deletion deletes
+them (handler and importer). The new kind `messages.mention`
+(`MentionNote`) is a standing notification per recipient and
+conversation, as `messages.message` is, worded by its own describer from
+the newest unread message mentioning them, marked by its id so none goes
+out twice, ended by reading past it, and timed by the messages settings.
+It goes past mute (a decision: UNA's code skips muted talks for mentions
+too, but a mention is what one mutes a busy group talk for) and isn't
+shown in the app, since una-notify gives a kind with a describer no
+in-app channel; `Conversation.mentions` (unread messages mentioning the
+viewer, capped at 99, a lateral count in the same queries) stands for it
+there. A mentioned recipient isn't in `MessageSent.recipients` for that
+message, so one message is one push. **Talks of groups and events** are
+group conversations with `group_id` or `event_id` (unique, keys `ON DELETE
+CASCADE`, added `NOT VALID` and validated, indexes built concurrently):
+UNA's lots of types 4 and 5. Opening one (`PUT /groups/{id}/conversation`,
+`PUT /events/{id}/conversation`) starts it, with everyone who belongs, the
+first time any member asks, rather than with every group at creation, so a
+site's groups don't each carry an empty talk; its title is the group's
+name or the event's title then, and doesn't follow a rename (not done).
+Who belongs: a group's active members; an event's organizer and everyone
+who answered it, going or maybe. Three SQL functions
+(`migrations/*_messages_talk_rights.sql`) answer at every read and write
+whether a profile belongs now (`messages_context_member`, in `membership`,
+both inbox queries, `getMessage` and the notification queries), may write
+(`messages_context_writer`: a group whose `post_policy` is `admins` lets
+its owner and admins write, `403 admins_only`) and moderates
+(`messages_moderator`: a group's owner, admins and moderators, an event's
+organizer, a group conversation's owner, which `owner` in the page queries
+reads too), so leaving, removal, a ban or a role change counts at once.
+The talk's own rows follow through subscribers to `groups.member_joined`,
+`groups.member_left` and `events.attendance_changed`, which ignore what the
+event says and bring the one profile's row in line with whether it belongs
+now: a second delivery, a late one, or two out of order change nothing
+more, so no `Envelope::id` record is needed (the brief's "idempotent
+(Envelope::id)"; a reconciliation is idempotent by itself, and the test
+replays them). Starting a talk and following a member take one advisory
+lock per group or event, so a member who joins while it starts is either
+in its first rows or added after. Nobody owns a talk: adding, removing
+others and renaming are `409 context_conversation` (new code); a member
+may leave it (`hideConversation`) and stay in the group, and opening it
+again brings them back, as does answering the event again. Talks are
+deleted with their group or event, not archived (a decision: an archive
+would be a read-only conversation nobody belongs to, which only staff
+could read): `groups.deleted`, a new event the groups module publishes
+when a group is deleted, and `events.deleted` take everyone out at once
+and queue `messages.delete_talk`, which removes the messages a thousand at
+a time under `in_batches`, then the conversation, and touches no talk with
+a current member; a cascade from the group's profile or the event's row
+does the rest if it comes first. A message's uploads are now let go by a
+statement trigger on `message_media` however its row goes, so a cascade
+no handler sees doesn't keep them claimed for ever. `max_members` doesn't
+bound a talk: it has the group's members; starting a talk of a very large
+group writes them in one statement (not measured). **From before**: saving
+and unsaving tell the viewer's own topic (`messages.saved`, only when
+something changed); every device of the profile gets it and the one that
+saved ignores it, as no connection id is known to leave out. The search
+backfill's cron stays, and a run that finds no note reads that one row and
+returns. Reading one message by id as staff still waits for A5. **Budgets**
+are unchanged: clearing, mentions and context are columns and lateral
+counts of the queries there were, and the guardrails pass as they were.
+The **importer** brings a jot's mentions (UNA's editor writes `<a
+class="bx-mention" data-id data-value>`; `message_mention`: `not_a_member`,
+`no_profile` counted), written again with UNA's edits and gone with its
+deletions, quietly. UNA's group and event talks stay counted
+(`context_talk`): una-rs could hold them now, but the importer's
+conversations are built on UNA's participant lists, and bringing them
+means mapping each lot to its group or event (`bx_messenger_groups_lots`,
+the page URL) and letting its members follow the group's; left for a
+slice of its own. NEO's `messenger.ts` answers `clear_convo` (the gear
+menu offers "Clear history"), renders mentions, leaves "Edit participants
+list" out of a talk's menu, and takes `messages.cleared` and
+`messages.saved` from the socket; NEO has no way to open a group's or an
+event's talk yet (the group and event pages would need a button calling
+the `PUT`), and its talk list shows one once opened. Open for the user:
+whether a group's owner should also clear a talk for everyone, as UNA did;
+whether mentions should be shown in the app list of notifications too,
+which needs una-notify to let a described kind have that channel; whether
+UNA's "mentions" list of talks (`getReactionsMentionsLots`) is wanted as a
+`filter=mentions`; and whether a talk should start with its group.
 
 I4 (19 November) closes the importer's list. The pages a site made in
 UNA's Studio come with their blocks: html and lang blocks as text blocks

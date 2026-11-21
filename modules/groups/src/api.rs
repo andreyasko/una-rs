@@ -15,7 +15,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::events::GroupCreated;
+use crate::events::{GroupCreated, GroupDeleted};
 use crate::model::{
     GroupRow, JoinPolicy, Looker, Membership, PostPolicy, Role, Status, Visibility, load_group,
     visible_group,
@@ -416,6 +416,7 @@ async fn delete_group(
     Enqueue::new(&crate::DeleteGroup { group_id: id })?
         .send(&mut tx, state.ids())
         .await?;
+    publish(&mut tx, state.ids(), &GroupDeleted { group_id: id }).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }

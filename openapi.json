@@ -11847,6 +11847,77 @@
         ]
       }
     },
+    "/conversations/{id}/clear": {
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Clears the conversation's history for the viewer alone: what they see\nof it starts after its newest message now, which they've then read. The\nother members keep theirs. Their search, saved messages, reactions,\nmentions and notifications follow: nothing up to that message is found,\nlisted, reacted to or announced to them again, and what waited to be\nemailed or pushed doesn't go out. Clearing again before anything new\nchanges nothing. The viewer's other devices learn of it from the change\nstream (`viewer.cleared_message_id`) and `messages.cleared`.",
+        "operationId": "clearConversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/conversations/{id}/members": {
       "post": {
         "tags": [
@@ -14496,6 +14567,92 @@
         ]
       }
     },
+    "/events/{id}/conversation": {
+      "put": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Opens an event's talk for the viewer, its organizer or someone who\nanswered it (going or maybe), as `openGroupConversation` opens a\ngroup's: its members are the event's organizer and those who answered\nit, the organizer deletes others' messages, and deleting the event\ndeletes it.",
+        "operationId": "openEventConversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The talk there was.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "No such event, or the viewer neither organizes nor answered it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/events/{id}/rsvp": {
       "put": {
         "tags": [
@@ -16387,6 +16544,93 @@
         },
         "security": [
           {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/groups/{id}/conversation": {
+      "put": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Opens a group's talk for the viewer, an active member of it: starts it\nwith all the group's active members the first time anyone asks (201),\nor answers it (200), putting the viewer back in it if they had left it.\nIts members follow the group's from then on: who joins is in it, who\nleaves, is removed or banned is out, and who may write and delete\nothers' messages follows the group's roles and post policy. Deleting the\ngroup deletes it.",
+        "operationId": "openGroupConversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The group's profile id.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The talk there was.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "No such group, or the viewer isn't an active member of it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
           {
             "session": []
           },
@@ -20803,7 +21047,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "Saves a message for the viewer, to read again in `listSavedMessages`;\nsaving it again changes nothing. Only the viewer sees what they saved.",
+        "summary": "Saves a message for the viewer, to read again in `listSavedMessages`;\nsaving it again changes nothing. Only the viewer sees what they saved;\ntheir other devices are told (`messages.saved`).",
         "operationId": "saveMessage",
         "parameters": [
           {
@@ -20865,7 +21109,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "Takes a message out of the viewer's saved ones; one that isn't there\nchanges nothing. A block doesn't stop it.",
+        "summary": "Takes a message out of the viewer's saved ones; one that isn't there\nchanges nothing. A block doesn't stop it. Their other devices are told\n(`messages.saved`).",
         "operationId": "unsaveMessage",
         "parameters": [
           {
@@ -28350,12 +28594,14 @@
           "members",
           "member_count",
           "unread",
+          "mentions",
           "viewer",
           "created_at",
           "updated_at",
           "version",
           "title",
-          "last_message"
+          "last_message",
+          "context"
         ],
         "properties": {
           "id": {
@@ -28396,6 +28642,22 @@
             "type": "integer",
             "format": "int64",
             "description": "Messages others wrote after the viewer's read marker, at most 99."
+          },
+          "mentions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, the ones that mention the viewer, at most 99."
+          },
+          "context": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConversationContext",
+                "description": "The group or event whose talk this is: its members follow the\ngroup's or the event's, and nobody adds, removes or renames them.\n`null` for a conversation of its own."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "viewer": {
             "$ref": "#/components/schemas/ConversationViewer"
@@ -28441,6 +28703,31 @@
           }
         },
         "additionalProperties": false
+      },
+      "ConversationContext": {
+        "type": "object",
+        "description": "The group or event a talk belongs to.",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ConversationContextKind"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The group's profile id, or the event's."
+          }
+        }
+      },
+      "ConversationContextKind": {
+        "type": "string",
+        "description": "What a talk of a group or an event belongs to.",
+        "enum": [
+          "group",
+          "event"
+        ]
       },
       "ConversationKind": {
         "type": "string",
@@ -28544,7 +28831,8 @@
           "role",
           "muted",
           "starred",
-          "last_read_message_id"
+          "last_read_message_id",
+          "cleared_message_id"
         ],
         "properties": {
           "role": {
@@ -28561,6 +28849,17 @@
               {
                 "$ref": "#/components/schemas/Id",
                 "description": "The newest message the viewer has read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cleared_message_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The newest message the viewer cleared (`clearConversation`): their\nhistory starts after it, and a client drops what it holds up to it.\n`null` when they never cleared it."
               },
               {
                 "type": "null"
@@ -32165,6 +32464,7 @@
           "text",
           "media",
           "reactions",
+          "mentions",
           "created_at",
           "deleted",
           "viewer",
@@ -32222,6 +32522,13 @@
               "$ref": "#/components/schemas/MessageReaction"
             },
             "description": "Each emoji members reacted with, the first used first. In a group\nconversation, reactions of profiles the viewer blocks aren't\ncounted. Empty when deleted, or when nobody reacted."
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageMention"
+            },
+            "description": "The members it mentions, as it was written: those its author could\nmention then (current members, nobody either blocks). Empty when\ndeleted, or when it mentions nobody."
           },
           "created_at": {
             "type": "string",
@@ -32385,6 +32692,23 @@
           "stale": {
             "type": "boolean",
             "description": "`message` names an argument the key doesn't take (any more): it\nwould be shown as written, `{name}`. Stored messages aren't checked\nagain when a release changes a built-in one."
+          }
+        }
+      },
+      "MessageMention": {
+        "type": "object",
+        "description": "A profile a message mentions.",
+        "required": [
+          "profile_id",
+          "text"
+        ],
+        "properties": {
+          "profile_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "text": {
+            "type": "string",
+            "description": "What the message says for it, after the `@` (a handle, lowercased,\nor a name an imported message used): a client links `@` and it in\nthe message's text to the profile, without regard to case."
           }
         }
       },
@@ -35741,6 +36065,7 @@
           "confirmation_required",
           "contact_restricted",
           "contended",
+          "context_conversation",
           "core_module",
           "csrf_failed",
           "discussion_locked",

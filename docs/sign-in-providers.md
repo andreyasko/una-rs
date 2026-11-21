@@ -265,9 +265,9 @@ gets `401 invalid_token`. Its tries count with the password's
 **Links that vouch.** A link vouches for an account's address when its
 provider last said it verified that very address (ASCII case aside) and
 the site takes its word (`trust_email`). A link made by signing up with an
-address its provider doesn't vouch for (Microsoft by default, an OIDC
-provider with `trust_email` off or `email_verified` false, or one typed on
-the form) doesn't: whoever holds that mailbox may not be whoever is at the
+address its provider doesn't vouch for (Microsoft without `xms_edov`, an
+OIDC provider with `trust_email` off or `email_verified` false, or one
+typed on the form) doesn't: whoever holds that mailbox may not be whoever is at the
 provider. So a password reset, which proves the mailbox and gives its
 holder the account, drops the account's links that don't vouch for its
 address along with every session; and an account holding such a link is
@@ -278,19 +278,26 @@ provider with their own address keeps their link until a reset, after
 which they sign in with the password, and link the provider again once O4
 builds that. A reset link also confirms the address it was mailed to (the
 token holds it), as a verification link would. The account's
-authenticator and recovery codes go too when the reset dropped such a
-link, or when the account has no password and this link is what confirms
-its address: whoever turned two-factor on may never have proved the
+authenticator and recovery codes go too when the reset dropped a link
+that never proved any address (its provider didn't say it verified the
+link's own email, or the site doesn't take its word on it; a link to a
+provider removed from `una.toml` is taken at the provider's word), or
+when the account has no password and this link is what confirms its
+address: whoever turned two-factor on may never have proved the
 mailbox, and their second factor would keep its holder out. That holds
 when the owner opened the verification mail first, which confirms the
 address but drops nothing. Otherwise the second factor stays, also for an
 address never verified, so a phished mailbox alone doesn't take an
-account that had two-factor on. When it goes, a mail tells the address
+account that had two-factor on. A link dropped only because the account's
+address changed away from the one its provider verified, or because its
+provider was removed, keeps the second factor too. When it goes, a mail tells the address
 (`identity.email.two_factor_off`, keyed by the reset link so it is sent
 once). A reset, and a
-password change, also retire the account's open two-factor challenges and
-mailed confirmations, so a second step someone held open doesn't sign
-them back in after their sessions went. Besides, a challenge from a
+password change, also retire the account's open two-factor challenges,
+mailed confirmations and OAuth authorization codes not yet exchanged
+(`/oauth/token`), so a second step or a code someone held open doesn't
+sign them back in after their sessions went; and a code is exchanged only
+for an active account. Besides, a challenge from a
 sign-in through a link (`/auth/2fa/verify`, `method: external`) holds the
 link's id and finishes only while the account still has that link, and
 no challenge finishes for an account suspended or deleted since (`403
@@ -337,8 +344,9 @@ when the same change switches the admin's last provider off.
 ## Decisions
 
 - `link_by_verified_email` defaults to on for Google and Apple, off for
-  Microsoft and other OIDC providers. Microsoft's `trust_email` defaults to
-  off: its email claim is not verified.
+  Microsoft and other OIDC providers. Microsoft's email counts as verified
+  only when the optional claim `xms_edov` says so (O3's review, round 5);
+  its `trust_email` then defaults to on, as every provider's does.
 - Password sign-in can be turned off. Then `login`, `register`,
   `resetPassword` given a password and the second step of a password
   sign-in (`verifyTwoFactor`, for a challenge issued before) answer `403
@@ -480,6 +488,33 @@ From O3's review, round 4 (21 November 2026):
   the reset is what confirms the address, in both modes; not because the
   address was never verified. A mail says it went.
 
+From O3's review, round 5 (21 November 2026):
+
+- Microsoft's word on an email is `xms_edov`, not `email_verified`, which
+  Entra ID doesn't send: an optional claim saying the address's domain is
+  the tenant's own (or the address a Microsoft or Google account's), so a
+  tenant can't vouch for another's address. Its `trust_email` defaults to
+  on with that, so a site that adds the claim has Microsoft links that
+  vouch: recovery by mail sends their accounts to Microsoft, and a reset
+  keeps their second factor. Single-tenant configurations aren't treated
+  as vouching by themselves; the claim is what says the domain is the
+  tenant's.
+- The second factor goes at a reset only for a dropped link that never
+  proved any address, whatever its email now says, since its person sets
+  that email at will (a later sign-in rewrites it). A link its provider
+  verified, and whose word the site takes, went because the account's
+  address changed away from it, or the provider changed its address: it
+  keeps the second factor. A link to a provider removed from `una.toml`
+  is taken at the provider's word, since whether the site trusted it
+  can't be known any more. A provider whose `trust_email` an operator
+  turns off counts as never having proved anything, as that setting says.
+- A link that never vouched can't be told from a squatter's, so a
+  mailbox's holder clears the second factor of every account linked only
+  to such a provider (Microsoft without `xms_edov`, any provider with
+  `trust_email` off), and where passwords are off signs it in by mail,
+  past the provider's own checks. `una.example.toml` says so next to
+  `trust_email`, and Studio's help (`form.sign_in.password.help`) does.
+
 ## Not done
 
 - Linking and unlinking from settings (O4), native and Apple flows (O5,
@@ -512,5 +547,13 @@ From O3's review, round 4 (21 November 2026):
   the account has a password. The owner then needs her code, or an
   operator; telling her apart from an owner who never verified needs a
   record of who set the second factor up, which isn't kept.
+- A site whose Microsoft tokens don't carry `xms_edov` (the default
+  registration), or with any provider whose `trust_email` is off, has no
+  link to it that vouches for an address: a reset or recovery mail clears
+  the second factor of every account linked to it, admins included, and
+  where passwords are off the mail alone signs them in, past Entra's MFA
+  and conditional access. Telling such an owner from a squatter needs a
+  record of who proved the address when the second factor was set, which
+  isn't kept. Operators add `xms_edov` (`una.example.toml`).
 - Studio has no sign-in settings page yet (O8); `form.sign_in.password`
   and its help are in the catalog for it.

@@ -321,7 +321,15 @@ impl ExternalIdentity {
             _ => None,
         };
         let mut email = text(all, "email");
-        let mut email_verified = says_true(all.get("email_verified"));
+        // Entra ID's email is whatever the tenant says, and any tenant may
+        // say any address; it is verified only when `xms_edov` (an
+        // optional claim) says the address's domain is the tenant's, or
+        // the address is a Microsoft or Google account's.
+        let verified_claim = match provider.kind {
+            Kind::Microsoft => "xms_edov",
+            _ => "email_verified",
+        };
+        let mut email_verified = says_true(all.get(verified_claim));
         if email.is_none()
             && let Some(info) = userinfo
         {
@@ -331,7 +339,7 @@ impl ExternalIdentity {
                 return Err(token_invalid());
             }
             email = text(info, "email");
-            email_verified = says_true(info.get("email_verified"));
+            email_verified = says_true(info.get(verified_claim));
         }
         // An address this server wouldn't take is none.
         let email = email.and_then(|e| crate::service::validate_email(&e).ok());

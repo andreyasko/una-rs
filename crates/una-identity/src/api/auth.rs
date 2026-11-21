@@ -1117,25 +1117,28 @@ pub(crate) async fn reset_password(
     .await
     .map_err(Error::from)?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
-    // A challenge someone was holding open, or a confirmation mailed to a
-    // session, doesn't outlive the sessions: it would sign them back in.
+    // A challenge someone was holding open, a confirmation mailed to a
+    // session, or an app's authorization code not yet exchanged, doesn't
+    // outlive the sessions: it would sign them back in.
     service::retire_tokens(&mut tx, account.id, TokenPurpose::MfaChallenge).await?;
     service::retire_tokens(&mut tx, account.id, TokenPurpose::EmailConfirm).await?;
+    service::retire_tokens(&mut tx, account.id, TokenPurpose::OauthCode).await?;
     // Whoever reset it holds the mailbox, and has the account now: a
     // provider's person who never proved that address (someone who signed
     // up with it through a provider that doesn't verify it, or a link
     // the address changed away from) loses their way in with the sessions.
-    let dropped =
+    let unproven =
         crate::external::resolve::forget_unvouched(&mut tx, &state, account.id, &account.email)
             .await?;
     // Whether whoever turned the second factor on may never have proved
-    // the address: someone came in by a link that never vouched for it
-    // (just dropped), or the account had no password and nobody had
-    // confirmed the address before this link. Their second factor would
-    // keep the holder out, so it goes. Otherwise it stays, also for an
-    // address never verified, or a phished mailbox alone would take an
-    // account that had two-factor on.
-    let squatted = dropped > 0 || (confirmed && account.password_hash.is_none());
+    // the address: someone came in by a link that never proved any
+    // address (just dropped; one dropped because the address changed away
+    // from its verified one, or its provider was removed, shows nothing),
+    // or the account had no password and nobody had confirmed the address
+    // before this link. Their second factor would keep the holder out, so
+    // it goes. Otherwise it stays, also for an address never verified, or
+    // a phished mailbox alone would take an account that had two-factor on.
+    let squatted = unproven > 0 || (confirmed && account.password_hash.is_none());
     if squatted && forget_second_factor(&mut tx, account.id).await? {
         // The holder hears of it, once (keyed by the link, spent here).
         let name = display_name_for(&state, account.id).await?;

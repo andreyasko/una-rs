@@ -2690,3 +2690,281 @@ async fn a_new_password_retires_an_open_second_step(pool: PgPool) {
         .await;
     assert_eq!(late.code(), Some("invalid_token"), "{}", late.body);
 }
+
+/// Signs `email` up through `idp`, turns two-factor on and answers the
+/// account's secret.
+async fn with_two_factor(app: &TestApp, idp: &Idp, provider: &str, claims: Value) -> String {
+    let auth = bearer(&sign_in_through(app, idp, provider, claims).await);
+    two_factor_on(app, &auth).await
+}
+
+/// Resets the password of `email` by its mailed link (passwords on).
+async fn reset(app: &TestApp, email: &str, password: &str) {
+    let forgot = app
+        .post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": email }),
+        )
+        .await;
+    assert_eq!(forgot.status, StatusCode::ACCEPTED, "{}", forgot.body);
+    let token = link_token(&last_mail_to(app, email).await);
+    let reset = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": password }),
+        )
+        .await;
+    assert_eq!(reset.status, StatusCode::NO_CONTENT, "{}", reset.body);
+}
+
+/// Signs in with a password and answers the status: `two_factor_required`
+/// or `signed_in`.
+async fn password_sign_in(app: &TestApp, email: &str, password: &str) -> String {
+    let login = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": email, "password": password, "client": "native" }),
+        )
+        .await;
+    assert_eq!(login.status, StatusCode::OK, "{}", login.body);
+    login.body["status"].as_str().unwrap().to_owned()
+}
+
+/// Ana signs up through a provider that vouches for her address, turns
+/// two-factor on, and then changes her address (verified). A reset by
+/// whoever holds the new mailbox drops her link, which no longer vouches,
+/// but keeps her second factor: the link proved the address it was made
+/// with, so it shows nothing about who set the second factor.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reset_after_an_address_change_keeps_the_second_factor(pool: PgPool) {
+    let (app, idp, _loose) = trusted_and_loose(&pool).await;
+    with_two_factor(
+        &app,
+        &idp,
+        "idp",
+        json!({ "sub": "ana", "email": "ana@gmail.example" }),
+    )
+    .await;
+    sqlx::query("UPDATE accounts SET email = 'ana@work.example', email_verified_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+
+    reset(&app, "ana@work.example", "a passphrase of her own").await;
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM totp_credentials WHERE enabled_at IS NOT NULL"
+        )
+        .await,
+        1
+    );
+    assert!(
+        mails_to(&app, "ana@work.example", TWO_FACTOR_OFF)
+            .await
+            .is_empty()
+    );
+    assert_eq!(
+        password_sign_in(&app, "ana@work.example", "a passphrase of her own").await,
+        "two_factor_required"
+    );
+}
+
+/// The same where passwords are off: the recovery asks for her second
+/// factor rather than signing the mailbox's holder in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_recovery_after_an_address_change_asks_for_the_second_factor(pool: PgPool) {
+    let (app, idp, _loose) = trusted_and_loose_without_passwords(&pool).await;
+    with_two_factor(
+        &app,
+        &idp,
+        "idp",
+        json!({ "sub": "ana", "email": "ana@gmail.example" }),
+    )
+    .await;
+    sqlx::query("UPDATE accounts SET email = 'ana@work.example', email_verified_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+
+    let recovered = recover(&app, "ana@work.example").await;
+    assert_eq!(
+        (recovered.status, recovered.body["status"].as_str()),
+        (StatusCode::OK, Some("two_factor_required")),
+        "{}",
+        recovered.body
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM totp_credentials WHERE enabled_at IS NOT NULL"
+        )
+        .await,
+        1
+    );
+}
+
+/// A link to a provider since removed from the configuration goes at a
+/// reset, but the second factor stays: the provider had verified the
+/// address, and nothing says the site didn't take its word.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reset_keeps_the_second_factor_of_a_removed_providers_link(pool: PgPool) {
+    let (app, idp, _loose) = trusted_and_loose(&pool).await;
+    with_two_factor(
+        &app,
+        &idp,
+        "idp",
+        json!({ "sub": "ana", "email": "ana@example.com" }),
+    )
+    .await;
+    // As if `gone` had been taken out of una.toml.
+    sqlx::query("UPDATE external_identities SET provider = 'gone'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+
+    reset(&app, "ana@example.com", "a passphrase of her own").await;
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        0
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM totp_credentials WHERE enabled_at IS NOT NULL"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        password_sign_in(&app, "ana@example.com", "a passphrase of her own").await,
+        "two_factor_required"
+    );
+}
+
+const TENANT: &str = "6d0c1f8e-1d2b-4c3a-9e8f-0a1b2c3d4e5f";
+
+/// A site whose only provider is Microsoft (`work`, one tenant), with its
+/// defaults.
+async fn microsoft(pool: &PgPool) -> (TestApp, Arc<Idp>) {
+    let idp = serve(&format!("{{base}}/{TENANT}/v2.0")).await;
+    let app = app_with(
+        pool,
+        json!({
+            "work": { "kind": "microsoft", "tenant": TENANT, "issuer": format!("{}/{{tenant}}/v2.0", idp.base), "client_id": CLIENT, "client_secret": SECRET },
+        }),
+    )
+    .await;
+    idp.at(&app);
+    (app, idp)
+}
+
+/// Microsoft's claims for `oid` at `email`, `xms_edov` saying whether the
+/// address's domain is the tenant's. Its `email_verified` (the stand-in's
+/// default) counts for nothing.
+fn entra(idp: &Idp, oid: &str, email: &str, edov: bool) -> Value {
+    let mut claims = json!({
+        "iss": format!("{}/{TENANT}/v2.0", idp.base), "oid": oid, "tid": TENANT,
+        "email": email, "email_verified": true,
+    });
+    if edov {
+        claims["xms_edov"] = json!(true);
+    }
+    claims
+}
+
+/// Where passwords are off and Microsoft is the only provider, an account
+/// whose Microsoft link vouches for its address (`xms_edov`) is sent to
+/// Microsoft by a recovery mail, which holds no link. One whose link
+/// doesn't (no `xms_edov`) recovers by the mail alone, which signs it in
+/// and clears its second factor: nothing tells its owner from a squatter
+/// (docs/sign-in-providers.md, "Not done").
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_microsoft_link_vouches_by_xms_edov_where_passwords_are_off(pool: PgPool) {
+    let (app, idp) = microsoft(&pool).await;
+    update(
+        &app,
+        SignInSettings {
+            password: false,
+            ..SignInSettings::default()
+        },
+    )
+    .await;
+    let admin = entra(&idp, "object-1", "ana@contoso.example", true);
+    with_two_factor(&app, &idp, "work", admin).await;
+    let forgot = app
+        .post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": "ana@contoso.example" }),
+        )
+        .await;
+    assert_eq!(forgot.status, StatusCode::ACCEPTED, "{}", forgot.body);
+    let mail = last_mail_to(&app, "ana@contoso.example").await;
+    assert!(mail.contains("choose Microsoft to sign in"), "{mail}");
+    assert!(!mail.contains("token="), "{mail}");
+
+    let loose = entra(&idp, "object-2", "bo@fabrikam.example", false);
+    with_two_factor(&app, &idp, "work", loose).await;
+    let recovered = recover(&app, "bo@fabrikam.example").await;
+    assert_eq!(
+        (recovered.status, recovered.body["status"].as_str()),
+        (StatusCode::OK, Some("signed_in")),
+        "{}",
+        recovered.body
+    );
+    // Ana's second factor stands; Bo's went with his link.
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM totp_credentials WHERE enabled_at IS NOT NULL"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        1
+    );
+}
+
+/// Where passwords are on, a reset keeps the second factor of an account
+/// whose Microsoft link vouches for its address (`xms_edov`), and clears
+/// it for one whose link doesn't.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reset_keeps_the_second_factor_of_a_vouched_microsoft_account(pool: PgPool) {
+    let (app, idp) = microsoft(&pool).await;
+    let ana = entra(&idp, "object-1", "ana@contoso.example", true);
+    with_two_factor(&app, &idp, "work", ana).await;
+    reset(&app, "ana@contoso.example", "ana's own passphrase").await;
+    assert_eq!(
+        password_sign_in(&app, "ana@contoso.example", "ana's own passphrase").await,
+        "two_factor_required"
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        1
+    );
+
+    let bo = entra(&idp, "object-2", "bo@fabrikam.example", false);
+    with_two_factor(&app, &idp, "work", bo).await;
+    reset(&app, "bo@fabrikam.example", "bo's own passphrase").await;
+    assert_eq!(
+        password_sign_in(&app, "bo@fabrikam.example", "bo's own passphrase").await,
+        "signed_in"
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM external_identities").await,
+        1
+    );
+}

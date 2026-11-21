@@ -1579,3 +1579,140 @@ async fn people_are_listed_by_who_asks(pool: PgPool) {
     assert_eq!(listed(&second), ["open"], "{second}");
     assert!(second["next_cursor"].is_null(), "{second}");
 }
+
+const OAUTH_REDIRECT: &str = "http://127.0.0.1:53682/callback";
+const OAUTH_VERIFIER: &str = "a-verifier-long-enough-to-be-a-real-pkce-verifier-0123";
+
+/// Registers the public client `una.desktop`.
+async fn oauth_client(app: &App) {
+    use una_identity::{OAuthClient, OAuthSettings};
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            OAuthSettings {
+                clients: vec![OAuthClient {
+                    id: "una.desktop".into(),
+                    name: "UNA Desktop".into(),
+                    redirect_uris: vec!["http://127.0.0.1/callback".into()],
+                }],
+            },
+        )
+        .await
+        .unwrap();
+}
+
+/// An authorization code `auth` approves for `una.desktop`.
+async fn oauth_code(app: &App, auth: &Auth) -> String {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(Sha256::digest(OAUTH_VERIFIER.as_bytes()));
+    let (status, body) = app
+        .post(
+            "/api/v1/oauth/authorize",
+            auth,
+            json!({
+                "client_id": "una.desktop",
+                "redirect_uri": OAUTH_REDIRECT,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let to = body["redirect_to"].as_str().unwrap();
+    to.split("code=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+/// Exchanges `code` at the token endpoint, with the right verifier.
+async fn oauth_exchange(app: &App, code: &str) -> (StatusCode, Value) {
+    let form = format!(
+        "grant_type=authorization_code&code={code}&redirect_uri={}&client_id=una.desktop&code_verifier={OAUTH_VERIFIER}",
+        form_urlencoded::byte_serialize(OAUTH_REDIRECT.as_bytes()).collect::<String>(),
+    );
+    let request = Request::post("/api/v1/oauth/token")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(form))
+        .unwrap();
+    let (status, body, _) = app.send(request).await;
+    (status, body)
+}
+
+/// A code someone minted before a reset, or before a new password, starts
+/// no session after it: it would outlive the sessions the change signed
+/// out. Nor does one for an account deleted since.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_oauth_code_doesnt_outlive_a_reset_or_a_new_password(pool: PgPool) {
+    let app = app(&pool).await;
+    oauth_client(&app).await;
+    let ana = app.register("ana@example.com", "ana").await;
+    let refused = |(status, body): (StatusCode, Value), case: &str| {
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_grant")),
+            "{case}: {body}"
+        );
+    };
+
+    let held = oauth_code(&app, &ana).await;
+    let (status, _) = app
+        .post(
+            "/api/v1/auth/password/forgot",
+            &Auth::None,
+            json!({ "email": "ana@example.com" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let token = link_token(&app.emails().await.pop().unwrap().body);
+    let (status, body) = app
+        .post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": "a brand new passphrase" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    refused(oauth_exchange(&app, &held).await, "after a reset");
+
+    let (status, body) = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": "ana@example.com", "password": "a brand new passphrase", "client": "native" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ana = Auth::Bearer(body["session"]["token"].as_str().unwrap().to_owned());
+    let held = oauth_code(&app, &ana).await;
+    let (status, body) = app
+        .post(
+            "/api/v1/me/password",
+            &ana,
+            json!({ "current_password": "a brand new passphrase", "new_password": "yet another passphrase" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    refused(oauth_exchange(&app, &held).await, "after a new password");
+
+    let held = oauth_code(&app, &ana).await;
+    sqlx::query("UPDATE accounts SET status = 'deleted'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    refused(oauth_exchange(&app, &held).await, "a deleted account");
+    // A fresh code is still exchanged for an active account.
+    sqlx::query("UPDATE accounts SET status = 'active'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let fresh = oauth_code(&app, &ana).await;
+    let (status, body) = oauth_exchange(&app, &fresh).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

@@ -291,10 +291,12 @@ pub(crate) async fn change_password(
     .await
     .map_err(Error::from)?;
     service::retire_tokens(&mut tx, account.id, TokenPurpose::PasswordReset).await?;
-    // A second step someone holds open, or a mailed confirmation, would
-    // let back in a session this change signs out.
+    // A second step someone holds open, a mailed confirmation, or an
+    // app's authorization code not yet exchanged, would let back in a
+    // session this change signs out.
     service::retire_tokens(&mut tx, account.id, TokenPurpose::MfaChallenge).await?;
     service::retire_tokens(&mut tx, account.id, TokenPurpose::EmailConfirm).await?;
+    service::retire_tokens(&mut tx, account.id, TokenPurpose::OauthCode).await?;
     service::revoke_sessions(&mut tx, account.id, Some(viewer.session_id)).await?;
     tx.commit().await.map_err(Error::from)?;
     crate::forget_sessions(&state, account.id);

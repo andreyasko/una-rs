@@ -461,7 +461,9 @@ pub(crate) async fn token(
     .fetch_optional(&mut *tx)
     .await
     .map_err(Error::from)?;
-    if !fits || !matches!(status, Some(s) if s != AccountStatus::Suspended) {
+    // Only an active account: one suspended or deleted since the code was
+    // issued gets no new session from it.
+    if !fits || status != Some(AccountStatus::Active) {
         tx.commit().await.map_err(Error::from)?;
         return Ok(OAuthError("invalid_grant").into_response());
     }

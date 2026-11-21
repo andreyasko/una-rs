@@ -1434,28 +1434,65 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
     Guardrails::new(&modules::all()).deprecations_give_notice(SHORT_NOTICE);
 }
 
-/// Files that may name roles, each with why: what decides who holds a role
-/// and what a role holds by default, not what a role may do.
-const NAMES_ROLES: &[(&str, &str)] = &[
+/// Files that may name roles, each with how many times and why: what
+/// decides who holds a role and what a role holds by default, not what a
+/// role may do. A new use in one of them fails until its count changes,
+/// so that each is read.
+const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
-        "crates/una-acl/src/",
-        "derives roles from standing, makes admin a default holder of every permission, keeps the last admin",
+        "crates/una-acl/src/lib.rs",
+        11,
+        "makes admin a default holder of every permission, keeps Studio for it, grants and revokes roles, keeps the last admin",
     ),
     (
         "crates/una-admin/src/accounts.rs",
-        "only admins give and take moderator and admin, and nobody takes their own admin role",
+        4,
+        "only admins give and take moderator and admin, nobody takes their own admin role, accounts listed by the role asked for",
     ),
     (
         "crates/una-admin/src/role_admin.rs",
-        "admin can't be switched off",
+        2,
+        "admin can't be switched off, and its storage limits aren't changed until Studio roles (A3)",
     ),
     (
         "crates/una-admin/src/lib.rs",
+        1,
         "overrides for admin are refused until Studio roles (A3)",
     ),
     (
-        "crates/una-importer/src/",
-        "maps UNA's levels and operators to roles, keeps the last admin, reads UNA's own `admin` values",
+        "crates/una-importer/src/people.rs",
+        11,
+        "gives UNA's operators admin, keeps the last admin through an import",
+    ),
+    (
+        "crates/una-importer/src/map.rs",
+        2,
+        "maps UNA's levels to roles",
+    ),
+    (
+        "crates/una-importer/src/fields.rs",
+        1,
+        "keeps labels whose source is `admin` (written in Studio here), not a role",
+    ),
+    (
+        "crates/una-importer/src/layout.rs",
+        1,
+        "keeps labels whose source is `admin` (written in Studio here), not a role",
+    ),
+    (
+        "crates/una-importer/src/picks.rs",
+        1,
+        "maps UNA's visible-to masks to roles, dropping the admins-only fallback",
+    ),
+    (
+        "crates/una-kernel/src/i18n.rs",
+        1,
+        "the catalog scope `admin`, not a role",
+    ),
+    (
+        "crates/una-testkit/src/guardrails.rs",
+        2,
+        "this guardrail spells the names it looks for",
     ),
 ];
 

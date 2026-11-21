@@ -264,7 +264,11 @@ pub struct RoleChanges {
 #[utoipa::path(
     patch, path = "/admin/roles/{key}", tag = "admin", operation_id = "updateRole",
     params(("key" = String, Path)), request_body = RoleChanges,
-    responses((status = 200, body = RoleInfo), (status = 404, body = Problem, content_type = "application/problem+json")),
+    responses(
+        (status = 200, body = RoleInfo),
+        (status = 403, description = "`admin_holds_everything`: storage limits for `admin`.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn update_role(
     State(state): State<AppState>,
@@ -284,6 +288,13 @@ async fn update_role(
         Some(input) => input.limits(&mut errors),
         None => current.storage,
     };
+    // Admins' storage limits are their row's and would apply to every
+    // admin; until Studio roles (A3, docs/access-model.md) say who may
+    // narrow an admin, admin stays unlimited, as overrides for it are
+    // refused.
+    if key == una_kernel::roles::ADMIN && limits != StorageLimits::default() {
+        return Err(Error::forbidden("admin_holds_everything").into());
+    }
     // Turning off a role the site needs would lock people out: one that
     // follows from an account's state, or `admin`, which nobody could be
     // given again, not even from the command line.

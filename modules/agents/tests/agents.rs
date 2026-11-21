@@ -308,6 +308,31 @@ async fn agents_chat_and_act_as_their_own_profile(pool: PgPool) {
             .status,
         StatusCode::FORBIDDEN
     );
+
+    // Admins chat with any agent by holding agents.chat_any, which a site
+    // can take from them.
+    let listed = app.get("/api/v1/agents", &boss.auth).await.body;
+    assert_eq!(listed[0]["name"], "Helper", "{listed}");
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "admin",
+            una_agents::permissions::CHAT_ANY,
+            Some(una_acl::Grant {
+                allowed: false,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(app.get("/api/v1/agents", &boss.auth).await.body, json!([]));
+    assert_eq!(
+        app.get(&format!("/api/v1/agents/{id}"), &boss.auth)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

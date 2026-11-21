@@ -15,6 +15,21 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: no role skips a permission check. `admin` holds every declared
+  permission by default, and each power staff had by role name is a
+  permission held by default by the same roles (`content.view_any`,
+  `content.reveal_anonymous`, `content.view_picks`,
+  `social.view_hidden_results`, `social.skip_spam_check`,
+  `identity.profiles.view_inactive`, `graph.block_exempt`,
+  `agents.chat_any`), so a site's overrides narrow or widen them. The
+  content view permissions granted to `guest` reach guests.
+  `graph.block_exempt` counts the roles a target's standing gives it
+  (`member`) as well as those granted to its account. `deletePoll` on
+  another's poll asks `social.moderate`, and a feed post's
+  `viewer.can_delete` asks `timeline.moderate`: a role a site granted
+  either to now deletes polls or sees the delete answer. `updateRole`
+  refuses storage limits for `admin` (`403 admin_holds_everything`), as
+  `setGrant` refuses overrides for it.
 - Changed: a site that has a permanent administrator (an active account
   holding `admin` with no end date) keeps one. `grantRole` giving the last
   one's `admin` an end date and `revokeRole` taking it away, by another

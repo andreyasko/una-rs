@@ -298,7 +298,10 @@ async fn commented(state: &AppState, e: Envelope<CommentCreated>) -> anyhow::Res
     Ok(())
 }
 
-/// What a recipient would be allowed to see.
+/// What a recipient would be allowed to see. A notification goes by the
+/// item's audience, never by what staff may look at: the view
+/// permissions (`content.view_any` and the like) aren't asked, whoever
+/// holds them.
 async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx>> {
     let Some(account) = sqlx::query_scalar!(
         r#"SELECT account_id AS "id: Id" FROM profiles WHERE id = $1"#,

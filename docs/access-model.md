@@ -92,8 +92,10 @@ account is Master; Master can't be granted and its actions can't be edited.
   (see "No role names in checks" below), and
   `role_names_are_not_checked` in the guardrails fails the build for a
   role tested by name outside the files that decide who holds roles. The
-  admin API still refuses an override for `admin`
-  (`admin_holds_everything`) until A3.
+  admin API still refuses an override for `admin`, and storage limits for
+  it (`admin_holds_everything`), until A3; `Acl::set_grant` itself
+  refuses to take `admin.manage` from `admin` or cap it, which would lock
+  every admin out of Studio at once.
 - **One kind of admin.** `admin.manage` is Studio; there are no Studio
   roles, no owner, and two admins can revoke each other. Since A1 the last
   permanent admin (active, `admin` with no end date) can't be revoked, given
@@ -196,18 +198,32 @@ One registry, declared by modules as today, in three families:
   - `identity.profiles.view_inactive`: pending and suspended profiles and
     their fields.
   - `graph.block_exempt`: profiles of accounts holding it can't be blocked,
-    read from the roles granted to the account whatever its standing.
+    read from the roles the account's standing gives it (`member` and the
+    like) and from those granted to it whatever its standing, so that a
+    suspended moderator stays exempt.
   - `agents.chat_any` (`admin` only): every chat agent, whatever its
     `chat_roles`.
   - Deleting another's poll asks `social.moderate`, and a feed post's
     delete answer asks `timeline.moderate`, as their writes do.
 
+  The content view permissions are asked for guests too, so a site may
+  grant them to `guest`; a notification goes by an item's audience and
+  asks none of them, whoever its recipient is. A role created with "start
+  with the permissions of `moderator`" copies these powers with the rest.
+
   The guardrail `role_names_are_not_checked` (`una_testkit::guardrails`)
-  fails for `.is_admin()`, `.is_staff()`, `roles::ADMIN`,
-  `roles::MODERATOR` or a comparison with `"admin"` or `"moderator"`
-  outside a short list of files, each with its reason: `una-acl`, the
-  admin API's role assignment rules and its refusal of overrides for
-  `admin`, and the importer.
+  fails for `.is_admin()`, `.is_staff()`, a constant of `una_kernel::roles`
+  that is or holds `admin` or `moderator` (`roles::ADMIN`, `roles::STAFF`
+  and the like, by path, through an alias or imported) outside a
+  permission's declaration, the literals `"admin"` and `"moderator"`
+  compared, matched, passed to `contains` or listed in an array of role
+  names, and SQL that picks rows of `account_roles` by role. Comments and
+  `#[cfg(test)]` modules aren't read. Files allowed to name roles are
+  listed with how many uses each has and why: `una-acl`, the admin API's
+  role assignment rules and its refusals for `admin`, the importer's
+  mapping and last-admin guard, the catalog scope `admin` and the
+  guardrail itself. A new use in a listed file fails as one elsewhere
+  does.
 
 ### Sensitive permissions and audited access
 

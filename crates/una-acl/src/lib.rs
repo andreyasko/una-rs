@@ -168,6 +168,11 @@ pub struct Usage {
     pub resets_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
+/// Studio's permission (`una_admin::MANAGE`): taking it from `admin`
+/// would lock every admin out of the admin API at once, so
+/// [`Acl::set_grant`] refuses to.
+pub const MANAGE: &str = "admin.manage";
+
 pub struct Acl {
     specs: HashMap<&'static str, PermissionSpec>,
     /// Each permission's default holders with their quotas: what modules
@@ -454,6 +459,12 @@ impl Acl {
     ) -> Result<()> {
         if !self.specs.contains_key(permission) {
             return Err(Error::not_found("permission"));
+        }
+        // An admin who could take Studio from admin would leave nobody to
+        // give it back; Studio roles (A3) are where that is decided.
+        let narrows = grant.is_some_and(|g| !g.allowed || g.quota.is_some());
+        if role == roles::ADMIN && permission == MANAGE && narrows {
+            return Err(Error::forbidden("admin_holds_everything"));
         }
         let mut tx = db.rw().begin().await?;
         match grant {

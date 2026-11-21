@@ -3,10 +3,11 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
-use una_acl::{Acl, RoleSet};
+use una_acl::{Acl, RoleSet, Standing};
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::{
-    Blocking, FieldAudience, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus, Ties, Viewer,
+    AccountStatus, Blocking, FieldAudience, IdentitySettings, Looker, MaybeViewer, Profile,
+    ProfileKind, ProfileStatus, Ties, Viewer,
 };
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
@@ -353,13 +354,18 @@ async fn block(
     if id == actor {
         return Err(Error::invalid("id", "self", "That's your own profile.").into());
     }
-    // The roles granted to the target's account, whatever its standing.
+    // The target's roles: those its standing gives it, as a request of
+    // its own would have, and those granted to its account whatever its
+    // standing, so that suspending staff doesn't make them blockable.
     let target = sqlx::query!(
         r#"SELECT p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
+                  p.status AS "profile_status: ProfileStatus",
+                  a.status AS "account_status: AccountStatus",
+                  a.email_verified_at IS NOT NULL AS "email_verified!",
                   ARRAY(SELECT r.role FROM account_roles r
                         WHERE r.account_id = p.account_id
                           AND (r.expires_at IS NULL OR r.expires_at > now())) AS "roles!"
-           FROM profiles p WHERE p.id = $1"#,
+           FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1"#,
         id.get(),
     )
     .fetch_optional(state.db().rw())
@@ -372,9 +378,27 @@ async fn block(
             Error::invalid("id", "own_profile", "That's a profile of your own account.").into(),
         );
     }
-    let exempt = state
-        .ext::<Acl>()
-        .allows(&RoleSet::from_names(target.roles), crate::BLOCK_EXEMPT);
+    let standing = Standing {
+        signed_in: true,
+        account_suspended: target.account_status != AccountStatus::Active,
+        email_verified: target.email_verified,
+        require_verified_email: state
+            .settings()
+            .get::<IdentitySettings>()
+            .require_verified_email,
+        profile_pending: target.profile_status == ProfileStatus::Pending,
+        profile_suspended: target.profile_status == ProfileStatus::Suspended,
+        assigned: target.roles.clone(),
+    }
+    .roles();
+    let held = RoleSet::from_names(
+        standing
+            .iter()
+            .map(str::to_owned)
+            .chain(target.roles)
+            .collect::<std::collections::BTreeSet<_>>(),
+    );
+    let exempt = state.ext::<Acl>().allows(&held, crate::BLOCK_EXEMPT);
     if exempt {
         return Err(Error::forbidden("staff_profile").into());
     }

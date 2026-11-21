@@ -35,6 +35,9 @@ pub struct ViewerCtx {
 }
 
 impl ViewerCtx {
+    /// A guest holding none of the view permissions, as a guest does by
+    /// default; [`ViewerCtx::load`] asks the Acl, so that a site may grant
+    /// them to guests too.
     pub fn guest() -> Self {
         Self {
             roles: vec![una_kernel::roles::GUEST.to_owned()],
@@ -47,7 +50,13 @@ impl ViewerCtx {
     /// account's profiles change.
     pub async fn load(state: &AppState, viewer: &MaybeViewer) -> Result<Self> {
         let Some(viewer) = &viewer.0 else {
-            return Ok(Self::guest());
+            let (acl, roles) = (state.ext::<Acl>(), una_acl::RoleSet::guest());
+            return Ok(Self {
+                view_any: acl.allows(&roles, permissions::VIEW_ANY),
+                reveal_anonymous: acl.allows(&roles, permissions::REVEAL_ANONYMOUS),
+                view_picks: acl.allows(&roles, permissions::VIEW_PICKS),
+                ..Self::guest()
+            });
         };
         let standing = match viewer.profile_id {
             Some(profile) => state

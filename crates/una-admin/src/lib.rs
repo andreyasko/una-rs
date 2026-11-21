@@ -31,7 +31,7 @@ mod studio;
 
 pub use role_admin::RemindExpiring;
 
-pub const MANAGE: &str = "admin.manage";
+pub const MANAGE: &str = una_acl::MANAGE;
 /// Give and take roles other than the staff roles; admins hold it anyway.
 pub const ASSIGN_ROLES: &str = "admin.assign_roles";
 

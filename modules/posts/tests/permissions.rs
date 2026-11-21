@@ -140,6 +140,47 @@ async fn taking_reveal_anonymous_hides_authors_from_staff(pool: PgPool) {
         (Value::Null, Some(true)),
         "{seen}"
     );
+
+    // Admins too.
+    let admin = app.member("boss").await;
+    app.grant(&admin, "admin").await;
+    assert_eq!(
+        app.get(&uri, &admin.auth).await.body["author"]["handle"],
+        "ana"
+    );
+    deny(&app, "admin", una_content::permissions::REVEAL_ANONYMOUS).await;
+    assert_eq!(app.get(&uri, &admin.auth).await.body["author"], Value::Null);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn granting_reveal_anonymous_to_guests_shows_them_authors(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = post(
+        &app,
+        &ana,
+        json!({ "title": "Secret", "body_html": "<p>shh</p>", "anonymous": true }),
+    )
+    .await;
+    let uri = format!("/api/v1/posts/{id}");
+    assert_eq!(app.get(&uri, &Auth::None).await.body["author"], Value::Null);
+    app.state()
+        .ext::<Acl>()
+        .set_grant(
+            app.state().db(),
+            "guest",
+            una_content::permissions::REVEAL_ANONYMOUS,
+            Some(Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        app.get(&uri, &Auth::None).await.body["author"]["handle"],
+        "ana"
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -193,6 +234,31 @@ async fn taking_block_exempt_lets_members_block_staff(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn block_exempt_counts_roles_given_by_standing(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let uri = format!("/api/v1/profiles/{}/block", bob.profile_id);
+    app.state()
+        .ext::<Acl>()
+        .set_grant(
+            app.state().db(),
+            "member",
+            una_graph::BLOCK_EXEMPT,
+            Some(Grant {
+                allowed: true,
+                quota: None,
+            }),
+        )
+        .await
+        .unwrap();
+    let refused = app.post(&uri, &ana.auth, json!({})).await;
+    assert_eq!(
+        (refused.status, refused.code()),
+        (StatusCode::FORBIDDEN, Some("staff_profile"))
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn admins_storage_limits_are_their_roles_data(pool: PgPool) {
     let app = app(&pool).await;
     let acl = app.state().ext::<Acl>();
@@ -217,4 +283,171 @@ async fn admins_storage_limits_are_their_roles_data(pool: PgPool) {
     .unwrap();
     acl.reload(app.state().db()).await.unwrap();
     assert_eq!(acl.storage_limits(&admin), limited);
+}
+
+/// A moderator and an admin, as `(moderator, admin)`.
+async fn staff(app: &TestApp) -> (Member, Member) {
+    let (moderator, admin) = (app.member("moe").await, app.member("boss").await);
+    app.grant(&moderator, "moderator").await;
+    app.grant(&admin, "admin").await;
+    (moderator, admin)
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn taking_view_picks_hides_whom_items_are_for(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let (moderator, admin) = staff(&app).await;
+    let id = post(
+        &app,
+        &ana,
+        json!({ "title": "For a few", "body_html": "<p>some</p>", "audience": "selected",
+                "selected_profiles": [], "selected_roles": ["premium"] }),
+    )
+    .await;
+    let uri = format!("/api/v1/posts/{id}");
+    for who in [&moderator, &admin] {
+        let seen = app.get(&uri, &who.auth).await.body;
+        assert_eq!(seen["selected"]["roles"], json!(["premium"]), "{seen}");
+    }
+
+    for role in ["moderator", "admin"] {
+        deny(&app, role, una_content::permissions::VIEW_PICKS).await;
+    }
+    for who in [&moderator, &admin] {
+        let seen = app.get(&uri, &who.auth).await;
+        assert_eq!(seen.status, StatusCode::OK, "they still see the item");
+        assert_eq!(seen.body["selected"], Value::Null, "{}", seen.body);
+    }
+    assert_eq!(
+        app.get(&uri, &ana.auth).await.body["selected"]["roles"],
+        json!(["premium"])
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn taking_view_hidden_results_hides_poll_counts(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let (moderator, admin) = staff(&app).await;
+    let id = post(
+        &app,
+        &ana,
+        json!({ "title": "Vote", "body_html": "<p>?</p>" }),
+    )
+    .await;
+    let poll = app
+        .post(
+            &format!("/api/v1/content/{id}/poll"),
+            &ana.auth,
+            json!({ "question": "Tea or coffee?", "options": ["Tea", "Coffee"], "hidden_results": true }),
+        )
+        .await;
+    assert_eq!(poll.status, StatusCode::CREATED, "{}", poll.body);
+    let uri = format!("/api/v1/polls/{}", poll.body["id"].as_str().unwrap());
+    assert_eq!(
+        app.get(&uri, &bob.auth).await.body["results_visible"],
+        false
+    );
+    for who in [&moderator, &admin] {
+        let seen = app.get(&uri, &who.auth).await.body;
+        assert_eq!(
+            (
+                seen["results_visible"].clone(),
+                seen["options"][0]["votes"].clone()
+            ),
+            (json!(true), json!(0)),
+            "{seen}"
+        );
+    }
+
+    for role in ["moderator", "admin"] {
+        deny(&app, role, una_social::permissions::VIEW_HIDDEN_RESULTS).await;
+    }
+    for who in [&moderator, &admin] {
+        let seen = app.get(&uri, &who.auth).await.body;
+        assert_eq!(seen["results_visible"], false, "{seen}");
+        assert!(seen["options"][0]["votes"].is_null(), "{seen}");
+    }
+    assert_eq!(app.get(&uri, &ana.auth).await.body["results_visible"], true);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn taking_skip_spam_check_checks_staff_posts(pool: PgPool) {
+    let app = app(&pool).await;
+    let (moderator, admin) = staff(&app).await;
+    let settings = una_social::SpamSettings {
+        action: una_social::spam::Action::Refuse,
+        blocked_words: vec!["cheap pills".into()],
+        ..una_social::SpamSettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+    let spam = json!({ "title": "Offer", "body_html": "<p>Buy cheap pills</p>" });
+    for who in [&moderator, &admin] {
+        post(&app, who, spam.clone()).await;
+    }
+
+    for role in ["moderator", "admin"] {
+        deny(&app, role, una_social::permissions::SKIP_SPAM_CHECK).await;
+    }
+    for who in [&moderator, &admin] {
+        let refused = app.post("/api/v1/posts", &who.auth, spam.clone()).await;
+        assert_eq!(
+            (refused.status, refused.code()),
+            (StatusCode::FORBIDDEN, Some("spam")),
+            "{}",
+            refused.body
+        );
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn taking_moderate_stops_deleting_others_polls(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let (moderator, admin) = staff(&app).await;
+    let mut polls = Vec::new();
+    for title in ["One", "Two"] {
+        let id = post(
+            &app,
+            &ana,
+            json!({ "title": title, "body_html": "<p>?</p>" }),
+        )
+        .await;
+        let poll = app
+            .post(
+                &format!("/api/v1/content/{id}/poll"),
+                &ana.auth,
+                json!({ "question": "Yes?", "options": ["Yes", "No"] }),
+            )
+            .await;
+        assert_eq!(poll.status, StatusCode::CREATED, "{}", poll.body);
+        polls.push(format!(
+            "/api/v1/polls/{}",
+            poll.body["id"].as_str().unwrap()
+        ));
+    }
+
+    deny(&app, "moderator", una_social::permissions::MODERATE).await;
+    assert_eq!(
+        app.delete(&polls[0], &moderator.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.delete(&polls[0], &admin.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    deny(&app, "admin", una_social::permissions::MODERATE).await;
+    assert_eq!(
+        app.delete(&polls[1], &admin.auth).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.delete(&polls[1], &ana.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
 }

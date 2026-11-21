@@ -83,7 +83,18 @@ pub fn app(kernel: &mut Kernel) -> Router {
     // The web app, when this process has a build of it: every request no
     // route of the API's takes goes to it, inside the same stack. Without
     // one, those answer a problem `404` as they always have.
-    let web = state.try_ext::<una_web::Web>().and_then(|web| web.router());
+    let web = state
+        .try_ext::<una_web::Web>()
+        .and_then(|web| match web.router(state.clone()) {
+            Ok(router) => router,
+            Err(e) => {
+                tracing::error!(
+                    error = format!("{e:#}"),
+                    "the web app's templates didn't load"
+                );
+                None
+            }
+        });
 
     let serve = |state: AppState| -> Router {
         let doc_json = doc_json.clone();

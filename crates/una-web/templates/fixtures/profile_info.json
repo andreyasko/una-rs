@@ -1,0 +1,86 @@
+{
+  "words": {
+    "form.fields.gender": "Gender",
+    "list.Sex.2": "Woman",
+    "form.fields.height": "Height",
+    "form.fields.city": "City",
+    "form.fields.likes": "Likes",
+    "list.Likes.a": "Apples",
+    "list.Likes.b": "Books",
+    "form.fields.bio": "Bio",
+    "form.fields.single": "Single"
+  },
+  "block": {
+    "kind": "fields.profile_info",
+    "title": "Information",
+    "data": {
+      "profile_id": "101",
+      "fields": [
+        {
+          "name": "gender",
+          "label_key": "form.fields.gender",
+          "value": {
+            "type": "select",
+            "value": "2"
+          },
+          "choice_keys": [
+            "list.Sex.2"
+          ],
+          "audience": null
+        },
+        {
+          "name": "height",
+          "label_key": "form.fields.height",
+          "value": {
+            "type": "number",
+            "value": 197.0
+          },
+          "audience": null
+        },
+        {
+          "name": "city",
+          "label_key": "form.fields.city",
+          "value": {
+            "type": "text",
+            "value": "Lisbon & Porto"
+          },
+          "audience": null
+        },
+        {
+          "name": "likes",
+          "label_key": "form.fields.likes",
+          "value": {
+            "type": "multi_select",
+            "values": [
+              "a",
+              "b"
+            ]
+          },
+          "choice_keys": [
+            "list.Likes.a",
+            "list.Likes.b"
+          ],
+          "audience": null
+        },
+        {
+          "name": "bio",
+          "label_key": "form.fields.bio",
+          "value": {
+            "type": "rich_text",
+            "value_html": "<p>x</p>"
+          },
+          "audience": null
+        },
+        {
+          "name": "single",
+          "label_key": "form.fields.single",
+          "value": {
+            "type": "boolean",
+            "value": true
+          },
+          "audience": null
+        }
+      ]
+    }
+  }
+}

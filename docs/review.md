@@ -1474,7 +1474,7 @@ shapes and the silent `{}` fallback, and use the generated client everywhere.
 Planned 20 November from [web-solid-evaluation.md](web-solid-evaluation.md)
 and [web-client-candidates.md](web-client-candidates.md). Stages 0, 1 and
 2a (the frame) done 21 November, and stage 2b's first batch of Studio
-screens; the others not started.
+screens; stage 3 (public pages) built 22 November; the others not started.
 
 One Solid 2 app with Solid Router, built to static files that una-rs serves
 on its own origin. No Node runs in production. Studio becomes a section of
@@ -1736,6 +1736,49 @@ names in the audit log are listed as not done in web-studio.md.
   JS.
 - Phase 4's sitemap, page meta and redirects from UNA URLs land on this
   stage's routes and templates.
+
+Stage 3 built 22 November 2026 ([web-public.md](web-public.md)): a page of the
+site's layout a guest may see is resolved in-process as a guest (no cookie
+read) and rendered with minijinja, 15 renderers for 23 block kinds (text and
+the splash, post, discussion, profile and group headers, feeds and one
+activity, media and media lists, post, discussion and people lists, comments,
+profile information); `public, max-age=0, s-maxage=60,
+stale-while-revalidate=600`, `Vary: accept-encoding`, an `ETag` of the build,
+the templates and the page's data (a `304` skips the render), `Cache-Tag:
+content:<id>,profile:<id>`; a page a guest can't see, or with a query string,
+answers the shell, and a signed-in browser's shell carries `/me` and its page
+(`una-first`, `private, no-store`). Purges: triggers queue tags on
+`content_docs` versions, an item's audience, state and moderation, a
+profile's public fields and a group's privacy; `web.drain_purges` publishes
+`web.pages_changed`, whose subscriber purges Cloudflare (`[web.cdn]`, off by
+default) once per event. Page meta (title, description, canonical, Open Graph,
+Twitter, branding), paged sitemaps named by their first id with an index,
+`robots.txt` from the `web` settings, `301`s from UNA's `page.php`, `/page/`,
+friendly profile links and module homes through `import_ids` (the importer now
+keeps UNA's profile page ids, `profile_url:<module>`), cached until an import or
+a handle changes. The app replaces the server's markup with Solid components of
+the same trees (no hydration), starting from the embedded data; the snapshot
+guardrail renders each template and its component from one fixture, on both
+sides, and fails on a difference, a template with no component and a
+component with no template. First load 49.0 KB (the message format is a chunk
+fetched beside the catalog), browser check 119 of 119, render 0.2 to 1.4 ms in
+a debug build (load/results.md). Decided where the brief left room: Cloudflare
+as the provider; a takeover by replace, not hydration; the `ETag` from the
+page's data rather than document versions alone, since counts and comments
+change the HTML without a new version, with signed media URLs' signatures left
+out and a ten-minute step instead; a query string other than a link's
+tracking answers the shell, so a CDN keeps one page per path; a page about
+something (`{id}`) whose subject block refuses a guest, or is a restricted
+profile, is the shell, other failed blocks are left out; purges from a queue
+drained into events, so triggers catch every path and the subscriber dedupes
+by `Envelope::id`; sitemaps cover the kinds with pages here and use the
+guests' visibility rule; comments, counts and branding aren't purged and wait
+out `s-maxage`; the splash replaces the home page's blocks for guests and
+carries the guest home's hook; `/robots.txt` is the setting's even when a
+build ships one; e2e.mjs verifies accounts' emails beside a role given and
+taken back, since A4 made `member` a role nobody is granted, and strips
+`una-first` for its "/me failed" check. Screen groups' alternatives are in
+web-public.md.
 
 **Stage 4: the member app.** Route by route behind `[web] member_routes`, the
 list of route patterns the Solid app answers for members. The catch-all on

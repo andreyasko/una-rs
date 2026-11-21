@@ -96,10 +96,21 @@ async function nextCode(account) {
     }
 }
 
+/**
+ * Marks the account's email verified, which makes it a member: `member` is a
+ * role that follows from the account's state, which una-rs grants to nobody
+ * (`role_not_assignable`, since A4), so the command line verifies the email
+ * beside a role given and taken back at once.
+ */
+function verified(email) {
+    execFileSync(UNA_BIN, ['admin', 'grant-role', email, 'premium', '--verify-email'], { stdio: 'ignore' });
+    execFileSync(UNA_BIN, ['admin', 'revoke-role', email, 'premium'], { stdio: 'ignore' });
+}
+
 console.log(`Setting up accounts on ${BASE}`);
 const member = await register('Mira Member', 'mira');
 // Signed up and confirmed: una-rs's members may make more profiles.
-execFileSync(UNA_BIN, ['admin', 'grant-role', member.email, 'member', '--verify-email'], { stdio: 'ignore' });
+verified(member.email);
 let memberProfiles = 1;
 try {
     await api('POST', '/profiles', { kind: 'organization', display_name: 'Mira Studio Co' }, member.token);
@@ -121,7 +132,7 @@ await twoFactor(admin);
 await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
 // An editor: a Studio role of their own holding studio.content alone.
 const editor = await register('Eda Editor', 'eda');
-execFileSync(UNA_BIN, ['admin', 'grant-role', editor.email, 'member', '--verify-email'], { stdio: 'ignore' });
+verified(editor.email);
 const contentRole = `e2e_content_${tag}`;
 await api('POST', '/admin/studio/roles', { key: contentRole, title: 'Content editor', permissions: ['studio.content'] }, admin.token);
 const editorAccount = (await api('GET', `/admin/accounts?q=${encodeURIComponent(editor.email)}`, undefined, admin.token)).items[0];
@@ -129,7 +140,7 @@ await api('PUT', `/admin/accounts/${editorAccount.id}/studio-roles/${contentRole
 await twoFactor(editor);
 // Staff: no Studio role, a member role holding admin.assign_roles, which opens Accounts (and the launcher).
 const staff = await register('Sol Staff', 'sol');
-execFileSync(UNA_BIN, ['admin', 'grant-role', staff.email, 'member', '--verify-email'], { stdio: 'ignore' });
+verified(staff.email);
 const staffRole = `e2e_staff_${tag}`;
 await api('POST', '/admin/roles', { key: staffRole, title: 'Staff', copy_from: 'member' }, admin.token);
 await api('PUT', `/admin/roles/${staffRole}/permissions/admin.assign_roles`, { allowed: true, quota: null }, admin.token);
@@ -566,17 +577,59 @@ await media();
     await clearSession();
 }
 
+// ---------- Pages una-rs renders for guests (docs/web-public.md) ----------
+{
+    const s = 'public';
+    await clearSession();
+    const served = await fetch(BASE + '/updates');
+    const html = await served.text();
+    check(
+        s,
+        'una-rs renders /updates for guests: the feed in HTML and its data, cacheable by a CDN',
+        served.status === 200 && html.includes('data-public') && html.includes('class="block block-feed"') && html.includes('id="una-page"') && served.headers.get('cache-control')?.includes('s-maxage=60'),
+        { status: served.status, cache: served.headers.get('cache-control'), tags: served.headers.get('cache-tag') },
+    );
+    const before = errors.length;
+    await go('/updates');
+    const took = await js(`[!document.querySelector('[data-public]'), document.querySelectorAll('.block-feed .activity').length]`);
+    const asked = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
+    check(s, "the app takes the page over from its data: the server's markup replaced by the same blocks, the page not asked for again", took[0] && took[1] > 0 && asked.length === 0, { took, asked: asked.length });
+    check(s, 'no script error while taking the page over', errors.length === before, errors.slice(before));
+    await shot('public-updates-1280-light');
+    requests.length = 0;
+    await clickOn('.block-feed a.author');
+    const profile = await until(`document.querySelector('.block-profile h1')`, 6000);
+    const next = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
+    check(s, 'a link followed in the app asks for the next page, which its components show', profile && next.length === 1, { profile, asked: next.length, path: await js('location.pathname') });
+
+    // A member's shell carries who they are and the page as they see it: no /me, no resolve after the script.
+    await signInAs(member);
+    await go('/settings');
+    const me = requests.filter((u) => u.endsWith('/api/v1/me'));
+    const page = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
+    check(s, "a member's first page asks for neither /me nor the page: the shell carried both", me.length === 0 && page.length === 0, { me: me.length, page: page.length });
+    await clearSession();
+}
+
 // ---------- /me failing at boot (a restart): not taken for a guest ----------
 {
     const s = 'me-unknown';
     await signInAs(admin, { code: true });
     let failing = true;
-    on('Fetch.requestPaused', (p) => {
-        if (failing && p.request.url.endsWith('/api/v1/me')) {
+    on('Fetch.requestPaused', async (p) => {
+        if (p.responseStatusCode !== undefined) {
+            // The page itself: una-rs's shell for a signed-in browser carries /me (una-first), which
+            // would spare the app the request that fails here. Without it, as when una-rs's own /me
+            // failed, the app asks.
+            const r = await send('Fetch.getResponseBody', { requestId: p.requestId });
+            let body = r.result.base64Encoded ? Buffer.from(r.result.body, 'base64').toString() : r.result.body;
+            if (failing) body = body.replace(/<script type="application\/json" id="una-first">[\s\S]*?<\/script>/, '');
+            void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: p.responseStatusCode, responseHeaders: p.responseHeaders, body: Buffer.from(body).toString('base64') });
+        } else if (failing && p.request.url.endsWith('/api/v1/me')) {
             void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: Buffer.from('{"code":"overloaded"}').toString('base64') });
         } else void send('Fetch.continueRequest', { requestId: p.requestId });
     });
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/me' }] });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/me' }, { urlPattern: '*/studio', resourceType: 'Document', requestStage: 'Response' }] });
     await go('/studio');
     const shown = await until(ui('me-unknown'), 5000);
     const page = await js(`[document.querySelector('h1')?.textContent, !!${ui('me-retry')}, !!${ui('sign-in-link')}]`);

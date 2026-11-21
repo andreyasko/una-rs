@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM web_purge_queue WHERE tag IN (\n                         SELECT tag FROM web_purge_queue ORDER BY queued_at\n                         LIMIT $1 FOR UPDATE SKIP LOCKED)\n                     RETURNING tag",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tag",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "web_purge_queue",
+            "name": "tag"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "88b9546d7af550792b658f76186beed484edef1193384600aa8fd748a6fe7e81"
+}

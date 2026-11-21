@@ -1,0 +1,5 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "group") %}<header class="profile-header group" data-id="{{ d.id }}">
+<h1>{{ d.display_name }}</h1>{% if d.handle %}<p class="handle">@{{ d.handle }}</p>{% endif %}
+{% if d.about %}<p class="about">{{ d.about }}</p>{% endif %}</header>{% endcall %}

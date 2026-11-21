@@ -1,0 +1,13 @@
+<section class="block block-media_list" data-kind="videos.list">
+  <h2 class="block-title">
+    "Videos"
+  <ul class="media-grid">
+    <li>
+      <a href="/videos/702">
+        <img alt="" loading="lazy" src="/api/v1/files/m304-poster?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">
+        <span>
+          "Clip"
+    <li>
+      <a href="/videos/703">
+        <span>
+          "Linked"

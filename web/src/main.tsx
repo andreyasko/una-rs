@@ -20,6 +20,7 @@ import { Frame } from './frame/frame';
 import { Home } from './pages/home';
 import './styles/tokens.css';
 import './app.css';
+import './blocks/blocks.css';
 
 const SignIn = lazy(() => import('./pages/sign-in').then((m) => ({ default: m.SignIn })));
 const StudioGate = lazy(() => import('./frame/studio-gate').then((m) => ({ default: m.StudioGate })));
@@ -38,10 +39,13 @@ const Router = createRouter({
 
 async function boot(app: HTMLElement) {
     prefetchRemembered();
+    // A page una-rs rendered: its components load beside the rest, so its markup is replaced at once.
+    const page = document.getElementById('una-page') && import('./pages/resolved');
     const branding = loadBranding();
     const [site, me] = await Promise.all([loadLanguages(), loadMe().catch(() => null)]);
     await applyLocale(me ? me.account.locale : guestLocale(site));
     await branding;
+    await page;
     app.textContent = '';
     render(() => <Router>{(props) => <Frame>{props.children}</Frame>}</Router>, app);
     document.documentElement.dataset.ready = '';

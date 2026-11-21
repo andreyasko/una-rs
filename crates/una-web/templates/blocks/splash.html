@@ -1,0 +1,6 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "splash") %}<div class="splash" data-ui="guest-home">
+<h1>{{ d.title }}</h1>{% if d.slogan %}<p class="lead">{{ d.slogan }}</p>{% endif %}
+{% if d.sign_in or d.sign_up %}<p class="actions">{% if d.sign_in %}<a class="button primary" href="/sign-in">{{ t("menu.sign_in") }}</a>{% endif %}
+{% if d.sign_up %}<a class="button" href="/sign-up">{{ t("menu.sign_up") }}</a>{% endif %}</p>{% endif %}</div>{% endcall %}

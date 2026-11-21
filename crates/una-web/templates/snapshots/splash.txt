@@ -1,0 +1,11 @@
+<section class="block block-splash" data-kind="layout.splash">
+  <div class="splash" data-ui="guest-home">
+    <h1>
+      "Connect. Share."
+    <p class="lead">
+      "Join us <now>."
+    <p class="actions">
+      <a class="button primary" href="/sign-in">
+        "Sign in"
+      <a class="button" href="/sign-up">
+        "Sign up"

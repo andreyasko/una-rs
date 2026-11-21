@@ -1,0 +1,5 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "profiles") %}<ul class="people">{% for p in d.items %}<li>
+<a href="{{ "/groups/" ~ p.id if block.kind == "groups.list" else profile_href(p) }}">{{ m.avatar(p) }}<span class="name">{{ p.display_name }}</span>
+</a>{% if p.handle %}<span class="handle">@{{ p.handle }}</span>{% endif %}</li>{% endfor %}</ul>{% endcall %}

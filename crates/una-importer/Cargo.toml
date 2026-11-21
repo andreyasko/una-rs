@@ -24,6 +24,7 @@ una-messages = { workspace = true }
 una-posts = { workspace = true }
 una-social = { workspace = true }
 una-timeline = { workspace = true }
+una-web = { workspace = true }
 
 anyhow = { workspace = true }
 chrono = { workspace = true }

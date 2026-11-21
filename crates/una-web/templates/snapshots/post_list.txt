@@ -1,0 +1,27 @@
+<section class="block block-post_list" data-kind="posts.list">
+  <h2 class="block-title">
+    "Posts"
+  <ul class="cards">
+    <li>
+      <article class="item post" data-id="201">
+        <h3>
+          <a href="/posts/201">
+            "A first post"
+        <p class="text">
+          "Hello world & friends."
+        <p class="byline">
+          <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
+          <a class="author" href="/profiles/101">
+            "Ana Lima"
+          <time datetime="2026-11-21T10:20:30.197832Z">
+            "2026-11-21"
+    <li>
+      <article class="item post" data-id="204">
+        <h3>
+          <a href="/posts/204">
+            "Second"
+        <p class="byline">
+          <a class="author" href="/profiles/102">
+            "Bo <Chen>"
+          <time datetime="2026-11-21T10:20:30.197832Z">
+            "2026-11-21"

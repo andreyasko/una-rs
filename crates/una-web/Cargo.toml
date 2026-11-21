@@ -1,6 +1,6 @@
 [package]
 name = "una-web"
-description = "The web app's pages beside the API: the shell, its hashed assets and their headers"
+description = "The web app's pages beside the API: the shell, its hashed assets, pages rendered for guests and their headers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,29 +13,40 @@ publish.workspace = true
 embed = ["dep:include_dir"]
 
 [dependencies]
+una-content = { workspace = true }
+una-core = { workspace = true }
 una-kernel = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
+chrono = { workspace = true }
+form_urlencoded = { workspace = true }
+futures = { workspace = true }
 include_dir = { version = "0.7.4", optional = true }
 metrics = { workspace = true }
+minijinja = { workspace = true, features = ["macros"] }
 percent-encoding = { workspace = true }
+reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true }
 tracing = { workspace = true }
+utoipa = { workspace = true }
 
 [dev-dependencies]
 una-db = { workspace = true }
+una-identity = { workspace = true }
+una-layout = { workspace = true }
+una-server = { workspace = true }
 una-testkit = { workspace = true }
 
 http-body-util = { workspace = true }
-sqlx = { workspace = true }
 tempfile = { workspace = true }
-tokio = { workspace = true }
-tower = { workspace = true }
 
 [lints]
 workspace = true

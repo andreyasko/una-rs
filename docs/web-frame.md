@@ -182,7 +182,7 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
-| First load JS (gate: 50) | **49.9** since stage 2b (the API client's longer `UNKEYED`; 49.8 at 2a): Solid and the router 43.0, the entry 5.7, the API client 1.2 (49.3 before the review fixes: titles and focus, the unknown-session state, arrow keys on the stand-in) |
+| First load JS (gate: 50) | **49.0** since stage 3 ([web-public.md](web-public.md)): the message format (`src/app/message.ts`) is a chunk of its own, asked for as `i18n.ts` loads, beside the site's languages and the catalog the app waits for anyway, which paid for the page data reader (`src/app/embedded.ts`) and the takeover's preload; Solid and the router 43.0, the entry 4.8, the API client 1.2. 49.9 at stage 2b (the API client's longer `UNKEYED`; 49.8 at 2a; 49.3 before 2a's review fixes) |
 | First load CSS (not counted) | 2.7 |
 | The same app with the wrappers stubbed out | 36.7 (gzip 6 only, before the `solid` chunk; measured once with Vite's API) |
 | Stage 1 | 26.8 |
@@ -195,11 +195,21 @@ components; six components use more of Solid. Left to itself the bundler also
 cut Solid into four first-load chunks, each compressed alone; one `solid` chunk
 (`codeSplitting` in `vite.config.ts`) saves 2.9 KB on the wire. The member home
 and the socket's code are lazy chunks, which guests never load, and so is the
-Studio gate. The frame has 0.2 KB to spare.
+Studio gate. The frame has 1.0 KB to spare since stage 3 (0.1 KB before).
 
 Lazy chunks (gzip, Vite's report): the account menu 10.8 plus UI SDK's shared
 14.1 and its popup layers, the confirm dialog 4.8, toasts 8.8, Studio 1.5,
 Settings 6.7, Accounts 19.2 (the combobox).
+
+## Pages una-rs renders (stage 3)
+
+A page the server rendered for guests comes with its data (`una-page`), and a
+signed-in browser's shell with `GET /me` and the page as they see it
+(`una-first`); `src/app/embedded.ts` hands each out once, for the path it was
+made for, so the first view asks for neither. The app replaces the server's
+markup with its own components (`src/blocks/`), which render the same trees as
+the server's templates: no hydration. [web-public.md](web-public.md) has the
+whole of it: the block kinds, caching, purging, SEO and the snapshot guardrail.
 
 ## Studio's gate
 
@@ -413,11 +423,13 @@ settings rather than code:
 
 ## Open questions
 
-- **The budget.** 49.3 of 50 KB, of which about 12 KB is Solid code that only the
-  lazy UI SDK chunks use. The next feature in the first load needs either a
-  larger budget (55 KB would hold stage 3's hydration), UI SDK's use of Solid's
-  store moved out of the shared modules (upstream), or another frame change
-  made lazy.
+- **The budget.** 49.0 of 50 KB since stage 3, of which about 12 KB is Solid
+  code that only the lazy UI SDK chunks use. Stage 3 needed no hydration (its
+  takeover replaces the server's markup, [web-public.md](web-public.md)) and
+  paid for its reader by making the message format lazy. The next feature in
+  the first load needs either a larger budget, UI SDK's use of Solid's store
+  moved out of the shared modules (upstream), or another frame change made
+  lazy.
 - ~~Some problem codes have no words in their modules' catalogs~~,
   ~~the confirmation's 403 is kept under its idempotency key~~, ~~una-rs
   keeps a fast hash of keyed bodies that carry secrets~~: done in stage 2b

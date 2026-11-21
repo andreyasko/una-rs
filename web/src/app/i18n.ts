@@ -12,10 +12,21 @@
  */
 import { createSignal } from 'solid-js';
 import { get, type MessageCatalog, type SiteLanguages } from './api';
-import { formatMessage, type Args } from './message';
+import type { Args, formatMessage } from './message';
 import { remember, recall } from './storage';
 
 const [catalog, setCatalog] = createSignal<MessageCatalog | null>(null);
+/**
+ * The message format (message.ts): a chunk of its own, asked for as this
+ * module loads, beside the site's languages and the catalog, which the app
+ * waits for before it shows anything. So it isn't in the first load and adds
+ * no request in sequence. Until it's here `t` answers keys, as it does
+ * before any catalog.
+ */
+let format: typeof formatMessage | null = null;
+const formatting = import('./message').then((m) => {
+    format = m.formatMessage;
+});
 const [languages, setLanguages] = createSignal<SiteLanguages | null>(null);
 
 export { catalog, languages };
@@ -24,8 +35,8 @@ export { catalog, languages };
 export function t(key: string, args?: Args): string {
     const c = catalog();
     const message = c?.messages[key];
-    if (message === undefined || c === null) return key;
-    return formatMessage(message, args, c.plurals[key] ?? c.locale);
+    if (message === undefined || c === null || format === null) return key;
+    return format(message, args, c.plurals[key] ?? c.locale);
 }
 
 /** Whether the catalog has `key`. */
@@ -71,7 +82,7 @@ export function guestLocale(site: SiteLanguages): string {
 
 /** Shows the app in `locale`: loads its catalog and sets `lang` and `dir` on the page. */
 export async function applyLocale(locale: string): Promise<void> {
-    const c = await fetchCatalog(locale);
+    const [c] = await Promise.all([fetchCatalog(locale), formatting]);
     setCatalog(c);
     const root = document.documentElement;
     root.lang = c.locale;

@@ -1,0 +1,7 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "profile_info") %}<dl class="info">{% for f in d.fields %}
+{% set v = field_value(f) %}
+{% if v %}<dt>{{ t(f.label_key) }}</dt>
+<dd>{{ v }}</dd>{% endif %}
+{% endfor %}</dl>{% endcall %}

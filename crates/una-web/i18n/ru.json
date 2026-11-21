@@ -38,7 +38,6 @@
     "web.problem.field": "Это значение нельзя использовать ({code}).",
     "web.problem.network": "Не удалось связаться с сайтом. Проверьте подключение и повторите.",
     "web.problem.unknown": "Что-то пошло не так ({code}).",
-    "web.resolved.note": "Блоки этой страницы — пока приложение их не показывает.",
     "web.retry": "Повторить",
     "web.save": "Сохранить",
     "web.saved": "Сохранено",
@@ -273,5 +272,13 @@
     "web.studio.unit.GB": "ГБ",
     "web.studio.unit.KB": "КБ",
     "web.studio.unit.MB": "МБ",
-    "web.studio.unit.TB": "ТБ"
+    "web.studio.unit.TB": "ТБ",
+    "settings.web": "Поисковые системы",
+    "settings.web.about": "Что сообщается поисковым системам о сайте: robots.txt и карта сайта.",
+    "form.web.robots_txt": "robots.txt",
+    "form.web.robots_txt.help": "Что поисковым роботам предлагается не обходить. Пока карта сайта включена, после этого текста добавляется её адрес.",
+    "form.web.sitemap": "Карта сайта",
+    "form.web.sitemap.help": "Отдавать /sitemap.xml: главную страницу и записи, обсуждения, медиа и профили, которые видят гости.",
+    "form.web.sitemap_urls": "Адресов в одной карте",
+    "form.web.sitemap_urls.help": "Сколько адресов помещается в одну карту из указателя, не больше 50 000."
 }

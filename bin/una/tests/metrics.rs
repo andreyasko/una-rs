@@ -194,10 +194,14 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
     assert_eq!(shell.status(), StatusCode::OK);
     let tag = shell.headers()["etag"].to_str().unwrap().to_owned();
     for (uri, tag, status) in [
-        ("/", Some(tag.as_str()), StatusCode::NOT_MODIFIED),
+        ("/posts/2", Some(tag.as_str()), StatusCode::NOT_MODIFIED),
         ("/assets/index-Ab12Cd34.js", None, StatusCode::OK),
         ("/sw.js", None, StatusCode::OK),
         ("/assets/gone-00000000.js", None, StatusCode::NOT_FOUND),
+        // The guests' home, rendered (its splash); an old UNA address; robots.txt.
+        ("/", None, StatusCode::OK),
+        ("/index.php", None, StatusCode::MOVED_PERMANENTLY),
+        ("/robots.txt", None, StatusCode::OK),
     ] {
         assert_eq!(page(uri, tag).await.unwrap().status(), status, "{uri}");
     }
@@ -211,7 +215,16 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
 
     app.kernel.sample_metrics().await.unwrap();
     let before = Scrape::of(&app).await;
-    for answer in ["shell", "not_modified", "asset", "file", "not_found"] {
+    for answer in [
+        "shell",
+        "not_modified",
+        "asset",
+        "file",
+        "not_found",
+        "page",
+        "redirect",
+        "seo",
+    ] {
         assert_eq!(
             before.value("una_web_answers_total", &[("answer", answer)]),
             1.0,

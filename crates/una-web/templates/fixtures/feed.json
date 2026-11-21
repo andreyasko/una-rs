@@ -1,0 +1,263 @@
+{
+  "words": {},
+  "block": {
+    "kind": "timeline.public",
+    "title": "Public feed",
+    "data": {
+      "items": [
+        {
+          "id": "401",
+          "verb": "posted",
+          "actor": {
+            "id": "101",
+            "kind": "person",
+            "handle": "ana",
+            "display_name": "Ana Lima",
+            "about": "",
+            "status": "active",
+            "avatar": "/api/v1/images/1019",
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          },
+          "owner_id": "101",
+          "object": {
+            "id": "501",
+            "kind": "feed_post",
+            "author": {
+              "id": "101",
+              "kind": "person",
+              "handle": "ana",
+              "display_name": "Ana Lima",
+              "about": "",
+              "status": "active",
+              "avatar": "/api/v1/images/1019",
+              "cover": null,
+              "created_at": "2025-12-03T14:19:47.433Z",
+              "featured": false,
+              "visible_to": "public",
+              "restricted": false
+            },
+            "anonymous": false,
+            "audience": "public",
+            "selected": null,
+            "context_id": null,
+            "card": {
+              "title": null,
+              "text": "Seeded post.",
+              "body_html": "<p>Seeded <a href=\"https://example.com/x\">post</a>.</p>"
+            },
+            "media": [
+              {
+                "id": "302",
+                "kind": "image",
+                "mime": "image/jpeg",
+                "size": 10,
+                "state": "ready",
+                "original_name": "photo 302.jpg",
+                "url": "/api/v1/files/m302?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                "download_url": "/api/v1/files/m302?disposition=attachment",
+                "variants": {
+                  "thumb": {
+                    "url": "/api/v1/files/m302-thumb?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                    "width": 10,
+                    "height": 10
+                  },
+                  "medium": {
+                    "url": "/api/v1/files/m302-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                    "width": 10,
+                    "height": 10
+                  },
+                  "large": {
+                    "url": "/api/v1/files/m302-large?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                    "width": 10,
+                    "height": 10
+                  }
+                },
+                "width": 10,
+                "height": 10,
+                "duration_ms": null
+              }
+            ],
+            "poll": null,
+            "links": [],
+            "stats": {
+              "comments": 2,
+              "reactions": 3,
+              "reposts": 0,
+              "views": 9
+            },
+            "published_at": "2026-11-20T18:19:47.433Z",
+            "viewer": null
+          },
+          "pinned": false,
+          "sticky": false,
+          "promoted": false,
+          "viewer": null,
+          "created_at": "2026-11-20T18:19:47.433Z",
+          "version": "abc"
+        },
+        {
+          "id": "402",
+          "verb": "posted",
+          "actor": {
+            "id": "102",
+            "kind": "person",
+            "handle": null,
+            "display_name": "Bo <Chen>",
+            "about": "",
+            "status": "active",
+            "avatar": null,
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          },
+          "owner_id": "102",
+          "object": {
+            "id": "502",
+            "kind": "post",
+            "author": {
+              "id": "102",
+              "kind": "person",
+              "handle": null,
+              "display_name": "Bo <Chen>",
+              "about": "",
+              "status": "active",
+              "avatar": null,
+              "cover": null,
+              "created_at": "2025-12-03T14:19:47.433Z",
+              "featured": false,
+              "visible_to": "public",
+              "restricted": false
+            },
+            "anonymous": false,
+            "audience": "public",
+            "selected": null,
+            "context_id": null,
+            "card": {
+              "title": "A post in the feed",
+              "text": "Its summary.",
+              "body_html": null
+            },
+            "media": [],
+            "poll": null,
+            "links": [],
+            "stats": {
+              "comments": 2,
+              "reactions": 3,
+              "reposts": 0,
+              "views": 9
+            },
+            "published_at": "2026-11-20T18:19:47.433Z",
+            "viewer": null
+          },
+          "pinned": false,
+          "sticky": false,
+          "promoted": false,
+          "viewer": null,
+          "created_at": "2026-11-20T18:19:47.433Z",
+          "version": "abc"
+        },
+        {
+          "id": "403",
+          "verb": "posted",
+          "actor": {
+            "id": "101",
+            "kind": "person",
+            "handle": "ana",
+            "display_name": "Ana Lima",
+            "about": "",
+            "status": "active",
+            "avatar": "/api/v1/images/1019",
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          },
+          "owner_id": "101",
+          "object": {
+            "id": "503",
+            "kind": "photo",
+            "author": {
+              "id": "101",
+              "kind": "person",
+              "handle": "ana",
+              "display_name": "Ana Lima",
+              "about": "",
+              "status": "active",
+              "avatar": "/api/v1/images/1019",
+              "cover": null,
+              "created_at": "2025-12-03T14:19:47.433Z",
+              "featured": false,
+              "visible_to": "public",
+              "restricted": false
+            },
+            "anonymous": false,
+            "audience": "public",
+            "selected": null,
+            "context_id": null,
+            "card": {
+              "title": null,
+              "text": "",
+              "body_html": null
+            },
+            "media": [
+              {
+                "id": "303",
+                "kind": "image",
+                "mime": "image/jpeg",
+                "size": 10,
+                "state": "ready",
+                "original_name": "photo 303.jpg",
+                "url": "/api/v1/files/m303?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                "download_url": "/api/v1/files/m303?disposition=attachment",
+                "variants": {
+                  "thumb": {
+                    "url": "/api/v1/files/m303-thumb?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                    "width": 10,
+                    "height": 10
+                  },
+                  "medium": {
+                    "url": "/api/v1/files/m303-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                    "width": 10,
+                    "height": 10
+                  },
+                  "large": {
+                    "url": "/api/v1/files/m303-large?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                    "width": 10,
+                    "height": 10
+                  }
+                },
+                "width": 10,
+                "height": 10,
+                "duration_ms": null
+              }
+            ],
+            "poll": null,
+            "links": [],
+            "stats": {
+              "comments": 2,
+              "reactions": 3,
+              "reposts": 0,
+              "views": 9
+            },
+            "published_at": "2026-11-20T18:19:47.433Z",
+            "viewer": null
+          },
+          "pinned": false,
+          "sticky": false,
+          "promoted": false,
+          "viewer": null,
+          "created_at": "2026-11-20T18:19:47.433Z",
+          "version": "abc"
+        }
+      ],
+      "next_cursor": "x"
+    }
+  }
+}

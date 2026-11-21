@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO import_ids (entity, legacy_id, id)\n                     SELECT $1, u.legacy, u.id FROM UNNEST($2::bigint[], $3::bigint[]) AS u (legacy, id)\n                     ON CONFLICT (entity, legacy_id) DO UPDATE SET id = EXCLUDED.id, imported_at = now()\n                         WHERE import_ids.id <> EXCLUDED.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf760e223be6bcc1f08702fcf6e2c10b9f7acf661afb247e6903cbc802c2c03a"
+}

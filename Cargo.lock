@@ -4505,6 +4505,7 @@ dependencies = [
  "una-social",
  "una-testkit",
  "una-timeline",
+ "una-web",
 ]
 
 [[package]]
@@ -4971,10 +4972,15 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "bytes",
+ "chrono",
+ "form_urlencoded",
+ "futures",
  "http-body-util",
  "include_dir",
  "metrics",
+ "minijinja",
  "percent-encoding",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -4983,9 +4989,15 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "una-content",
+ "una-core",
  "una-db",
+ "una-identity",
  "una-kernel",
+ "una-layout",
+ "una-server",
  "una-testkit",
+ "utoipa",
 ]
 
 [[package]]

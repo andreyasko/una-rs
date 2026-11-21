@@ -1,0 +1,10 @@
+<section class="block block-profile" data-kind="identity.profile">
+  <header class="profile-header" data-id="101">
+    <img alt="" class="cover" src="/api/v1/images/1019?size=large">
+    <img alt="" class="avatar large" height="96" src="/api/v1/images/1019?size=medium" width="96">
+    <h1>
+      "Ana Lima"
+    <p class="handle">
+      "@ana"
+    <p class="about">
+      "I write <code>."

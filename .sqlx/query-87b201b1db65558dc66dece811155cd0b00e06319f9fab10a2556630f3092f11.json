@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id!\" FROM (\n               SELECT p.id, row_number() OVER (ORDER BY p.id) AS n\n               FROM profiles p LEFT JOIN groups g ON g.id = p.id\n               WHERE p.status = 'active' AND p.visible_to = 'public'\n                 AND (p.kind <> 'group' OR g.visibility IN ('public', 'closed'))) s\n           WHERE (n - 1) % $1 = 0 ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "87b201b1db65558dc66dece811155cd0b00e06319f9fab10a2556630f3092f11"
+}

@@ -1,0 +1,8 @@
+<section class="block block-group" data-kind="groups.view">
+  <header class="group profile-header" data-id="601">
+    <h1>
+      "Makers"
+    <p class="handle">
+      "@makers"
+    <p class="about">
+      "We make things."

@@ -1,5 +1,47 @@
 # Load results
 
+## 2026-11-22: pages for guests, rendered by una-rs
+
+Web client stage 3 ([web-public.md](../docs/web-public.md)): each path asked
+for 200 times in a row as a guest by `load/public-pages.mjs`, as HTML and as
+the JSON it is made from, against `una serve` on 127.0.0.1:8270, a **debug
+build** (`cargo build -p una`, no release build was made for this slice),
+`[web] dir` the app's build, the layout's guests' cache at its default 5
+seconds, on the M1 Max with Postgres 18 in Docker Desktop and four other
+slices' builds and tests running. The database: `una seed --people 30
+--follows 5 --posts 3 --groups 3`, a post with a comment and a discussion.
+The figures are an upper bound on the release build's; they say what
+rendering adds, not what a server serves.
+
+What the client sees (HTTP, wall time):
+
+| Path | HTML p50 / p99 | its JSON p50 / p99 | HTML bytes | 304 p50 |
+|---|---|---|---|---|
+| `/updates` (20 activities) | 12.3 ms / 59.8 ms | 2.7 ms / 11.8 ms | 32,306 | 6.6 ms |
+| `/posts/{id}` (and its comment) | 4.8 ms / 20.2 ms | 1.6 ms / 6.7 ms | 4,713 | 4.5 ms |
+| `/discussions/{id}` | 7.2 ms / 46.6 ms | 1.6 ms / 7.9 ms | 4,263 | 5.9 ms |
+| `/profiles/{id}` (header, info, timeline) | 5.4 ms / 19.5 ms | 1.7 ms / 8.4 ms | 9,457 | 3.6 ms |
+| `/` (the splash) | 3.7 ms / 40.5 ms | 1.7 ms / 108.7 ms | 4,417 | 4.0 ms |
+
+What the server logs for the same pages (`resolve_us`: the page's data and the
+branding asked for in the process; `render_us`: the decision, the tag, the
+templates, the meta and the page put together):
+
+| Path | resolve p50 / p99 | render p50 / p99 |
+|---|---|---|
+| `/updates` | 6.1 ms / 45.0 ms | 1.4 ms / 6.3 ms |
+| `/posts/{id}` | 2.4 ms / 9.0 ms | 0.3 ms / 1.1 ms |
+| `/discussions/{id}` | 4.3 ms / 24.7 ms | 0.3 ms / 1.0 ms |
+| `/profiles/{id}` | 2.7 ms / 11.9 ms | 0.5 ms / 1.7 ms |
+| `/` | 1.9 ms / 17.9 ms | 0.2 ms / 1.2 ms |
+
+Rendering is a small part: a feed page of 20 activities renders in 1.4 ms in a
+debug build. The page's data costs more than the JSON route alone because the
+branding is asked for beside it, a query each time (`GET /branding` reads
+`site_images`); a `304` saves the render and the bytes, not the resolve. What would move these
+next: the branding kept in memory (it changes only in Studio), and a release
+build measured on Linux.
+
 ## 2026-11-21: message search, history at a message and saved messages
 
 Slices MS2 and MS3 after review, in a scratch database of 1,000,000

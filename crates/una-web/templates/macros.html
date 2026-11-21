@@ -1,0 +1,36 @@
+{#- What every block template shares. Each has a twin in web/src/blocks/parts.tsx,
+    which renders the same tree (the snapshot guardrail, docs/web-public.md). -#}
+
+{% macro frame(block, renderer) -%}
+<section class="block block-{{ renderer }}" data-kind="{{ block.kind }}">
+{%- if block.title %}<h2 class="block-title">{{ block.title }}</h2>{% endif -%}
+{{ caller() }}
+</section>
+{%- endmacro %}
+
+{% macro avatar(p) -%}
+{%- if p.avatar %}<img class="avatar" src="{{ p.avatar }}?size=thumb" alt="" width="40" height="40">{% endif -%}
+{%- endmacro %}
+
+{% macro byline(p, at, href) -%}
+<p class="byline">
+{%- if p %}{{ avatar(p) }}<a class="author" href="{{ profile_href(p) }}">{{ p.display_name }}</a>{% endif -%}
+{%- if at %}{% if href %}<a class="when" href="{{ href }}"><time datetime="{{ at }}">{{ at|day }}</time></a>{% else %}<time datetime="{{ at }}">{{ at|day }}</time>{% endif %}{% endif -%}
+</p>
+{%- endmacro %}
+
+{% macro image(m, alt) -%}
+{%- set src = media_src(m, "large") -%}
+{%- if src %}<img src="{{ src }}" alt="{{ alt }}" loading="lazy">{% endif -%}
+{%- endmacro %}
+
+{% macro activity(a) -%}
+{%- set o = a.object -%}
+{%- set href = item_href(o.kind, o.id) -%}
+<article class="item activity" data-id="{{ a.id }}">
+{{- byline(o.author or a.actor, o.published_at or a.created_at, href) -}}
+{%- if o.card.title %}<h3><a href="{{ href }}">{{ o.card.title }}</a></h3>{% endif -%}
+{%- if o.card.body_html %}<div class="body">{{ o.card.body_html|safe }}</div>{% elif o.card.text %}<p class="text">{{ o.card.text }}</p>{% endif -%}
+{%- if o.media %}<div class="media">{% for m in o.media %}{{ image(m, "") }}{% endfor %}</div>{% endif -%}
+</article>
+{%- endmacro %}

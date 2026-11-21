@@ -1,9 +1,12 @@
 /**
- * `/`: the site and a way in for a guest; for a member, their home, a lazy
- * chunk (member-home.tsx) so a guest's first load doesn't carry it.
+ * `/`: the site and a way in for a guest, as the layout's home page when
+ * una-rs rendered it (its splash and blocks) and the app's own otherwise;
+ * for a member, their home, a lazy chunk (member-home.tsx) so a guest's
+ * first load doesn't carry it.
  */
 import { lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { rendered } from '../app/embedded';
 import { t } from '../app/i18n';
 import { me } from '../app/session';
 import { branding } from '../app/site';
@@ -12,6 +15,8 @@ import { useTitle } from '../frame/title';
 const MemberHome = lazy(() => import('./member-home').then((m) => ({ default: m.MemberHome })));
 // Only when GET /me failed at boot: lazy, as the not-found page is.
 const Unknown = lazy(() => import('./not-found').then((m) => ({ default: m.Unknown })));
+// The home page una-rs rendered for guests (its splash, its blocks): taken over as the layout says.
+const Resolved = lazy(() => import('./resolved').then((m) => ({ default: m.Resolved })));
 
 export function Home(): JSX.Element {
     return (
@@ -19,7 +24,13 @@ export function Home(): JSX.Element {
             when={me()}
             fallback={
                 me() === null ? (
-                    <GuestHome />
+                    rendered('/') ? (
+                        <Loading>
+                            <Resolved />
+                        </Loading>
+                    ) : (
+                        <GuestHome />
+                    )
                 ) : (
                     <Loading>
                         <Unknown />

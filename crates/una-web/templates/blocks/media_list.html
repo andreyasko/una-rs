@@ -1,0 +1,6 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "media_list") %}<ul class="media-grid">{% for f in d.items %}<li>
+<a href="{{ item_href(f.kind, f.id) }}">{% if f.media and media_src(f.media, "thumb") %}<img src="{{ media_src(f.media, "thumb") }}" alt="" loading="lazy">{% endif %}<span>{{ f.title }}</span>
+</a>
+</li>{% endfor %}</ul>{% endcall %}

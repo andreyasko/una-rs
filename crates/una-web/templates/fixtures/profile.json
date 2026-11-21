@@ -1,0 +1,21 @@
+{
+  "words": {},
+  "block": {
+    "kind": "identity.profile",
+    "title": "",
+    "data": {
+      "id": "101",
+      "kind": "person",
+      "handle": "ana",
+      "display_name": "Ana Lima",
+      "about": "I write <code>.",
+      "status": "active",
+      "avatar": "/api/v1/images/1019",
+      "cover": "/api/v1/images/1019",
+      "created_at": "2025-12-03T14:19:47.433Z",
+      "featured": false,
+      "visible_to": "public",
+      "restricted": false
+    }
+  }
+}

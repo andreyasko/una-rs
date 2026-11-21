@@ -11,6 +11,7 @@
  */
 import { createSignal } from 'solid-js';
 import { csrfCookie, get, onCsrfFailed, onSessionLost, Problem, send, setCsrf, type LoginResult, type Me, type SessionInfo } from './api';
+import { takeMe } from './embedded';
 
 const [me, setMe] = createSignal<Me | null | undefined>(undefined);
 export { me };
@@ -33,7 +34,8 @@ export async function loadMe(): Promise<Me | null> {
         return null;
     }
     try {
-        const m = await get<Me>('/me');
+        // The shell for a signed-in browser carries it (`una-first`): no request.
+        const m = takeMe() ?? (await get<Me>('/me'));
         setCsrf(m.csrf_token);
         setMe(m);
         return m;

@@ -1,0 +1,18 @@
+<section class="block block-media" data-kind="photos.view">
+  <article class="item media photo" data-id="701">
+    <h1>
+      "Sunset"
+    <p class="byline">
+      <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
+      <a class="author" href="/profiles/101">
+        "Ana Lima"
+      <time datetime="2026-11-18T08:00:00Z">
+        "2026-11-18"
+    <figure>
+      <img alt="Sunset" loading="lazy" src="/api/v1/files/m305-large?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">
+    <div class="body">
+      <p>
+        "Taken at"
+        <b>
+          "dusk"
+        "."

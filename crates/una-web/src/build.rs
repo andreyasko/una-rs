@@ -73,6 +73,78 @@ pub struct Build {
     /// shell, the manifest, or anything under a name starting with `.`
     /// but `.well-known`.
     pub(crate) files: HashMap<String, File>,
+    /// The shell cut where a page puts its title, markup and data: none
+    /// for a shell without `<title>` and `<div id="app"></div>`, which
+    /// then answers every page as it is.
+    pub(crate) page: Option<ShellPage>,
+}
+
+/// The shell, with the places a rendered page fills.
+#[derive(Debug)]
+pub(crate) struct ShellPage {
+    shell: String,
+    /// The value of `<html lang="…">`, if it has one.
+    lang: Option<std::ops::Range<usize>>,
+    /// `<title>…</title>`.
+    title: std::ops::Range<usize>,
+    /// The app's element, `<div id="app"></div>`.
+    app: std::ops::Range<usize>,
+}
+
+const APP_ELEMENT: &str = "<div id=\"app\"></div>";
+
+impl ShellPage {
+    fn parse(shell: &[u8]) -> Option<Self> {
+        let shell = std::str::from_utf8(shell).ok()?.to_owned();
+        let title_start = shell.find("<title>")?;
+        let title_end = shell[title_start..].find("</title>")? + title_start + "</title>".len();
+        let app_start = shell.find(APP_ELEMENT)?;
+        if app_start < title_end {
+            return None;
+        }
+        let lang = shell.find("<html lang=\"").and_then(|at| {
+            let start = at + "<html lang=\"".len();
+            let end = shell[start..].find('"')? + start;
+            (end < title_start).then_some(start..end)
+        });
+        Some(Self {
+            lang,
+            title: title_start..title_end,
+            app: app_start..app_start + APP_ELEMENT.len(),
+            shell,
+        })
+    }
+
+    /// The shell in `lang` with `head` for its title, `markup` in the app's
+    /// element and `data` after it.
+    pub(crate) fn fill(&self, lang: &str, head: &str, markup: &str, data: &str) -> String {
+        let s = &self.shell;
+        let mut out = String::with_capacity(s.len() + head.len() + markup.len() + data.len());
+        let mut at = 0;
+        if let Some(range) = &self.lang
+            && !lang.is_empty()
+            && lang.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            out.push_str(&s[..range.start]);
+            out.push_str(lang);
+            at = range.end;
+        }
+        out.push_str(&s[at..self.title.start]);
+        out.push_str(head);
+        out.push_str(&s[self.title.end..self.app.start]);
+        out.push_str("<div id=\"app\">");
+        out.push_str(markup);
+        out.push_str("</div>");
+        out.push_str(data);
+        out.push_str(&s[self.app.end..]);
+        out
+    }
+
+    /// The shell as it is, with `data` after the app's element.
+    pub(crate) fn with_data(&self, data: &str) -> String {
+        let s = &self.shell;
+        format!("{}{data}{}", &s[..self.app.end], &s[self.app.end..])
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -121,6 +193,7 @@ impl Build {
             }
         }
         let tag = hex(&whole.finalize()[..16]);
+        let page = ShellPage::parse(shell);
         let shell = File {
             body: shell.clone(),
             content_type: HeaderValue::from_static("text/html; charset=utf-8"),
@@ -134,6 +207,7 @@ impl Build {
             csp,
             assets,
             files: public,
+            page,
         })
     }
 
@@ -311,6 +385,25 @@ mod tests {
         list.iter()
             .map(|(p, b)| ((*p).to_owned(), Bytes::from((*b).to_owned())))
             .collect()
+    }
+
+    #[test]
+    fn a_page_fills_the_shells_title_language_and_app() {
+        let shell = "<!doctype html><html lang=\"en\"><head><title>una</title><link rel=\"stylesheet\" href=\"/a.css\"></head><body><div id=\"app\"></div><script src=\"/a.js\"></script></body></html>";
+        let page = ShellPage::parse(shell.as_bytes()).unwrap();
+        assert_eq!(
+            page.fill("pt-BR", "<title>T</title>", "<main>M</main>", "<script>D</script>"),
+            "<!doctype html><html lang=\"pt-BR\"><head><title>T</title><link rel=\"stylesheet\" href=\"/a.css\"></head><body><div id=\"app\"><main>M</main></div><script>D</script><script src=\"/a.js\"></script></body></html>"
+        );
+        // A language that isn't a tag leaves the shell's.
+        assert!(page.fill("x\"y", "", "", "").starts_with("<!doctype html><html lang=\"en\">"));
+        assert_eq!(
+            page.with_data("<script>F</script>"),
+            shell.replace("<div id=\"app\"></div>", "<div id=\"app\"></div><script>F</script>")
+        );
+        // Without a title or the app's element, nothing is rendered into it.
+        assert!(ShellPage::parse(b"<html><body><div id=\"app\"></div></body></html>").is_none());
+        assert!(ShellPage::parse(b"<html><head><title>x</title></head><body></body></html>").is_none());
     }
 
     #[test]

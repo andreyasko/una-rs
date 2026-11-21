@@ -1,0 +1,26 @@
+<section class="block block-discussion_list" data-kind="discussions.list">
+  <h2 class="block-title">
+    "Discussions"
+  <ul class="cards">
+    <li>
+      <article class="discussion item" data-id="202">
+        <h3>
+          <a href="/discussions/202">
+            "What next?"
+        <p class="text">
+          "What do you think?"
+        <p class="byline">
+          <a class="author" href="/profiles/102">
+            "Bo <Chen>"
+          <time datetime="2026-11-19T09:00:00Z">
+            "2026-11-19"
+    <li>
+      <article class="discussion item" data-id="205">
+        <h3>
+          <a href="/discussions/205">
+            "Empty"
+        <p class="byline">
+          <a class="author" href="/profiles/102">
+            "Bo <Chen>"
+          <time datetime="2026-11-19T09:00:00Z">
+            "2026-11-19"

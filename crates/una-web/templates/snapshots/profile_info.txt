@@ -1,0 +1,20 @@
+<section class="block block-profile_info" data-kind="fields.profile_info">
+  <h2 class="block-title">
+    "Information"
+  <dl class="info">
+    <dt>
+      "Gender"
+    <dd>
+      "Woman"
+    <dt>
+      "Height"
+    <dd>
+      "197"
+    <dt>
+      "City"
+    <dd>
+      "Lisbon & Porto"
+    <dt>
+      "Likes"
+    <dd>
+      "Apples, Books"

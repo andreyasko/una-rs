@@ -41,7 +41,11 @@ Requests the API's routes don't take go to the app, inside the API's middleware 
 |---|---|---|
 | `/assets/…` | A content-hashed file of the build, typed by its extension. A name the build doesn't have is a problem `404`, never the shell. | `public, max-age=31536000, immutable` |
 | The path of any other file of the build, at any depth: what Vite copies from `web/public/` (`/sw.js`, `/icons/192.png`, `/.well-known/assetlinks.json`) | That file, with an `ETag` of its bytes; `304` when the client has it. Never `index.html` or `una-web.json` by name, nor a file under a directory or name starting with `.` other than `.well-known`. | `no-cache` |
-| A path that names a file the build doesn't have: under `/.well-known/`, or at the top with a file's extension (`/favicon.ico`, `/robots.txt`, `/manifest.webmanifest`) | A problem `404`, not the shell, so a browser asking for an icon gets no HTML. Deeper paths with a dot (`/tags/node.js`) are pages. | `no-store` |
+| A path that names a file the build doesn't have: under `/.well-known/`, or at the top with a file's extension (`/favicon.ico`, `/manifest.webmanifest`) | A problem `404`, not the shell, so a browser asking for an icon gets no HTML. Deeper paths with a dot (`/tags/node.js`) are pages. | `no-store` |
+| `/robots.txt`, `/sitemap.xml`, `/sitemaps/…` | `robots.txt` from the `web` settings, and the sitemaps of what guests may see ([web-public.md](web-public.md)). | `public, max-age=3600, s-maxage=3600` |
+| One of UNA's addresses (`/page.php?i=view-post&id=12`, `/page/…`, `/view-persons-profile/<handle>`, `/posts-home`) | `301` to the page that took its place, found through `import_ids`; one una-rs can't place gets what any other path gets. | `public, max-age=86400` |
+| A path the site's layout has a page for that guests may see, with no query string but a link's tracking | The page rendered for guests: the shell with the page's title and meta, its blocks as HTML and its data, the same bytes for everyone (nothing reads the cookie), with an `ETag` of the build and the page's data, `304` on a match, and `Cache-Tag: content:<id>,…,profile:<id>,…` ([web-public.md](web-public.md)). | `public, max-age=0, s-maxage=60, stale-while-revalidate=600` |
+| Any other path, from a browser with a session | The shell carrying `GET /me` and the page as they see it (`una-first`), no `ETag`. | `private, no-store` |
 | Any other path | The shell, `index.html`, the same bytes for every path and viewer, with an `ETag` of the whole build; `304` on a matching `If-None-Match`. A deploy that changes any file changes the tag. | `no-cache` |
 
 A missing asset's `404` is `no-store` too: during a rolling deploy a client can get the new shell from one replica and ask an old one for a chunk it doesn't have yet, and a CDN that kept that `404` for the hashed name would keep answering it.
@@ -61,6 +65,21 @@ base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
 Scripts are the build's own files, so there is no nonce and the shell stays cacheable. An inline script, if the app ever needs one, is allowed by its hash: the build writes `script_hashes` (`sha256-<base64>`) into `una-web.json` and the server adds them. There is one today, the theme bootstrap in `index.html`, which sets `data-theme` before the first paint. The app's UI library (UI SDK) adds its CSS as constructed style sheets, which `style-src 'self'` allows, because `index.html` carries `<meta property="csp-nonce">` with no nonce; without that tag it writes `<style>` elements the policy blocks. Data a page carries for the app (later stages) goes in `<script type="application/json">` written by `una_web::json_script`, which escapes every `<` so the data can't close its element. User media is allowed from any `https:` host, for S3 and CDNs; `connect-src` names the realtime socket's origin from `http.public_url`, so set that to the address browsers use.
 
+### A CDN in front ([web.cdn])
+
+Pages rendered for guests may be kept by a CDN for a minute and answered stale for ten more while it asks again (`s-maxage=60, stale-while-revalidate=600`); everything else the app answers is `no-cache`, `no-store`, `private` or immutable, and the API's answers aren't public. Configure the CDN to cache what the origin says (Cloudflare: a Cache Rule "eligible for cache" that respects the origin's `Cache-Control`, for paths outside `/api`), to vary on `Accept-Encoding` only, and never to cache a response with `Set-Cookie` (no public page sets one).
+
+Each page carries `Cache-Tag` with `content:<id>` for every item it shows and `profile:<id>` for every profile, at most 64. When what a page shows changes, triggers queue its tags (`web_purge_queue`) in the same transaction; `web.drain_purges` runs every 10 seconds and turns them into `web.pages_changed` events, and the `web.purge` subscriber asks the CDN to purge them, 30 tags a call, once per event (`web_purges_sent`, pruned daily by `web.prune_purges`). A purge that fails is retried as any job is; one that keeps failing leaves the page to expire after its `s-maxage`.
+
+```toml
+[web.cdn]
+provider = "cloudflare"
+zone_id = "<the zone's id>"
+api_token = "<a token with the zone's Cache Purge permission>"   # UNA_WEB__CDN__API_TOKEN
+```
+
+Off by default: without `provider` the queue is drained and nothing is sent, and a page's `ETag` still saves the bytes. After a deploy that changes the web build, purge everything (or the whole host) in the CDN: a kept page names the old build's chunks, which the new build doesn't have.
+
 ### Its budget
 
 `npm run budget` in `web/` fails when the JavaScript a first visit loads (the entry chunk and what it imports statically, from Vite's manifest) passes 50 KB as the server sends it: each file at the larger of gzip at level 6 and brotli at quality 4, the stack's compression. It prints the CSS the first load waits for beside it, uncounted. `npm run check-build` fails when an inline script of `dist/index.html` has no hash in `una-web.json`, which the browser would block, when a Studio module (`src/studio/`) or any of UI SDK is in the first load, and when a file outside `src/ui/` imports UI SDK. The `Web` workflow and both images run both after the build; the workflow also runs `npm test` (the checks over fixtures, and the message renderer over the server's cases) and the browser check, `scripts/e2e-server.sh` ([web-frame.md](web-frame.md)).
@@ -77,7 +96,7 @@ The names and labels below are what dashboards and alerts are built on. A releas
 | `una_http_request_duration_seconds` | histogram | `method`, `route`, `status` | Time taken to answer a request, in seconds. |
 | `una_http_in_flight` | gauge | - | Requests this process is answering now, up to `http.max_in_flight`. `/healthz` and `/readyz` aren't counted, nor is a request once its answer has started: an open WebSocket or a download in progress. |
 | `una_http_shed_total` | counter | `reason` | Requests refused before a handler ran, by `reason`: `process` when `http.max_in_flight` others were being answered (`503 overloaded`), `client` when their address alone held `http.max_in_flight_per_client` places (`429 rate_limited`). |
-| `una_web_answers_total` | counter | `answer` | Answers of the web app (`[web]`), by `answer`: `shell` (the app's page, for any path outside the API), `not_modified` (a `304` for the shell or a file), `asset` (a hashed file under `/assets/`), `file` (another file of the build at its own path, such as `/sw.js`) and `not_found` (an asset the build doesn't have, or a path that names a missing file such as `/favicon.ico`). |
+| `una_web_answers_total` | counter | `answer` | Answers of the web app (`[web]`), by `answer`: `shell` (the app's page, for any path outside the API a guest gets no page for, a signed-in browser's with its first answers), `page` (a page rendered for guests, docs/web-public.md), `not_modified` (a `304` for a page, the shell or a file), `asset` (a hashed file under `/assets/`), `file` (another file of the build at its own path, such as `/sw.js`), `redirect` (a `301` from one of UNA's addresses), `seo` (`/robots.txt` and the sitemaps) and `not_found` (an asset the build doesn't have, or a path that names a missing file such as `/favicon.ico`). |
 | `una_db_pool_connections` | gauge | `pool`, `state` | Open connections of this process's pools: `pool` is `rw` (the primary), `ro` (the replica, when one is configured) or `direct` (past the pooler), `state` is `idle` or `in_use`. |
 | `una_db_pool_max_connections` | gauge | `pool` | The most connections the pool opens. Requests wait for a connection once `in_use` reaches it. |
 | `una_jobs_total` | counter | `kind`, `outcome` | Job runs by job kind and outcome: `ok`, `retry` (failed and queued again) or `dead` (failed for the last time). |
@@ -158,6 +177,7 @@ The `cache` label is one of:
 | `media.items` | Items' media |
 | `social.links` | Items' link previews |
 | `timeline.docs` | Prebuilt feed documents |
+| `web.redirects` | Where an old UNA address leads (docs/web-public.md, "Redirects"): up to 10,000, dropped when an import or a handle changes |
 
 ## Node ids
 

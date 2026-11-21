@@ -1,0 +1,4 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "discussion") %}<article class="item discussion" data-id="{{ d.id }}">
+<h1>{{ d.title }}</h1>{{ m.byline(d.author, d.created_at, none) }}{% if d.body_html %}<div class="body">{{ d.body_html|safe }}</div>{% endif %}</article>{% endcall %}

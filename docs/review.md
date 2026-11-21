@@ -1245,7 +1245,13 @@ Studio, and `admin_routes_need_what_they_name` calls it), rather than
 refusing the extension there. Still not done: a moderator with
 `invites.manage` and no Studio role can't open the Invitations app, since
 the app's frame reads admin routes no member permission opens; they can
-call the routes, and no client but Studio shows the requests.
+call the routes, and no client but Studio shows the requests. After merging: the
+launcher's count of invitation requests follows the same pair as the
+routes (`studio.extensions` or `invites.manage`), so a first owner sees
+it; and the ACL's overrides and Studio roles' permissions reload from
+statement triggers on `role_permissions` and `studio_role_permissions`
+(`ext:acl`), so a change by SQL or the importer reaches every server, not
+only one the API made.
 
 O1 and O2 (21 November) lay the base for social and OIDC sign-in
 ([sign-in-providers.md](sign-in-providers.md)). O1: every call to an

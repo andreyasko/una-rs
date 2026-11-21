@@ -104,8 +104,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Accounts, newest first: one by email or handle, the holders of a role,
-         *     or all of them.
+         * Accounts, newest first: one by email or handle, the holders of a role or
+         *     of a Studio role, or all of them.
          */
         get: operations["listAccounts"];
         put?: never;
@@ -125,7 +125,9 @@ export interface paths {
         };
         get?: never;
         /**
-         * Gives an account a role, or changes when it ends.
+         * Gives an account a member role, or changes when it ends. The staff
+         *     roles (`moderator`, `admin`) need `studio.users`; other roles
+         *     `admin.assign_roles` will do.
          * @description The site's last permanent admin (an active account holding `admin`
          *     with no end date) can't be given an end date while no other one is
          *     left.
@@ -133,12 +135,40 @@ export interface paths {
         put: operations["grantRole"];
         post?: never;
         /**
-         * Takes a role away from an account. Admins can't take their own admin
-         *     role, so a site always keeps the admin who is changing it.
+         * Takes a member role away from an account. Admins can't take their own
+         *     admin role, so a site always keeps the admin who is changing it.
          * @description Nor can anyone take the last permanent admin's (an active account
          *     holding `admin` with no end date).
          */
         delete: operations["revokeRole"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/accounts/{id}/studio-roles/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Gives an account a Studio role, or changes when it ends. `owner` is
+         *     given only by another owner, to an active account; each owner, and the
+         *     account, is emailed when it becomes one, and when an owner's role is
+         *     given an end date or an earlier one. An owner can be given an end date
+         *     only while another owner holds the role with none.
+         */
+        put: operations["grantStudioRole"];
+        post?: never;
+        /**
+         * Takes a Studio role away from an account. `owner` is taken only by
+         *     another owner, never from the site's last one; each owner, and the
+         *     account, is emailed.
+         */
+        delete: operations["revokeStudioRole"];
         options?: never;
         head?: never;
         patch?: never;
@@ -918,7 +948,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Installed modules, their dependencies and whether they're enabled. */
+        /**
+         * Installed modules, their dependencies and whether they're enabled: any
+         *     part of Studio may read them, as the launcher shows the modules' apps.
+         */
         get: operations["listModules"];
         put?: never;
         post?: never;
@@ -978,7 +1011,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every permission with its defaults and this site's overrides. */
+        /**
+         * Every member permission with its defaults and this site's overrides.
+         *     Studio permissions are Studio roles' (`GET /admin/studio/permissions`).
+         */
         get: operations["listPermissions"];
         put?: never;
         post?: never;
@@ -1028,7 +1064,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The site's roles in display order, with how many accounts hold each. */
+        /**
+         * The site's member roles in display order, with how many accounts hold
+         *     each.
+         */
         get: operations["listRoles"];
         put?: never;
         /** Adds a role, optionally holding what another role holds. */
@@ -1053,7 +1092,10 @@ export interface paths {
         delete: operations["deleteRole"];
         options?: never;
         head?: never;
-        /** Changes a role's properties. */
+        /**
+         * Changes a role's properties, `admin`'s storage limits too: they apply
+         *     to every holder, as any role's do.
+         */
         patch: operations["updateRole"];
         trace?: never;
     };
@@ -1065,7 +1107,12 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Overrides one role's grant of one permission. */
+        /**
+         * Overrides one member role's grant of one member permission, `admin`'s
+         *     too: it holds every member permission by default, and an override
+         *     counts for it as for any role. Studio permissions are Studio roles'
+         *     (`403 studio_permission`).
+         */
         put: operations["setGrant"];
         post?: never;
         /** Restores a role's default grant of a permission. */
@@ -1082,7 +1129,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every settings group, with the JSON Schema of its value. */
+        /**
+         * Every settings group the viewer's parts of Studio open
+         *     ([`SETTINGS_PARTS`]), with the JSON Schema of its value. `studio`, how
+         *     Studio itself is guarded, is listed to owners only.
+         */
         get: operations["listSettings"];
         put?: never;
         post?: never;
@@ -1110,8 +1161,36 @@ export interface paths {
          *     switched on with the setting, and stays on when the default moves
          *     elsewhere. A language that is switched off is refused, English too
          *     (`locale_not_served` under `errors`). It is stored in lower case.
+         * @description `studio.configuration` changes every group; another part of Studio the
+         *     groups that name it ([`SETTINGS_PARTS`]), and `studio.appearance` also
+         *     `site` when nothing but its `default_locale` changes (`403
+         *     permission_denied` otherwise). `studio`, how Studio itself is guarded,
+         *     is changed by owners only (`403 owners_only`).
+         *
+         *     `sign_in` with `password: false` is refused (`no_other_way_in` under
+         *     `errors`) while no sign-in provider is offered: nobody could sign in.
          */
         put: operations["updateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sign-in/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sign-in providers this server is configured with, in the order of
+         *     their ids, and whether it has reached each.
+         */
+        get: operations["listSignInProviders"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1186,6 +1265,69 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/admin/studio/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Studio permissions a Studio role may hold: UNA's seven categories of
+         *     Studio apps, `studio.roles` and `studio.apps`, and any a module adds.
+         */
+        get: operations["listStudioPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/studio/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The site's Studio roles in display order, with what each holds and how
+         *     many accounts hold it.
+         */
+        get: operations["listStudioRoles"];
+        put?: never;
+        /** Adds a Studio role holding the Studio permissions given. */
+        post: operations["createStudioRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/studio/roles/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a Studio role nobody holds. Built-in roles can't be deleted. */
+        delete: operations["deleteStudioRole"];
+        options?: never;
+        head?: never;
+        /**
+         * Changes a Studio role: its wording, place and what it holds. `owner`
+         *     holds every Studio permission, and only owners change its wording or
+         *     place.
+         */
+        patch: operations["updateStudioRole"];
         trace?: never;
     };
     "/agents": {
@@ -2820,7 +2962,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Requests for invitations, newest first. Staff with `invites.manage`. */
+        /**
+         * Requests for invitations, newest first. Staff with `invites.manage`, or
+         *     Studio's extensions part.
+         */
         get: operations["listInviteRequests"];
         put?: never;
         /**
@@ -2845,7 +2990,8 @@ export interface paths {
         put?: never;
         /**
          * Approves a request, which emails an invitation, or rejects it. Staff
-         *     with `invites.manage`.
+         *     with `invites.manage`, or Studio's extensions part with a recent
+         *     confirmation. Audited.
          */
         post: operations["decideInviteRequest"];
         delete?: never;
@@ -2957,7 +3103,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The signed-in account, its profiles, roles and permissions. */
+        /**
+         * The signed-in account, its profiles, roles and permissions. A Studio
+         *     permission listed here may still be refused with
+         *     `two_factor_required` where the site asks Studio's users for
+         *     two-factor authentication (`studio.require_two_factor`).
+         */
         get: operations["getMe"];
         put?: never;
         post?: never;
@@ -3117,7 +3268,8 @@ export interface paths {
          * Deletes the account: every session ends, its profiles are hidden and its
          *     email is freed. The site's last administrator can't delete theirs, nor
          *     its last permanent one (an active account holding `admin` with no end
-         *     date) while the others' roles have end dates.
+         *     date) while the others' roles have end dates, and the same goes for
+         *     Studio's owners; the other owners are emailed when an owner goes.
          */
         post: operations["deleteAccount"];
         delete?: never;
@@ -3414,6 +3566,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/messages/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The emoji members may react to messages with, in the order to offer
+         *     them (`messages.reactions`).
+         */
+        get: operations["listMessageReactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/messages/{id}": {
         parameters: {
             query?: never;
@@ -3433,6 +3605,33 @@ export interface paths {
         head?: never;
         /** Changes a message's text: its author only. */
         patch: operations["editMessage"];
+        trace?: never;
+    };
+    "/messages/{id}/reactions/{emoji}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Reacts to a message with one of the site's emoji, once per emoji:
+         *     doing it again changes nothing. Members who see the message are told
+         *     (`messages.reacted`).
+         */
+        put: operations["reactToMessage"];
+        post?: never;
+        /**
+         * Takes the viewer's reaction back, also one the site no longer offers,
+         *     however its variation selectors are spelled; taking back one that isn't
+         *     there changes nothing. A block doesn't stop it: only who reacted is
+         *     asked to be a current member.
+         */
+        delete: operations["unreactToMessage"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/moderation/content/{id}": {
@@ -4347,7 +4546,8 @@ export interface paths {
         /**
          * What a client reads first: the API prefixes this server speaks, its
          *     version, the enabled modules, the WebSocket's limits, the push services
-         *     it delivers through, and the oldest client versions it still works with.
+         *     it delivers through, how people sign in, and the oldest client versions
+         *     it still works with.
          */
         get: operations["getDiscovery"];
         put?: never;
@@ -4551,6 +4751,8 @@ export interface components {
             handle: string | null;
             /** @description Assigned roles, expired ones left out. */
             roles: components["schemas"]["AssignedRole"][];
+            /** @description Studio roles, expired ones left out. */
+            studio_roles: components["schemas"]["AssignedRole"][];
             /** Format: date-time */
             created_at: string;
         };
@@ -5370,6 +5572,8 @@ export interface components {
             realtime: components["schemas"]["DiscoveryRealtime"] | null;
             /** @description Push notifications: the services devices may register with. */
             push: components["schemas"]["DiscoveryPush"];
+            /** @description How people sign in: with a password, through which providers. */
+            sign_in: components["schemas"]["SignIn"];
             /**
              * @description Per client family (`neo-web`, `neo-ios`, ...), the oldest version
              *     this server still works with. A family not listed has no minimum.
@@ -6330,8 +6534,15 @@ export interface components {
             active_profile_id: components["schemas"]["Id"] | null;
             profiles: components["schemas"]["Profile"][];
             roles: components["schemas"]["RoleSet"];
-            /** @description Every permission this session holds, for showing or hiding actions. */
+            /**
+             * @description Every permission this session holds, for showing or hiding actions:
+             *     the member permissions of its roles, then the Studio permissions
+             *     (`studio.*`) of its account's Studio roles, which open Studio's
+             *     parts and don't change with the acting profile.
+             */
             permissions: string[];
+            /** @description The account's Studio roles (`owner`, `operator` and the site's). */
+            studio_roles: string[];
             /** @description For web sessions: the token to send as `X-CSRF-Token`. */
             csrf_token: string | null;
         };
@@ -6422,6 +6633,12 @@ export interface components {
             reply_to: components["schemas"]["MessageReply"] | null;
             /** @description Empty when deleted. */
             media: components["schemas"]["Media"][];
+            /**
+             * @description Each emoji members reacted with, the first used first. In a group
+             *     conversation, reactions of profiles the viewer blocks aren't
+             *     counted. Empty when deleted, or when nobody reacted.
+             */
+            reactions: components["schemas"]["MessageReaction"][];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -6536,6 +6753,23 @@ export interface components {
             source: components["schemas"]["MessageSource"];
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description One emoji's reactions to a message. */
+        MessageReaction: {
+            /**
+             * @description One of the site's reactions (`listMessageReactions`), spelled as
+             *     the site spells it now, or one it offered when the reaction was
+             *     made. Reactions that differ only by a variation selector (U+FE0F)
+             *     are one emoji.
+             */
+            emoji: string;
+            /**
+             * Format: int64
+             * @description Members who reacted with it, less those the viewer doesn't see.
+             */
+            count: number;
+            /** @description Whether the viewer is one of them. */
+            mine: boolean;
         };
         /** @description The message a message replies to, in short. */
         MessageReply: {
@@ -6987,6 +7221,16 @@ export interface components {
             storage?: components["schemas"]["StorageInput"];
             /** @description Start with what this role may do. */
             copy_from?: string | null;
+        };
+        NewStudioRole: {
+            /** @description Lowercase letters, digits and `_`, starting with a letter: `editor`. */
+            key: string;
+            title: string;
+            description?: string;
+            /** Format: int32 */
+            position?: number;
+            /** @description The Studio permissions it holds. */
+            permissions?: string[];
         };
         /** @description A video: an upload, or a link to a video on another site. */
         NewVideo: {
@@ -7549,7 +7793,7 @@ export interface components {
             description: string;
             /**
              * @description Roles granted it unless overridden: those its module names, and
-             *     `admin`, which holds every permission by default.
+             *     `admin`, which holds every member permission by default.
              */
             default_roles: string[];
             default_quota: components["schemas"]["Quota"] | null;
@@ -7703,7 +7947,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_must_transfer" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirmation_required" | "contact_restricted" | "contended" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "event_ended" | "event_full" | "event_not_published" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_in_use" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -8181,6 +8425,59 @@ export interface components {
             schema: unknown;
             value: unknown;
         };
+        /** @description How people sign in to this site. */
+        SignIn: {
+            /** @description Whether email and password sign in (`POST /auth/login`). */
+            password: boolean;
+            /**
+             * @description Whether a visitor may make an account with email and password
+             *     (`POST /auth/register`).
+             */
+            registration: boolean;
+            /**
+             * @description The identity providers offered, in the order to show them. Empty
+             *     until this server signs people in through providers.
+             */
+            providers: components["schemas"]["SignInProvider"][];
+        };
+        /** @description A provider a client offers as a sign-in button. */
+        SignInProvider: {
+            /** @description The provider's id on this site, as `una.toml` names it. */
+            id: string;
+            kind: components["schemas"]["SignInProviderKind"];
+            /** @description The button's label: the provider's name as the site gives it. */
+            name: string;
+            /**
+             * @description The client id the iOS app signs in with through the provider's own
+             *     SDK; `null` without one.
+             */
+            ios_client_id: string | null;
+            /** @description The client id the Android app signs in with; `null` without one. */
+            android_client_id: string | null;
+        };
+        /**
+         * @description A kind of identity provider people may sign in with.
+         * @enum {string}
+         */
+        SignInProviderKind: "google" | "apple" | "microsoft" | "oidc";
+        SignInProviderState: {
+            /** @description Its id in `una.toml`. */
+            id: string;
+            kind: components["schemas"]["SignInProviderKind"];
+            name: string;
+            /** @description Offered, by the sign-in settings. */
+            enabled: boolean;
+            /** @description Whether the server holds its discovery document. */
+            metadata_fetched: boolean;
+            /** @description Whether the server holds its keys. */
+            keys_fetched: boolean;
+            /**
+             * @description What went wrong the last time the server called it, until a call
+             *     succeeds: `refused`, `network`, `timeout`, `status`, `too_large`,
+             *     `malformed`, `wrong_issuer` or `insecure`; `null` when nothing did.
+             */
+            last_error: string | null;
+        };
         /** @description One of the languages a site serves. */
         SiteLanguage: {
             /** @description Lower case, as catalogs are asked for: `pt-br`. */
@@ -8284,6 +8581,38 @@ export interface components {
             files: number;
             /** Format: int64 */
             database_bytes: number;
+        };
+        StudioPermissionInfo: {
+            /** @description `studio.configuration`, for example. */
+            key: string;
+            description: string;
+        };
+        StudioRoleChanges: {
+            title?: string | null;
+            description?: string | null;
+            /** Format: int32 */
+            position?: number | null;
+            /** @description Replaces what it holds. `owner`'s can't be changed. */
+            permissions?: string[] | null;
+        };
+        StudioRoleInfo: {
+            key: string;
+            title: string;
+            description: string;
+            /** Format: int32 */
+            position: number;
+            /** @description Built in (`owner`, `operator`); it can't be deleted. */
+            system: boolean;
+            /**
+             * @description What it holds. `owner` holds every Studio permission and can't be
+             *     narrowed.
+             */
+            permissions: string[];
+            /**
+             * Format: int64
+             * @description Accounts holding it now.
+             */
+            holders: number;
         };
         Summary: {
             stats: components["schemas"]["Stats"];
@@ -10931,6 +11260,8 @@ export interface operations {
                 q?: string;
                 /** @description Only accounts holding this role. */
                 role?: string;
+                /** @description Only accounts holding this Studio role, such as `owner`. */
+                studio_role?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -11073,6 +11404,136 @@ export interface operations {
                 };
             };
             /** @description `last_admin`: no other permanent administrator would be left. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    grantStudioRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleGrant"];
+            };
+        };
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `owners_only`: only another owner gives `owner`, or changes an owner's end; `passkey_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such account or Studio role. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `last_owner`: an end date for an owner when no other owner holds the role with none; `account_not_active`: the account is suspended or deleted. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_expiry`. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeStudioRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `owners_only`: only another owner takes `owner`; `passkey_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `last_owner`: no other owner, or no other permanent one, would be left. */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -14377,16 +14838,6 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `admin_holds_everything`: storage limits for `admin`. */
-            403: {
-                headers: {
-                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
             /** @description Not Found. */
             404: {
                 headers: {
@@ -14429,6 +14880,16 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `studio_permission`: Studio roles hold it. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found. */
             404: {
                 headers: {
@@ -14554,6 +15015,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description No such settings group. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity. */
             422: {
                 headers: {
@@ -14564,6 +15035,41 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSignInProviders: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInProviderState"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -14781,6 +15287,257 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listStudioPermissions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioPermissionInfo"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listStudioRoles: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioRoleInfo"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createStudioRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewStudioRole"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioRoleInfo"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description A permission that isn't a Studio one. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `role_taken`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteStudioRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `role_built_in`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `role_in_use`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateStudioRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudioRoleChanges"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioRoleInfo"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `owner_holds_everything`: `owner`'s permissions can't be changed; `owners_only`: only an owner changes `owner`'s wording or place; `passkey_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -15396,6 +16153,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description `password_sign_in_off`: the site turned passwords off after the challenge was issued. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Too many attempts. */
             429: {
                 headers: {
@@ -15502,7 +16268,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `account_suspended`. */
+            /** @description `account_suspended`, or `password_sign_in_off` on a site that signs people in only through providers. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15565,6 +16331,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `password_sign_in_off` on a site that signs people in only through providers. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -15591,6 +16366,15 @@ export interface operations {
             };
             /** @description `invalid_token`. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `password_sign_in_off` on a site that signs people in only through providers. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15631,6 +16415,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Registered"];
+                };
+            };
+            /** @description `registration_closed`, or `password_sign_in_off` on a site that signs people in only through providers. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description `email_taken`, `handle_taken` or `field_value_taken`. */
@@ -20677,7 +21470,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `last_admin`: no other administrator, or no other permanent one, would be left. */
+            /** @description `last_admin`: no other administrator, or no other permanent one, would be left; `last_owner`: likewise for Studio's owners. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -21428,6 +22221,41 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listMessageReactions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     deleteMessage: {
         parameters: {
             query?: never;
@@ -21526,6 +22354,114 @@ export interface operations {
             };
             /** @description Unprocessable Entity. */
             422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    reactToMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+                /** @description One of `listMessageReactions`, percent-encoded. */
+                emoji: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `blocked`: the conversation is direct and the viewer blocks the other; `contact_restricted`: it is direct and the other blocks the viewer, which isn't said; or `permission_denied`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such message for the viewer: not a member, deleted, or in a group by a profile the viewer blocks. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_allowed`: not one of the site's reactions. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests. */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    unreactToMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Kept for a day per session; signed-in requests only. The same key with a different method, path, query or body answers `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+                /** @description The emoji reacted with, percent-encoded. */
+                emoji: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description No such message for the viewer: not a member, or deleted. */
+            404: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;

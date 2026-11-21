@@ -339,6 +339,7 @@ async fn studio_handles_requests_too(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
+    app.sync().await;
     app.grant_studio(&content, "editors").await;
     invite_only(&app, true).await;
     for (name, email) in [("Dee", "dee@example.org"), ("Eve", "eve@example.org")] {
@@ -393,8 +394,14 @@ async fn studio_handles_requests_too(pool: PgPool) {
         .map(|r| r["id"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(ids.len(), 2);
+    // The launcher's badge counts them for whoever the routes let in.
+    for (who, count) in [(&owner, 2), (&content, 0)] {
+        let notices = app.get("/api/v1/admin/studio/notices", &who.auth).await;
+        assert_eq!(notices.status, StatusCode::OK, "{}", notices.body);
+        assert_eq!(notices.body["invite_requests"], count, "{}", notices.body);
+    }
 
-    let decide = |id: &str| format!("/api/v1/invites/requests/{id}");
+    let decide =|id: &str| format!("/api/v1/invites/requests/{id}");
     let approve = json!({ "decision": "approve" });
     for who in [&ana, &content] {
         let reply = app.post(&decide(&ids[0]), &who.auth, approve.clone()).await;

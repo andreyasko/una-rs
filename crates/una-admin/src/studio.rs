@@ -230,7 +230,10 @@ async fn notices(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Jso
     let moderator = allowed.holds(MODERATE);
     let studio = viewer.studio_permissions(&state);
     let configuration = studio.contains(permissions::CONFIGURATION);
-    let invites = state.modules().is_enabled("invites") && acl.allows(&viewer.roles, INVITES);
+    // Whoever the request routes let in: Invitations' part of Studio, or
+    // member staff with `invites.manage`.
+    let invites = state.modules().is_enabled("invites")
+        && (studio.contains(permissions::EXTENSIONS) || acl.allows(&viewer.roles, INVITES));
     let row = sqlx::query!(
         r#"SELECT
              (SELECT count(*) FROM (SELECT 1 FROM reports WHERE status = 'open' LIMIT $1) r)

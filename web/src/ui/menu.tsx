@@ -41,15 +41,15 @@ export function Menu(props: {
     entries: MenuEntry[];
     onAction?: (value: string) => void | Promise<unknown>;
     onChoice?: (name: string, value: string) => void;
-    /** Open with focus on the first entry once on the page: the button was pressed before this chunk loaded. */
-    openOnMount?: boolean;
+    /** Open once on the page, with focus on the first entry or the last: the button was pressed before this chunk loaded. */
+    openOnMount?: 'first' | 'last';
     /** What screen readers hear while a slow action runs. */
     pendingLabel: string;
     triggerClass?: string;
 }): JSX.Element {
     const controller = createMenuController();
     onSettled(() => {
-        if (props.openOnMount) void controller.open({ focus: 'first' });
+        if (props.openOnMount) void controller.open({ focus: props.openOnMount });
     });
     return (
         <Root controller={controller} onAction={(v) => props.onAction?.(v)} pendingAnnouncement={props.pendingLabel}>

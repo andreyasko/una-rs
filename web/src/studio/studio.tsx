@@ -11,6 +11,7 @@ import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { NotFound } from '../pages/not-found';
+import { useTitle } from '../frame/title';
 import { AREAS } from './areas';
 import './studio.css';
 
@@ -21,6 +22,8 @@ export function Studio(): JSX.Element {
     const location = useLocation();
     const slug = createMemo(() => location.pathname.replace(/^\/studio\/?/, '').split('/')[0] || 'dashboard');
     const area = () => AREAS.find((a) => a.slug === slug());
+    // An unknown area is the not-found page, which names itself.
+    useTitle(() => (area() ? t(`web.studio.area.${slug()}`) : null));
     return (
         <div class="studio" data-ui="studio">
             <nav class="studio-rail" aria-label={t('menu.studio')}>

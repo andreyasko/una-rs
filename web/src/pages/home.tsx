@@ -7,12 +7,26 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { me } from '../app/session';
 import { branding } from '../app/site';
+import { useTitle } from '../frame/title';
 
 const MemberHome = lazy(() => import('./member-home').then((m) => ({ default: m.MemberHome })));
+// Only when GET /me failed at boot: lazy, as the not-found page is.
+const Unknown = lazy(() => import('./not-found').then((m) => ({ default: m.Unknown })));
 
 export function Home(): JSX.Element {
     return (
-        <Show when={me()} fallback={<GuestHome />}>
+        <Show
+            when={me()}
+            fallback={
+                me() === null ? (
+                    <GuestHome />
+                ) : (
+                    <Loading>
+                        <Unknown />
+                    </Loading>
+                )
+            }
+        >
             {(m) => (
                 <Loading fallback={<div class="page narrow" aria-busy="true" />}>
                     <MemberHome me={m()} />
@@ -23,6 +37,7 @@ export function Home(): JSX.Element {
 }
 
 function GuestHome(): JSX.Element {
+    useTitle(() => branding()?.name ?? '');
     return (
         <div class="page narrow hero" data-ui="guest-home">
             <h1>{branding()?.name ?? ''}</h1>

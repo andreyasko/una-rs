@@ -12,8 +12,9 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { signOut, switchProfile } from '../app/session';
 import { canOpenStudio } from '../app/studio-access';
+import type { Opened } from './intent';
 
-export function AccountMenu(props: { me: Me; trigger: JSX.Element; label: string; opened: boolean }): JSX.Element {
+export function AccountMenu(props: { me: Me; trigger: JSX.Element; label: string; opened: Opened }): JSX.Element {
     const navigate = useNavigate();
     const entries = (): MenuEntry[] => {
         const list: MenuEntry[] = [];

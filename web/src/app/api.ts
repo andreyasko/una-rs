@@ -18,13 +18,25 @@
  * - Every write carries an `Idempotency-Key` made once per intent, so
  *   sending it again after a dropped connection answers as the first time
  *   did. Network failures, `409 idempotency_in_progress` and `503` with
- *   `Retry-After` are sent again with the same key. `/auth/…` isn't
- *   recorded, so it gets none.
+ *   `Retry-After` are sent again with the same key. Two kinds get no key
+ *   (`UNKEYED`): `/auth/…`, which una-rs doesn't record, and writes whose
+ *   body is a secret (a password, a one-time code), since una-rs keeps a
+ *   SHA-256 of a keyed request's body for a day, and a fast hash of a
+ *   password is what its slow one is there to prevent. Without a key a
+ *   second send isn't safe (a one-time code is spent by the first), so
+ *   these are never sent again by themselves: the person presses again.
  * - A write an admin makes may answer `403 confirmation_required`: the
  *   session must confirm it's them (`POST /me/confirm`). The frame installs
  *   `onConfirmationRequired`, which asks (the confirm dialog) and resolves
  *   whether it was done; the write is then sent again with a new key,
- *   because una-rs keeps the 403 under the first one.
+ *   because una-rs keeps the 403 under the first one. Writes refused while
+ *   the dialog is open wait for the same answer: one dialog, every write
+ *   sent again.
+ * - `403 csrf_failed` means the session cookie changed under this tab
+ *   (another tab signed out and in): `onCsrfFailed` asks `/me` again, so the
+ *   page shows who is signed in now. The write isn't sent again: the token
+ *   held here is the old session's, which keeps this tab from writing as
+ *   someone else.
  * - Problems are RFC 9457 documents with a stable `code`; the app words them
  *   from the catalog (`problems.ts`), never from `title` or `detail`.
  */
@@ -47,14 +59,18 @@ export const PREFIX = '/api/v1';
 
 /** What the API refused, by its stable `code`. `network` when nothing answered. */
 export class Problem extends Error {
-    constructor(
-        public status: number,
-        public code: string,
-        public errors: FieldError[] = [],
-        /** Set when the person closed the confirm dialog: nothing to show. */
-        public dismissed = false,
-    ) {
+    status: number;
+    code: string;
+    errors: FieldError[];
+    /** Set when the person closed the confirm dialog: nothing to show. */
+    dismissed: boolean;
+    // Fields written out, not as parameter properties: Node's type stripping runs this file in scripts/test-api.mjs.
+    constructor(status: number, code: string, errors: FieldError[] = [], dismissed = false) {
         super(code);
+        this.status = status;
+        this.code = code;
+        this.errors = errors;
+        this.dismissed = dismissed;
     }
 }
 
@@ -86,17 +102,23 @@ export function onConfirmationRequired(hook: ConfirmHook) {
     confirmHook = hook;
 }
 
-type LostHook = () => void;
-let lostHook: LostHook | null = null;
+type Hook = () => void;
+let lostHook: Hook | null = null;
+let csrfHook: Hook | null = null;
 /** Called when a request says the session is gone (401). */
-export function onSessionLost(hook: LostHook) {
+export function onSessionLost(hook: Hook) {
     lostHook = hook;
+}
+/** Called when a write's CSRF token isn't the session cookie's (403 csrf_failed). */
+export function onCsrfFailed(hook: Hook) {
+    csrfHook = hook;
 }
 
 async function problemOf(res: Response): Promise<Problem> {
     const body = (await res.json().catch(() => ({}))) as { code?: string; errors?: FieldError[] };
     // A wrong password or code is a 401 too; only these say the session is gone.
     if (res.status === 401 && (body.code === 'unauthenticated' || body.code === 'invalid_token')) lostHook?.();
+    if (body.code === 'csrf_failed') csrfHook?.();
     return new Problem(res.status, body.code ?? 'internal', body.errors ?? []);
 }
 
@@ -115,9 +137,16 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Writes sent with no Idempotency-Key, and so never sent again by themselves: see the top of this file. */
+export const UNKEYED = /^\/(auth\/|me\/(confirm|password|email|delete|2fa\/))/;
+
+/** The confirmation being asked for: writes refused meanwhile wait for its answer. */
+let confirming: Promise<boolean> | null = null;
+
 /**
- * A write. Sent again with the same key when nothing answered, or the server
- * said to come back (409 in progress, 503 with Retry-After), at most twice.
+ * A write. A keyed one is sent again with the same key when nothing
+ * answered, or the server said to come back (409 in progress, 503 with
+ * Retry-After), at most twice.
  */
 export async function send<T = void>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
     let confirmed = false;
@@ -128,7 +157,8 @@ export async function send<T = void>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
             return await attempt<T>(method, path, body);
         } catch (e) {
             if (!(e instanceof Problem) || e.code !== 'confirmation_required' || confirmed || !confirmHook) throw e;
-            if (!(await confirmHook(opener))) throw new Problem(e.status, e.code, [], true);
+            confirming ??= confirmHook(opener).finally(() => (confirming = null));
+            if (!(await confirming)) throw new Problem(e.status, e.code, [], true);
             // The 403 is kept under the first key: a new one asks again.
             confirmed = true;
         }
@@ -139,7 +169,8 @@ async function attempt<T>(method: string, path: string, body: unknown): Promise<
     const headers: Record<string, string> = { accept: 'application/json' };
     const token = csrfToken ?? csrfCookie();
     if (token) headers['x-csrf-token'] = token;
-    if (!path.startsWith('/auth/')) headers['idempotency-key'] = newKey();
+    const keyed = !UNKEYED.test(path);
+    if (keyed) headers['idempotency-key'] = newKey();
     if (body !== undefined) headers['content-type'] = 'application/json';
     const init: RequestInit = { method, credentials: 'same-origin', headers, body: body === undefined ? undefined : JSON.stringify(body) };
     for (let tries = 0; ; tries++) {
@@ -147,7 +178,7 @@ async function attempt<T>(method: string, path: string, body: unknown): Promise<
         try {
             res = await fetch(PREFIX + path, init);
         } catch {
-            if (tries >= 2) throw new Problem(0, 'network');
+            if (!keyed || tries >= 2) throw new Problem(0, 'network');
             await sleep(500 * 2 ** tries);
             continue;
         }

@@ -9,6 +9,7 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { me, signIn, verifyTwoFactor, type SignIn as Step } from '../app/session';
+import { useTitle } from '../frame/title';
 
 /** A path on this site, never another origin (`//evil.example`, `/\evil`). */
 export function safeNext(next: unknown): string {
@@ -22,6 +23,7 @@ export function SignIn(): JSX.Element {
     const [challenge, setChallenge] = createSignal<string | null>(null);
     const [error, setError] = createSignal<unknown>(null);
     const [busy, setBusy] = createSignal(false);
+    useTitle(() => t('page.sign_in'));
 
     const after = (step: Step) => {
         if (step.status === 'two_factor_required') {

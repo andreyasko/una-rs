@@ -78,7 +78,7 @@
     box-shadow: var(--shadow-2); transition: opacity var(--dur), translate var(--dur-slow) var(--ease);
 }
 .ui-toast:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 8px; }
-.ui-toast[data-type='error'] { background: var(--danger); color: #fff; }
+.ui-toast[data-type='error'] { background: var(--danger); color: var(--on-danger); }
 .ui-toast-text { flex: 1; display: grid; gap: 2px; }
 .ui-toast-title { font-weight: 600; }
 .ui-toast-description { opacity: 0.85; font-size: var(--text-s); }

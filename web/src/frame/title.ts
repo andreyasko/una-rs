@@ -1,0 +1,37 @@
+/**
+ * The page's name in the tab ("Settings · Site", WCAG 2.4.2), and where
+ * focus goes when the route changes: every page calls `useTitle` once its
+ * heading is known. After a navigation (not on the first load) focus moves
+ * to the page's `h1`, so a screen reader reads the new page and the next Tab
+ * starts from it; a field the page focused itself keeps focus.
+ */
+import { createEffect } from 'solid-js';
+import { useLocation } from '@solidjs/router';
+import { branding } from '../app/site';
+
+/** The path the last title was set for: null until the first page names itself. */
+let titled: string | null = null;
+
+export function useTitle(title: () => string | null | undefined) {
+    const location = useLocation();
+    createEffect(
+        () => [title(), branding()?.name ?? ''] as const,
+        ([page, site]) => {
+            // A page that can't name itself yet (or whose child names it) leaves the title alone.
+            if (page == null) return;
+            document.title = page && page !== site ? `${page} · ${site}` : site;
+            const path = location.pathname;
+            if (titled !== null && titled !== path) queueMicrotask(focusHeading);
+            titled = path;
+        },
+    );
+}
+
+function focusHeading() {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) return;
+    const h = document.querySelector<HTMLElement>('main h1');
+    if (!h) return;
+    h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+}

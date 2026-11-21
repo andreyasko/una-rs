@@ -6,10 +6,12 @@
 .studio-rail a { display: block; padding: 7px var(--space-3); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; }
 .studio-rail a:hover { background: var(--surface-2); }
 .studio-rail a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
-.studio-main { min-inline-size: 0; display: grid; gap: var(--space-4); align-content: start; }
+.studio-main { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }
 .studio-head h1 { margin: 0 0 var(--space-1); font-size: var(--text-xl); }
 .studio-head p { margin: 0; }
 .api-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
+/* Routes are long unbroken words ("PUT /admin/accounts/{id}/roles/{role}"): they wrap rather than widen the page at 320 px. */
+.api-list code { overflow-wrap: anywhere; }
 .placeholder { border-style: dashed; }
 
 @media (max-width: 760px) {

@@ -1,6 +1,7 @@
 /**
- * Who is signed in: `me()` is `undefined` until known, `null` for a guest
- * and `GET /me` for a member. A browser without the `una_csrf` cookie has no
+ * Who is signed in: `me()` is `undefined` until known (or when `GET /me`
+ * failed for another reason than a 401: a restart, the network), `null` for
+ * a guest and `GET /me` for a member. A browser without the `una_csrf` cookie has no
  * session, so a guest's first visit makes no `/me` request (and no 401).
  *
  * Sign-in is `POST /auth/login` with `client: "web"`: una-rs sets the
@@ -9,7 +10,7 @@
  * Sign-out is `POST /auth/logout`, which clears both cookies.
  */
 import { createSignal } from 'solid-js';
-import { csrfCookie, get, onSessionLost, Problem, send, setCsrf, type LoginResult, type Me, type SessionInfo } from './api';
+import { csrfCookie, get, onCsrfFailed, onSessionLost, Problem, send, setCsrf, type LoginResult, type Me, type SessionInfo } from './api';
 
 const [me, setMe] = createSignal<Me | null | undefined>(undefined);
 export { me };
@@ -17,6 +18,8 @@ export { me };
 onSessionLost(() => {
     if (me()) signedOut();
 });
+// Another tab signed out and in: show who this browser's session is now. Asking /me takes its token too.
+onCsrfFailed(() => void loadMe().catch(() => {}));
 
 function signedOut() {
     setCsrf(null);

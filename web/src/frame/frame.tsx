@@ -76,21 +76,32 @@ function Bar(): JSX.Element {
             <Show
                 when={me()}
                 fallback={
-                    <a class="button primary small" href="/sign-in" data-ui="sign-in-link">
-                        {t('menu.sign_in')}
-                    </a>
+                    // Undefined: /me failed (a restart, the network), so who is signed in isn't known; not a guest.
+                    me() === null ? (
+                        <a class="button primary small" href="/sign-in" data-ui="sign-in-link">
+                            {t('menu.sign_in')}
+                        </a>
+                    ) : (
+                        <button type="button" class="button small" data-ui="me-retry" onClick={() => void loadMe().catch(() => {})}>
+                            {t('web.retry')}
+                        </button>
+                    )
                 }
             >
                 {(m) => {
                     const who = () => profile()?.display_name ?? m().account.email;
-                    const label = () => t('web.account.menu', { name: who() });
+                    // The count is in the name: the button's label replaces its content, badge included.
+                    const label = () =>
+                        unread() > 0
+                            ? t('web.account.menu_unread', { name: who(), unread: t('web.account.unread', { count: unread() }) })
+                            : t('web.account.menu', { name: who() });
                     const face = () => (
                         <>
                             <Avatar name={who()} src={profile()?.avatar} />
                             <span class="account-name">{who()}</span>
                             <span class={`live-dot ${status()}`} aria-hidden="true" />
                             <Show when={unread() > 0}>
-                                <span class="badge" aria-label={t('web.account.unread', { count: unread() })}>
+                                <span class="badge" aria-hidden="true">
                                     {unread()}
                                 </span>
                             </Show>
@@ -99,13 +110,14 @@ function Bar(): JSX.Element {
                     return (
                         <OnIntent
                             load={() => import('./account-menu')}
+                            arrows
                             button={(on) => (
                                 <button type="button" class="bar-button account-button" aria-label={label()} aria-haspopup="menu" aria-expanded="false" data-ui="menu-trigger" {...on}>
                                     {face()}
                                 </button>
                             )}
                         >
-                            {(mod) => <mod.AccountMenu me={m()} trigger={face()} label={label()} opened />}
+                            {(mod, focus) => <mod.AccountMenu me={m()} trigger={face()} label={label()} opened={focus} />}
                         </OnIntent>
                     );
                 }}
@@ -132,6 +144,15 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         setOpen(false);
     };
 
+    // Who is signed in isn't known when /me failed at boot: ask again on each navigation until it is.
+    const location = useLocation();
+    createEffect(
+        () => location.pathname,
+        () => {
+            if (me() === undefined) void loadMe().catch(() => {});
+        },
+    );
+
     // The realtime socket, while the session acts as a profile; its module loads with the first one.
     createEffect(
         () => me()?.active_profile_id ?? null,
@@ -147,7 +168,15 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
 
     return (
         <>
-            <a class="skip" href="#main">
+            {/* Focus moves here by hand: the router takes in-page links, and the browser's own fragment focus never happens. */}
+            <a
+                class="skip"
+                href="#main"
+                onClick={(e) => {
+                    e.preventDefault();
+                    document.getElementById('main')?.focus();
+                }}
+            >
                 {t('web.skip')}
             </a>
             <Bar />

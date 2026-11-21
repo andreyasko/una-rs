@@ -13,14 +13,19 @@ import { badges, status } from '../app/live';
 import { activeProfile, switchProfile } from '../app/session';
 import { canOpenStudio } from '../app/studio-access';
 import { Avatar } from '../frame/frame';
+import { useTitle } from '../frame/title';
 
 export function MemberHome(props: { me: Me }): JSX.Element {
     const profile = () => activeProfile(props.me);
     const [switching, setSwitching] = createSignal<string | null>(null);
+    useTitle(() => t('menu.home'));
     const act = async (id: string) => {
+        if (switching() !== null) return;
         setSwitching(id);
         try {
             await switchProfile(id);
+            // The pressed button is now the "Active" chip: focus goes to the heading, which names who you are now.
+            queueMicrotask(() => document.querySelector<HTMLElement>('[data-ui="who"]')?.focus());
             notify({ title: t('web.account.switched'), kind: 'success' });
         } catch (e) {
             notify({ title: problemText(e), kind: 'error' });
@@ -34,7 +39,7 @@ export function MemberHome(props: { me: Me }): JSX.Element {
                 <Avatar name={profile()?.display_name ?? props.me.account.email} src={profile()?.avatar} large />
                 <div class="who-text">
                     <p class="eyebrow">{t('web.home.signed_in_as')}</p>
-                    <h1 data-ui="who">{profile()?.display_name ?? props.me.account.email}</h1>
+                    <h1 data-ui="who" tabindex="-1">{profile()?.display_name ?? props.me.account.email}</h1>
                     <p class="muted">
                         <Show when={profile()?.handle}>{(h) => <span>@{h()} · </span>}</Show>
                         {props.me.account.email}
@@ -73,7 +78,8 @@ export function MemberHome(props: { me: Me }): JSX.Element {
                                         when={p.id !== props.me.active_profile_id}
                                         fallback={<span class="chip accent">{t('web.home.acting')}</span>}
                                     >
-                                        <button type="button" class="button small" disabled={switching() !== null} onClick={() => void act(p.id)}>
+                                        {/* aria-disabled, not disabled, while switching: a disabled button drops focus. */}
+                                        <button type="button" class="button small" aria-disabled={switching() !== null ? 'true' : undefined} onClick={() => void act(p.id)}>
                                             {t('web.home.act_as')}
                                         </button>
                                     </Show>

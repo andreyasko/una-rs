@@ -1175,7 +1175,20 @@ in the server's catalog, not the bundle; busy buttons `aria-disabled`;
 guests at `/studio` asked to sign in, members without access told so; the
 member home and the socket lazy. The main navigation is the user's pick from
 three patterns in web-frame.md (recommended: a rail and a phone bottom bar
-for members, plus a ⌘K palette).
+for members, plus a ⌘K palette). After review: writes refused for
+confirmation at once share one dialog and are all sent again; writes that
+carry a password or a one-time code (`/me/confirm`, the password, email,
+two-factor and deletion routes) go without an Idempotency-Key and aren't
+repeated, since una-rs keeps a SHA-256 of keyed bodies (the server should
+stop recording them; noted in web-frame.md); `csrf_failed` asks `/me` again;
+an unknown session (`/me` failing at boot) isn't taken for a guest;
+check-build follows lazy imports too, so a Studio module reachable from a
+member page fails, and fails on inline styles; page titles, focus on
+navigation, a skip link that moves focus, the unread count in the account
+button's name, contrast tokens for focus, fields and errors, the people
+search's two-character minimum; e2e.mjs owns its Chrome and checks 74 things,
+the combobox, popover, toast region, 320-px reflow, two tabs and the unknown
+session among them. First load 49.8 KB.
 
 **Stage 3: public pages rendered by una-rs.**
 

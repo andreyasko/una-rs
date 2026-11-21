@@ -1,12 +1,15 @@
 /**
  * Modal dialogs. The only file that imports UI SDK's dialog: it traps focus,
- * makes the page behind inert, closes on Escape and an outside press, and
- * gives focus back to what opened it.
+ * makes the page behind inert, closes on Escape, and gives focus back to
+ * what opened it.
  *
- * - `Dialog`: opened by its own button (the spike's, docs/web-ui-sdk.md).
  * - `Prompt`: opened by the app (`open`), for what the app has to ask, such
  *   as the /me/confirm dialog. It can't be dismissed by accident: a press
  *   outside does nothing, and Escape asks `onDismiss`, which decides.
+ *
+ * A dialog opened by its own button (the spike's `Dialog`,
+ * docs/web-ui-sdk.md) comes back with its first user: nothing here opens one
+ * yet, and nothing would test it.
  *
  * Reasons are the wrapper's words, never UI SDK's. `data-ui` marks the parts
  * for tests (scripts/e2e.mjs); they stay the same whatever is underneath.
@@ -20,13 +23,11 @@ import {
     DialogContent,
     DialogDescription,
     DialogTitle,
-    DialogTrigger,
 } from '@ui-sdk/solid/dialog';
 import './ui.css';
 
 /** Why a dialog opened or closed. */
 export type DialogReason = 'trigger' | 'escape' | 'outside' | 'close' | 'other';
-export type DialogChange = { reason: DialogReason; value?: string };
 
 const REASONS: Record<string, DialogReason> = {
     'trigger-press': 'trigger',
@@ -40,32 +41,6 @@ const X = () => (
         <path d="M18 6 6 18M6 6l12 12" />
     </svg>
 );
-
-export function Dialog(props: {
-    trigger: JSX.Element;
-    title: string;
-    description?: string;
-    closeLabel: string;
-    children: JSX.Element;
-    onOpenChange?: (open: boolean, change: DialogChange) => void;
-}): JSX.Element {
-    return (
-        <Root onOpenChange={(open, d) => props.onOpenChange?.(open, { reason: REASONS[d.reason] ?? 'other', value: d.returnValue })}>
-            <DialogTrigger class="ui-button" data-ui="dialog-opener">
-                {props.trigger}
-            </DialogTrigger>
-            <DialogBackdrop class="ui-backdrop" />
-            <DialogContent class="ui-dialog" data-ui="dialog">
-                <DialogTitle class="ui-dialog-title">{props.title}</DialogTitle>
-                <Show when={props.description}>{(d) => <DialogDescription class="ui-dialog-description">{d()}</DialogDescription>}</Show>
-                {props.children}
-                <DialogClose class="ui-icon-button ui-dialog-x" data-ui="dialog-close" aria-label={props.closeLabel}>
-                    <X />
-                </DialogClose>
-            </DialogContent>
-        </Root>
-    );
-}
 
 /** A dialog the app opens: `open` is the app's, and so is closing it. */
 export function Prompt(props: {

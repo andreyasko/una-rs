@@ -1,18 +1,13 @@
 /**
- * Studio > Accounts, skeleton: find a person (`GET /search/profiles`) with
- * the async combobox. What to do with them comes with the area's screens.
+ * Studio > Accounts, skeleton: find a person (`GET /search/profiles`, two
+ * characters at least) with the async combobox. What to do with them comes with the area's screens.
  */
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { AsyncCombobox, type Option } from '../ui/combobox';
-import { get, type Profile } from '../app/api';
 import { t } from '../app/i18n';
+import { people, SEARCH_MIN_LENGTH } from '../app/search';
 import { Placeholder } from './studio';
-
-async function people(q: string, signal: AbortSignal): Promise<Option[]> {
-    const found = await get<Profile[]>(`/search/profiles?q=${encodeURIComponent(q)}`, signal);
-    return found.map((p) => ({ value: p.id, label: p.display_name, hint: p.handle ? '@' + p.handle : undefined }));
-}
 
 export function Accounts(props: { api: string[] }): JSX.Element {
     const [chosen, setChosen] = createSignal<Option | null>(null);
@@ -23,6 +18,7 @@ export function Accounts(props: { api: string[] }): JSX.Element {
                     label={t('web.studio.accounts.find')}
                     placeholder={t('web.studio.accounts.placeholder')}
                     load={people}
+                    minLength={SEARCH_MIN_LENGTH}
                     onChange={setChosen}
                     text={{
                         loading: t('web.search.loading'),

@@ -19,7 +19,7 @@ code { font: var(--text-s)/1.4 var(--font-mono); }
 
 .skip { position: absolute; inset-inline-start: var(--space-2); inset-block-start: -100px; z-index: 60; background: var(--surface); padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); box-shadow: var(--shadow-2); }
 .skip:focus { inset-block-start: var(--space-2); }
-main:focus { outline: none; }
+main:focus, main h1:focus { outline: none; }
 
 /* The top bar. */
 .bar {
@@ -46,7 +46,7 @@ main:focus { outline: none; }
 .live-dot { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--line-strong); }
 .live-dot.live { background: var(--ok); }
 .live-dot.connecting, .live-dot.waiting { background: color-mix(in srgb, orange 80%, var(--fg)); }
-.badge { min-inline-size: 18px; block-size: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
+.badge { min-inline-size: 18px; block-size: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--danger); color: var(--on-danger); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
 .avatar {
     inline-size: 28px; block-size: 28px; font-size: 12px; border-radius: 50%; overflow: hidden; flex: none;
     display: inline-grid; place-items: center; font-weight: 700; color: var(--accent-strong); background: var(--accent-soft);
@@ -59,7 +59,7 @@ main:focus { outline: none; }
 .ui-label { font-weight: 600; font-size: var(--text-s); }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }
 .ui-input {
-    flex: 1; min-inline-size: 0; font: inherit; padding: 8px 10px; border: 1px solid var(--line-strong);
+    flex: 1; min-inline-size: 0; font: inherit; padding: 8px 10px; border: 1px solid var(--input-border);
     border-radius: var(--radius-m); background: var(--surface); color: inherit;
 }
 .ui-input:focus-visible { outline-offset: 0; border-color: var(--accent); }

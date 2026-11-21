@@ -15,7 +15,8 @@
 // dist/.vite/manifest.json.
 //
 // Chrome: CHROME, else the usual install paths; it is started here with its
-// own profile on CDP_PORT (default 8164) and stopped at the end.
+// own profile on CDP_PORT (default 8164), which must be free, and stopped
+// at the end (Browser.close, then SIGKILL), or killed if the run throws.
 
 import { spawn, execFileSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -103,6 +104,7 @@ try {
 } catch (e) {
     console.log(`(no second profile for the member: ${e.message})`);
 }
+const other = await register('Yuri Other', 'yuri');
 const admin = await register('Ada Admin', 'ada');
 execFileSync(UNA_BIN, ['admin', 'grant-role', admin.email, 'admin', '--verify-email'], { stdio: 'ignore' });
 const setup = await api('POST', '/me/2fa/totp', undefined, admin.token);
@@ -112,6 +114,18 @@ await api('POST', '/me/confirm', { password: admin.password, code: await nextCod
 await api('PATCH', '/admin/i18n/languages/ru', { enabled: true }, admin.token);
 const originalName = (await api('GET', '/branding')).name;
 const words = (await api('GET', '/i18n/en')).messages;
+const fill = (key, args) => words[key].replace(/\{(\w+)\}/g, (_, k) => args[k]);
+
+/** A browser session for `account` (client "web"), as the cookies una-rs sets: what another tab's sign-in leaves. */
+async function webCookies(account) {
+    const res = await fetch(API + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: account.email, password: account.password, client: 'web' }) });
+    if (!res.ok) throw new Error(`web sign-in: ${res.status}`);
+    return res.headers.getSetCookie().map((c) => {
+        const [pair, ...attrs] = c.split(';').map((x) => x.trim());
+        const at = pair.indexOf('=');
+        return { name: pair.slice(0, at), value: pair.slice(at + 1), httpOnly: attrs.some((a) => /^httponly$/i.test(a)) };
+    });
+}
 
 // ---------- Chrome ----------
 function chromeBinary() {
@@ -126,6 +140,10 @@ function chromeBinary() {
     const found = candidates.find((c) => existsSync(c));
     if (!found) throw new Error('No Chrome: set CHROME');
     return found;
+}
+// A Chrome already listening on CDP_PORT isn't this run's: driving it would test whatever it has open.
+if (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then(() => true, () => false)) {
+    throw new Error(`Something already answers CDP on port ${CDP_PORT}: stop it, or set CDP_PORT to a free port`);
 }
 const profileDir = mkdtempSync(join(tmpdir(), 'una-e2e-chrome-'));
 const chrome = spawn(
@@ -145,17 +163,40 @@ const chrome = spawn(
     ],
     { stdio: 'ignore' },
 );
-const stopChrome = () => {
-    try {
-        chrome.kill();
-    } catch {}
+let chromeExited = false;
+chrome.on('exit', () => (chromeExited = true));
+const removeProfile = () => {
     try {
         rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     } catch {
         // Chrome may still be writing its profile as it exits; it's in the temp directory.
     }
 };
-process.on('exit', stopChrome);
+/** Asks Chrome to close (Browser.close), then kills it if it hasn't gone in three seconds. */
+async function stopChrome() {
+    if (!chromeExited) {
+        try {
+            const v = await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then((r) => r.json());
+            const browser = new WebSocket(v.webSocketDebuggerUrl);
+            await new Promise((resolve, reject) => {
+                browser.onopen = resolve;
+                browser.onerror = reject;
+            });
+            browser.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+        } catch {
+            // Not answering: killed below.
+        }
+        for (let i = 0; i < 30 && !chromeExited; i++) await sleep(100);
+        if (!chromeExited) chrome.kill('SIGKILL');
+    }
+    removeProfile();
+}
+// However the run ends (a check that throws, an exception): never leave its Chrome running.
+process.on('exit', () => {
+    if (!chromeExited) chrome.kill('SIGKILL');
+    removeProfile();
+});
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130));
 let version;
 for (let i = 0; i < 100 && !version; i++) {
     await sleep(100);
@@ -194,7 +235,7 @@ async function until(expr, ms = 5000) {
     return false;
 }
 
-const KEYS = { Tab: 9, Enter: 13, Escape: 27, ' ': 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+const KEYS = { Tab: 9, Enter: 13, Escape: 27, ' ': 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, F6: 117 };
 const CODES = { ' ': 'Space' };
 async function key(k, { shift = false } = {}) {
     const base = { key: k, code: CODES[k] ?? k, windowsVirtualKeyCode: KEYS[k], nativeVirtualKeyCode: KEYS[k], modifiers: shift ? 8 : 0 };
@@ -315,6 +356,27 @@ await media();
     const lang = await js(`[document.documentElement.lang, document.documentElement.dir]`);
     check(s, 'lang and dir come from the catalog', lang[0] === 'en' && lang[1] === 'ltr', lang);
     await shot('guest-home-1280-light');
+    const homeTitle = await js('document.title');
+    check(s, "the guest home's title is the site's name", homeTitle === originalName, homeTitle);
+
+    // The skip link: the first Tab, and Enter moves focus to the page, so the next Tab is inside it.
+    await key('Tab');
+    const skip = await focused();
+    await key('Enter');
+    const onMain = await js(`document.activeElement?.id ?? null`);
+    await key('Tab');
+    const inside = await js(`!!document.activeElement?.closest('main')`);
+    check(s, 'the skip link is the first Tab; Enter focuses the page, and the next Tab lands inside it', skip.includes(words['web.skip']) && onMain === 'main' && inside, { skip, onMain, next: await focused() });
+
+    // The display popover, by keyboard: focus goes in, Escape gives it back to the button.
+    await js(`${ui('popover-trigger')}.focus()`);
+    await key('Enter');
+    const inPopover = await until(`document.activeElement?.closest('[data-ui="popover"]')`, 5000);
+    const popFocus = await focused();
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="popover"]')`);
+    const popBack = await js(`document.activeElement === ${ui('popover-trigger')}`);
+    check(s, 'Enter opens the display popover with focus inside; Escape closes it and focus goes back to its button', inPopover && popBack, { inside: popFocus, back: await focused() });
 
     await go('/studio');
     await until(ui('studio-sign-in'));
@@ -326,9 +388,13 @@ await media();
     await go('/no-such-page');
     const nf = await until(ui('not-found'));
     check(s, 'an unknown path shows the not-found page', nf, await js(`document.querySelector('h1')?.textContent`));
+    const nfTitle = await js('document.title');
+    check(s, 'and names it in the title', nfTitle === `${words['web.not_found.title']} · ${originalName}`, nfTitle);
 
     // Wrong password: the problem is worded from the catalog by its code.
     await go('/sign-in');
+    const signInTitle = await js('document.title');
+    check(s, 'the sign-in page names itself in the title', signInTitle === `${words['page.sign_in']} · ${originalName}`, signInTitle);
     await js(`document.querySelector('input[name=email]').focus()`);
     await typeText(member.email);
     await js(`document.querySelector('input[name=password]').focus()`);
@@ -393,6 +459,31 @@ await media();
         check(s, 'the home lists both profiles', list === 2, list);
     }
 
+    // The home's own switch: focus ends on the heading that names who you are now, not on the body.
+    if (memberProfiles > 1) {
+        await js(`document.querySelector('[data-ui="profiles"] button').focus()`);
+        await key('Enter');
+        const back = await until(`${ui('who')}?.textContent === 'Mira Member'`, 5000);
+        const at = await js(`document.activeElement === ${ui('who')}`);
+        check(s, "the home's switch button switches back, and focus moves to the heading", back && at, await focused());
+    }
+
+    // Before the menu's chunk has loaded, ArrowDown and ArrowUp on its button open it, focus on the first item or the last.
+    for (const [arrow, want] of [
+        ['ArrowDown', (f, list) => f === list[0]],
+        ['ArrowUp', (f) => f.includes('Sign out')],
+    ]) {
+        await go('/');
+        await js(`${ui('menu-trigger')}.focus()`);
+        await key(arrow);
+        const opened = await until(`document.querySelector('[role=menu]') && document.activeElement?.getAttribute('role')?.startsWith('menuitem')`, 5000);
+        const f = await focused();
+        const list = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((e) => e.getAttribute('role') + ':' + e.textContent.trim())`);
+        check(s, `${arrow} on the account button, before its chunk loads, opens the menu at the ${arrow === 'ArrowDown' ? 'first' : 'last'} item`, opened && want(f, list), { focus: f });
+        await key('Escape');
+        await until(`!document.querySelector('[role=menu]')`);
+    }
+
     // Sign out from the menu.
     await js(`${ui('menu-trigger')}.focus()`);
     await key('ArrowUp');
@@ -403,6 +494,18 @@ await media();
     check(s, 'Sign out ends the session: the guest home, no CSRF cookie', out && !gone, { cookie: gone });
     const toast = await until(`${ui('toast')}?.textContent.includes('Signed out')`, 4000);
     check(s, 'a toast says so', toast, await js(`${ui('toast')}?.textContent ?? null`));
+    // UI SDK's announcer: a polite and an assertive live region of the page's, which a toast's words go into.
+    const said = await until(`[...document.querySelectorAll('body > [aria-live=polite]')].some((e) => e.textContent.includes('Signed out'))`, 2000);
+    const regions = await js(`[...document.querySelectorAll('body > [aria-live]')].map((e) => e.getAttribute('aria-live') + ':' + e.textContent)`);
+    check(s, 'the toast is announced through a polite live region, and an assertive one is there for errors', said && regions.some((r) => r.startsWith('assertive:')), regions);
+    await js(`document.querySelector('[data-ui="guest-home"] a').focus()`);
+    const from = await focused();
+    await key('F6');
+    const intoRegion = await until(`document.activeElement?.closest('.ui-toasts')`, 2000);
+    const regionFocus = await focused();
+    await key('F6');
+    const backTo = await focused();
+    check(s, 'F6 moves focus into the toast region, and F6 again back where it was', intoRegion && backTo === from, { from, inside: regionFocus, back: backTo });
     await js(`document.querySelector('a[href="/studio"]') === null`);
 }
 
@@ -415,6 +518,44 @@ await media();
     const text = await js(`document.querySelector('h1')?.textContent`);
     const chunks = await loadedChunks();
     check(s, 'a member without access is told so, and loads no Studio code', text === "Studio isn't open to you" && !chunks.includes(STUDIO_CHUNK), text);
+    await clearSession();
+}
+
+// ---------- Another tab signs in as someone else: this one finds out on its next write ----------
+{
+    const s = 'two-tabs';
+    await clearSession();
+    await signInAs(member);
+    for (const c of await webCookies(other)) await send('Network.setCookie', { name: c.name, value: c.value, url: BASE, path: '/', httpOnly: c.httpOnly, sameSite: 'Lax' });
+    // A write with the token this tab holds, the old session's: refused, and the page asks who is signed in now.
+    await js(`document.querySelector('[data-ui="profiles"] button')?.focus()`);
+    await key('Enter');
+    const now = await until(`${ui('who')}?.textContent === 'Yuri Other'`, 6000);
+    const said = await js(`${ui('toast')}?.textContent ?? null`);
+    check(s, 'a write refused csrf_failed shows who is signed in now, and says why the write failed', now && said?.includes(words['problem.csrf_failed']), { who: await js(`${ui('who')}?.textContent`), toast: said });
+    await clearSession();
+}
+
+// ---------- /me failing at boot (a restart): not taken for a guest ----------
+{
+    const s = 'me-unknown';
+    await signInAs(admin, { code: true });
+    let failing = true;
+    on('Fetch.requestPaused', (p) => {
+        if (failing && p.request.url.endsWith('/api/v1/me')) {
+            void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: Buffer.from('{"code":"overloaded"}').toString('base64') });
+        } else void send('Fetch.continueRequest', { requestId: p.requestId });
+    });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/me' }] });
+    await go('/studio');
+    const shown = await until(ui('me-unknown'), 5000);
+    const page = await js(`[document.querySelector('h1')?.textContent, !!${ui('me-retry')}, !!${ui('sign-in-link')}]`);
+    check(s, "/me answering 503 at boot: Studio says it couldn't check, not that an admin has no access; the bar offers to try again, not to sign in", shown && page[0] === words['web.session.unknown.title'] && page[1] && !page[2], page);
+    failing = false;
+    await clickOn(`[data-ui="me-unknown"] button`);
+    const studio = await until(ui('studio'), 8000);
+    check(s, 'Try again asks /me again, and Studio opens', studio, await js(`document.querySelector('h1')?.textContent`));
+    await send('Fetch.disable');
     await clearSession();
 }
 
@@ -434,6 +575,42 @@ await media();
     const chunks = await loadedChunks();
     check(s, 'Studio loads as its own chunk and lists the admin areas', chunks.includes(STUDIO_CHUNK) && areas.length === 10, { chunk: STUDIO_CHUNK, areas });
     await shot('studio-1280-light');
+    await clickOn('[data-ui="studio-area"][href="/studio/accounts"]');
+    await until(`document.querySelector('main h1')?.textContent === ${JSON.stringify(words['web.studio.area.accounts'])}`, 5000);
+    await until(`document.activeElement?.tagName === 'H1'`, 2000);
+    const moved = await js(`[document.activeElement?.tagName, document.activeElement?.textContent, document.title]`);
+    check(s, "a rail link moves focus to the new page's heading and names it in the title", moved[0] === 'H1' && moved[1] === words['web.studio.area.accounts'] && moved[2] === `${words['web.studio.area.accounts']} · ${originalName}`, moved);
+
+    // The people search: two characters at least (GET /search/profiles takes 2 to 200), arrows, Enter, Escape.
+    const search = () => requests.filter((u) => u.includes('/api/v1/search/profiles')).length;
+    await until(ui('combobox-input'), 8000);
+    await js(`${ui('combobox-input')}.focus()`);
+    requests.length = 0;
+    await typeText('a');
+    await sleep(450);
+    const one = await js(`[${ui('combobox-empty')}?.textContent ?? null, ${ui('combobox-status')}?.textContent ?? null]`);
+    check(s, 'combobox: one character sends no search and says what to type', search() === 0 && one[0] === words['web.search.prompt'] && one[1] !== words['web.search.failed'], { requests: search(), empty: one[0], status: one[1] });
+    await typeText('da');
+    const listed = await until(`document.querySelectorAll('[data-ui="combobox-list"] [role=option]').length > 0`, 6000);
+    const options = await js(`[...document.querySelectorAll('[data-ui="combobox-list"] [role=option]')].map((o) => o.textContent)`);
+    check(s, 'combobox: "ada" lists people, and says how many', listed && search() >= 1 && (await js(`${ui('combobox-status')}?.textContent`)) !== words['web.search.failed'], { options, status: await js(`${ui('combobox-status')}?.textContent`) });
+    // An option's label is its first span; its hint (the handle) follows in a <small>.
+    const first = await js(`(() => { const i = ${ui('combobox-input')}; const id = i.getAttribute('aria-activedescendant'); const o = id && document.getElementById(id); return [i.getAttribute('aria-expanded'), o?.getAttribute('role'), o?.querySelector('span')?.textContent ?? null]; })()`);
+    await key('ArrowDown');
+    const second = await js(`(() => { const i = ${ui('combobox-input')}; const o = document.getElementById(i.getAttribute('aria-activedescendant') ?? ''); return o?.querySelector('span')?.textContent ?? null; })()`);
+    check(s, 'combobox: focus stays in the input, aria-activedescendant names the highlighted option and ArrowDown moves it', first[0] === 'true' && first[1] === 'option' && (options.length < 2 || second !== first[2]) && (await js(`document.activeElement === ${ui('combobox-input')}`)), { first, second });
+    await key('Enter');
+    const chose = await until(`document.querySelector('[data-ui="studio-main"], .studio-main')?.textContent.includes(${JSON.stringify(words['web.studio.accounts.chosen'].split('{')[0])})`, 3000);
+    const value = await js(`[${ui('combobox-input')}.value, ${ui('combobox-input')}.getAttribute('aria-expanded')]`);
+    check(s, 'combobox: Enter chooses the highlighted person, puts their name in the field and closes the list', chose && value[0] === second && value[1] === 'false', value);
+    await js(`${ui('combobox-input')}.select()`);
+    await typeText('zzqqxxnobody');
+    const none = await until(`${ui('combobox-empty')}?.textContent === ${JSON.stringify(fill('web.search.empty', { query: 'zzqqxxnobody' }))}`, 6000);
+    check(s, 'combobox: a query nobody matches says so, with the query', none, await js(`${ui('combobox-empty')}?.textContent ?? null`));
+    await key('Escape');
+    await until(`${ui('combobox-input')}.getAttribute('aria-expanded') === 'false'`, 2000);
+    const restored = await js(`${ui('combobox-input')}.value`);
+    check(s, 'combobox: Escape closes the list and puts back the chosen name', restored === second, restored);
 
     await go('/studio/settings');
     await until(`document.querySelector('[role=tab]') && ${ui('site-form')}`, 8000);
@@ -453,7 +630,8 @@ await media();
     await key('Home');
     await key('Tab');
     const into = await focused();
-    check(s, 'Tab from the selected tab goes into its panel', into.includes('tabpanel') || into.includes('name'), into);
+    const inPanel = await js(`(() => { const p = document.activeElement?.closest('[role=tabpanel]'); return !!p && !p.hidden; })()`);
+    check(s, 'Tab from the selected tab goes into its panel', inPanel, into);
     const panels = await js(`[...document.querySelectorAll('[role=tabpanel]')].filter((p) => !p.hidden).length`);
     check(s, 'one panel shows', panels === 1, panels);
 
@@ -464,9 +642,12 @@ await media();
     await js(`document.querySelector('[data-ui="site-save"]').focus()`);
     await key('Enter');
     const asked = await until(`${ui('prompt')} && document.querySelector('[role=dialog]')`, 6000);
-    const dialog = await js(`(() => { const d = document.querySelector('[role=dialog]'); return { modal: d.getAttribute('aria-modal'), title: document.getElementById(d.getAttribute('aria-labelledby'))?.textContent, inert: document.querySelector('header.bar')?.closest('[inert]') !== null || document.getElementById('app')?.inert }; })()`);
+    // UI SDK makes the page behind inert a moment after the dialog shows: wait for it, then say what was found.
+    const inert = await until(`document.querySelector('header.bar')?.closest('[inert]') && document.querySelector('main')?.closest('[inert]') && !document.querySelector('[role=dialog]').closest('[inert]')`, 3000);
+    const dialog = await js(`(() => { const d = document.querySelector('[role=dialog]'); return { modal: d.getAttribute('aria-modal'), title: document.getElementById(d.getAttribute('aria-labelledby'))?.textContent, barInert: !!document.querySelector('header.bar')?.closest('[inert]'), mainInert: !!document.querySelector('main')?.closest('[inert]'), dialogInert: !!d.closest('[inert]') }; })()`);
     await until(`document.activeElement?.getAttribute('name') === 'password'`);
     check(s, 'an admin write that needs confirming opens the confirm dialog, focus on the password', asked && dialog.modal === 'true' && (await focused()).includes('password'), { dialog, focus: await focused() });
+    check(s, 'the page behind the dialog is inert, and the dialog is not', inert && dialog.barInert && dialog.mainInert && !dialog.dialogInert, dialog);
     await shot('confirm-1280-light');
     const order = [await focused()];
     for (let i = 0; i < 5; i++) {
@@ -506,6 +687,23 @@ await media();
     check(s, 'the bar shows the new name', bar === newName, bar);
     await api('POST', '/me/confirm', { password: admin.password, code: await nextCode(admin) }, admin.token);
     await api('PUT', '/admin/settings/site', { ...(await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'site').value, name: originalName }, admin.token);
+}
+
+// ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
+{
+    const s = 'reflow';
+    await viewport(320, 700);
+    const wide = [];
+    const pages = ['/', '/sign-in', '/no-such-page', '/studio', '/studio/accounts', '/studio/roles', '/studio/settings', '/studio/languages', '/studio/pages', '/studio/modules', '/studio/agents', '/studio/audit'];
+    for (const path of pages) {
+        await go(path);
+        if (path.startsWith('/studio')) await until(`${ui('studio')} && !document.querySelector('[aria-busy=true]')`, 8000);
+        await sleep(150);
+        const r = await js(`[document.documentElement.scrollWidth, document.documentElement.clientWidth]`);
+        if (r[0] > r[1]) wide.push(`${path}: ${r[0]} > ${r[1]}`);
+    }
+    check(s, `none of ${pages.length} pages scrolls sideways at 320 px`, wide.length === 0, wide.length ? wide : 'all fit');
+    await viewport(1280, 800);
 }
 
 // ---------- Right to left ----------
@@ -643,5 +841,5 @@ const failed = results.filter((r) => !r.pass);
 console.log(`\n${results.length - failed.length} of ${results.length} checks passed`);
 if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ base: BASE, chrome: version.Browser, results }, null, 2) + '\n');
 ws.close();
-stopChrome();
+await stopChrome();
 process.exit(failed.length ? 1 : 0);

@@ -1,0 +1,131 @@
+// The API client (src/app/api.ts) against a fake una-rs: Node runs the
+// TypeScript file as it is (type stripping), with `fetch` and the few DOM
+// names it reads stubbed here.
+//
+// - Two writes refused `403 confirmation_required` at once open one
+//   confirmation, and both are sent again, each with a new key of its own.
+// - Writes whose body is a secret (`/me/confirm`, the password, two-factor)
+//   carry no Idempotency-Key, and aren't sent again when nothing answered;
+//   neither are `/auth/` writes (a one-time code is spent by the first).
+// - A keyed write that got no answer is sent again with the same key.
+// - `403 csrf_failed` calls the hook that asks `/me` again.
+//
+//   node scripts/test-api.mjs
+
+globalThis.HTMLElement ??= class {};
+globalThis.document = { cookie: 'una_csrf=token-1', activeElement: null };
+
+const api = await import('../src/app/api.ts');
+
+let failed = 0;
+function expect(name, ok, observed) {
+    if (!ok) failed += 1;
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `: ${JSON.stringify(observed)}`}`);
+}
+
+/** What the fake server saw, and how it answers: `answer(request)` returns a Response, or throws for no answer. */
+let seen = [];
+let answer = () => new Response(null, { status: 204 });
+globalThis.fetch = async (url, init = {}) => {
+    const request = { url: String(url), method: init.method ?? 'GET', headers: { ...(init.headers ?? {}) }, body: init.body };
+    seen.push(request);
+    return answer(request);
+};
+const problem = (status, code) => new Response(JSON.stringify({ code }), { status, headers: { 'content-type': 'application/problem+json' } });
+const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+// ---------- Two writes refused at once: one confirmation, both sent again ----------
+{
+    seen = [];
+    let confirmed = false;
+    answer = (r) => {
+        if (!confirmed) return problem(403, 'confirmation_required');
+        return json({ ok: r.body });
+    };
+    let asked = 0;
+    let release;
+    api.onConfirmationRequired(() => {
+        asked += 1;
+        return new Promise((resolve) => (release = resolve));
+    });
+    const a = api.send('PUT', '/admin/settings/site', { name: 'A' });
+    const b = api.send('PUT', '/admin/settings/site', { name: 'B' });
+    // Both refusals in, the dialog open: the person confirms.
+    while (seen.length < 2) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 20));
+    confirmed = true;
+    release(true);
+    const results = await Promise.race([Promise.all([a, b]), new Promise((r) => setTimeout(() => r('timed out'), 2000))]);
+    expect('two writes refused at once ask once', asked === 1, { asked });
+    expect('both are sent again and both settle', Array.isArray(results) && results[0].ok.includes('"A"') && results[1].ok.includes('"B"'), results);
+    const keys = seen.map((r) => r.headers['idempotency-key']);
+    expect('four requests, each with a key of its own', seen.length === 4 && new Set(keys).size === 4 && keys.every(Boolean), keys);
+
+    // Asked again afterwards: a new confirmation, not the settled one.
+    confirmed = false;
+    seen = [];
+    const c = api.send('PUT', '/admin/settings/site', { name: 'C' });
+    while (seen.length < 1) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 20));
+    confirmed = true;
+    release(true);
+    await c;
+    expect('a later refusal asks again', asked === 2, { asked });
+
+    // Given up: every waiting write fails, marked dismissed.
+    confirmed = false;
+    seen = [];
+    const d = api.send('PUT', '/admin/settings/site', { name: 'D' }).catch((e) => e);
+    const e = api.send('PUT', '/admin/settings/site', { name: 'E' }).catch((e) => e);
+    while (seen.length < 2) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 20));
+    release(false);
+    const gaveUp = await Promise.all([d, e]);
+    expect('closing the dialog fails both writes, dismissed', gaveUp.every((x) => x instanceof api.Problem && x.dismissed && x.code === 'confirmation_required') && seen.length === 2, gaveUp);
+}
+
+// ---------- Secrets get no key and aren't sent twice ----------
+for (const [method, path] of [
+    ['POST', '/me/confirm'],
+    ['POST', '/me/password'],
+    ['POST', '/me/email'],
+    ['POST', '/me/delete'],
+    ['POST', '/me/2fa/totp/confirm'],
+    ['POST', '/auth/2fa/verify'],
+]) {
+    seen = [];
+    answer = () => {
+        throw new TypeError('Failed to fetch');
+    };
+    const e = await api.send(method, path, { password: 'p', code: '123456' }).catch((x) => x);
+    expect(`${method} ${path}: no Idempotency-Key, and not sent again when nothing answered`, seen.length === 1 && !seen[0].headers['idempotency-key'] && e instanceof api.Problem && e.code === 'network', { requests: seen.length, key: seen[0]?.headers['idempotency-key'] });
+}
+
+// ---------- A keyed write nothing answered goes again with its key ----------
+{
+    seen = [];
+    let n = 0;
+    answer = () => {
+        n += 1;
+        if (n === 1) throw new TypeError('Failed to fetch');
+        return new Response(null, { status: 204 });
+    };
+    await api.send('PATCH', '/me', { locale: 'en' });
+    expect('a keyed write with no answer is sent again with the same key', seen.length === 2 && seen[0].headers['idempotency-key'] && seen[0].headers['idempotency-key'] === seen[1].headers['idempotency-key'], seen.map((r) => r.headers['idempotency-key']));
+    expect('it carries the CSRF token from the una_csrf cookie', seen[0].headers['x-csrf-token'] === 'token-1', seen[0].headers);
+}
+
+// ---------- csrf_failed asks who is signed in now ----------
+{
+    let heard = 0;
+    api.onCsrfFailed(() => (heard += 1));
+    seen = [];
+    answer = () => problem(403, 'csrf_failed');
+    const e = await api.send('PATCH', '/me', { locale: 'en' }).catch((x) => x);
+    expect('403 csrf_failed calls the hook once and is not sent again', heard === 1 && seen.length === 1 && e.code === 'csrf_failed', { heard, requests: seen.length });
+}
+
+if (failed > 0) {
+    console.error(`${failed} API client check(s) failed`);
+    process.exit(1);
+}

@@ -14,6 +14,8 @@ is a skeleton that lists the admin areas.
 |---|---|
 | `web/src/main.tsx` | Boot: languages, branding, `/me` (only with a session cookie) and the last catalog, all at once; then the router. Routes are lazy but `/`. |
 | `web/src/app/api.ts` | The typed client: types from `neo/packages/una-rs-client/src/schema.ts` by path, type-only. CSRF, `Idempotency-Key`, retries, problems, the confirm hook. |
+| `web/src/app/search.ts` | The search API and its minimum query length (2), which search fields share. |
+| `web/src/frame/title.ts` | `useTitle`: each page's name in the tab, and focus to its heading after a navigation. |
 | `web/src/app/session.ts` | `me()`, sign-in (with the authenticator step), sign-out, switching profiles. |
 | `web/src/app/i18n.ts`, `message.ts` | The catalog from `GET /i18n/{locale}`, `t()`, plurals; `lang` and `dir` on `<html>`. |
 | `web/src/app/problems.ts` | A problem in words, by `code`. |
@@ -25,7 +27,7 @@ is a skeleton that lists the admin areas.
 | `web/src/studio/` | The Studio skeleton: the rail, placeholders, Settings (tabs, the site's name) and Accounts (people search). |
 | `web/src/ui/` | The wrappers: dialog (and `Prompt`), menu, tabs, combobox, toast, popover. The only files that import `@ui-sdk/*`. |
 | `crates/una-web/i18n/` | The app's own words, `web.*`, in English and Russian, served with every module's in the catalog. |
-| `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `e2e.mjs`, `e2e-server.sh`. |
+| `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `e2e.mjs`, `e2e-server.sh`. |
 
 ## How it talks to una-rs
 
@@ -40,19 +42,46 @@ Followed from the server's code, not assumed:
 - **Origin**: browsers add it to unsafe requests and una-rs refuses one it
   doesn't trust (`403 origin_not_allowed`). Everything is same-origin, so
   nothing in the app sets or needs it. The socket's handshake is checked the
-  same way.
-- **Idempotency-Key** on every write but `/auth/…` (which una-rs doesn't
-  record), made per intent. A write nothing answered, or answered `409
+  same way. `npm run dev` proxies `/api` to `una serve` and rewrites the dev
+  page's own `Origin` (`http://localhost:5173`) to the one una-rs trusts,
+  `UNA_HTTP__PUBLIC_URL` (the variable `una serve` reads; default
+  `http://localhost:8080`), for requests and the socket; `UNA_API` is where
+  it connects (default `http://127.0.0.1:8080`). Any other origin passes
+  through and is refused as in production. Checked by hand against `una
+  serve`: sign-in through the proxy answers `401 invalid_credentials` from
+  the dev page's origin and `403 origin_not_allowed` from another; the
+  socket `101` and `403`.
+- **Idempotency-Key** on every write, made per intent, but two kinds
+  (`UNKEYED` in `api.ts`): `/auth/…`, which una-rs doesn't record, and writes
+  whose body is a secret, `/me/confirm`, `/me/password`, `/me/email`,
+  `/me/delete` and `/me/2fa/…`. una-rs keeps a SHA-256 of a keyed request's
+  body for a day (`una_kernel::idempotency`), for every answer but 5xx,
+  408, 409, 425 and 429, wrong guesses included: for `/me/confirm` that
+  would be a fast, unsalted hash of the password and a six-digit code beside
+  the slow argon2 one. A keyed write nothing answered, or answered `409
   idempotency_in_progress` or `503` with `Retry-After` up to ten seconds, is
-  sent again with the same key, at most twice. Other `409`s also carry
-  `Retry-After` on keyed writes; they aren't retried.
+  sent again with the same key, at most twice. An unkeyed one isn't sent
+  again when nothing answered (a second `/auth/2fa/verify` would find its
+  code spent, and say it was wrong): the person sees `web.problem.network`
+  and presses again. Other `409`s also carry `Retry-After` on keyed writes;
+  they aren't retried.
+- **`403 csrf_failed`** means the cookies changed under this tab (another
+  tab signed out and in). The write fails, and the app asks `/me` again, so
+  the page shows who this browser is signed in as now, with
+  `problem.csrf_failed`'s words. The write isn't sent again with the new
+  token: the token held in memory is the old session's, which keeps a tab
+  from writing as someone it doesn't show.
 - **`/me/confirm`**: an admin write that answers `403 confirmation_required`
   opens the confirm dialog (password, and the authenticator code when the
   account has two-factor on). Confirmed, the write is sent again, **with a new
   key**: una-rs keeps the 403 under the first one (it stores every answer but
   5xx, 408, 409, 425, 429 and answers that set cookies), so the same key would
-  replay the refusal. Given up, the write fails with a problem marked
-  `dismissed`, which pages show as nothing. A 401 counts as the session ending
+  replay the refusal. Writes refused while the dialog is open wait for its
+  answer (one confirmation in flight, shared): one dialog, and each write
+  sent again with its own new key. Given up, they all fail with a problem
+  marked `dismissed`, which pages show as nothing. The code field shows
+  when `/me` says two-factor is on, or once una-rs answers `code_required`
+  (two-factor turned on in another tab since `/me` was read). A 401 counts as the session ending
   only with `unauthenticated` or `invalid_token`: a wrong password in the
   dialog is a 401 too.
 - **Problems** are worded by `code`: `problem.<code>` from the catalog where a
@@ -87,6 +116,20 @@ so `dir="rtl"` mirrors the layout with no other rules. Durations are tokens,
 which `prefers-reduced-motion: reduce` sets to 0, and the wrappers' CSS removes
 their transitions outright too (UI SDK waits for a part's transitions).
 
+Contrast, checked by computation: focus rings are `--accent` (4.8:1 on the
+light background, 7.6:1 dark; a focus indicator needs 3:1); a field's edge is
+`--input-border` (4.0:1 on white, 3.5:1 on the dark surface; WCAG 1.4.11's
+3:1, which `--line-strong` at 1.6:1 missed); text on `--danger` (the error
+toast, the unread badge) is `--on-danger`, white in light (5.4:1) and near
+black in dark (7.6:1; white was 2.5:1).
+
+Every page names itself in the tab (`Settings · Site`, `useTitle` in
+`frame/title.ts`), and after a navigation, not on the first load, focus
+moves to the page's `h1`, so a screen reader reads the new page and the
+next Tab starts there; a field the page focused itself keeps focus. The skip
+link moves focus to `main` by hand: the router takes in-page links, so the
+browser's own fragment focus never happened.
+
 ## The UI wrappers
 
 `web/src/ui/` has the six the stage names, ported from the spike's rules
@@ -96,18 +139,22 @@ tests (never UI SDK's `data-slot`), every word from the catalog, motion in CSS.
 
 | Wrapper | Used by | Notes |
 |---|---|---|
-| `dialog.tsx`: `Dialog`, `Prompt` | the confirm dialog | `Prompt` is opened by the app and can't be dismissed by accident: a press outside does nothing, Escape and the close icon ask the app. Focus goes back to what had it when the write was made, recorded before the request, since a button can be busy or gone by the time una-rs answers. |
+| `dialog.tsx`: `Prompt` | the confirm dialog | opened by the app and can't be dismissed by accident: a press outside does nothing, Escape and the close icon ask the app. Focus goes back to what had it when the write was made, recorded before the request, since a button can be busy or gone by the time una-rs answers. The spike's `Dialog`, opened by its own button, had no user and no test here; it comes back with its first user. |
 | `menu.tsx` | the account menu | actions, links (the router takes them) and a radio group (the profile a session acts as). |
 | `tabs.tsx` | Studio > Settings | automatic activation; arrows mirror in rtl. |
-| `combobox.tsx` | Studio > Accounts | the spike's, as it passed its 100 checks. |
-| `toast.tsx` | `notify()` anywhere | the region mounts with the first toast. |
-| `popover.tsx` | display settings | theme and language. |
+| `combobox.tsx` | Studio > Accounts | the spike's (its 100 checks), and here: two characters before a search, arrows with `aria-activedescendant`, Enter, no match, Escape. |
+| `toast.tsx` | `notify()` anywhere | the region mounts with the first toast; announced through UI SDK's polite and assertive live regions; F6 in and back. |
+| `popover.tsx` | display settings | theme and language; focus in on open, back to the button on Escape. |
 
 **Lazy.** Nothing of UI SDK is in the first load. The account menu and the
 display popover are plain buttons that look the same until pressed
 (`frame/intent.tsx`): a pointer over one or focus on it starts loading the
 chunk, a press swaps in the real control open, with focus in it, and Escape
-gives focus back to the real button. The confirm dialog loads when a write
+gives focus back to the real button. ArrowDown and ArrowUp on the account
+button open it too, at the first item or the last, before the chunk has
+loaded as after. Its name carries the unread count (`Account: Mira, 3
+unread notifications`): an `aria-label` replaces the button's content, so a
+badge inside it would never be heard. The confirm dialog loads when a write
 first asks for it, the toast region with the first toast.
 
 **CSP.** UI SDK writes its own CSS (hidden closed parts, popover resets) as
@@ -122,7 +169,7 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
-| First load JS (gate: 50) | **49.3**: Solid and the router 43.0, the entry 5.2, the API client 1.1 |
+| First load JS (gate: 50) | **49.8**: Solid and the router 43.0, the entry 5.7, the API client 1.2 (49.3 before the review fixes: titles and focus, the unknown-session state, arrow keys on the stand-in) |
 | First load CSS (not counted) | 2.7 |
 | The same app with the wrappers stubbed out | 36.7 (gzip 6 only, before the `solid` chunk; measured once with Vite's API) |
 | Stage 1 | 26.8 |
@@ -135,7 +182,7 @@ components; six components use more of Solid. Left to itself the bundler also
 cut Solid into four first-load chunks, each compressed alone; one `solid` chunk
 (`codeSplitting` in `vite.config.ts`) saves 2.9 KB on the wire. The member home
 and the socket's code are lazy chunks, which guests never load, and so is the
-Studio gate. The frame has 0.7 KB to spare.
+Studio gate. The frame has 0.2 KB to spare.
 
 Lazy chunks (gzip, Vite's report): the account menu 10.8 plus UI SDK's shared
 14.1 and its popup layers, the confirm dialog 4.8, toasts 8.8, Studio 1.5,
@@ -150,14 +197,25 @@ neither downloads Studio. `canOpenStudio` reads a `studio` field of `/me` if
 there is one (A3), else any `studio.*` permission, else `admin.manage`, else
 the admin role. una-rs checks every Studio route anyway.
 
-`npm run check-build` fails when a module under `src/studio/` is in the first
-load, read module by module from `dist/.vite/una-first-load.json` (written by
-the una-manifest plugin), so a Studio module bundled into the entry is caught
-as well as a chunk. `npm test` proves it: over fixtures, and over a real build
-of the app whose entry gets `import './studio/studio'` (Vite's API, in memory),
-which fails while the same build without the line passes. The same check fails
-on UI SDK in the first load and on a file outside `src/ui/` importing
-`@ui-sdk`.
+`npm run check-build` reads the chunk graph the una-manifest plugin writes
+(`dist/.vite/una-chunks.json`: each chunk's static and lazy imports and its
+source modules). It fails when a module under `src/studio/` is in the first
+load, and when one is in any chunk the entry reaches, statically or lazily,
+other than through the gate's lazy import of `src/studio/studio.tsx`: a lazy
+member page that imports a Studio module would otherwise pass, while the
+bundler moved the module into a chunk every member downloads. `npm test`
+proves both: over fixtures (a Studio module in the entry, in a lazy member
+chunk, and a lazy member chunk importing Studio's), and over real builds of
+the app (Vite's API, in memory) whose entry gets `import './studio/studio'`,
+or whose member home gets Studio's area list, which fail while the app as it
+is passes. The same check fails on UI SDK in the first load, on a file outside
+`src/ui/` importing `@ui-sdk`, and on an inline `<style>` or `style=` in
+`index.html`, which `style-src 'self'` blocks and una-web.json can't allow
+(it carries script hashes only). `npm test` also runs `test-api.mjs`, the API
+client against a fake server: two writes refused at once open one
+confirmation and are both sent again with keys of their own, secrets go
+unkeyed and unrepeated, a keyed write is repeated with its key, and
+`csrf_failed` asks `/me` again; the first two fail without their fixes.
 
 ## The browser check
 
@@ -165,22 +223,29 @@ on UI SDK in the first load and on a file outside `src/ui/` importing
 `una migrate`, `una seed --people 40 --follows 3 --posts 1 --groups 3`, then
 `una serve --with-worker` on 127.0.0.1:8160 with `[web] dir` = `web/dist`,
 then headless Chrome over CDP on 8164 with trusted key and mouse events, as
-the spike's `a11y.mjs`. The script makes its accounts through the API on
+the spike's `a11y.mjs`. The port must be free (a Chrome already there isn't
+the run's, and the run stops rather than drive it); at the end Chrome is
+asked to close (`Browser.close`) and killed after three seconds, and killed
+too if the run throws. The script makes its accounts through the API on
 localhost: a member (given `member` and a verified email by `una admin
 grant-role`, so it may make a second profile) and an admin (`grant-role
 admin`, then two-factor through `/me/2fa/totp`, as una-rs asks of admins; the
-script computes the codes). Passwords are random and never printed. It
-switches Russian on for the site through the admin API.
+script computes the codes), and a third member for the two-tabs case.
+Passwords are random and never printed. It switches Russian on for the site
+through the admin API.
 
-Last run, 21 November, Chrome 158 headless, macOS: **52 of 52 passed**
-(`web/e2e-results.json` has what each saw).
+Last run, 21 November (after the review fixes), Chrome 158 headless, macOS:
+**74 of 74 passed** (`web/e2e-results.json` has what each saw).
 
 | Scenario | Check |
 |---|---|
-| guest | the guest home and a sign-in link; no `/me` request; no Studio or UI SDK chunk in the first load; `lang` and `dir` from the catalog; `/studio` asks to sign in with `?next=/studio` and loads no Studio chunk; an unknown path is the not-found page; a wrong password shows `problem.invalid_credentials` |
-| member | sign-in reaches the member home, which names you; script sees `una_csrf` but not the session cookie; the socket says hello and gets a `sync` frame, on the API's own origin; no Studio link; Enter on the account button loads the menu and opens it with focus on the first item; `aria-haspopup=menu`, `aria-expanded=true`; ArrowDown, End, Home; ArrowUp wraps; Escape closes and gives focus back; the profiles as radio items; choosing one switches the session; the home lists both; Sign out ends the session (no CSRF cookie) with a toast |
+| guest | the guest home and a sign-in link; no `/me` request; no Studio or UI SDK chunk in the first load; `lang` and `dir` from the catalog; titles (the site's name, `Log in · UNA`, `Page not found · UNA`); the skip link is the first Tab, Enter focuses `main` and the next Tab lands inside it; the display popover by keyboard, focus in, Escape back to its button; `/studio` asks to sign in with `?next=/studio` and loads no Studio chunk; an unknown path is the not-found page; a wrong password shows `problem.invalid_credentials` |
+| member | sign-in reaches the member home, which names you; script sees `una_csrf` but not the session cookie; the socket says hello and gets a `sync` frame, on the API's own origin; no Studio link; Enter on the account button loads the menu and opens it with focus on the first item; `aria-haspopup=menu`, `aria-expanded=true`; ArrowDown, End, Home; ArrowUp wraps; Escape closes and gives focus back; the profiles as radio items; choosing one switches the session; the home lists both; the home's switch button switches back with focus on the heading; ArrowDown and ArrowUp on the not-yet-loaded account button open the menu at the first and the last item; Sign out ends the session (no CSRF cookie) with a toast, announced through the polite live region; F6 into the toast region and back |
 | studio-denied | a member without access is told so and loads no Studio code |
-| admin | sign-in with the authenticator code; Studio in the bar; Studio's chunk and its ten areas; a named tablist; ArrowRight, End, Home, ArrowLeft wrapping; Tab into the panel; one panel; the admin write opens the confirm dialog (`aria-modal`, the page behind inert, focus on the password); Tab stays inside and wraps; a press outside doesn't dismiss; Escape gives up with focus back on Save and the edit kept; nothing saved; a wrong password refused inside, in the catalog's words; confirmed, the write goes again and saves; the bar shows the new name |
+| two-tabs | another sign-in replaces the cookies under a signed-in page; its next write is refused `csrf_failed`, the page shows the new account and says why |
+| me-unknown | `/me` answering 503 at boot (CDP's Fetch domain): `/studio` says who is signed in couldn't be checked, not that an admin has no access, and the bar offers Try again rather than Log in; Try again opens Studio |
+| admin | sign-in with the authenticator code; Studio in the bar; Studio's chunk and its ten areas; a rail link moves focus to the new heading and names the page in the title; the people search: one character sends nothing and says what to type, `ada` lists people with a count, `aria-activedescendant` and ArrowDown with focus in the input, Enter chooses and closes, no match says so, Escape puts back the chosen name; a named tablist; ArrowRight, End, Home, ArrowLeft wrapping; Tab into the panel (focus inside the shown `tabpanel`); one panel; the admin write opens the confirm dialog (`aria-modal`, focus on the password); the bar and `main` inert and the dialog not, waited for (UI SDK sets `inert` a moment after the dialog shows); Tab stays inside and wraps; a press outside doesn't dismiss; Escape gives up with focus back on Save and the edit kept; nothing saved; a wrong password refused inside, in the catalog's words; confirmed, the write goes again and saves; the bar shows the new name |
+| reflow | at 320 px wide, none of twelve pages (the homes, sign-in, not-found, Studio and its areas) scrolls sideways |
 | rtl | Studio's rail at the right; ArrowLeft selects the next tab; the account menu lines up with its button's inline end |
 | russian | Russian from the display popover; `0 непрочитанных` (Russian plural rules); it's the account's language now |
 | dark | the system's dark gives the dark tokens; Light wins over the system; kept across a reload, set before paint by the hashed inline script |
@@ -189,7 +254,15 @@ Last run, 21 November, Chrome 158 headless, macOS: **52 of 52 passed**
 
 Not verified: screen readers, Safari, Firefox, touch and the sheet
 presentation, the socket's reconnects (nothing closed it during the run),
-offline, two tabs, a session that expires while the app is open.
+offline, a session that expires while the app is open, an unread badge (the
+seeded accounts have no notifications; the label is read from the source).
+Two writes refused `confirmation_required` at once are covered by
+`test-api.mjs`, not in the browser: the app has one admin form.
+
+The rtl run sets `dir="rtl"` on English text (there is no rtl locale to
+load), so `studio-1280-rtl.png` shows the layout mirrored with bidi
+artefacts real rtl text wouldn't have, such as a sentence's period at its
+start: the screenshot is for the layout, not the text.
 
 ## The frame's layout and navigation
 
@@ -269,6 +342,18 @@ launcher. A stays as long as there are only two sections, which is now.
 - A write confirmed through `/me/confirm` is sent with a new key (above).
 - Busy buttons are `aria-disabled`, not `disabled`, and guard their handler: a
   disabled button drops focus, and the confirm dialog couldn't give it back.
+  The home's switch button too; after a switch the pressed button is gone
+  (it becomes the Active chip), so focus goes to the heading that names who
+  you are now.
+- Writes carrying a password or a one-time code get no Idempotency-Key and
+  are never repeated by the client (above).
+- `me()` undefined after boot means `/me` failed for another reason than a
+  401: the bar offers Try again, `/` and `/studio` say who is signed in isn't
+  known, and each navigation asks `/me` again. Before, the app showed a
+  guest's bar over a live session and told admins they had no access.
+- Page titles and focus on navigation in one hook (`useTitle`), which every
+  page calls with its heading; not on the first load, which the browser
+  announces itself.
 - Guests at `/studio` are asked to sign in; members without access are told
   they have none (`403` in the page, not a not-found): `/studio` exists on every
   UNA site, so hiding it hides nothing.
@@ -296,4 +381,10 @@ launcher. A stays as long as there are only two sections, which is now.
   after confirming would see the refusal again. Not storing
   `confirmation_required` (and `two_factor_required`) is a one-line change in
   `una_kernel::idempotency`; left for the server's owners.
+- **una-rs keeps a fast hash of keyed bodies that carry secrets.** The web
+  app sends no key on `/me/confirm`, the password, email and two-factor
+  routes and account deletion, but NEO or another client that does leaves
+  SHA-256 of the password (and a code) in `idempotency_keys` for a day. The
+  server should skip recording these routes as it does `/auth/…`; left for
+  its owners, like the line above.
 - The navigation pattern above.
